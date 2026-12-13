@@ -364,6 +364,97 @@ def make_file_icons():
         text_svg('#e5e7eb', '#cbd5e1', '#4b5563'),
     )
 
+    # SPEC 22: web formats and the project files highlighted by name.
+    def stroke(color, paths, width=1.8):
+        return (
+            f'<g stroke="{color}" stroke-width="{width}" fill="none" '
+            f'stroke-linecap="round" stroke-linejoin="round">{paths}</g>'
+        )
+
+    def pair(make, dark, light):
+        return (make(dark), make(light))
+
+    # Astro: a rocket-like 'A' over its flame.
+    icons['astro'] = pair(
+        lambda c: svg_doc(
+            f'<path d="M9 3h6l4.6 13.6c-1.6-.9-3.6-1.4-5.2-1.6L12 7.2 9.6 15c-1.6.2-3.6.7-5.2 1.6L9 3Z" fill="{c}"/>'
+            '<path d="M9 16.2c1 .9 2 1.2 3 1.2s2-.3 3-1.2c.5 2.6-.6 4.4-3 5.3.6-1.4.3-2.3-.7-3-.5 1.3-1.200 1.6-2.100 2 0-1-.6-2.300-.2-4.300Z" fill="#ff5d01"/>'
+        ),
+        '#e8e8ec', '#17181c',
+    )
+    # MDX: the Markdown 'M' beside a JSX chevron pair.
+    icons['mdx'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<path d="M3 17V7l4 5 4-5v10"/>', 2)
+            + stroke('#f9ac00', '<path d="m16 8-3 4 3 4M18.500 8l3 4-3 4"/>', 1.8)
+        ),
+        '#e8e8ec', '#24292f',
+    )
+    # Prisma: the faceted prism.
+    icons['prisma'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<path d="M12.5 2.5 4 16.5l4.5 5 11.5-3.5-7.5-15.500ZM12.5 2.5 8.500 21.500"/>')
+        ),
+        '#7ee0c8', '#0c6b58',
+    )
+
+    icons['robot'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M2 13v3M22 13v3M9 17h6"/>')
+            + f'<circle cx="9" cy="13" r="1.600" fill="{c}"/><circle cx="15" cy="13" r="1.600" fill="{c}"/>'
+            + f'<circle cx="12" cy="3.500" r="1.600" fill="{c}"/>'
+        ),
+        '#c4a1ff', '#6d28d9',
+    )
+    icons['book'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<path d="M12 6.500C10 4.500 6.500 4 3 4.500v14c3.500-.5 7 0 9 2 2-2 5.500-2.500 9-2v-14c-3.500-.5-7 0-9 2ZM12 6.500v14"/>')
+        ),
+        '#52a8ff', '#0068d6',
+    )
+    icons['shield'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<path d="M12 2.500 4.500 5.500v6c0 5 3.200 8.200 7.500 10 4.300-1.800 7.500-5 7.500-10v-6L12 2.500Z"/><path d="m8.500 12 2.500 2.500 4.500-5"/>')
+        ),
+        '#62d26f', '#15803d',
+    )
+    icons['balance'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<path d="M12 3.500v17M7 20.500h10M4 7h16M4 7l-2.500 6.500a3 3 0 0 0 5 0L4 7ZM20 7l-2.500 6.500a3 3 0 0 0 5 0L20 7Z"/>', 1.700)
+        ),
+        '#f5c451', '#a16207',
+    )
+    icons['history'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<path d="M4 9a8.500 8.500 0 1 1-.5 4M3.500 4.500V9H8M12 7.500V12l3.500 2"/>', 1.900)
+        ),
+        '#f59e5b', '#c2410c',
+    )
+    icons['people'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20c0-4 2.900-6 6.500-6s6.500 2 6.500 6M16 5a3.500 3.500 0 0 1 0 6.500M18 14.500c2.300.7 3.500 2.600 3.500 5.500"/>')
+        ),
+        '#5fd3e8', '#0e7490',
+    )
+    icons['heart'] = pair(
+        lambda c: svg_doc(
+            f'<path d="M12 20.500C6 16.500 2.500 13 2.500 8.800 2.500 6 4.700 4 7.300 4c2 0 3.700 1.100 4.700 2.900C13 5.100 14.700 4 16.700 4c2.600 0 4.800 2 4.800 4.800 0 4.200-3.500 7.700-9.500 11.700Z" fill="{c}"/>'
+        ),
+        '#f7768e', '#be123c',
+    )
+    icons['map'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<path d="m3 6 6-2.500 6 2.500 6-2.500v14.500L15 20.500l-6-2.500-6 2.500V6ZM9 3.500V18M15 6v14.500"/>')
+        ),
+        '#7dd3a8', '#047857',
+    )
+    icons['todo'] = pair(
+        lambda c: svg_doc(
+            stroke(c, '<rect x="3.500" y="3.500" width="17" height="17" rx="3.500"/><path d="m7.500 12 3 3 6-6.500"/>', 2)
+        ),
+        '#9ece6a', '#3f6212',
+    )
+
     return icons
 
 

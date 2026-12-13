@@ -105,6 +105,7 @@ En reposo no hay trabajo nuevo y la CPU se queda en 0 %.
     - Con el logo oficial que ya está en `assets/brands/`: `CLAUDE.md` → Claude, `GEMINI.md` → Gemini, `.github/copilot-instructions.md` → Copilot, `.cursorrules` y `.cursor/rules/*.mdc` → Cursor.
     - Con símbolos geométricos nuevos de xlr8: `AGENTS.md` → robot, `README` → libro, `SECURITY` → escudo, `LICENSE`/`LICENCE`/`COPYING` → balanza, `CHANGELOG`/`HISTORY` → historial, `CONTRIBUTING` → personas, `CODE_OF_CONDUCT` → corazón, `ROADMAP` → mapa, `TODO` → check.
     - El nombre exacto gana sobre la extensión. Un `.md` cualquiera mantiene el icono de Markdown.
+    - **Desviación (paso 15):** los iconos se resuelven solo por el nombre del archivo, sin mirar la carpeta. `copilot-instructions.md` muestra el logo de Copilot esté donde esté, y cualquier `.mdc` el de Cursor.
 
 - **Configuración, atajos, Settings y documentación:**
   - Claves nuevas en `code_editor` (`src/config/mod.rs`): `theme`, `font_size`, `line_height`, `indent_guides`, `bracket_matching`, `folding`.

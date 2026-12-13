@@ -6,6 +6,7 @@
 //! up to 16 colors, dark and light variants). Unknown types leave `sprite` as
 //! `None` and fall back to the Lucide icon + ANSI tint.
 
+use crate::ui::brands::Brand;
 use crate::ui::icons::Icon;
 use crate::ui::logo::{Layer, decode_xlb1, layers_of};
 
@@ -45,6 +46,24 @@ pub enum ColorIcon {
     Image,
     Archive,
     Text,
+    // SPEC 22: more web formats and project files marked by name.
+    Astro,
+    Mdx,
+    Prisma,
+    Robot,
+    Book,
+    Shield,
+    Balance,
+    History,
+    People,
+    Heart,
+    Map,
+    Todo,
+    // Tool instruction files, with the logos of `ui::brands`.
+    ClaudeFile,
+    GeminiFile,
+    CopilotFile,
+    CursorFile,
     // Semantic folders (closed & open)
     Folder,
     FolderOpen,
@@ -73,7 +92,7 @@ pub enum ColorIcon {
 }
 
 impl ColorIcon {
-    pub const ALL: [ColorIcon; 53] = [
+    pub const ALL: [ColorIcon; 69] = [
         ColorIcon::Rust,
         ColorIcon::TypeScript,
         ColorIcon::JavaScript,
@@ -103,6 +122,22 @@ impl ColorIcon {
         ColorIcon::Image,
         ColorIcon::Archive,
         ColorIcon::Text,
+        ColorIcon::Astro,
+        ColorIcon::Mdx,
+        ColorIcon::Prisma,
+        ColorIcon::Robot,
+        ColorIcon::Book,
+        ColorIcon::Shield,
+        ColorIcon::Balance,
+        ColorIcon::History,
+        ColorIcon::People,
+        ColorIcon::Heart,
+        ColorIcon::Map,
+        ColorIcon::Todo,
+        ColorIcon::ClaudeFile,
+        ColorIcon::GeminiFile,
+        ColorIcon::CopilotFile,
+        ColorIcon::CursorFile,
         ColorIcon::Folder,
         ColorIcon::FolderOpen,
         ColorIcon::FolderSrc,
@@ -161,6 +196,22 @@ impl ColorIcon {
             ColorIcon::Image => include_bytes!("../../../assets/file-icons/image.bin"),
             ColorIcon::Archive => include_bytes!("../../../assets/file-icons/archive.bin"),
             ColorIcon::Text => include_bytes!("../../../assets/file-icons/text.bin"),
+            ColorIcon::Astro => include_bytes!("../../../assets/file-icons/astro.bin"),
+            ColorIcon::Mdx => include_bytes!("../../../assets/file-icons/mdx.bin"),
+            ColorIcon::Prisma => include_bytes!("../../../assets/file-icons/prisma.bin"),
+            ColorIcon::Robot => include_bytes!("../../../assets/file-icons/robot.bin"),
+            ColorIcon::Book => include_bytes!("../../../assets/file-icons/book.bin"),
+            ColorIcon::Shield => include_bytes!("../../../assets/file-icons/shield.bin"),
+            ColorIcon::Balance => include_bytes!("../../../assets/file-icons/balance.bin"),
+            ColorIcon::History => include_bytes!("../../../assets/file-icons/history.bin"),
+            ColorIcon::People => include_bytes!("../../../assets/file-icons/people.bin"),
+            ColorIcon::Heart => include_bytes!("../../../assets/file-icons/heart.bin"),
+            ColorIcon::Map => include_bytes!("../../../assets/file-icons/map.bin"),
+            ColorIcon::Todo => include_bytes!("../../../assets/file-icons/todo.bin"),
+            ColorIcon::ClaudeFile => Brand::Claude.data(),
+            ColorIcon::GeminiFile => Brand::Gemini.data(),
+            ColorIcon::CopilotFile => Brand::Copilot.data(),
+            ColorIcon::CursorFile => Brand::Cursor.data(),
             ColorIcon::Folder => include_bytes!("../../../assets/file-icons/folder.bin"),
             ColorIcon::FolderOpen => include_bytes!("../../../assets/file-icons/folder_open.bin"),
             ColorIcon::FolderSrc => include_bytes!("../../../assets/file-icons/folder_src.bin"),
@@ -338,7 +389,33 @@ pub fn file_icon(name: &str) -> FileIcon {
     by_extension(ext).unwrap_or(of(Icon::File, None))
 }
 
+/// The project files marked with their own symbol (SPEC 22), by name with or
+/// without `.md`.
+fn project_file(lower: &str) -> Option<FileIcon> {
+    let doc = |sprite, ansi| Some(colored(sprite, Icon::FileText, Some(ansi)));
+    match lower.strip_suffix(".md").unwrap_or(lower) {
+        "claude" => doc(ColorIcon::ClaudeFile, YELLOW),
+        "gemini" => doc(ColorIcon::GeminiFile, BLUE),
+        // `.github/copilot-instructions.md`.
+        "copilot-instructions" => doc(ColorIcon::CopilotFile, MAGENTA),
+        ".cursorrules" => doc(ColorIcon::CursorFile, CYAN),
+        "agents" => doc(ColorIcon::Robot, MAGENTA),
+        "readme" => doc(ColorIcon::Book, BLUE),
+        "security" => doc(ColorIcon::Shield, GREEN),
+        "license" | "licence" | "copying" => doc(ColorIcon::Balance, YELLOW),
+        "changelog" | "history" => doc(ColorIcon::History, RED),
+        "contributing" => doc(ColorIcon::People, CYAN),
+        "code_of_conduct" => doc(ColorIcon::Heart, RED),
+        "roadmap" => doc(ColorIcon::Map, GREEN),
+        "todo" => doc(ColorIcon::Todo, GREEN),
+        _ => None,
+    }
+}
+
 fn by_name(lower: &str) -> Option<FileIcon> {
+    if let Some(icon) = project_file(lower) {
+        return Some(icon);
+    }
     Some(match lower {
         "cargo.toml" => colored(ColorIcon::Rust, Icon::FileCog, Some(YELLOW)),
         "cargo.lock" => colored(ColorIcon::Rust, Icon::FileLock, None),
@@ -361,10 +438,7 @@ fn by_name(lower: &str) -> Option<FileIcon> {
         ".ignore" | ".editorconfig" | ".npmrc" | ".prettierrc" | ".eslintrc" => {
             of(Icon::FileCog, None)
         }
-        "license" | "licence" | "copying" | "notice" | "authors" => {
-            colored(ColorIcon::Text, Icon::FileText, Some(YELLOW))
-        }
-        "readme" => colored(ColorIcon::Text, Icon::FileText, Some(BLUE)),
+        "notice" | "authors" => colored(ColorIcon::Text, Icon::FileText, Some(YELLOW)),
         _ if lower == ".env" || lower.starts_with(".env.") => {
             colored(ColorIcon::Env, Icon::FileLock, Some(YELLOW))
         }
@@ -390,7 +464,12 @@ fn by_extension(ext: &str) -> Option<FileIcon> {
         }
         "toml" => colored(ColorIcon::Toml, Icon::FileCog, Some(CYAN)),
         "yml" | "yaml" => colored(ColorIcon::Yaml, Icon::FileCog, Some(CYAN)),
-        "md" | "markdown" | "mdx" => colored(ColorIcon::Markdown, Icon::FileText, Some(BLUE)),
+        "md" | "markdown" => colored(ColorIcon::Markdown, Icon::FileText, Some(BLUE)),
+        "mdx" => colored(ColorIcon::Mdx, Icon::FileText, Some(YELLOW)),
+        // `.cursor/rules/*.mdc`.
+        "mdc" => colored(ColorIcon::CursorFile, Icon::FileText, Some(CYAN)),
+        "astro" => colored(ColorIcon::Astro, Icon::FileCode, Some(MAGENTA)),
+        "prisma" => colored(ColorIcon::Prisma, Icon::FileCode, Some(GREEN)),
         "sh" | "bash" | "zsh" | "fish" | "ps1" | "psm1" | "bat" | "cmd" => {
             colored(ColorIcon::Shell, Icon::FileCode, Some(GREEN))
         }
@@ -444,13 +523,23 @@ mod tests {
     #[test]
     fn every_color_icon_decodes_in_both_variants() {
         let mut total_bytes = 0usize;
+        // The logos of `ui::brands` have their own size and budget.
+        let logos = [
+            ColorIcon::ClaudeFile,
+            ColorIcon::GeminiFile,
+            ColorIcon::CopilotFile,
+            ColorIcon::CursorFile,
+        ];
         for icon in ColorIcon::ALL {
-            total_bytes += icon.data().len();
+            let logo = logos.contains(&icon);
+            if !logo {
+                total_bytes += icon.data().len();
+            }
             for light in [false, true] {
                 let img = decode_xlb1(icon.data(), light).expect("valid XLB1 icon data");
-                assert_eq!(img.side, MAX_SIZE, "{icon:?}");
+                assert!(logo || img.side == MAX_SIZE, "{icon:?}");
                 assert!(
-                    !img.palette.is_empty() && img.palette.len() <= 16,
+                    !img.palette.is_empty() && (logo || img.palette.len() <= 16),
                     "{icon:?}: palette size {}",
                     img.palette.len()
                 );
@@ -485,7 +574,7 @@ mod tests {
         assert_eq!(file_icon(".gitignore").sprite, Some(ColorIcon::Git));
         assert_eq!(file_icon(".gitattributes").sprite, Some(ColorIcon::Git));
         assert_eq!(file_icon(".env.local").sprite, Some(ColorIcon::Env));
-        assert_eq!(file_icon("LICENSE").sprite, Some(ColorIcon::Text));
+        assert_eq!(file_icon("LICENSE").sprite, Some(ColorIcon::Balance));
     }
 
     #[test]
@@ -504,7 +593,7 @@ mod tests {
         assert_eq!(file_icon("config.json").sprite, Some(ColorIcon::Json));
         assert_eq!(file_icon("config.toml").sprite, Some(ColorIcon::Toml));
         assert_eq!(file_icon("ci.yml").sprite, Some(ColorIcon::Yaml));
-        assert_eq!(file_icon("README.md").sprite, Some(ColorIcon::Markdown));
+        assert_eq!(file_icon("notes.md").sprite, Some(ColorIcon::Markdown));
         assert_eq!(file_icon("run.sh").sprite, Some(ColorIcon::Shell));
         assert_eq!(file_icon("build.ps1").sprite, Some(ColorIcon::Shell));
         assert_eq!(file_icon("schema.sql").sprite, Some(ColorIcon::Sql));
@@ -517,6 +606,37 @@ mod tests {
         assert_eq!(file_icon("logo.PNG").sprite, Some(ColorIcon::Image));
         assert_eq!(file_icon("dist.tar.gz").sprite, Some(ColorIcon::Archive));
         assert_eq!(file_icon("notes.txt").sprite, Some(ColorIcon::Text));
+    }
+
+    #[test]
+    fn web_formats_and_project_files_have_their_own_icons() {
+        use ColorIcon::*;
+        for (name, sprite) in [
+            ("page.astro", Astro),
+            ("post.mdx", Mdx),
+            ("schema.prisma", Prisma),
+            ("CLAUDE.md", ClaudeFile),
+            ("GEMINI.md", GeminiFile),
+            ("copilot-instructions.md", CopilotFile),
+            (".cursorrules", CursorFile),
+            ("style.mdc", CursorFile),
+            ("AGENTS.md", Robot),
+            ("README.md", Book),
+            ("readme", Book),
+            ("SECURITY.md", Shield),
+            ("LICENSE", Balance),
+            ("Licence.md", Balance),
+            ("COPYING", Balance),
+            ("CHANGELOG.md", History),
+            ("HISTORY.md", History),
+            ("CONTRIBUTING.md", People),
+            ("CODE_OF_CONDUCT.md", Heart),
+            ("ROADMAP.md", Map),
+            ("TODO.md", Todo),
+            ("other.md", Markdown),
+        ] {
+            assert_eq!(file_icon(name).sprite, Some(sprite), "{name}");
+        }
     }
 
     #[test]

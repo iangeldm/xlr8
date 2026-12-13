@@ -81,7 +81,7 @@ impl Brand {
     ];
 
     /// The packed artwork (`scripts/brands.py`).
-    fn data(self) -> &'static [u8] {
+    pub fn data(self) -> &'static [u8] {
         match self {
             Brand::Claude => include_bytes!("../../assets/brands/claude.bin"),
             Brand::Gemini => include_bytes!("../../assets/brands/gemini.bin"),
