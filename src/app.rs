@@ -1458,6 +1458,7 @@ impl App {
                 // Gallery cards and theme names, read off the UI thread.
                 if let Some(worker) = &self.settings_worker {
                     worker.send(SettingsJob::LoadThemes);
+                    worker.send(SettingsJob::LoadCodeThemes);
                 }
             }
         }
@@ -1750,6 +1751,9 @@ impl App {
                 }
                 SettingsAction::OpenConfigFolder => {
                     self.send_settings_job(SettingsJob::OpenConfigFolder)
+                }
+                SettingsAction::OpenCodeThemesFolder => {
+                    self.send_settings_job(SettingsJob::OpenCodeThemesFolder)
                 }
                 SettingsAction::RescanEditors => self.detect_editors(true),
                 SettingsAction::NeedModels => {
@@ -7265,6 +7269,9 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 if let Some(text) = notice_text(&warnings) {
                     self.push_toast(ToastKind::Warning, text);
+                }
+                if let Some(state) = &mut self.settings_ui {
+                    state.code_themes = Some(themes.clone());
                 }
                 self.code_themes = themes;
                 self.refresh_code_colors();

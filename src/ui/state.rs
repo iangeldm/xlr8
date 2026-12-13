@@ -133,6 +133,8 @@ pub enum WidgetId {
     ProfileRow(usize),
     /// Card of the settings theme gallery (SPEC 10).
     ThemeCard(usize),
+    /// Card of the «Code theme» section (SPEC 22).
+    CodeThemeCard(usize),
     /// Action link of a theme card (SPEC 10).
     ThemeCardAction(usize, super::settings::themes::ThemeAction),
     /// Text of the settings config.json editor (SPEC 10).

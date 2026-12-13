@@ -397,6 +397,7 @@ impl SettingsState {
                 button @ (SettingsButton::NewProfile | SettingsButton::Profile(..)),
             ) => profiles::press_button(self, button, ctx, &mut out),
             WidgetId::ThemeCard(i) => themes::apply(self, i, &mut out),
+            WidgetId::CodeThemeCard(i) => themes::apply_code_theme(self, i, &mut out),
             WidgetId::ThemeCardAction(i, action) => {
                 themes::press_action(self, i, action, ctx, &mut out);
             }
@@ -456,6 +457,9 @@ impl SettingsState {
                 out.actions.push(SettingsAction::Perform(Action::OpenStats));
             }
             SettingsButton::RescanEditors => out.actions.push(SettingsAction::RescanEditors),
+            SettingsButton::OpenCodeThemesFolder => {
+                out.actions.push(SettingsAction::OpenCodeThemesFolder);
+            }
             SettingsButton::AiKeySave => {
                 // The field may still be in edit: its text is the key.
                 let typed = match self.edit.take() {

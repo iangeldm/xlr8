@@ -48,6 +48,8 @@ pub enum SettingsJob {
     LoadThemes,
     /// Reads the bundled and user code themes (SPEC 22).
     LoadCodeThemes,
+    /// Shows `code-themes/` in the file manager, creating it first.
+    OpenCodeThemesFolder,
     WriteTheme {
         file: PathBuf,
         theme: Theme,
@@ -219,6 +221,19 @@ fn handle(paths: &Paths, job: SettingsJob, pending: &mut Pending, shared: &Share
                 Ok(()) => true,
                 Err(err) => sink(UserEvent::SettingsJobDone {
                     message: format!("Cannot open the config folder ({err}): {}", dir.display()),
+                    error: true,
+                }),
+            }
+        }
+        SettingsJob::OpenCodeThemesFolder => {
+            let dir = paths.code_themes_dir();
+            match std::fs::create_dir_all(&dir).and_then(|()| open::that_detached(&dir)) {
+                Ok(()) => true,
+                Err(err) => sink(UserEvent::SettingsJobDone {
+                    message: format!(
+                        "Cannot open the code themes folder ({err}): {}",
+                        dir.display()
+                    ),
                     error: true,
                 }),
             }

@@ -10,6 +10,7 @@ use serde_json::Value;
 use winit::window::CursorIcon;
 
 use crate::config::DEFAULT_THEME;
+use crate::config::code_theme::{CodeTheme, CodeThemeSource, DEFAULT_CODE_THEME};
 use crate::config::patch::{ConfigPatch, parse_path};
 use crate::config::theme::{Rgb, Theme, theme_file, unique_name};
 #[allow(unused_imports)]
@@ -35,6 +36,10 @@ pub enum ThemeAction {
     /// User themes: two-step delete.
     Delete,
 }
+
+/// Height of a code theme card and of the code sample inside it.
+const CODE_CARD_H: f32 = 156.0;
+const CODE_PREVIEW_H: f32 = 96.0;
 
 /// File operations the gallery asks `settings-worker` for.
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +88,35 @@ pub fn apply(state: &mut SettingsState, i: usize, out: &mut Outcome) {
     };
     if !same(active(&state.values), &name) {
         patch_theme(state, &name, out);
+    }
+}
+
+/// The cards of the «Code theme» section: `xlr8`, then the loaded themes.
+fn code_cards(state: &SettingsState) -> Vec<CodeTheme> {
+    let loaded = state.code_themes.as_deref().unwrap_or_default();
+    std::iter::once(CodeTheme::follow_app())
+        .chain(loaded.iter().cloned())
+        .collect()
+}
+
+/// Name of the chosen code theme.
+fn active_code_theme(values: &Value) -> &str {
+    values
+        .pointer("/code_editor/theme")
+        .and_then(Value::as_str)
+        .unwrap_or(DEFAULT_CODE_THEME)
+}
+
+/// Click on a code theme card: choose it.
+pub fn apply_code_theme(state: &mut SettingsState, i: usize, out: &mut Outcome) {
+    let Some(card) = code_cards(state).into_iter().nth(i) else {
+        return;
+    };
+    if !same(active_code_theme(&state.values), &card.name) {
+        state.emit_patch(
+            ConfigPatch::for_value(parse_path("code_editor.theme"), Value::from(card.name)),
+            out,
+        );
     }
 }
 
@@ -336,6 +370,164 @@ pub fn draw_preview(p: &mut Painter, t: &Theme, area: Rect, clip: Rect) {
     }
 }
 
+/// A few lines of code in the colors `card` gives under the app theme.
+fn draw_code_preview(p: &mut Painter, card: &CodeTheme, area: Rect, clip: Rect) {
+    let clip = area.intersect(clip);
+    let c = card.resolve(p.theme).colors;
+    let s = c.syntax;
+    let r = p.s(RADIUS_MD);
+    p.rect(area, rgba(c.background, 1.0), None, r, clip);
+    let lines: [&[(&str, Rgb)]; 4] = [
+        &[("// Greet someone", s.comment)],
+        &[
+            ("fn ", s.keyword),
+            ("greet", s.function),
+            ("(", s.punctuation),
+            ("name", s.parameter),
+            (": ", s.punctuation),
+            ("&", s.operator),
+            ("str", s.r#type),
+            (") {", s.punctuation),
+        ],
+        &[
+            ("    println!", s.function),
+            ("(", s.punctuation),
+            ("\"hi {name}\"", s.string),
+            (", ", s.punctuation),
+            ("42", s.number),
+            (");", s.punctuation),
+        ],
+        &[("}", s.punctuation)],
+    ];
+    let pad = p.s(SPACE[4]);
+    let size = 11.0;
+    let mut y = area.y + p.s(SPACE[3]);
+    for (row, segments) in lines.iter().enumerate() {
+        let number = p.text(&(row + 1).to_string(), UiFont::Mono, size, 400, None);
+        p.emit(
+            &number,
+            area.x + pad,
+            y,
+            rgba(c.gutter_foreground, 1.0),
+            clip,
+        );
+        let mut x = area.x + pad + number.width + p.s(SPACE[4]);
+        let line_h = number.height;
+        for (text, color) in segments.iter() {
+            let shaped = p.text(text, UiFont::Mono, size, 400, None);
+            p.emit(&shaped, x, y, rgba(*color, 1.0), clip);
+            x += shaped.width;
+        }
+        y += line_h + p.s(SPACE[1]);
+    }
+}
+
+/// The «Code theme» section under the gallery. Returns the height used.
+#[allow(clippy::too_many_arguments)]
+fn render_code_themes(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    state: &SettingsState,
+    x: f32,
+    y0: f32,
+    w: f32,
+    clip: Rect,
+) -> f32 {
+    let theme = p.theme;
+    let mut y = y0;
+    let title = p.styled("Code theme", BODY_STRONG, None);
+    p.emit(&title, x, y, rgba(theme.foreground, 1.0), clip);
+    y += title.height + p.s(SPACE[1]);
+    let help = p.styled(
+        "Colors of the editor and the diffs, in the variant of the app theme's mode.",
+        CAPTION,
+        Some(w),
+    );
+    p.emit(&help, x, y, rgba(theme.ui.text_muted, 1.0), clip);
+    y += help.height + p.s(SPACE[3]);
+    let open = controls::draw_button(
+        p,
+        ui,
+        hits,
+        x,
+        y,
+        "Open folder",
+        Some(crate::ui::icons::Icon::FolderOpen),
+        controls::ButtonStyle::Normal,
+        WidgetId::SettingsButton(super::SettingsButton::OpenCodeThemesFolder),
+        clip,
+    );
+    y = open.bottom() + p.s(SPACE[5]);
+
+    let gap = p.s(SPACE[5]);
+    let card_w = p.s(THEME_CARD_W);
+    let card_h = p.s(CODE_CARD_H);
+    let cols = (((w + gap) / (card_w + gap)).floor() as usize).max(1);
+    let cards = code_cards(state);
+    let active_name = active_code_theme(&state.values);
+    for (i, card) in cards.iter().enumerate() {
+        let (col, row) = (i % cols, i / cols);
+        let rect = Rect::new(
+            x + col as f32 * (card_w + gap),
+            y + row as f32 * (card_h + gap),
+            card_w,
+            card_h,
+        );
+        let id = WidgetId::CodeThemeCard(i);
+        let is_active = same(active_name, &card.name);
+        let edge = if is_active {
+            rgba(theme.ui.accent, 1.0)
+        } else if ui.hovered == Some(id) {
+            rgba(theme.foreground, 0.35)
+        } else {
+            rgba(theme.ui.border, 1.0)
+        };
+        let radius = p.s(RADIUS_LG);
+        p.rect(
+            rect,
+            rgba(theme.ui.surface_elevated, 1.0),
+            Some(edge),
+            radius,
+            clip,
+        );
+        if is_active {
+            let inner = Rect::new(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0);
+            p.rect(inner, [0.0; 4], Some(edge), radius, clip);
+        }
+        hits.push(HitRegion {
+            id,
+            rect,
+            cursor: CursorIcon::Pointer,
+            tooltip: None,
+            enabled: true,
+        });
+        let inset = p.s(SPACE[3]);
+        let preview = Rect::new(
+            rect.x + inset,
+            rect.y + inset,
+            rect.w - inset * 2.0,
+            p.s(CODE_PREVIEW_H),
+        );
+        draw_code_preview(p, card, preview, clip);
+        let mut ty = preview.bottom() + p.s(SPACE[3]);
+        let text_x = rect.x + inset;
+        let text_w = rect.w - inset * 2.0;
+        let name = p.styled(&card.name, BODY_STRONG, Some(text_w));
+        p.emit(&name, text_x, ty, rgba(theme.foreground, 1.0), clip);
+        ty += name.height;
+        let tag = match card.source {
+            CodeThemeSource::Default => "Default",
+            CodeThemeSource::Builtin => "Built-in",
+            CodeThemeSource::User(_) => "User",
+        };
+        let tag = p.styled(tag, CAPTION, Some(text_w));
+        p.emit(&tag, text_x, ty, rgba(theme.ui.text_muted, 1.0), clip);
+    }
+    y += cards.len().div_ceil(cols) as f32 * (card_h + gap);
+    y - y0
+}
+
 /// Draws the gallery. Returns the height used.
 #[allow(clippy::too_many_arguments)]
 pub fn render(
@@ -529,7 +721,8 @@ pub fn render(
         }
     }
     let rows = count.div_ceil(cols);
-    y += rows as f32 * (card_h + gap);
+    y += rows as f32 * (card_h + gap) + p.s(SPACE[5]);
+    y += render_code_themes(p, ui, hits, state, x, y, w, clip);
     y - y0
 }
 
@@ -566,6 +759,23 @@ mod tests {
             themes_dir: Some(PathBuf::from("themes")),
             ..PageContext::default()
         }
+    }
+
+    #[test]
+    fn code_theme_cards_start_with_the_default_and_write_the_config_key() {
+        let mut s = state();
+        s.code_themes = Some(crate::config::code_theme::builtin());
+        let names: Vec<_> = code_cards(&s).into_iter().map(|c| c.name).collect();
+        assert_eq!(
+            names,
+            ["xlr8", "One", "GitHub", "Tokyo Night", "Catppuccin"]
+        );
+        let mut out = Outcome::default();
+        apply_code_theme(&mut s, 0, &mut out);
+        assert!(out.actions.is_empty(), "already chosen");
+        apply_code_theme(&mut s, 1, &mut out);
+        assert_eq!(s.values["code_editor"]["theme"], json!("One"));
+        assert_eq!(out.actions.len(), 1);
     }
 
     #[test]

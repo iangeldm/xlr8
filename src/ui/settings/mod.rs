@@ -33,6 +33,7 @@ use serde_json::Value;
 use winit::window::CursorIcon;
 
 use crate::bindings::Action;
+use crate::config::code_theme::CodeTheme;
 use crate::config::patch::ConfigPatch;
 use crate::config::theme::Theme;
 use crate::renderer::Renderer;
@@ -87,6 +88,8 @@ pub enum SettingsButton {
     CancelImport,
     ImportTheme,
     OpenConfigFolder,
+    /// `Open folder` of the code themes (SPEC 22).
+    OpenCodeThemesFolder,
     ResetAll,
     JsonSave,
     JsonDiscard,
@@ -169,6 +172,7 @@ pub enum SettingsAction {
     /// Import the inspected bundle.
     ImportBundle(PathBuf),
     OpenConfigFolder,
+    OpenCodeThemesFolder,
     /// Write the config.json page's text.
     SaveConfig(String),
     Toast {
@@ -290,6 +294,8 @@ pub struct SettingsState {
     pub themes: Option<Vec<ThemeCard>>,
     /// Theme files that could not be read.
     pub theme_warnings: Vec<String>,
+    /// Bundled and user code themes (`None` until `settings-worker` answers).
+    pub code_themes: Option<Vec<CodeTheme>>,
     pub theme_editor: Option<theme_editor::ThemeEditor>,
     /// Export checkboxes (unchecked on every open and after each export).
     pub export_history: bool,
@@ -331,6 +337,7 @@ impl SettingsState {
             kb_all: false,
             themes: None,
             theme_warnings: Vec::new(),
+            code_themes: None,
             theme_editor: None,
             export_history: false,
             export_stats: false,
