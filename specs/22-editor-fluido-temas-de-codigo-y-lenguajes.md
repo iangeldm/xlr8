@@ -29,6 +29,8 @@ En reposo no hay trabajo nuevo y la CPU se queda en 0 %.
 - **Popup transparente:** `UiDrawList` pinta todos los rectángulos de una capa antes que sus glifos. `render_completion_popup` (`src/ui/viewer/complete.rs`) dibuja su superficie en la misma capa que el código, así que los glifos del código quedan encima del fondo del popup. El selector de ramas de Source Control (`src/ui/scm/branch_picker.rs`) llama a `out.finish_layer()` antes de su superficie y usa `Elevation::Overlay`. Por eso se ve opaco.
 - **Gramáticas:** `two-face` incluye Svelte, Vue y GraphQL, pero no Astro, MDX ni Prisma.
 - **Menú contextual lento:** construir el menú (`open_row_menu`, `open_viewer_menu`) no hace E/S. La hipótesis es que abrirlo no pide un repintado inmediato y el menú solo aparece con el siguiente evento. El paso 1 lo mide antes de corregir.
+  - **Causa confirmada (paso 1):** `about_to_wait` calculaba el siguiente frame de animación como `now + frame_interval` en cada vuelta, así que el plazo nunca vencía. El menú se pintaba con alfa 0 (fundido de entrada) y solo aparecía con el siguiente evento o parpadeo del cursor. Los tooltips, las animaciones de toasts y el spinner de Source Control tenían el mismo fallo.
+  - **Corrección:** los plazos cuentan desde el último frame presentado; los menús contextuales se muestran sin fundido de entrada y piden repintado inmediato; los editores externos se detectan una vez tras el primer frame.
 
 ## Alcance
 

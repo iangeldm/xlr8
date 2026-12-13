@@ -842,7 +842,8 @@ impl App {
             }
             let ctx = &mut d.ctx;
             let blink = ctx.renderer.as_ref().and_then(Renderer::next_blink);
-            let ui = ctx.ui_state.next_frame_at(now, self.frame_interval);
+            let shown = ctx.last_frame.unwrap_or(now);
+            let ui = ctx.ui_state.next_frame_at(shown, self.frame_interval);
             let bars = ctx.scrollbars.next_hide(now);
             let wake = [ctx.redraw_at, blink, ui, bars].into_iter().flatten().min();
             match wake {

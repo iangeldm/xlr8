@@ -81,7 +81,8 @@ impl OverlayMotion {
                 );
                 self.exiting = Some(last);
             }
-            if let Some(kind) = kind {
+            // Context menus show complete on their first frame (SPEC 22).
+            if let Some(kind) = kind.filter(|k| *k != OverlayKind::ContextMenu) {
                 anims.start(
                     kind.key(),
                     0.0,

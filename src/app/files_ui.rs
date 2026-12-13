@@ -530,7 +530,8 @@ impl App {
     /// Asks the git worker for the changes of the repo the tree is in (only
     /// while Files is visible).
     pub(super) fn request_changes(&self) {
-        if self.bench.is_some() || !self.explorer_visible() {
+        // `--bench perf` measures the Changes menu, so it needs the rows.
+        if self.bench.as_ref().is_some_and(|r| r.perf.is_none()) || !self.explorer_visible() {
             return;
         }
         if let Some(tree) = &self.sidebar.files.tree {
@@ -959,7 +960,6 @@ impl App {
             )
             .group(),
         );
-        self.detect_editors(false);
         let name = self.editor_name();
         let editor = if is_dir {
             format!("Open folder in {name}")
@@ -975,7 +975,7 @@ impl App {
             .group(),
         );
         let editors = self.open_with_items(is_dir, &mut items);
-        self.prompt = Prompt::ContextMenu(Box::new(FileMenu {
+        self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
             path,
             relative,
@@ -985,8 +985,7 @@ impl App {
             line: None,
             editors,
             tab: None,
-        }));
-        self.schedule_redraw();
+        });
     }
 
     /// Appends one «Open with» item per installed editor that can open
@@ -1035,7 +1034,6 @@ impl App {
             self.open_cwd_folder();
             return;
         };
-        self.detect_editors(false);
         let mut items = vec![
             MenuItem::new(
                 "Open in file manager",
@@ -1057,7 +1055,7 @@ impl App {
             );
         }
         let relative = cwd.display().to_string();
-        self.prompt = Prompt::ContextMenu(Box::new(FileMenu {
+        self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
             path: cwd,
             relative,
@@ -1067,8 +1065,7 @@ impl App {
             line: None,
             editors,
             tab: None,
-        }));
-        self.schedule_redraw();
+        });
     }
 
     /// `(index, staged)` in the current changes of the file at `path`.

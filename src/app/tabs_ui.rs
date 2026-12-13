@@ -6,8 +6,8 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use super::App;
 use super::files_ui::{FileMenu, FileMenuAction};
-use super::{App, Prompt};
 use crate::clipboard::ClipboardKind;
 use crate::event::{TabId, UserEvent};
 use crate::restore::prelude::Prelude;
@@ -214,7 +214,7 @@ impl App {
             .get(id)
             .and_then(|t| t.cwd.clone())
             .unwrap_or_default();
-        self.prompt = Prompt::ContextMenu(Box::new(FileMenu {
+        self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
             relative: path.display().to_string(),
             path,
@@ -224,8 +224,7 @@ impl App {
             line: None,
             editors: Vec::new(),
             tab: Some(id),
-        }));
-        self.schedule_redraw();
+        });
     }
 
     /// The context menu of a group's header in the Sessions list.
@@ -252,7 +251,7 @@ impl App {
             )
             .group(),
         ];
-        self.prompt = Prompt::ContextMenu(Box::new(FileMenu {
+        self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
             path: PathBuf::new(),
             relative: String::new(),
@@ -262,8 +261,7 @@ impl App {
             line: None,
             editors: Vec::new(),
             tab: Some(id),
-        }));
-        self.schedule_redraw();
+        });
     }
 
     /// Runs `action` of a session's context menu on `id`.

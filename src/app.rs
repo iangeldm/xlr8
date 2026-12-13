@@ -2699,6 +2699,15 @@ impl App {
         }
     }
 
+    /// Opens a context menu and repaints at once, without waiting for the
+    /// frame pacing (SPEC 22).
+    fn show_context_menu(&mut self, menu: files_ui::FileMenu) {
+        self.prompt = Prompt::ContextMenu(Box::new(menu));
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
     /// Keyboard input: shortcuts first, then routed to the built-in input
     /// editor in [`InputMode::Editor`] or directly to the PTY otherwise.
     fn handle_key(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) {
@@ -7370,7 +7379,7 @@ impl ApplicationHandler<UserEvent> for App {
                 } else if self.completion.is_some() {
                     self.refresh_completion();
                 }
-                self.bench_perf_on_cache_updated(&path, event_loop);
+                self.bench_perf_on_cache_updated(&path);
             }
             UserEvent::TabSpawned {
                 id,
@@ -7453,6 +7462,11 @@ impl ApplicationHandler<UserEvent> for App {
         // A scrollbar or bell flash past its deadline costs one redraw to
         // remove it.
         let now = Instant::now();
+        // The external editors are listed once, after the first frame, so no
+        // context menu has to start it (SPEC 22). Returns at once later.
+        if self.first_frame.is_some() {
+            self.detect_editors(false);
+        }
         self.bench_typing_tick(now);
         self.bench_files_tick(now, event_loop);
         self.bench_perf_tick(now, event_loop);
@@ -7524,11 +7538,14 @@ impl ApplicationHandler<UserEvent> for App {
         // animations/tooltips/toasts, or scrollbar hiding; with none, sleep
         // until the next event.
         let blink_at = self.renderer.as_ref().and_then(Renderer::next_blink);
-        let ui_at = self.ui_state.next_frame_at(now, self.frame_interval);
+        // Frame-driven deadlines count from the last presented frame: counted
+        // from `now` they would move forward on every wakeup and never fire.
+        let shown = self.last_frame.unwrap_or(now);
+        let ui_at = self.ui_state.next_frame_at(shown, self.frame_interval);
         let toast_anim_at = self
             .toasts
-            .is_animating(now)
-            .then_some(now + self.frame_interval);
+            .is_animating(shown)
+            .then_some(shown + self.frame_interval);
         // config.json page: validate 150 ms after the last edit.
         let mut validate_at = None;
         if let Some(json) = self.settings_ui.as_mut().and_then(|s| s.json.as_mut()) {
@@ -7543,7 +7560,7 @@ impl ApplicationHandler<UserEvent> for App {
         // The Git Output window follows the log; spinners turn while
         // scm-worker runs something (SPEC 17).
         self.sync_git_output();
-        let spinner_at = (!self.scm_pending.is_empty()).then_some(now + scm_ui::SPINNER_FRAME);
+        let spinner_at = (!self.scm_pending.is_empty()).then_some(shown + scm_ui::SPINNER_FRAME);
         let auto_fetch_at = self.auto_fetch_tick(now);
         let files_drag_at = self.files_drag_tick(now);
         let editor_timers_at = self.editor_timers_tick(now);

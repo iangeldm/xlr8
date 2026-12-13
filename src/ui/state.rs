@@ -325,6 +325,11 @@ impl UiState {
     }
 
     /// Replaces the hit regions without touching the hover (tests).
+    /// The hit regions of the last frame.
+    pub fn hits(&self) -> &[HitRegion] {
+        &self.hits
+    }
+
     #[cfg(test)]
     pub fn set_hits_for_test(&mut self, hits: Vec<HitRegion>) {
         self.hits = hits;
@@ -594,5 +599,19 @@ mod tests {
         assert!(ui.active_tooltip(t_show).is_some());
         let t_done = t_show + FADE_ANIM_DURATION;
         assert_eq!(ui.next_frame_at(t_done, interval), None);
+    }
+
+    #[test]
+    fn animation_wakeup_is_fixed_to_the_last_frame() {
+        let mut ui = UiState::default();
+        let shown = Instant::now();
+        let interval = Duration::from_millis(16);
+        ui.anims
+            .set_target(AnimKey::TooltipFade, 1.0, FADE_ANIM_DURATION, shown);
+        // Asked again on a later wakeup, the deadline does not move.
+        assert_eq!(ui.next_frame_at(shown, interval), Some(shown + interval));
+        assert_eq!(ui.next_frame_at(shown, interval), Some(shown + interval));
+        // A frame presented after the end stops the wakeups.
+        assert_eq!(ui.next_frame_at(shown + FADE_ANIM_DURATION, interval), None);
     }
 }

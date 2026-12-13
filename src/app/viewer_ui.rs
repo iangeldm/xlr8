@@ -747,7 +747,6 @@ impl App {
         };
         let line = at.line + 1;
         let (path, relative) = (view.path.clone(), view.relative.clone());
-        self.detect_editors(false);
         let name = self.editor_name();
         let mut items = vec![
             MenuItem::new("Copy", Some(Icon::Copy), FileMenuAction::CopyText),
@@ -760,7 +759,7 @@ impl App {
             .group(),
         ];
         let editors = self.open_with_items(false, &mut items);
-        self.prompt = Prompt::ContextMenu(Box::new(FileMenu {
+        self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, Rect::new(pos[0], pos[1], 0.0, 0.0)),
             path,
             relative,
@@ -770,8 +769,7 @@ impl App {
             line: Some(line),
             editors,
             tab: None,
-        }));
-        self.schedule_redraw();
+        });
     }
 
     /// A button of the header or of an empty state.

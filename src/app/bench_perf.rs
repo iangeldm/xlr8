@@ -1,15 +1,20 @@
 //! `xlr8 --bench perf` (SPEC 20): measures startup, PTY resizes, idle
-//! RAM/private memory/threads/CPU/redraws over a 5 s window, executable size
-//! and Tab completion latency (uncached and cached) on a 500-entry directory.
+//! RAM/private memory/threads/CPU/redraws over a 5 s window, executable size,
+//! Tab completion latency (uncached and cached) on a 500-entry directory and
+//! the right-click to menu latency in Files, Changes and the editor (SPEC 22).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use winit::dpi::PhysicalPosition;
+use winit::event::{ElementState, MouseButton};
 use winit::event_loop::ActiveEventLoop;
 
-use super::App;
+use super::{App, Prompt};
 use crate::bench::{self, PerfMetrics};
 use crate::editor::CompletionProvider;
+use crate::ui::sidebar::SidebarSection;
+use crate::ui::state::WidgetId;
 
 /// Wait after the first frame so the shell finishes starting up and the 5 s
 /// cursor-blink idle timer expires before the quiet idle window begins.
@@ -30,6 +35,36 @@ const TAB_DIRS: usize = 250;
 const TAB_FILES: usize = 250;
 /// Iterations for the cached Tab completion micro-measurement.
 const TAB_CACHED_ITERS: u32 = 20;
+/// Wait for a panel or a file to load before clicking on it.
+const MENU_SETTLE: Duration = Duration::from_millis(1500);
+/// Upper bound waiting for the frame with the menu.
+const MENU_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Where `context_menu_open` right-clicks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuSurface {
+    Files,
+    Changes,
+    Text,
+}
+
+impl MenuSurface {
+    fn next(self) -> Option<Self> {
+        match self {
+            Self::Files => Some(Self::Changes),
+            Self::Changes => Some(Self::Text),
+            Self::Text => None,
+        }
+    }
+
+    fn accepts(self, id: WidgetId) -> bool {
+        match self {
+            Self::Files => matches!(id, WidgetId::FileRow(_)),
+            Self::Changes => matches!(id, WidgetId::ScmFile(_)),
+            Self::Text => id == WidgetId::ViewerText,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -39,6 +74,12 @@ enum Phase {
     TenTabsSpawning,
     TenTabsSettle,
     TabUncached,
+    /// The surface is loading; at the deadline it gets a right click.
+    MenuSetup(MenuSurface),
+    /// Waiting for the frame that shows its menu.
+    MenuWait(MenuSurface),
+    /// Everything measured: write the report.
+    Finish,
     Done,
 }
 
@@ -51,6 +92,7 @@ pub struct PerfRun {
     idle_redraws: u32,
     tab_dir: Option<PathBuf>,
     tab_started: Option<Instant>,
+    clicked: Option<Instant>,
     pub report: PerfMetrics,
 }
 
@@ -64,6 +106,7 @@ impl PerfRun {
             idle_redraws: 0,
             tab_dir: None,
             tab_started: None,
+            clicked: None,
             report: PerfMetrics::default(),
         }
     }
@@ -74,6 +117,21 @@ impl PerfRun {
 
     pub fn finished_report(&self) -> PerfMetrics {
         self.report.clone()
+    }
+
+    /// Moves on from `surface`: to the next one, or to the report.
+    fn after_menu(&mut self, surface: MenuSurface, now: Instant) {
+        match surface.next() {
+            Some(next) => {
+                self.phase = Phase::MenuSetup(next);
+                self.deadline = Some(now);
+                self.clicked = None;
+            }
+            None => {
+                self.phase = Phase::Finish;
+                self.deadline = Some(now);
+            }
+        }
     }
 
     fn cleanup_tab_dir(&mut self) {
@@ -112,6 +170,7 @@ impl App {
 
     /// Called after each presented frame.
     pub(super) fn bench_perf_frame(&mut self, now: Instant) {
+        let menu_shown = matches!(self.prompt, Prompt::ContextMenu(_));
         let Some(run) = self.perf_run() else {
             return;
         };
@@ -123,10 +182,21 @@ impl App {
             Phase::Idle => {
                 run.idle_redraws = run.idle_redraws.saturating_add(1);
             }
+            Phase::MenuWait(surface) if menu_shown => {
+                let ms = run.clicked.map_or(0.0, |t| bench::ms(t.elapsed()));
+                log::info!("bench perf: context_menu_open {surface:?}={ms:.2} ms");
+                run.report.context_menu_open_ms = run.report.context_menu_open_ms.max(ms);
+                run.after_menu(surface, now);
+                self.prompt = Prompt::None;
+                self.schedule_redraw();
+            }
             Phase::Settle
             | Phase::TenTabsSpawning
             | Phase::TenTabsSettle
             | Phase::TabUncached
+            | Phase::MenuSetup(_)
+            | Phase::MenuWait(_)
+            | Phase::Finish
             | Phase::Done => {}
         }
     }
@@ -225,6 +295,16 @@ impl App {
             }
             Phase::TabUncached => {
                 log::warn!("bench perf: timed out waiting for uncached Tab listing");
+                self.start_perf_menus(now);
+            }
+            Phase::MenuSetup(surface) => self.perf_menu_step(surface, now, event_loop),
+            Phase::MenuWait(surface) => {
+                log::warn!("bench perf: no menu frame on {surface:?}");
+                if let Some(run) = self.perf_run() {
+                    run.after_menu(surface, now);
+                }
+            }
+            Phase::Finish => {
                 if let Some(run) = self.perf_run() {
                     run.deadline = None;
                     run.phase = Phase::Done;
@@ -293,17 +373,99 @@ impl App {
         self.tab_complete();
         // If the listing was somehow already cached, finish right away.
         if self.completion.is_some() {
-            self.finish_perf_tab_bench(event_loop);
+            self.finish_perf_tab_bench();
         }
+    }
+
+    /// Turns the Tab directory into a repository (so Changes has rows) and
+    /// starts the menu measurements.
+    fn start_perf_menus(&mut self, now: Instant) {
+        self.completion = None;
+        let dir = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.perf.as_ref())
+            .and_then(|p| p.tab_dir.clone());
+        if let Some(dir) = dir {
+            if let Err(err) = std::fs::write(dir.join("file_000.txt"), "one\ntwo\nthree\n") {
+                log::warn!("bench perf: cannot write the editor file: {err}");
+            }
+            // Bench only: a blocking `git init` before anything is measured.
+            let init = std::process::Command::new("git")
+                .args(["init", "--quiet"])
+                .current_dir(&dir)
+                .status();
+            if let Err(err) = init {
+                log::warn!("bench perf: no git, Changes menu not measured: {err}");
+            }
+        }
+        if let Some(run) = self.perf_run() {
+            run.phase = Phase::MenuSetup(MenuSurface::Files);
+            run.deadline = Some(now);
+            run.clicked = None;
+        }
+    }
+
+    /// First visit: shows the surface and waits. Second: right-clicks it.
+    fn perf_menu_step(&mut self, surface: MenuSurface, now: Instant, event_loop: &ActiveEventLoop) {
+        let Some((prepared, dir)) = self.perf_run().map(|run| {
+            let prepared = run.clicked.is_some();
+            (prepared, run.tab_dir.clone())
+        }) else {
+            return;
+        };
+        if !prepared {
+            match surface {
+                MenuSurface::Files => self.toggle_panel(SidebarSection::Files),
+                MenuSurface::Changes => self.toggle_panel(SidebarSection::Changes),
+                MenuSurface::Text => {
+                    if let Some(dir) = dir {
+                        self.open_file(dir.join("file_000.txt"));
+                    }
+                }
+            }
+            if let Some(run) = self.perf_run() {
+                run.clicked = Some(now);
+                run.deadline = Some(now + MENU_SETTLE);
+            }
+            self.schedule_redraw();
+            return;
+        }
+        let at = self
+            .ui_state
+            .hits()
+            .iter()
+            .find(|hit| surface.accepts(hit.id))
+            .map(|hit| {
+                PhysicalPosition::new(
+                    f64::from(hit.rect.x + hit.rect.w / 2.0),
+                    f64::from(hit.rect.y + hit.rect.h / 2.0),
+                )
+            });
+        let Some(at) = at else {
+            log::warn!(
+                "bench perf: nothing to right-click on {surface:?} ({} hits: {:?}, cwd {:?})",
+                self.ui_state.hits().len(),
+                self.renderer.as_ref().map(|r| r.surface_size()),
+                self.tabs.active().and_then(|t| t.cwd.clone())
+            );
+            if let Some(run) = self.perf_run() {
+                run.after_menu(surface, now);
+            }
+            return;
+        };
+        self.pointer.position = at;
+        if let Some(run) = self.perf_run() {
+            run.phase = Phase::MenuWait(surface);
+            run.clicked = Some(Instant::now());
+            run.deadline = Some(now + MENU_TIMEOUT);
+        }
+        self.mouse_input(ElementState::Pressed, MouseButton::Right, event_loop);
     }
 
     /// Called from `UserEvent::SuggestCacheUpdated { path }` after the app's
     /// own cache-update handler has run.
-    pub(super) fn bench_perf_on_cache_updated(
-        &mut self,
-        path: &Path,
-        event_loop: &ActiveEventLoop,
-    ) {
+    pub(super) fn bench_perf_on_cache_updated(&mut self, path: &Path) {
         let matches = self
             .bench
             .as_ref()
@@ -319,10 +481,10 @@ impl App {
                 "bench perf: first Tab missed cache and popup did not auto-open (requires 2nd Tab)"
             );
         }
-        self.finish_perf_tab_bench(event_loop);
+        self.finish_perf_tab_bench();
     }
 
-    fn finish_perf_tab_bench(&mut self, event_loop: &ActiveEventLoop) {
+    fn finish_perf_tab_bench(&mut self) {
         let uncached_ms = self
             .bench
             .as_ref()
@@ -342,10 +504,7 @@ impl App {
         if let Some(run) = self.perf_run() {
             run.report.tab_uncached_ms = uncached_ms;
             run.report.tab_cached_us = cached_us;
-            run.deadline = None;
-            run.phase = Phase::Done;
-            run.cleanup_tab_dir();
         }
-        self.finish_bench(event_loop);
+        self.start_perf_menus(Instant::now());
     }
 }

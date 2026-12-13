@@ -554,7 +554,7 @@ impl App {
             );
         }
         let relative = root.display().to_string();
-        self.prompt = Prompt::ContextMenu(Box::new(FileMenu {
+        self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
             path: root,
             relative,
@@ -564,8 +564,7 @@ impl App {
             line: None,
             editors: Vec::new(),
             tab: None,
-        }));
-        self.schedule_redraw();
+        });
     }
 
     /// A press in the message box: the keyboard and the cursor go there.
@@ -2309,7 +2308,6 @@ impl App {
                 FileMenuAction::Scm(ScmMenuAction::Discard),
             ));
         }
-        self.detect_editors(false);
         let editor = format!("Open in {}", self.editor_name());
         let mut items = vec![
             MenuItem::new(
@@ -2341,7 +2339,7 @@ impl App {
             ),
         ]);
         let editors = self.open_with_items(false, &mut items);
-        self.prompt = Prompt::ContextMenu(Box::new(FileMenu {
+        self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
             path: root.join(&key.path),
             relative: key.path,
@@ -2351,14 +2349,12 @@ impl App {
             line: None,
             editors,
             tab: None,
-        }));
-        self.schedule_redraw();
+        });
     }
 
     /// The context menu of a conflicted file row.
     fn open_conflict_menu(&mut self, id: u32, anchor: Rect, root: PathBuf, key: RowKey) {
         let (index, staged) = row_of_id(id);
-        self.detect_editors(false);
         let editor = format!("Open in {}", self.editor_name());
         let scm = |label: &str, icon: Option<Icon>, action| {
             MenuItem::new(label.to_owned(), icon, FileMenuAction::Scm(action))
@@ -2390,7 +2386,7 @@ impl App {
             MenuItem::new("Copy relative path", None, FileMenuAction::CopyRelativePath),
         ];
         let editors = self.open_with_items(false, &mut items);
-        self.prompt = Prompt::ContextMenu(Box::new(FileMenu {
+        self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
             path: root.join(&key.path),
             relative: key.path,
@@ -2400,8 +2396,7 @@ impl App {
             line: None,
             editors,
             tab: None,
-        }));
-        self.schedule_redraw();
+        });
     }
 
     /// A Source Control item of a row's context menu: on the selection
