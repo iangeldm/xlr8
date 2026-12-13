@@ -105,6 +105,12 @@ impl Paths {
         self.config_dir.join("themes")
     }
 
+    /// `config_dir/code-themes` (SPEC 22).
+    #[allow(dead_code)] // Read by the settings worker in step 5 of SPEC 22.
+    pub fn code_themes_dir(&self) -> PathBuf {
+        self.config_dir.join("code-themes")
+    }
+
     /// `data_dir/history.json` (SPEC 09).
     pub fn history_file(&self) -> PathBuf {
         self.data_dir.join("history.json")

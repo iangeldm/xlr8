@@ -1,0 +1,445 @@
+//! Code themes of the editor and the diffs (SPEC 22): a dark and a light
+//! variant each, chosen by the app theme's mode. `xlr8` (the default) follows
+//! the app theme; the others come from JSON files.
+
+// Wired into the settings worker and the viewer in the next steps of SPEC 22.
+#![allow(dead_code)]
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use super::contrast::{contrast_ratio, relative_luminance};
+use super::theme::{
+    ResolvedSyntax, Rgb, SYNTAX_KEYS, SyntaxTokens, Theme, Variant, mix, opt_color, resolve_ui,
+};
+use super::{ConfigWarning, Reader, join, kind};
+
+/// Name of the default code theme.
+pub const DEFAULT_CODE_THEME: &str = "xlr8";
+
+/// Highest relative luminance of a `dark` variant's background.
+const DARK_MAX_LUMINANCE: f32 = 0.2;
+/// Lowest relative luminance of a `light` variant's background.
+const LIGHT_MIN_LUMINANCE: f32 = 0.6;
+/// Minimum contrast of code text on its background (WCAG AA).
+const MIN_CONTRAST: f32 = 4.5;
+
+const VARIANT_KEYS: [&str; 10] = [
+    "background",
+    "foreground",
+    "gutter_foreground",
+    "gutter_active_foreground",
+    "current_line",
+    "selection",
+    "indent_guide",
+    "indent_guide_active",
+    "bracket_match",
+    "syntax",
+];
+
+/// A code theme: always a dark and a light variant.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodeTheme {
+    pub name: String,
+    pub source: CodeThemeSource,
+    /// `None`: invalid or missing, `xlr8` is used in dark mode.
+    pub dark: Option<CodeThemeVariant>,
+    /// `None`: invalid or missing, `xlr8` is used in light mode.
+    pub light: Option<CodeThemeVariant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CodeThemeSource {
+    /// `xlr8`: follows the app theme.
+    Default,
+    /// `assets/code-themes/*.json`, embedded.
+    Builtin,
+    /// `config_dir/code-themes/*.json`.
+    User(PathBuf),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeThemeVariant {
+    pub background: Rgb,
+    pub foreground: Rgb,
+    pub gutter_foreground: Rgb,
+    pub gutter_active_foreground: Rgb,
+    pub current_line: Rgb,
+    pub selection: Rgb,
+    pub indent_guide: Rgb,
+    pub indent_guide_active: Rgb,
+    pub bracket_match: Rgb,
+    pub syntax: ResolvedSyntax,
+}
+
+/// The colors the editor and the diffs paint with.
+pub type ResolvedCodeTheme = CodeThemeVariant;
+
+impl CodeTheme {
+    /// The `xlr8` theme: no variants of its own.
+    pub fn follow_app() -> Self {
+        Self {
+            name: DEFAULT_CODE_THEME.to_owned(),
+            source: CodeThemeSource::Default,
+            dark: None,
+            light: None,
+        }
+    }
+
+    /// The colors to paint with under the app theme `app`: the variant of its
+    /// mode, or the app theme's own colors.
+    pub fn resolve(&self, app: &Theme) -> ResolvedCodeTheme {
+        let variant = match app.variant {
+            Variant::Dark => self.dark,
+            Variant::Light => self.light,
+        };
+        variant.unwrap_or_else(|| from_app_theme(app))
+    }
+}
+
+/// The theme named `name` (case-insensitive) in `themes`; `xlr8` with a
+/// warning when there is none.
+pub fn find(themes: &[CodeTheme], name: &str, warnings: &mut Vec<ConfigWarning>) -> CodeTheme {
+    if name.eq_ignore_ascii_case(DEFAULT_CODE_THEME) {
+        return CodeTheme::follow_app();
+    }
+    if let Some(theme) = themes.iter().find(|t| t.name.eq_ignore_ascii_case(name)) {
+        return theme.clone();
+    }
+    warnings.push(ConfigWarning {
+        path: "code_editor.theme".to_owned(),
+        message: format!("unknown code theme {name:?}; using {DEFAULT_CODE_THEME:?}"),
+    });
+    CodeTheme::follow_app()
+}
+
+/// Every `*.json` code theme of `dir`, in file name order. A file that cannot
+/// be used adds a warning and the rest still load.
+pub fn load_dir(dir: &Path, warnings: &mut Vec<ConfigWarning>) -> Vec<CodeTheme> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    files.sort();
+    let mut themes: Vec<CodeTheme> = Vec::new();
+    for path in files {
+        let file = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(err) => {
+                warnings.push(ConfigWarning {
+                    path: file,
+                    message: format!("cannot read the code theme: {err}"),
+                });
+                continue;
+            }
+        };
+        let stem = path
+            .file_stem()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let source = CodeThemeSource::User(path.clone());
+        let mut own = Vec::new();
+        let theme = parse(&text, &stem, source, &mut own);
+        warnings.extend(own.into_iter().map(|w| ConfigWarning {
+            path: if w.path.is_empty() {
+                file.clone()
+            } else {
+                join(&file, &w.path)
+            },
+            message: w.message,
+        }));
+        match theme {
+            Some(theme) if theme.name.eq_ignore_ascii_case(DEFAULT_CODE_THEME) => {
+                warnings.push(ConfigWarning {
+                    path: file,
+                    message: format!("the name {DEFAULT_CODE_THEME:?} is reserved; ignored"),
+                });
+            }
+            Some(theme) => themes.push(theme),
+            None => {}
+        }
+    }
+    themes
+}
+
+/// Parses one code theme; `fallback_name` names it when it sets none. `None`
+/// (with a warning) when the text is not a JSON object.
+pub fn parse(
+    text: &str,
+    fallback_name: &str,
+    source: CodeThemeSource,
+    warnings: &mut Vec<ConfigWarning>,
+) -> Option<CodeTheme> {
+    let mut r = Reader { warnings };
+    let root = match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(root)) => root,
+        Ok(other) => {
+            r.warn(
+                String::new(),
+                format!("expected an object, found {}; ignored", kind(&other)),
+            );
+            return None;
+        }
+        Err(err) => {
+            r.warn(String::new(), format!("invalid JSON, ignored: {err}"));
+            return None;
+        }
+    };
+    r.unknown_keys(&root, "", &["$schema", "name", "dark", "light"]);
+    let name = r.string(&root, "name", "", fallback_name.to_owned());
+    let name = if name.trim().is_empty() {
+        fallback_name.to_owned()
+    } else {
+        name
+    };
+    let dark = variant(&mut r, &root, Variant::Dark);
+    let light = variant(&mut r, &root, Variant::Light);
+    Some(CodeTheme {
+        name,
+        source,
+        dark,
+        light,
+    })
+}
+
+/// The `dark` or `light` object of a theme, with its missing colors derived.
+/// `None` when it is missing or breaks the mode rules (warned).
+fn variant(
+    r: &mut Reader<'_>,
+    root: &Map<String, Value>,
+    mode: Variant,
+) -> Option<CodeThemeVariant> {
+    let key = match mode {
+        Variant::Dark => "dark",
+        Variant::Light => "light",
+    };
+    let obj = r.section(root, key, "")?;
+    r.unknown_keys(obj, key, &VARIANT_KEYS);
+    let background = opt_color(r, obj, "background", key);
+    let foreground = opt_color(r, obj, "foreground", key);
+    let (Some(background), Some(foreground)) = (background, foreground) else {
+        r.warn(
+            key.to_owned(),
+            "background and foreground are required; using xlr8".to_owned(),
+        );
+        return None;
+    };
+    let luminance = relative_luminance(background);
+    let fits = match mode {
+        Variant::Dark => luminance <= DARK_MAX_LUMINANCE,
+        Variant::Light => luminance >= LIGHT_MIN_LUMINANCE,
+    };
+    if !fits {
+        r.warn(
+            join(key, "background"),
+            format!("{background} is not a {key} background; using xlr8"),
+        );
+        return None;
+    }
+    if contrast_ratio(foreground, background) < MIN_CONTRAST {
+        r.warn(
+            join(key, "foreground"),
+            format!("{foreground} on {background} is under {MIN_CONTRAST}:1; using xlr8"),
+        );
+        return None;
+    }
+    let toward = |t: f32| mix(background, foreground, t);
+    let syntax = syntax(r, obj, key, mode, background, foreground);
+    let mut color = |name: &str, default: Rgb| opt_color(r, obj, name, key).unwrap_or(default);
+    Some(CodeThemeVariant {
+        background,
+        foreground,
+        gutter_foreground: color("gutter_foreground", toward(0.45)),
+        gutter_active_foreground: color("gutter_active_foreground", foreground),
+        current_line: color("current_line", toward(0.06)),
+        selection: color("selection", toward(0.25)),
+        indent_guide: color("indent_guide", toward(0.12)),
+        indent_guide_active: color("indent_guide_active", toward(0.30)),
+        bracket_match: color("bracket_match", toward(0.20)),
+        syntax,
+    })
+}
+
+/// The `syntax` object of a variant, derived as an app theme's `ui.syntax`
+/// over the xlr8 base of its mode (SPEC 13). Low contrast only logs.
+fn syntax(
+    r: &mut Reader<'_>,
+    variant: &Map<String, Value>,
+    prefix: &str,
+    mode: Variant,
+    background: Rgb,
+    foreground: Rgb,
+) -> ResolvedSyntax {
+    let prefix = join(prefix, "syntax");
+    let empty = Map::new();
+    let obj = r
+        .section(variant, "syntax", prefix.trim_end_matches(".syntax"))
+        .unwrap_or(&empty);
+    r.unknown_keys(obj, &prefix, &SYNTAX_KEYS);
+    let mut color = |name: &str| opt_color(r, obj, name, &prefix);
+    let tokens = SyntaxTokens {
+        comment: color("comment"),
+        string: color("string"),
+        number: color("number"),
+        keyword: color("keyword"),
+        function: color("function"),
+        r#type: color("type"),
+        parameter: color("parameter"),
+        tag: color("tag"),
+        property: color("property"),
+        operator: color("operator"),
+        punctuation: color("punctuation"),
+        heading: color("heading"),
+    };
+    for (name, value) in SYNTAX_KEYS.iter().zip([
+        tokens.comment,
+        tokens.string,
+        tokens.number,
+        tokens.keyword,
+        tokens.function,
+        tokens.r#type,
+        tokens.parameter,
+        tokens.tag,
+        tokens.property,
+        tokens.operator,
+        tokens.punctuation,
+        tokens.heading,
+    ]) {
+        if let Some(value) = value
+            && contrast_ratio(value, background) < MIN_CONTRAST
+        {
+            log::warn!("code theme: {prefix}.{name} {value} is hard to read on {background}");
+        }
+    }
+    let mut base = Theme::base(mode);
+    base.background = background;
+    base.foreground = foreground;
+    base.ui.syntax = Some(tokens);
+    resolve_ui(&base).syntax
+}
+
+/// What the `xlr8` code theme paints with: the app theme's colors.
+fn from_app_theme(app: &Theme) -> CodeThemeVariant {
+    let ui = resolve_ui(app);
+    let toward = |t: f32| mix(app.background, app.foreground, t);
+    CodeThemeVariant {
+        background: app.background,
+        foreground: app.foreground,
+        gutter_foreground: ui.text_muted,
+        gutter_active_foreground: app.foreground,
+        current_line: toward(0.06),
+        selection: app.selection_background,
+        indent_guide: toward(0.12),
+        indent_guide_active: toward(0.30),
+        bracket_match: toward(0.20),
+        syntax: ui.syntax,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(text: &str) -> (Option<CodeTheme>, Vec<ConfigWarning>) {
+        let mut warnings = Vec::new();
+        let theme = parse(text, "file", CodeThemeSource::Builtin, &mut warnings);
+        (theme, warnings)
+    }
+
+    #[test]
+    fn missing_fields_are_derived() {
+        let (theme, warnings) = parsed(
+            r##"{ "dark": { "background": "#000000", "foreground": "#ffffff",
+                  "syntax": { "keyword": "#c678dd" } } }"##,
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let theme = theme.expect("theme");
+        assert_eq!(theme.name, "file");
+        assert_eq!(theme.light, None);
+        let dark = theme.dark.expect("dark");
+        assert_eq!(dark.gutter_foreground, Rgb(115, 115, 115));
+        assert_eq!(dark.current_line, Rgb(15, 15, 15));
+        assert_eq!(dark.indent_guide, Rgb(31, 31, 31));
+        assert_eq!(dark.indent_guide_active, Rgb(77, 77, 77));
+        assert_eq!(dark.bracket_match, Rgb(51, 51, 51));
+        assert_eq!(dark.selection, Rgb(64, 64, 64));
+        assert_eq!(dark.syntax.keyword, Rgb(0xc6, 0x78, 0xdd));
+        assert_eq!(dark.syntax.string, Theme::base(Variant::Dark).ansi.green);
+    }
+
+    #[test]
+    fn a_variant_that_breaks_the_mode_rules_falls_back_to_the_app_theme() {
+        // A light background as `dark`, and unreadable text as `light`.
+        let (theme, warnings) = parsed(
+            r##"{ "name": "Bad",
+                  "dark": { "background": "#ffffff", "foreground": "#000000" },
+                  "light": { "background": "#ffffff", "foreground": "#cccccc" } }"##,
+        );
+        let theme = theme.expect("theme");
+        assert_eq!((theme.dark, theme.light), (None, None));
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        for mode in [Variant::Dark, Variant::Light] {
+            let app = Theme::base(mode);
+            let resolved = theme.resolve(&app);
+            assert_eq!(resolved.background, app.background);
+            assert_eq!(resolved.syntax, resolve_ui(&app).syntax);
+        }
+    }
+
+    #[test]
+    fn the_variant_of_the_app_mode_is_painted() {
+        let (theme, _) = parsed(
+            r##"{ "dark": { "background": "#101010", "foreground": "#eeeeee" },
+                  "light": { "background": "#fafafa", "foreground": "#202020" } }"##,
+        );
+        let theme = theme.expect("theme");
+        let background = |mode| theme.resolve(&Theme::base(mode)).background;
+        assert_eq!(background(Variant::Dark), Rgb(0x10, 0x10, 0x10));
+        assert_eq!(background(Variant::Light), Rgb(0xfa, 0xfa, 0xfa));
+    }
+
+    #[test]
+    fn invalid_json_and_unknown_names_fall_back_to_xlr8() {
+        let (theme, warnings) = parsed("{ nope");
+        assert_eq!(theme, None);
+        assert_eq!(warnings.len(), 1);
+
+        let mut warnings = Vec::new();
+        assert_eq!(find(&[], "Nope", &mut warnings), CodeTheme::follow_app());
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(find(&[], "XLR8", &mut warnings), CodeTheme::follow_app());
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn a_folder_loads_the_good_files_and_warns_about_the_rest() {
+        let dir = std::env::temp_dir().join(format!("xlr8-code-themes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("a.json"), "not json").expect("a");
+        std::fs::write(
+            dir.join("b.json"),
+            r##"{ "dark": { "background": "#000000", "foreground": "#ffffff" } }"##,
+        )
+        .expect("b");
+        std::fs::write(dir.join("c.json"), r#"{ "name": "xlr8" }"#).expect("c");
+        std::fs::write(dir.join("notes.txt"), "ignored").expect("txt");
+
+        let mut warnings = Vec::new();
+        let themes = load_dir(&dir, &mut warnings);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let names: Vec<_> = themes.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["b"]);
+        let paths: Vec<_> = warnings.iter().map(|w| w.path.as_str()).collect();
+        assert_eq!(paths, ["a.json", "c.json"]);
+    }
+}

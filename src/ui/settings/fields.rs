@@ -366,6 +366,14 @@ pub static FIELDS: &[FieldDesc] = &[
         help: "\"auto\" (side by side when the view is at least 160 columns wide, inline otherwise), \"inline\" or \"side_by_side\".",
         kind: Choice(&["auto", "inline", "side_by_side"]),
     },
+    // Code theme (SPEC 22): its cards live on the Themes page.
+    FieldDesc {
+        path: "code_editor.theme",
+        page: Files,
+        label: "Code theme",
+        help: "Code theme of the editor and the diffs: \"xlr8\" (follows the app theme), \"One\", \"GitHub\", \"Tokyo Night\", \"Catppuccin\" or the name of a file in `code-themes/`.",
+        kind: Composite,
+    },
     // Code Editor (SPEC 18)
     FieldDesc {
         path: "code_editor.tab_size",

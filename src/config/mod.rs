@@ -7,6 +7,7 @@
 //! unknown key is ignored; each correction becomes a [`ConfigWarning`] and the
 //! rest of the file still applies.
 
+pub mod code_theme;
 pub mod contrast;
 pub mod init;
 pub mod patch;
@@ -572,6 +573,10 @@ impl Default for FilesConfig {
 #[serde(default)]
 #[cfg_attr(test, schemars(deny_unknown_fields))]
 pub struct CodeEditorConfig {
+    /// Code theme of the editor and the diffs: "xlr8" (follows the app
+    /// theme), "One", "GitHub", "Tokyo Night", "Catppuccin" or the name of a
+    /// file in `code-themes/`.
+    pub theme: String,
     /// Tab stop width in spaces (clamped to 1..=8).
     #[cfg_attr(test, schemars(range(min = 1, max = 8)))]
     pub tab_size: u8,
@@ -605,6 +610,7 @@ pub struct CodeEditorConfig {
 impl Default for CodeEditorConfig {
     fn default() -> Self {
         Self {
+            theme: code_theme::DEFAULT_CODE_THEME.to_owned(),
             tab_size: 4,
             insert_spaces: true,
             auto_close_brackets: true,
@@ -1298,6 +1304,7 @@ pub fn parse_config(
                 obj,
                 p,
                 &[
+                    "theme",
                     "tab_size",
                     "insert_spaces",
                     "auto_close_brackets",
@@ -1314,6 +1321,7 @@ pub fn parse_config(
                 ],
             );
             CodeEditorConfig {
+                theme: r.string(obj, "theme", p, d.code_editor.theme),
                 tab_size: r.int(
                     obj,
                     "tab_size",

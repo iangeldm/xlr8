@@ -909,7 +909,12 @@ fn syntax_tokens(r: &mut Reader<'_>, ui: &Map<String, Value>) -> Option<SyntaxTo
 /// An optional `"#rrggbb"` field: `None` when missing or `null` (derived by
 /// [`resolve_ui`]) and when malformed (warned). Never taken from the base
 /// theme, so a theme's own colors drive the derivation.
-fn opt_color(r: &mut Reader<'_>, obj: &Map<String, Value>, key: &str, prefix: &str) -> Option<Rgb> {
+pub(super) fn opt_color(
+    r: &mut Reader<'_>,
+    obj: &Map<String, Value>,
+    key: &str,
+    prefix: &str,
+) -> Option<Rgb> {
     match obj.get(key) {
         None | Some(Value::Null) => None,
         Some(v) => {

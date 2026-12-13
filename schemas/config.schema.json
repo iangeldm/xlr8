@@ -195,6 +195,7 @@
     },
     "code_editor": {
       "default": {
+        "theme": "xlr8",
         "tab_size": 4,
         "insert_spaces": true,
         "auto_close_brackets": true,
@@ -756,6 +757,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "theme": {
+          "type": "string",
+          "description": "Code theme of the editor and the diffs: \"xlr8\" (follows the app theme), \"One\", \"GitHub\", \"Tokyo Night\", \"Catppuccin\" or the name of a file in `code-themes/`.",
+          "default": "xlr8"
+        },
         "tab_size": {
           "type": "integer",
           "format": "uint8",
