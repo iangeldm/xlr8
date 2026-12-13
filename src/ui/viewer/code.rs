@@ -3,6 +3,7 @@
 //! visible lines are shaped and painted; columns come from the font's
 //! advance, so a line is cut to the visible columns before shaping.
 
+use crate::files::indent::Indents;
 use winit::window::CursorIcon;
 
 use crate::config::theme::{ResolvedSyntax, Rgb};
@@ -337,6 +338,19 @@ pub(super) fn render_code(
     let mut runs_scratch: Vec<Run> = Vec::new();
     let mut num_buf = [0u8; 20];
     let has_diags = !local_diags.is_empty() || !cli_diags.is_empty();
+    // Indentation guides: only for the lines on screen (SPEC 22).
+    let indents = params.indent_guides.then(|| {
+        let line = move |i: usize| match buf_ref {
+            Some(buf) => buf.line(i),
+            None => doc_ref.as_ref().map_or("", |d| d.line(i)),
+        };
+        Indents::new(line, line_count, tab_size)
+    });
+    let active_guide = indents
+        .as_ref()
+        .zip(current)
+        .and_then(|(indents, line)| indents.active(line));
+    let guide_w = 1.0;
 
     for row in 0..rows {
         let i = first + row;
@@ -362,6 +376,28 @@ pub(super) fn render_code(
                 0.0,
                 body,
             );
+        }
+        if let Some(indents) = &indents {
+            for level in 0..indents.level(i) {
+                let x = (text.x + (level * tab_size) as f32 * char_w - scroll_x).floor();
+                if x < text.x || x >= text.right() {
+                    continue;
+                }
+                let active = active_guide
+                    .is_some_and(|g| g.level == level && (g.first..=g.last).contains(&i));
+                let color = if active {
+                    colors.indent_guide_active
+                } else {
+                    colors.indent_guide
+                };
+                p.rect(
+                    Rect::new(x, y, guide_w, line_h),
+                    rgba(color, 1.0),
+                    None,
+                    0.0,
+                    text,
+                );
+            }
         }
         if let Some(((sl, sb), (el, eb))) = selection
             && (sl..=el).contains(&i)

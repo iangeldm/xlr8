@@ -400,6 +400,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: float(LINE_HEIGHT_RANGE, 0.05, true),
     },
     FieldDesc {
+        path: "code_editor.indent_guides",
+        page: Files,
+        label: "Indentation guides",
+        help: "Draw a vertical guide per indentation level.",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "code_editor.tab_size",
         page: Files,
         label: "Tab size",

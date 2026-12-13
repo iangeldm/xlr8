@@ -1090,6 +1090,8 @@ pub struct ViewerParams<'a> {
     /// (SPEC 22); diffs keep the terminal's.
     pub editor_font_px: f32,
     pub editor_line_h: f32,
+    /// `code_editor.indent_guides`.
+    pub indent_guides: bool,
     /// Colors of the code theme (SPEC 22).
     pub code: ResolvedCodeTheme,
 }

@@ -8177,6 +8177,7 @@ impl App {
                                 insert_spaces: self.settings.config.code_editor.insert_spaces,
                                 editor_font_px,
                                 editor_line_h,
+                                indent_guides: self.settings.config.code_editor.indent_guides,
                                 code: self.code_colors,
                             };
                             crate::ui::viewer::render_viewer(
@@ -8977,6 +8978,7 @@ impl App {
                                     insert_spaces: self.settings.config.code_editor.insert_spaces,
                                     editor_font_px,
                                     editor_line_h,
+                                    indent_guides: self.settings.config.code_editor.indent_guides,
                                     code: self.code_colors,
                                 };
                                 crate::ui::viewer::render_viewer(

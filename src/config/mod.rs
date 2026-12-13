@@ -584,6 +584,8 @@ pub struct CodeEditorConfig {
     /// Editor line height as a multiple of its font size.
     #[cfg_attr(test, schemars(range(min = 1.0, max = 2.0)))]
     pub line_height: f32,
+    /// Draw a vertical guide per indentation level.
+    pub indent_guides: bool,
     /// Tab stop width in spaces (clamped to 1..=8).
     #[cfg_attr(test, schemars(range(min = 1, max = 8)))]
     pub tab_size: u8,
@@ -633,6 +635,7 @@ impl Default for CodeEditorConfig {
             theme: code_theme::DEFAULT_CODE_THEME.to_owned(),
             font_size: None,
             line_height: 1.5,
+            indent_guides: true,
             tab_size: 4,
             insert_spaces: true,
             auto_close_brackets: true,
@@ -1329,6 +1332,7 @@ pub fn parse_config(
                     "theme",
                     "font_size",
                     "line_height",
+                    "indent_guides",
                     "tab_size",
                     "insert_spaces",
                     "auto_close_brackets",
@@ -1370,6 +1374,7 @@ pub fn parse_config(
                     d.code_editor.line_height,
                     LINE_HEIGHT_RANGE,
                 ),
+                indent_guides: r.boolean(obj, "indent_guides", p, d.code_editor.indent_guides),
                 tab_size: r.int(
                     obj,
                     "tab_size",

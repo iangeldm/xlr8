@@ -198,6 +198,7 @@
         "theme": "xlr8",
         "font_size": null,
         "line_height": 1.5,
+        "indent_guides": true,
         "tab_size": 4,
         "insert_spaces": true,
         "auto_close_brackets": true,
@@ -782,6 +783,11 @@
           "minimum": 1.0,
           "maximum": 2.0,
           "default": 1.5
+        },
+        "indent_guides": {
+          "type": "boolean",
+          "description": "Draw a vertical guide per indentation level.",
+          "default": true
         },
         "tab_size": {
           "type": "integer",
