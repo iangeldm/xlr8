@@ -8178,6 +8178,7 @@ impl App {
                                 editor_font_px,
                                 editor_line_h,
                                 indent_guides: self.settings.config.code_editor.indent_guides,
+                                bracket_matching: self.settings.config.code_editor.bracket_matching,
                                 code: self.code_colors,
                             };
                             crate::ui::viewer::render_viewer(
@@ -8979,6 +8980,11 @@ impl App {
                                     editor_font_px,
                                     editor_line_h,
                                     indent_guides: self.settings.config.code_editor.indent_guides,
+                                    bracket_matching: self
+                                        .settings
+                                        .config
+                                        .code_editor
+                                        .bracket_matching,
                                     code: self.code_colors,
                                 };
                                 crate::ui::viewer::render_viewer(

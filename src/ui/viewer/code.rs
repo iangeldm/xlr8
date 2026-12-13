@@ -291,19 +291,21 @@ pub(super) fn render_code(
     let shift = scroll_x - col0 as f32 * char_w;
     let cols = (text.w / char_w).ceil() as usize + 2;
 
-    let (current, selection, matching, cursor) = if let Some(buf) = &view.buffer {
+    let matching = params
+        .bracket_matching
+        .then(|| view.bracket_pair())
+        .flatten()
+        .map(|(a, b)| ((a.line, a.byte_col), (b.line, b.byte_col)));
+    let (current, selection, cursor) = if let Some(buf) = &view.buffer {
         let sel = buf
             .selection()
-            .map(|(a, b)| ((a.line, a.byte_col), (b.line, b.byte_col)));
-        let bracket = buf
-            .matching_bracket()
             .map(|(a, b)| ((a.line, a.byte_col), (b.line, b.byte_col)));
         let show_caret = view.is_editable()
             && params.focused
             && view.goto.is_none()
             && !view.search.as_ref().is_some_and(|s| s.focused);
         let caret = show_caret.then_some((buf.cursor.line, buf.cursor.byte_col));
-        (Some(buf.cursor.line), sel, bracket, caret)
+        (Some(buf.cursor.line), sel, caret)
     } else {
         let sel = view.selection.filter(|s| !s.is_empty()).map(|s| {
             let (a, b) = s.ordered();
@@ -313,15 +315,15 @@ pub(super) fn render_code(
             )
         });
         let cur = view.selection.map(|s| s.head.line as usize);
-        (cur, sel, None, None)
+        (cur, sel, None)
     };
 
     let muted = rgba(colors.gutter_foreground, 1.0);
     let fg = rgba(colors.gutter_active_foreground, 1.0);
     let sel_color = rgba(colors.selection, 0.9);
     let current_line_bg = rgba(colors.current_line, 1.0);
-    let bracket_bg = rgba(t.accent_soft, 0.9);
-    let bracket_border = Some(rgba(t.accent, 0.75));
+    let bracket_bg = rgba(colors.bracket_match, 1.0);
+    let bracket_border = Some(rgba(colors.indent_guide_active, 1.0));
     let bracket_radius = p.s(2.0);
     let caret_color = rgba(p.theme.cursor, 1.0);
     let beam_w = p.s(2.0).round().max(2.0);

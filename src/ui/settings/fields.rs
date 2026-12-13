@@ -407,6 +407,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "code_editor.bracket_matching",
+        page: Files,
+        label: "Bracket matching",
+        help: "Mark the bracket next to the cursor and its partner.",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "code_editor.tab_size",
         page: Files,
         label: "Tab size",

@@ -21,7 +21,7 @@ pub const MAX_UNDO_ENTRIES: usize = 500;
 /// one undo entry.
 const UNDO_COALESCE_WINDOW: Duration = Duration::from_millis(400);
 /// Maximum number of lines scanned when looking for a matching bracket.
-const BRACKET_SCAN_LIMIT: usize = 10_000;
+const BRACKET_SCAN_LIMIT: usize = 5_000;
 
 /// Line ending style preserved across load and save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1282,8 +1282,13 @@ impl CodeBuffer {
 
     /// Returns `(bracket_pos, matching_pos)` when the cursor is adjacent to a
     /// `()`, `[]` or `{}` delimiter that has a balanced partner within
-    /// [`BRACKET_SCAN_LIMIT`] lines.
-    pub fn matching_bracket(&self) -> Option<(CursorPos, CursorPos)> {
+    /// [`BRACKET_SCAN_LIMIT`] lines. `quoted(line, byte)` says whether that
+    /// byte is inside a string or a comment: a bracket there only pairs with
+    /// another one there, and one in code only with code (SPEC 22).
+    pub fn matching_bracket(
+        &self,
+        quoted: impl Fn(usize, usize) -> bool,
+    ) -> Option<(CursorPos, CursorPos)> {
         let line = &self.lines[self.cursor.line];
         let at_cursor = line[self.cursor.byte_col..]
             .chars()
@@ -1298,6 +1303,7 @@ impl CodeBuffer {
             None
         };
         let (origin, (ch, partner, is_open)) = at_cursor.or(before_cursor)?;
+        let class = quoted(origin.line, origin.byte_col);
         if is_open {
             let max_line = (origin.line + BRACKET_SCAN_LIMIT).min(self.lines.len() - 1);
             let mut depth = 0usize;
@@ -1310,6 +1316,9 @@ impl CodeBuffer {
             {
                 let start_b = if l == origin.line { origin.byte_col } else { 0 };
                 for (off, c) in s[start_b..].char_indices() {
+                    if (c == ch || c == partner) && quoted(l, start_b + off) != class {
+                        continue;
+                    }
                     if c == ch {
                         depth += 1;
                     } else if c == partner {
@@ -1331,6 +1340,9 @@ impl CodeBuffer {
                     s.len()
                 };
                 for (b, c) in s[..end_b].char_indices().rev() {
+                    if (c == ch || c == partner) && quoted(l, b) != class {
+                        continue;
+                    }
                     if c == ch {
                         depth += 1;
                     } else if c == partner {
@@ -2023,15 +2035,30 @@ mod tests {
         // At `{` (col 17) -> matches `}` on line 2 col 0.
         buf.set_cursor(CursorPos::new(0, 17), false);
         assert_eq!(
-            buf.matching_bracket(),
+            buf.matching_bracket(|_, _| false),
             Some((CursorPos::new(0, 17), CursorPos::new(2, 0)))
         );
         // Right after `)` at end of `(1 + (2))` -> matches outer `(` at line 1 col 4.
         buf.set_cursor(CursorPos::new(1, 13), false);
         assert_eq!(
-            buf.matching_bracket(),
+            buf.matching_bracket(|_, _| false),
             Some((CursorPos::new(1, 12), CursorPos::new(1, 4)))
         );
+    }
+
+    #[test]
+    fn matching_bracket_skips_strings_and_comments() {
+        let mut buf = CodeBuffer::from_str_with_meta("f(\")\", // )\n  x)", None);
+        // Bytes 2..5 are the string and everything after `//` the comment.
+        let quoted = |line: usize, byte: usize| line == 0 && ((2..5).contains(&byte) || byte >= 7);
+        buf.set_cursor(CursorPos::new(0, 1), false);
+        assert_eq!(
+            buf.matching_bracket(quoted),
+            Some((CursorPos::new(0, 1), CursorPos::new(1, 3)))
+        );
+        // The one inside the string has no partner in code.
+        buf.set_cursor(CursorPos::new(0, 3), false);
+        assert_eq!(buf.matching_bracket(quoted), None);
     }
 
     #[test]

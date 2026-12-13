@@ -586,6 +586,8 @@ pub struct CodeEditorConfig {
     pub line_height: f32,
     /// Draw a vertical guide per indentation level.
     pub indent_guides: bool,
+    /// Mark the bracket next to the cursor and its partner.
+    pub bracket_matching: bool,
     /// Tab stop width in spaces (clamped to 1..=8).
     #[cfg_attr(test, schemars(range(min = 1, max = 8)))]
     pub tab_size: u8,
@@ -636,6 +638,7 @@ impl Default for CodeEditorConfig {
             font_size: None,
             line_height: 1.5,
             indent_guides: true,
+            bracket_matching: true,
             tab_size: 4,
             insert_spaces: true,
             auto_close_brackets: true,
@@ -1333,6 +1336,7 @@ pub fn parse_config(
                     "font_size",
                     "line_height",
                     "indent_guides",
+                    "bracket_matching",
                     "tab_size",
                     "insert_spaces",
                     "auto_close_brackets",
@@ -1375,6 +1379,12 @@ pub fn parse_config(
                     LINE_HEIGHT_RANGE,
                 ),
                 indent_guides: r.boolean(obj, "indent_guides", p, d.code_editor.indent_guides),
+                bracket_matching: r.boolean(
+                    obj,
+                    "bracket_matching",
+                    p,
+                    d.code_editor.bracket_matching,
+                ),
                 tab_size: r.int(
                     obj,
                     "tab_size",

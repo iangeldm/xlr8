@@ -22,6 +22,7 @@ use crate::config::theme::Theme;
 use crate::event::TabId;
 use crate::files::code_buffer::{CodeBuffer, CursorPos, ExternalFileState, LineEnding};
 use crate::files::document::{self, DocId, Document, OpenError};
+use crate::files::highlight::SyntaxColor;
 use crate::files::highlight::{LINE_CACHE, StyledSpan};
 use crate::files::tree::GitBadge;
 use crate::renderer::Renderer;
@@ -383,6 +384,8 @@ pub struct HighlightCache {
     pub pending: bool,
     /// No highlighting for this document (no syntax, too slow, or plain).
     pub plain: bool,
+    /// Moves every time the cached spans change.
+    revision: u64,
 }
 
 impl HighlightCache {
@@ -409,10 +412,12 @@ impl HighlightCache {
     pub fn invalidate_from(&mut self, from_line: u32, version: u64) {
         self.version = version;
         self.pending = false;
+        self.revision += 1;
         self.lines.retain(|&line, _| line < from_line);
     }
 
     pub fn insert(&mut self, lines: Vec<(u32, Vec<StyledSpan>)>) {
+        self.revision += 1;
         for (line, spans) in lines {
             self.clock += 1;
             self.lines.insert(line, (spans, self.clock));
@@ -425,6 +430,17 @@ impl HighlightCache {
             let (_, &mut threshold, _) = stamps.select_nth_unstable(cut);
             self.lines.retain(|_, (_, t)| *t >= threshold);
         }
+    }
+
+    /// Whether byte `byte` of `line` is in a string or a comment, as far as
+    /// the cached spans know.
+    pub fn quoted(&self, line: usize, byte: usize) -> bool {
+        self.lines.get(&(line as u32)).is_some_and(|(spans, _)| {
+            spans.iter().any(|s| {
+                matches!(s.color, SyntaxColor::String | SyntaxColor::Comment)
+                    && (s.byte_start as usize..s.byte_end as usize).contains(&byte)
+            })
+        })
     }
 
     /// The spans of `line` (marked as just used).
@@ -656,6 +672,14 @@ pub struct LoadedHighlight {
     pub plain: bool,
 }
 
+/// The bracket pair by the cursor, searched again only when the cursor, the
+/// buffer or the highlighting changes.
+#[derive(Debug, Default)]
+struct BracketCache {
+    key: Option<(usize, usize, u64, u64)>,
+    pair: Option<(CursorPos, CursorPos)>,
+}
+
 #[derive(Debug)]
 pub struct FileView {
     pub path: PathBuf,
@@ -692,6 +716,8 @@ pub struct FileView {
     /// Opened with «Open without highlighting».
     pub force_plain: bool,
     pub layout: ViewerLayout,
+    /// The brackets to mark and what they were computed from (SPEC 22).
+    bracket_pair: BracketCache,
     pub highlight: HighlightCache,
     /// The Git Output window (SPEC 17): an in-memory text, no file behind
     /// it. Holds the newest log entry shown.
@@ -719,6 +745,25 @@ pub struct FileView {
 }
 
 impl FileView {
+    /// The brackets to mark around the cursor, if any.
+    pub fn bracket_pair(&mut self) -> Option<(CursorPos, CursorPos)> {
+        let buffer = self.buffer.as_ref()?;
+        let key = (
+            buffer.cursor.line,
+            buffer.cursor.byte_col,
+            buffer.version,
+            self.highlight.revision,
+        );
+        if self.bracket_pair.key != Some(key) {
+            let highlight = &self.highlight;
+            self.bracket_pair = BracketCache {
+                key: Some(key),
+                pair: buffer.matching_bracket(|line, byte| highlight.quoted(line, byte)),
+            };
+        }
+        self.bracket_pair.pair
+    }
+
     pub fn new(path: PathBuf, relative: String, request: u64) -> Self {
         Self {
             path,
@@ -740,6 +785,7 @@ impl FileView {
             force_plain: false,
             layout: ViewerLayout::default(),
             highlight: HighlightCache::default(),
+            bracket_pair: BracketCache::default(),
             git_output: None,
             local_diagnostics: Vec::new(),
             cli_diagnostics: Vec::new(),
@@ -1092,6 +1138,8 @@ pub struct ViewerParams<'a> {
     pub editor_line_h: f32,
     /// `code_editor.indent_guides`.
     pub indent_guides: bool,
+    /// `code_editor.bracket_matching`.
+    pub bracket_matching: bool,
     /// Colors of the code theme (SPEC 22).
     pub code: ResolvedCodeTheme,
 }
