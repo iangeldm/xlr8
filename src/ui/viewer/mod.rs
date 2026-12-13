@@ -17,6 +17,7 @@ use std::time::Instant;
 
 use winit::window::CursorIcon;
 
+use crate::config::code_theme::ResolvedCodeTheme;
 use crate::config::theme::Theme;
 use crate::event::TabId;
 use crate::files::code_buffer::{CodeBuffer, CursorPos, ExternalFileState, LineEnding};
@@ -1085,6 +1086,8 @@ pub struct ViewerParams<'a> {
     pub tab_size: u8,
     /// Whether `Tab` inserts spaces (`code_editor.insert_spaces`).
     pub insert_spaces: bool,
+    /// Colors of the code theme (SPEC 22).
+    pub code: ResolvedCodeTheme,
 }
 
 /// The mosaic window a viewer fills.

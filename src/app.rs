@@ -257,8 +257,9 @@ pub struct App {
     /// User themes directory (`themes/*.json`), for live theme switching from
     /// the command palette.
     /// Bundled and user code themes, once `settings-worker` read them.
-    #[allow(dead_code)] // Painted from step 6 of SPEC 22.
     code_themes: Vec<crate::config::code_theme::CodeTheme>,
+    /// What the editor and the diffs paint with (SPEC 22).
+    code_colors: crate::config::code_theme::ResolvedCodeTheme,
     themes_dir: Option<PathBuf>,
     /// Async `PATH` executable index for input editor syntax highlighting.
     command_index: CommandIndex,
@@ -728,6 +729,11 @@ impl App {
             .set_immediate(AnimKey::DockRightWidth, 0.0, now);
         let mut usage_monitor = crate::usage::UsageMonitor::new();
         usage_monitor.set_enabled(settings.config.ui.show_app_usage, &proxy);
+        let code_colors = crate::config::code_theme::colors_of(
+            &[],
+            &settings.config.code_editor.theme,
+            &settings.theme,
+        );
         Self {
             window: None,
             renderer: None,
@@ -806,6 +812,7 @@ impl App {
             requested_profile,
             data_dir,
             code_themes: Vec::new(),
+            code_colors,
             themes_dir,
             command_index: command_index.clone(),
             suggest: SuggestionEngine::with_sources(
@@ -1395,6 +1402,7 @@ impl App {
                     log::warn!("theme: {w}");
                 }
                 self.settings.theme = resolved;
+                self.refresh_code_colors();
                 if let Some(renderer) = &mut self.renderer {
                     renderer.set_theme(&self.settings.theme);
                 }
@@ -1679,6 +1687,7 @@ impl App {
                 SettingsAction::PreviewTheme(theme) => {
                     if theme.name.eq_ignore_ascii_case(&self.settings.theme.name) {
                         self.settings.theme = *theme;
+                        self.refresh_code_colors();
                         if let Some(renderer) = &mut self.renderer {
                             renderer.set_theme(&self.settings.theme);
                         }
@@ -2429,6 +2438,7 @@ impl App {
         let old_files = self.settings.config.files;
         let old_keybindings = self.settings.config.keybindings.clone();
         self.settings = settings;
+        self.refresh_code_colors();
         if self.settings.config.keybindings != old_keybindings {
             self.nav_tooltips = NavTooltips::build(&self.settings.keymap);
         }
@@ -2712,6 +2722,16 @@ impl App {
             None => window.request_redraw(),
             Some(at) => self.redraw_at = Some(self.redraw_at.map_or(at, |t| t.min(at))),
         }
+    }
+
+    /// Recomputes the code theme's colors, after the app theme, the chosen
+    /// code theme or the themes on disk changed (SPEC 22).
+    fn refresh_code_colors(&mut self) {
+        self.code_colors = crate::config::code_theme::colors_of(
+            &self.code_themes,
+            &self.settings.config.code_editor.theme,
+            &self.settings.theme,
+        );
     }
 
     /// Opens a context menu and repaints at once, without waiting for the
@@ -7247,6 +7267,7 @@ impl ApplicationHandler<UserEvent> for App {
                     self.push_toast(ToastKind::Warning, text);
                 }
                 self.code_themes = themes;
+                self.refresh_code_colors();
                 self.schedule_redraw();
             }
             UserEvent::SettingsError(err) => {
@@ -8140,6 +8161,7 @@ impl App {
                                 focused: self.window_focused && matches!(self.prompt, Prompt::None),
                                 tab_size: self.settings.config.code_editor.tab_size,
                                 insert_spaces: self.settings.config.code_editor.insert_spaces,
+                                code: self.code_colors,
                             };
                             crate::ui::viewer::render_viewer(
                                 view,
@@ -8937,6 +8959,7 @@ impl App {
                                     focused: false,
                                     tab_size: self.settings.config.code_editor.tab_size,
                                     insert_spaces: self.settings.config.code_editor.insert_spaces,
+                                    code: self.code_colors,
                                 };
                                 crate::ui::viewer::render_viewer(
                                     &mut tab.view,

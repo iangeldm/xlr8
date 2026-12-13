@@ -2,9 +2,6 @@
 //! variant each, chosen by the app theme's mode. `xlr8` (the default) follows
 //! the app theme; the others come from JSON files.
 
-// Wired into the settings worker and the viewer in the next steps of SPEC 22.
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -81,8 +78,84 @@ pub struct CodeThemeVariant {
     pub syntax: ResolvedSyntax,
 }
 
-/// The colors the editor and the diffs paint with.
-pub type ResolvedCodeTheme = CodeThemeVariant;
+/// The colors the editor and the diffs paint with, computed when the app
+/// theme or the code theme changes (never per frame).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedCodeTheme {
+    pub colors: CodeThemeVariant,
+    pub diff_added_bg: Rgb,
+    pub diff_deleted_bg: Rgb,
+    pub diff_added_word: Rgb,
+    pub diff_deleted_word: Rgb,
+    /// Band of the «N unchanged lines» rows and its text.
+    pub fold_band: Rgb,
+    pub fold_text: Rgb,
+    /// Line between the two sides of a side by side diff.
+    pub divider: Rgb,
+}
+
+impl ResolvedCodeTheme {
+    /// `xlr8`: every color is the app theme's, as before code themes.
+    fn of_app(app: &Theme) -> Self {
+        let ui = resolve_ui(app);
+        Self {
+            colors: from_app_theme(app),
+            diff_added_bg: ui.diff_added_bg,
+            diff_deleted_bg: ui.diff_deleted_bg,
+            diff_added_word: ui.diff_added_word,
+            diff_deleted_word: ui.diff_deleted_word,
+            fold_band: ui.surface,
+            fold_text: ui.text_muted,
+            divider: ui.border,
+        }
+    }
+
+    /// A theme's own colors: the app's git colors mixed over its
+    /// background.
+    fn of_variant(colors: CodeThemeVariant, app: &Theme) -> Self {
+        let ui = resolve_ui(app);
+        let diff = |git: Rgb, t: f32| readable_mix(colors.background, colors.foreground, git, t);
+        let toward = |t: f32| mix(colors.background, colors.foreground, t);
+        Self {
+            colors,
+            diff_added_bg: diff(ui.git_added, 0.15),
+            diff_deleted_bg: diff(ui.git_deleted, 0.15),
+            diff_added_word: diff(ui.git_added, 0.35),
+            diff_deleted_word: diff(ui.git_deleted, 0.35),
+            fold_band: toward(0.04),
+            fold_text: toward(0.7),
+            divider: toward(0.12),
+        }
+    }
+}
+
+/// `color` over `background`, `amount` of it or as much less as `foreground`
+/// needs to stay readable on the result.
+fn readable_mix(background: Rgb, foreground: Rgb, color: Rgb, amount: f32) -> Rgb {
+    let mut amount = amount;
+    loop {
+        let mixed = mix(background, color, amount);
+        if amount <= 0.0 || contrast_ratio(foreground, mixed) >= MIN_CONTRAST {
+            return mixed;
+        }
+        amount -= 0.01;
+    }
+}
+
+/// The colors of the theme named `name` under `app`. `themes` is what
+/// `settings-worker` loaded; until then the bundled ones answer.
+pub fn colors_of(themes: &[CodeTheme], name: &str, app: &Theme) -> ResolvedCodeTheme {
+    let mut warnings = Vec::new();
+    let theme = if themes.is_empty() && !name.eq_ignore_ascii_case(DEFAULT_CODE_THEME) {
+        find(&builtin(), name, &mut warnings)
+    } else {
+        find(themes, name, &mut warnings)
+    };
+    for w in warnings {
+        log::warn!("code theme: {}: {}", w.path, w.message);
+    }
+    theme.resolve(app)
+}
 
 impl CodeTheme {
     /// The `xlr8` theme: no variants of its own.
@@ -102,7 +175,10 @@ impl CodeTheme {
             Variant::Dark => self.dark,
             Variant::Light => self.light,
         };
-        variant.unwrap_or_else(|| from_app_theme(app))
+        match variant {
+            Some(colors) => ResolvedCodeTheme::of_variant(colors, app),
+            None => ResolvedCodeTheme::of_app(app),
+        }
     }
 }
 
@@ -438,6 +514,24 @@ mod tests {
     }
 
     #[test]
+    fn diff_backgrounds_of_the_bundled_themes_stay_readable() {
+        for theme in builtin() {
+            for mode in [Variant::Dark, Variant::Light] {
+                let resolved = theme.resolve(&Theme::base(mode));
+                for bg in [
+                    resolved.diff_added_bg,
+                    resolved.diff_deleted_bg,
+                    resolved.diff_added_word,
+                    resolved.diff_deleted_word,
+                ] {
+                    let ratio = contrast_ratio(resolved.colors.foreground, bg);
+                    assert!(ratio >= MIN_CONTRAST, "{} {mode:?}: {ratio}", theme.name);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn missing_fields_are_derived() {
         let (theme, warnings) = parsed(
             r##"{ "dark": { "background": "#000000", "foreground": "#ffffff",
@@ -472,8 +566,8 @@ mod tests {
         for mode in [Variant::Dark, Variant::Light] {
             let app = Theme::base(mode);
             let resolved = theme.resolve(&app);
-            assert_eq!(resolved.background, app.background);
-            assert_eq!(resolved.syntax, resolve_ui(&app).syntax);
+            assert_eq!(resolved.colors.background, app.background);
+            assert_eq!(resolved.colors.syntax, resolve_ui(&app).syntax);
         }
     }
 
@@ -484,7 +578,7 @@ mod tests {
                   "light": { "background": "#fafafa", "foreground": "#202020" } }"##,
         );
         let theme = theme.expect("theme");
-        let background = |mode| theme.resolve(&Theme::base(mode)).background;
+        let background = |mode| theme.resolve(&Theme::base(mode)).colors.background;
         assert_eq!(background(Variant::Dark), Rgb(0x10, 0x10, 0x10));
         assert_eq!(background(Variant::Light), Rgb(0xfa, 0xfa, 0xfa));
     }

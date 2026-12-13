@@ -256,6 +256,8 @@ pub(super) fn render_code(
     hits: &mut Vec<HitRegion>,
     body: Rect,
 ) {
+    let colors = params.code.colors;
+    p.rect(body, rgba(colors.background, 1.0), None, 0.0, body);
     let line_count = view.line_count();
     if line_count == 0 {
         return;
@@ -311,9 +313,9 @@ pub(super) fn render_code(
         (cur, sel, None, None)
     };
 
-    let muted = rgba(t.text_muted, 1.0);
-    let fg = p.fg(1.0);
-    let sel_color = rgba(p.theme.selection_background, 0.9);
+    let muted = rgba(colors.gutter_foreground, 1.0);
+    let fg = rgba(colors.gutter_active_foreground, 1.0);
+    let sel_color = rgba(colors.selection, 0.9);
     let active_line_bg = rgba(t.accent_soft, if params.focused { 0.55 } else { 0.32 });
     let bracket_bg = rgba(t.accent_soft, 0.9);
     let bracket_border = Some(rgba(t.accent, 0.75));
@@ -492,7 +494,10 @@ pub(super) fn render_code(
                 WEIGHT_REGULAR
             };
             let shaped = p.text(&run.text, UiFont::Mono, size, weight, None);
-            let color = rgba(resolve_color(&t.syntax, run.color, p.theme.foreground), 1.0);
+            let color = rgba(
+                resolve_color(&colors.syntax, run.color, colors.foreground),
+                1.0,
+            );
             let x = text.x - shift + (run.col - col0) as f32 * char_w;
             p.emit_centered_y(&shaped, x, y, line_h, color, text);
         }

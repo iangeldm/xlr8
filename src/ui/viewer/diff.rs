@@ -5,6 +5,7 @@
 //! syntax colors on top. Unchanged stretches show as «⋯ N unchanged lines»
 //! rows that unfold with a click.
 
+use crate::config::code_theme::ResolvedCodeTheme;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -449,6 +450,8 @@ pub(super) fn render_diff_body(
         return;
     };
     let search = view.search.take();
+    let code = params.code;
+    p.rect(body, rgba(code.colors.background, 1.0), None, 0.0, body);
     let line_h = view.layout.line_h;
     let char_w = view.layout.char_w;
     // In a mosaic window: one line number (the new one, the old one on a
@@ -487,7 +490,7 @@ pub(super) fn render_diff_body(
                 let y = body.y + k as f32 * line_h - dy;
                 let band = Rect::new(body.x, y, body.w, line_h);
                 if let DiffRowKind::Folded { lines } = row.kind {
-                    fold_row(p, ui, hits, band, lines, i, body);
+                    fold_row(p, &code, ui, hits, band, lines, i, body);
                     continue;
                 }
                 let new_side = row.kind != DiffRowKind::Deleted;
@@ -517,7 +520,7 @@ pub(super) fn render_diff_body(
                 } else {
                     &mut view.hl_old
                 };
-                paint_cell(p, hl, &geo, &model, &cell, matches, y);
+                paint_cell(p, &code, hl, &geo, &model, &cell, matches, y);
             }
         }
         DiffLayout::SideBySide => {
@@ -536,11 +539,10 @@ pub(super) fn render_diff_body(
             );
             view.layout.text = text_l;
             let cols = (text_l.w / char_w).ceil() as usize + 2;
-            let t = *p.tokens();
             let line = p.hairline();
             p.rect(
                 Rect::new(right.x - line, body.y, line, body.h),
-                rgba(t.border, 1.0),
+                rgba(code.divider, 1.0),
                 None,
                 0.0,
                 body,
@@ -556,6 +558,7 @@ pub(super) fn render_diff_body(
                 {
                     fold_row(
                         p,
+                        &code,
                         ui,
                         hits,
                         Rect::new(body.x, y, body.w, line_h),
@@ -572,7 +575,7 @@ pub(super) fn render_diff_body(
                         // No line on this side: a quiet filler.
                         p.rect(
                             Rect::new(side.x, y, side.w, line_h),
-                            p.fg(0.03),
+                            rgba(code.colors.foreground, 0.03),
                             None,
                             0.0,
                             side,
@@ -599,7 +602,7 @@ pub(super) fn render_diff_body(
                     } else {
                         &mut view.hl_old
                     };
-                    paint_cell(p, hl, &geo, &model, &cell, matches, y);
+                    paint_cell(p, &code, hl, &geo, &model, &cell, matches, y);
                 }
             }
         }
@@ -658,8 +661,10 @@ impl Geo {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn paint_cell(
     p: &mut Painter,
+    code: &ResolvedCodeTheme,
     hl: &mut HighlightCache,
     geo: &Geo,
     model: &DiffModel,
@@ -672,15 +677,15 @@ fn paint_cell(
     let (col0, cols, shift) = (geo.col0, geo.cols, geo.shift);
     let row = cell.row;
     let (bg, word_bg, sign) = match row.kind {
-        DiffRowKind::Added => (Some(t.diff_added_bg), t.diff_added_word, "+"),
-        DiffRowKind::Deleted => (Some(t.diff_deleted_bg), t.diff_deleted_word, "−"),
-        _ => (None, t.diff_added_word, ""),
+        DiffRowKind::Added => (Some(code.diff_added_bg), code.diff_added_word, "+"),
+        DiffRowKind::Deleted => (Some(code.diff_deleted_bg), code.diff_deleted_word, "−"),
+        _ => (None, code.diff_added_word, ""),
     };
     let band = Rect::new(cell.clip.x, y, cell.clip.w, line_h);
     if let Some(bg) = bg {
         p.rect(band, rgba(bg, 1.0), None, 0.0, cell.clip);
     }
-    let muted = rgba(t.text_muted, 1.0);
+    let muted = rgba(code.colors.gutter_foreground, 1.0);
     for (x, w, number) in cell.numbers {
         if let Some(n) = number
             && w > 0.0
@@ -759,7 +764,10 @@ fn paint_cell(
             continue;
         }
         let shaped = p.text(&run.text, UiFont::Mono, size, WEIGHT_REGULAR, None);
-        let color = rgba(resolve_color(&t.syntax, run.color, p.theme.foreground), 1.0);
+        let color = rgba(
+            resolve_color(&code.colors.syntax, run.color, code.colors.foreground),
+            1.0,
+        );
         let x = cell.text_x - shift + (run.col - col0) as f32 * char_w;
         p.emit_centered_y(&shaped, x, y, line_h, color, cell.text_clip);
     }
@@ -863,8 +871,10 @@ pub fn render_hunk_marks(p: &mut Painter, view: &DiffView, body: Rect) {
 }
 
 /// «⋯ N unchanged lines», clickable.
+#[allow(clippy::too_many_arguments)]
 fn fold_row(
     p: &mut Painter,
+    code: &ResolvedCodeTheme,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     band: Rect,
@@ -872,12 +882,11 @@ fn fold_row(
     row: usize,
     clip: Rect,
 ) {
-    let t = *p.tokens();
     let id = WidgetId::DiffFold(row as u32);
-    p.rect(band, rgba(t.surface, 1.0), None, 0.0, clip);
+    p.rect(band, rgba(code.fold_band, 1.0), None, 0.0, clip);
     let overlay = Interaction::of(ui, id).overlay();
     if overlay > 0.0 {
-        let tint = p.fg(overlay);
+        let tint = rgba(code.colors.foreground, overlay);
         p.rect(band, tint, None, 0.0, clip);
     }
     let label = if lines == 1 {
@@ -889,7 +898,7 @@ fn fold_row(
         )
     };
     let shaped = p.styled(&label, super::super::design::CAPTION, None);
-    let muted = rgba(t.text_muted, 1.0);
+    let muted = rgba(code.fold_text, 1.0);
     p.emit_centered_y(&shaped, band.x + p.s(SPACE[5]), band.y, band.h, muted, clip);
     hits.push(HitRegion {
         id,
