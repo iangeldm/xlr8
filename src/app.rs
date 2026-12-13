@@ -8009,6 +8009,13 @@ impl App {
                     * win_scale)
                     .round()
                     .max(8.0);
+                let code_editor = &self.settings.config.code_editor;
+                let editor_font_px = (code_editor.font_px(self.settings.config.font.size)
+                    * self.zoom_factor()
+                    * win_scale)
+                    .round()
+                    .max(8.0);
+                let editor_line_h = (editor_font_px * code_editor.line_height).round();
                 // The browser panel and the floating explorer (SPEC 14).
                 // The browser stays in the main window (v0.19.0).
                 let browser_shown =
@@ -8168,6 +8175,8 @@ impl App {
                                 focused: self.window_focused && matches!(self.prompt, Prompt::None),
                                 tab_size: self.settings.config.code_editor.tab_size,
                                 insert_spaces: self.settings.config.code_editor.insert_spaces,
+                                editor_font_px,
+                                editor_line_h,
                                 code: self.code_colors,
                             };
                             crate::ui::viewer::render_viewer(
@@ -8966,6 +8975,8 @@ impl App {
                                     focused: false,
                                     tab_size: self.settings.config.code_editor.tab_size,
                                     insert_spaces: self.settings.config.code_editor.insert_spaces,
+                                    editor_font_px,
+                                    editor_line_h,
                                     code: self.code_colors,
                                 };
                                 crate::ui::viewer::render_viewer(

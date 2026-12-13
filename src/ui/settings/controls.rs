@@ -139,7 +139,8 @@ pub fn parse_number(kind: FieldKind, text: &str) -> Option<Value> {
             })?;
             Some(Value::from(v.clamp(min, max)))
         }
-        FieldKind::Float { min, max, .. } => {
+        FieldKind::OptFloat { .. } if text.is_empty() => Some(Value::Null),
+        FieldKind::Float { min, max, .. } | FieldKind::OptFloat { min, max, .. } => {
             let v = text.parse::<f64>().ok().filter(|v| v.is_finite())?;
             Some(number_value(kind, v.clamp(min, max)))
         }

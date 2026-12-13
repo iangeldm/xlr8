@@ -266,9 +266,11 @@ pub(super) fn render_code(
     let tab_size = usize::from(params.tab_size.clamp(1, 8));
     let line_h = view.layout.line_h;
     let char_w = view.layout.char_w;
-    let size = params.font_px / p.scale;
+    let size = params.editor_font_px / p.scale;
     let pad = p.s(SPACE[4]);
-    let gutter_w = (gutter_digits(line_count) as f32 * char_w + pad * 2.0).ceil();
+    // Extra air between the line numbers and the code (SPEC 22).
+    let number_gap = p.s(SPACE[3]);
+    let gutter_w = (gutter_digits(line_count) as f32 * char_w + pad * 2.0 + number_gap).ceil();
     let text = Rect::new(
         body.x + gutter_w,
         body.y,
@@ -316,7 +318,7 @@ pub(super) fn render_code(
     let muted = rgba(colors.gutter_foreground, 1.0);
     let fg = rgba(colors.gutter_active_foreground, 1.0);
     let sel_color = rgba(colors.selection, 0.9);
-    let active_line_bg = rgba(t.accent_soft, if params.focused { 0.55 } else { 0.32 });
+    let current_line_bg = rgba(colors.current_line, 1.0);
     let bracket_bg = rgba(t.accent_soft, 0.9);
     let bracket_border = Some(rgba(t.accent, 0.75));
     let bracket_radius = p.s(2.0);
@@ -352,10 +354,10 @@ pub(super) fn render_code(
             *max_columns = line_cols;
         }
 
-        if current == Some(i) {
+        if current == Some(i) && selection.is_none() {
             p.rect(
                 Rect::new(body.x, y, body.w, line_h),
-                active_line_bg,
+                current_line_bg,
                 None,
                 0.0,
                 body,
@@ -415,7 +417,7 @@ pub(super) fn render_code(
 
         let number = format_usize_stack(i + 1, &mut num_buf);
         let shaped = p.text(number, UiFont::Mono, size, WEIGHT_REGULAR, None);
-        let nx = body.x + gutter_w - pad - shaped.width;
+        let nx = body.x + gutter_w - pad - number_gap - shaped.width;
         let color = if current == Some(i) { fg } else { muted };
         p.emit_centered_y(&shaped, nx, y, line_h, color, gutter);
 

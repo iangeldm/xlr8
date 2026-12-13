@@ -568,7 +568,7 @@ impl Default for FilesConfig {
 }
 
 /// Built-in code editor and Files panel preferences (SPEC 18).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(JsonSchema))]
 #[serde(default)]
 #[cfg_attr(test, schemars(deny_unknown_fields))]
@@ -577,6 +577,13 @@ pub struct CodeEditorConfig {
     /// theme), "One", "GitHub", "Tokyo Night", "Catppuccin" or the name of a
     /// file in `code-themes/`.
     pub theme: String,
+    /// Editor font size in logical pixels; `null` is the terminal's size
+    /// minus 2, at least 9.
+    #[cfg_attr(test, schemars(range(min = 8.0, max = 32.0)))]
+    pub font_size: Option<f32>,
+    /// Editor line height as a multiple of its font size.
+    #[cfg_attr(test, schemars(range(min = 1.0, max = 2.0)))]
+    pub line_height: f32,
     /// Tab stop width in spaces (clamped to 1..=8).
     #[cfg_attr(test, schemars(range(min = 1, max = 8)))]
     pub tab_size: u8,
@@ -607,10 +614,25 @@ pub struct CodeEditorConfig {
     pub formatters: BTreeMap<String, CustomFormatterConfig>,
 }
 
+/// Range of `code_editor.font_size`.
+pub const CODE_EDITOR_FONT_SIZE_RANGE: (f32, f32) = (8.0, 32.0);
+/// Stands in for an out of type `code_editor.font_size` while reading it.
+const CODE_EDITOR_DEFAULT_FONT_SIZE: f32 = 12.0;
+
+impl CodeEditorConfig {
+    /// The editor's font size in logical pixels, before zoom, when the
+    /// terminal's is `terminal`.
+    pub fn font_px(&self, terminal: f32) -> f32 {
+        self.font_size.unwrap_or_else(|| (terminal - 2.0).max(9.0))
+    }
+}
+
 impl Default for CodeEditorConfig {
     fn default() -> Self {
         Self {
             theme: code_theme::DEFAULT_CODE_THEME.to_owned(),
+            font_size: None,
+            line_height: 1.5,
             tab_size: 4,
             insert_spaces: true,
             auto_close_brackets: true,
@@ -1305,6 +1327,8 @@ pub fn parse_config(
                 p,
                 &[
                     "theme",
+                    "font_size",
+                    "line_height",
                     "tab_size",
                     "insert_spaces",
                     "auto_close_brackets",
@@ -1322,6 +1346,30 @@ pub fn parse_config(
             );
             CodeEditorConfig {
                 theme: r.string(obj, "theme", p, d.code_editor.theme),
+                font_size: match obj.get("font_size") {
+                    None | Some(Value::Null) => None,
+                    Some(v) if v.is_number() => Some(r.float(
+                        obj,
+                        "font_size",
+                        p,
+                        CODE_EDITOR_DEFAULT_FONT_SIZE,
+                        CODE_EDITOR_FONT_SIZE_RANGE,
+                    )),
+                    Some(v) => {
+                        r.warn(
+                            join(p, "font_size"),
+                            format!("expected a number or null, found {}; using null", kind(v)),
+                        );
+                        None
+                    }
+                },
+                line_height: r.float(
+                    obj,
+                    "line_height",
+                    p,
+                    d.code_editor.line_height,
+                    LINE_HEIGHT_RANGE,
+                ),
                 tab_size: r.int(
                     obj,
                     "tab_size",
@@ -3449,6 +3497,19 @@ mod tests {
         let (back, warnings) = parse(&text);
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(back.source_control, cfg.source_control);
+    }
+
+    #[test]
+    fn editor_font_defaults_follow_the_terminal_and_clamp() {
+        let editor = parse("{}").0.code_editor;
+        assert_eq!((editor.font_size, editor.line_height), (None, 1.5));
+        assert_eq!(editor.font_px(16.0), 14.0);
+        assert_eq!(editor.font_px(10.0), 9.0);
+        let editor = parse(r#"{ "code_editor": { "font_size": 40, "line_height": 3 } }"#)
+            .0
+            .code_editor;
+        assert_eq!((editor.font_size, editor.line_height), (Some(32.0), 2.0));
+        assert_eq!(editor.font_px(16.0), 32.0);
     }
 
     #[test]

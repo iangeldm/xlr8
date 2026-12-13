@@ -5,11 +5,11 @@
 
 use crate::config::{
     AI_MAX_DIFF_KB_RANGE, AI_RECENT_COMMITS_RANGE, AUTO_FETCH_MINUTES_RANGE,
-    CODE_EDITOR_AUTO_SAVE_DELAY_RANGE, CODE_EDITOR_TAB_SIZE_RANGE, EDITOR_MAX_HEIGHT_RANGE,
-    FONT_SIZE_RANGE, GRAPH_PAGE_SIZE_RANGE, HISTORY_MAX_ENTRIES_RANGE, LINE_HEIGHT_RANGE,
-    LONG_COMMAND_SECS_RANGE, PADDING_RANGE, SCROLLBACK_RANGE, SESSION_CLOSE_TIMEOUT_RANGE,
-    SESSION_MAX_LINES_RANGE, SESSION_MAX_SAVE_DELAY_RANGE, SIDEBAR_WIDTH_RANGE, UI_SCALE_RANGE,
-    WEIGHT_RANGE,
+    CODE_EDITOR_AUTO_SAVE_DELAY_RANGE, CODE_EDITOR_FONT_SIZE_RANGE, CODE_EDITOR_TAB_SIZE_RANGE,
+    EDITOR_MAX_HEIGHT_RANGE, FONT_SIZE_RANGE, GRAPH_PAGE_SIZE_RANGE, HISTORY_MAX_ENTRIES_RANGE,
+    LINE_HEIGHT_RANGE, LONG_COMMAND_SECS_RANGE, PADDING_RANGE, SCROLLBACK_RANGE,
+    SESSION_CLOSE_TIMEOUT_RANGE, SESSION_MAX_LINES_RANGE, SESSION_MAX_SAVE_DELAY_RANGE,
+    SIDEBAR_WIDTH_RANGE, UI_SCALE_RANGE, WEIGHT_RANGE,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -79,6 +79,12 @@ pub enum FieldKind {
         max: f64,
         step: f64,
         slider: bool,
+    },
+    /// A number or `null` (shown as «Auto»).
+    OptFloat {
+        min: f64,
+        max: f64,
+        step: f64,
     },
     Choice(&'static [&'static str]),
     Text,
@@ -375,6 +381,24 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Composite,
     },
     // Code Editor (SPEC 18)
+    FieldDesc {
+        path: "code_editor.font_size",
+        page: Files,
+        label: "Editor font size",
+        help: "Editor font size in logical pixels; `null` is the terminal's size minus 2, at least 9.",
+        kind: OptFloat {
+            min: CODE_EDITOR_FONT_SIZE_RANGE.0 as f64,
+            max: CODE_EDITOR_FONT_SIZE_RANGE.1 as f64,
+            step: 1.0,
+        },
+    },
+    FieldDesc {
+        path: "code_editor.line_height",
+        page: Files,
+        label: "Editor line height",
+        help: "Editor line height as a multiple of its font size.",
+        kind: float(LINE_HEIGHT_RANGE, 0.05, true),
+    },
     FieldDesc {
         path: "code_editor.tab_size",
         page: Files,

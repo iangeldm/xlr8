@@ -414,6 +414,21 @@ pub fn render_field(
             id,
             clip,
         ),
+        FieldKind::OptFloat { .. } => controls::draw_number(
+            p,
+            ui,
+            hits,
+            rect,
+            &if value.is_null() {
+                "Auto".to_owned()
+            } else {
+                controls::format_number(&value)
+            },
+            edit,
+            edit.is_some() && state.edit_error,
+            id,
+            clip,
+        ),
         FieldKind::Float { slider: true, .. } => {
             let fraction = slider_fraction(state, id, &value);
             let text = slider_text(state, id, &value);

@@ -214,7 +214,7 @@ impl SettingsState {
             return true;
         };
         let value = match field.kind {
-            FieldKind::Int { .. } | FieldKind::Float { .. } => {
+            FieldKind::Int { .. } | FieldKind::Float { .. } | FieldKind::OptFloat { .. } => {
                 match parse_number(field.kind, &edit.text) {
                     Some(v) => v,
                     None => {
@@ -546,7 +546,7 @@ impl SettingsState {
                 let on = current.as_bool().unwrap_or(false);
                 self.emit_field(i as usize, Value::Bool(!on), out);
             }
-            FieldKind::Int { .. } | FieldKind::Float { .. } => {
+            FieldKind::Int { .. } | FieldKind::Float { .. } | FieldKind::OptFloat { .. } => {
                 self.start_edit(WidgetId::SettingsField(i), format_number(&current), out);
             }
             FieldKind::AiModel => {
@@ -633,6 +633,14 @@ impl SettingsState {
                     }
                     FieldKind::Float { min, max, step, .. } => {
                         let v = current.as_f64().unwrap_or(min);
+                        number_value(kind, step_float(v, step, dir, min, max))
+                    }
+                    FieldKind::OptFloat { min, max, step } => {
+                        // From «Auto»: step from the size it stands for.
+                        let terminal = value_at(&self.values, "font.size").as_f64();
+                        let v = current
+                            .as_f64()
+                            .unwrap_or_else(|| (terminal.unwrap_or(min) - 2.0).max(9.0));
                         number_value(kind, step_float(v, step, dir, min, max))
                     }
                     _ => return,

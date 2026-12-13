@@ -196,6 +196,8 @@
     "code_editor": {
       "default": {
         "theme": "xlr8",
+        "font_size": null,
+        "line_height": 1.5,
         "tab_size": 4,
         "insert_spaces": true,
         "auto_close_brackets": true,
@@ -761,6 +763,25 @@
           "type": "string",
           "description": "Code theme of the editor and the diffs: \"xlr8\" (follows the app theme), \"One\", \"GitHub\", \"Tokyo Night\", \"Catppuccin\" or the name of a file in `code-themes/`.",
           "default": "xlr8"
+        },
+        "font_size": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float",
+          "description": "Editor font size in logical pixels; `null` is the terminal's size minus 2, at least 9.",
+          "minimum": 8.0,
+          "maximum": 32.0,
+          "default": null
+        },
+        "line_height": {
+          "type": "number",
+          "format": "float",
+          "description": "Editor line height as a multiple of its font size.",
+          "minimum": 1.0,
+          "maximum": 2.0,
+          "default": 1.5
         },
         "tab_size": {
           "type": "integer",

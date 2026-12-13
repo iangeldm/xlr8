@@ -1086,6 +1086,10 @@ pub struct ViewerParams<'a> {
     pub tab_size: u8,
     /// Whether `Tab` inserts spaces (`code_editor.insert_spaces`).
     pub insert_spaces: bool,
+    /// The editor's own font size and line height in physical pixels
+    /// (SPEC 22); diffs keep the terminal's.
+    pub editor_font_px: f32,
+    pub editor_line_h: f32,
     /// Colors of the code theme (SPEC 22).
     pub code: ResolvedCodeTheme,
 }
@@ -1147,11 +1151,17 @@ pub fn render_viewer(
         area.w,
         (area.bottom() - header.bottom()).max(0.0),
     );
+    // The editor has its own size and line height; diffs the terminal's.
+    let (font_px, line_h) = if matches!(view, TabView::File(_)) {
+        (params.editor_font_px, params.editor_line_h)
+    } else {
+        (params.font_px, params.line_h)
+    };
     let char_w = {
         let probe = p.text(
             &"0".repeat(64),
             super::text::UiFont::Mono,
-            params.font_px / scale,
+            font_px / scale,
             design::WEIGHT_REGULAR,
             None,
         );
@@ -1161,7 +1171,7 @@ pub fn render_viewer(
         area,
         body,
         text: body,
-        line_h: params.line_h.max(1.0),
+        line_h: line_h.max(1.0),
         char_w,
     };
     match view {
@@ -1263,7 +1273,7 @@ pub fn render_viewer(
                     area,
                     body,
                     text: body,
-                    line_h: params.line_h.max(1.0),
+                    line_h: line_h.max(1.0),
                     char_w,
                 };
                 if let Some(err) = view.error.clone() {
