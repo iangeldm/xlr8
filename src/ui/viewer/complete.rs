@@ -75,8 +75,8 @@ pub(super) fn render_completion_popup(
     );
     let rect = Rect::new(x.floor(), y.floor(), desired_w.ceil(), popup_h.ceil());
 
-    let style = p.design.elevation(Elevation::Floating);
-    p.surface(rect, &style, p.s(RADIUS_LG), body);
+    let style = p.design.elevation(Elevation::Overlay);
+    p.floating_surface(rect, &style, p.s(RADIUS_LG), body);
 
     // Keep the selected row visible inside the 8-row window.
     let scroll = if popup.selected >= EDITOR_COMPLETION_MAX_VISIBLE {

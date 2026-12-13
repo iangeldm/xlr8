@@ -145,10 +145,34 @@ impl<'a> Painter<'a> {
     /// A surface of an elevation level: its fill, hairline border and
     /// shadow (the scrim is the caller's, it covers the whole window).
     pub fn surface(&mut self, rect: Rect, style: &ElevationStyle, radius: f32, clip: Rect) {
+        let instance = self.surface_instance(rect, style, radius, clip);
+        self.out.push_rect(instance);
+    }
+
+    /// [`Painter::surface`] on top of the text already drawn: popups over
+    /// the editor's code (SPEC 22).
+    pub fn floating_surface(
+        &mut self,
+        rect: Rect,
+        style: &ElevationStyle,
+        radius: f32,
+        clip: Rect,
+    ) {
+        let instance = self.surface_instance(rect, style, radius, clip);
+        self.out.push_floating(instance);
+    }
+
+    fn surface_instance(
+        &self,
+        rect: Rect,
+        style: &ElevationStyle,
+        radius: f32,
+        clip: Rect,
+    ) -> RectInstance {
         let (blur, offset, shadow) = style
             .shadow
             .map_or((0.0, 0.0, [0.0; 4]), |s| (s.blur, s.offset_y, s.color));
-        self.out.push_rect(RectInstance {
+        RectInstance {
             pos: [rect.x, rect.y],
             size: [rect.w, rect.h],
             color: style.surface,
@@ -159,7 +183,7 @@ impl<'a> Painter<'a> {
             shadow_blur: blur,
             shadow_offset: [0.0, offset],
             shadow_color: shadow,
-        });
+        }
     }
 
     /// Icon centered in `slot` by its drawn pixels (v0.17.0), so it sits in

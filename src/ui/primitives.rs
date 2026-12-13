@@ -169,6 +169,13 @@ impl UiDrawList {
         }
     }
 
+    /// Pushes the surface of something floating over content already drawn:
+    /// in a new layer, so no earlier glyph shows through it (SPEC 22).
+    pub fn push_floating(&mut self, rect: RectInstance) {
+        self.finish_layer();
+        self.push_rect(rect);
+    }
+
     /// Finalizes any trailing primitives and returns the layers in draw order.
     pub fn layers(&mut self) -> &[UiLayer] {
         self.finish_layer();
@@ -450,6 +457,18 @@ mod tests {
         assert_eq!(layout.attributes[3].offset, 24);
         assert_eq!(layout.attributes[4].offset, 32);
         assert_eq!(layout.attributes[5].offset, 48);
+    }
+
+    #[test]
+    fn floating_surface_covers_the_glyphs_drawn_before_it() {
+        let mut list = UiDrawList::default();
+        // The code: its glyphs are already in the list.
+        list.push_glyph(UiGlyphInstance::zeroed());
+        list.push_floating(RectInstance::solid([0.0, 0.0], [10.0, 10.0], [1.0; 4]));
+        let layers = list.layers();
+        assert_eq!(layers.len(), 2);
+        assert_eq!(layers[0].glyphs, 0..1);
+        assert_eq!(layers[1].rects, 0..1);
     }
 
     #[test]
