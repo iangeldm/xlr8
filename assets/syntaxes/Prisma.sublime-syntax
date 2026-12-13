@@ -1,0 +1,65 @@
+%YAML 1.2
+---
+# Prisma schema, written for xlr8 (MIT, SPEC 22).
+name: Prisma
+file_extensions: [prisma]
+scope: source.prisma
+version: 2
+
+variables:
+  ident: '[A-Za-z_][A-Za-z0-9_]*'
+
+contexts:
+  main:
+    - include: comments
+    - match: \b(model|enum|type|view)\s+({{ident}})
+      captures:
+        1: keyword.declaration.prisma
+        2: entity.name.type.prisma
+    - match: \b(datasource|generator)\s+({{ident}})
+      captures:
+        1: keyword.declaration.prisma
+        2: entity.name.type.prisma
+    - include: values
+    - match: \b(String|Boolean|Int|BigInt|Float|Decimal|DateTime|Json|Bytes|Unsupported)\b
+      scope: support.type.prisma
+    - match: '@@?{{ident}}(\.{{ident}})?'
+      scope: entity.other.attribute-name.prisma
+    - match: '^\s*({{ident}})\s*(=)'
+      captures:
+        1: variable.other.property.prisma
+        2: keyword.operator.prisma
+    - match: '^\s*({{ident}})(?=\s+{{ident}})'
+      captures:
+        1: variable.other.property.prisma
+    - match: '\b({{ident}})\s*(?=:)'
+      scope: variable.parameter.prisma
+    - match: '{{ident}}(?=\s*\()'
+      scope: support.function.prisma
+    - match: '\b[A-Z][A-Za-z0-9_]*\b'
+      scope: entity.name.type.prisma
+    - match: '[{}()\[\],.:?]'
+      scope: punctuation.prisma
+    - match: '='
+      scope: keyword.operator.prisma
+
+  comments:
+    - match: //.*$
+      scope: comment.line.prisma
+
+  values:
+    - match: '"'
+      scope: punctuation.definition.string.begin.prisma
+      push: string
+    - match: \b\d+(\.\d+)?\b
+      scope: constant.numeric.prisma
+    - match: \b(true|false|null)\b
+      scope: constant.language.prisma
+
+  string:
+    - meta_content_scope: string.quoted.double.prisma
+    - match: \\.
+      scope: constant.character.escape.prisma
+    - match: '"|$'
+      scope: punctuation.definition.string.end.prisma
+      pop: true

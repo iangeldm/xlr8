@@ -99,10 +99,20 @@ pub enum HighlightRequest {
     },
 }
 
+/// `two-face`'s grammars plus xlr8's own (`assets/syntaxes/`), linked and
+/// dumped by `build.rs`.
+fn load_syntaxes() -> SyntaxSet {
+    let dump = include_bytes!(concat!(env!("OUT_DIR"), "/syntaxes.bin"));
+    syntect::dumps::from_reader(&dump[..]).unwrap_or_else(|err| {
+        log::error!("highlight: bundled grammars: {err}");
+        SyntaxSet::new()
+    })
+}
+
 /// The grammars, loaded on first use.
 pub fn syntax_set() -> &'static SyntaxSet {
     static SET: OnceLock<SyntaxSet> = OnceLock::new();
-    SET.get_or_init(two_face::syntax::extra_newlines)
+    SET.get_or_init(load_syntaxes)
 }
 
 /// The syntax of `path` (extension, file name, then `first_line`); `None`
@@ -534,6 +544,82 @@ mod tests {
             disabled: false,
             budget: Duration::MAX,
         }
+    }
+
+    /// The color of the first character of `word` on line `line` of `text`.
+    fn color_at(path: &str, text: &str, line: usize, word: &str) -> SyntaxColor {
+        let mut doc = doc_state(path, text);
+        let lines = text.lines().count() as u32;
+        let all = doc
+            .range(0, lines as usize - 1, syntax_set())
+            .expect("lines");
+        let at = text.lines().nth(line).and_then(|l| l.find(word));
+        let at = at.unwrap_or_else(|| panic!("{word:?} is not on line {line}")) as u32;
+        all[line]
+            .1
+            .iter()
+            .find(|s| (s.byte_start..s.byte_end).contains(&at))
+            .map_or(SyntaxColor::Plain, |s| s.color)
+    }
+
+    #[test]
+    fn astro_highlights_frontmatter_markup_expressions_script_and_style() {
+        use SyntaxColor::*;
+        let text = "---\nconst title: string = \"Hi\";\n---\n<h1 class=\"a\">{title.toUpperCase()}</h1>\n<style>\n  h1 { color: red; }\n</style>\n<script>\n  let n = 1;\n</script>\n<p>{ok ? \"y\" : 2}</p>\n";
+        let at = |line, word| color_at("a.astro", text, line, word);
+        assert_eq!(at(1, "const"), Keyword);
+        assert_eq!(at(1, "Hi"), String);
+        assert_eq!(at(3, "h1"), Tag);
+        assert_eq!(at(3, "class"), Parameter);
+        assert_eq!(at(3, "toUpperCase"), Function);
+        assert_eq!(at(4, "style"), Tag);
+        assert_ne!(at(5, "color"), Plain);
+        assert_eq!(at(8, "let"), Keyword);
+        assert_eq!(at(8, "1"), Number);
+        assert_eq!(at(10, "y\""), String);
+        assert_eq!(at(10, "2"), Number);
+    }
+
+    #[test]
+    fn mdx_highlights_markdown_esm_and_jsx() {
+        use SyntaxColor::*;
+        let text = "# Title\nimport Chart from \"./c\";\n\n<Chart data={[1, 2]} />\nThe {year} report.\n```js\nconst a = 1;\n```\n";
+        // `import` right under a heading starts its own block.
+        let at = |line, word| color_at("a.mdx", text, line, word);
+        assert_eq!(at(0, "Title"), Heading);
+        assert_eq!(at(1, "import"), Keyword);
+        assert_eq!(at(1, "./c"), String);
+        assert_eq!(at(3, "Chart"), Tag);
+        assert_eq!(at(3, "data"), Parameter);
+        assert_eq!(at(3, "2"), Number);
+        assert_eq!(at(6, "const"), Keyword);
+    }
+
+    #[test]
+    fn prisma_highlights_models_types_and_attributes() {
+        use SyntaxColor::*;
+        let text = "// Users\nmodel User {\n  id Int @id @default(autoincrement())\n  name String? @map(\"n\")\n}\n";
+        let at = |line, word| color_at("schema.prisma", text, line, word);
+        assert_eq!(at(0, "//"), Comment);
+        assert_eq!(at(1, "model"), Keyword);
+        assert_eq!(at(1, "User"), Type);
+        assert_eq!(at(2, "id"), Property);
+        assert_eq!(at(2, "Int"), Type);
+        assert_eq!(at(2, "@default"), Parameter);
+        assert_eq!(at(2, "autoincrement"), Function);
+        assert_eq!(at(3, "n\""), String);
+    }
+
+    /// The first use must not be felt (SPEC 22: under 50 ms).
+    #[test]
+    #[cfg_attr(debug_assertions, ignore = "timed in release builds")]
+    fn the_syntax_set_loads_in_under_50_ms() {
+        let started = std::time::Instant::now();
+        let set = load_syntaxes();
+        let took = started.elapsed();
+        println!("syntax set: {took:?}");
+        assert!(set.find_syntax_by_extension("astro").is_some());
+        assert!(took.as_millis() < 50, "{took:?}");
     }
 
     #[test]

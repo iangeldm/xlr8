@@ -1,6 +1,33 @@
-//! Embeds the xlr8 icon and version info in the Windows executable.
+//! Links xlr8's grammars into the syntax set (SPEC 22) and embeds the xlr8
+//! icon and version info in the Windows executable.
+
+use syntect::parsing::SyntaxDefinition;
+
+/// xlr8's own grammars: what `two-face` does not ship.
+const GRAMMARS: [&str; 3] = [
+    "assets/syntaxes/Astro.sublime-syntax",
+    "assets/syntaxes/MDX.sublime-syntax",
+    "assets/syntaxes/Prisma.sublime-syntax",
+];
+
+/// `two-face`'s grammars plus [`GRAMMARS`], linked together so ours can
+/// embed theirs, dumped to `OUT_DIR/syntaxes.bin`.
+fn dump_syntaxes() -> Result<(), Box<dyn std::error::Error>> {
+    let mut builder = two_face::syntax::extra_newlines().into_builder();
+    for path in GRAMMARS {
+        println!("cargo:rerun-if-changed={path}");
+        let text = std::fs::read_to_string(path)?;
+        builder.add(SyntaxDefinition::load_from_str(&text, true, None)?);
+    }
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?).join("syntaxes.bin");
+    syntect::dumps::dump_to_file(&builder.build(), out)?;
+    Ok(())
+}
 
 fn main() {
+    if let Err(err) = dump_syntaxes() {
+        panic!("cannot build the syntax set: {err}");
+    }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=assets/logo/xlr8.ico");

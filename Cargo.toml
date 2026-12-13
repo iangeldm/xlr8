@@ -49,7 +49,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 similar = "3.2.1"
 swash = "0.2"
-syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy", "dump-load"] }
 # OS trash / Recycle Bin for Files CRUD (SPEC 18).
 # 5.2.9 is the last release with MSRV 1.85 (5.3.0 requires 1.87).
 trash = "~5.2.9"
@@ -73,6 +73,12 @@ yaml-rust2 = "0.10"
 # SetWindowSubclass, DwmSetWindowAttribute and friends for the custom title
 # bar's snap layouts and rounded corners (SPEC 12).
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+# build.rs links xlr8's grammars into two-face's set and dumps it, so the
+# first highlighted file does not pay for it (SPEC 22).
+syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy", "yaml-load", "dump-create"] }
+two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 
 [target.'cfg(windows)'.build-dependencies]
 # The executable's icon and version info (build.rs).
