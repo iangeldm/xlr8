@@ -1,0 +1,53 @@
+{
+  "name": "Tokyo Night",
+  "dark": {
+    "background": "#1a1b26",
+    "foreground": "#a9b1d6",
+    "gutter_foreground": "#363b54",
+    "gutter_active_foreground": "#787c99",
+    "current_line": "#1e202e",
+    "selection": "#2b2f41",
+    "indent_guide": "#232433",
+    "indent_guide_active": "#363b54",
+    "bracket_match": "#42465d",
+    "syntax": {
+      "comment": "#7982a8",
+      "string": "#9ece6a",
+      "number": "#ff9e64",
+      "keyword": "#bb9af7",
+      "function": "#7aa2f7",
+      "type": "#0db9d7",
+      "parameter": "#e0af68",
+      "tag": "#f7768e",
+      "property": "#7dcfff",
+      "operator": "#89ddff",
+      "punctuation": "#89ddff",
+      "heading": "#7aa2f7"
+    }
+  },
+  "light": {
+    "background": "#e6e7ed",
+    "foreground": "#343b59",
+    "gutter_foreground": "#9da0ab",
+    "gutter_active_foreground": "#363c4d",
+    "current_line": "#dcdee3",
+    "selection": "#d7d9e1",
+    "indent_guide": "#d0d4e3",
+    "indent_guide_active": "#bdc1cf",
+    "bracket_match": "#cdced1",
+    "syntax": {
+      "comment": "#656871",
+      "string": "#385f0d",
+      "number": "#965027",
+      "keyword": "#65359d",
+      "function": "#2959aa",
+      "type": "#006c86",
+      "parameter": "#8f5e15",
+      "tag": "#8c4351",
+      "property": "#0f4b6e",
+      "operator": "#006c86",
+      "punctuation": "#006c86",
+      "heading": "#2959aa"
+    }
+  }
+}

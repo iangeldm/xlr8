@@ -25,6 +25,14 @@ const LIGHT_MIN_LUMINANCE: f32 = 0.6;
 /// Minimum contrast of code text on its background (WCAG AA).
 const MIN_CONTRAST: f32 = 4.5;
 
+/// The bundled code themes (`assets/themes/LICENSES.md`), in list order.
+const BUILTIN: [&str; 4] = [
+    include_str!("../../assets/code-themes/one.json"),
+    include_str!("../../assets/code-themes/github.json"),
+    include_str!("../../assets/code-themes/tokyo-night.json"),
+    include_str!("../../assets/code-themes/catppuccin.json"),
+];
+
 const VARIANT_KEYS: [&str; 10] = [
     "background",
     "foreground",
@@ -96,6 +104,19 @@ impl CodeTheme {
         };
         variant.unwrap_or_else(|| from_app_theme(app))
     }
+}
+
+/// The bundled themes, without `xlr8`.
+pub fn builtin() -> Vec<CodeTheme> {
+    let mut warnings = Vec::new();
+    let themes = BUILTIN
+        .iter()
+        .filter_map(|text| parse(text, "", CodeThemeSource::Builtin, &mut warnings))
+        .collect();
+    for w in warnings {
+        log::error!("code theme: bundled: {}: {}", w.path, w.message);
+    }
+    themes
 }
 
 /// The theme named `name` (case-insensitive) in `themes`; `xlr8` with a
@@ -353,6 +374,33 @@ mod tests {
         let mut warnings = Vec::new();
         let theme = parse(text, "file", CodeThemeSource::Builtin, &mut warnings);
         (theme, warnings)
+    }
+
+    #[test]
+    fn builtin_themes_are_complete_and_readable() {
+        let mut names = Vec::new();
+        for text in BUILTIN {
+            let (theme, warnings) = parsed(text);
+            assert!(warnings.is_empty(), "{warnings:?}");
+            let theme = theme.expect("bundled theme");
+            names.push(theme.name.clone());
+            let json: Value = serde_json::from_str(text).expect("json");
+            for (key, variant) in [("dark", theme.dark), ("light", theme.light)] {
+                let name = format!("{} {key}", theme.name);
+                // `None` would mean the mode rules failed.
+                let v = variant.unwrap_or_else(|| panic!("{name} missing"));
+                for field in VARIANT_KEYS {
+                    assert!(json[key].get(field).is_some(), "{name}: {field}");
+                }
+                for token in SYNTAX_KEYS {
+                    let color = json[key]["syntax"][token].as_str().and_then(Rgb::parse);
+                    let color = color.unwrap_or_else(|| panic!("{name}: syntax.{token}"));
+                    let ratio = contrast_ratio(color, v.background);
+                    assert!(ratio >= MIN_CONTRAST, "{name}: syntax.{token} {ratio}");
+                }
+            }
+        }
+        assert_eq!(names, ["One", "GitHub", "Tokyo Night", "Catppuccin"]);
     }
 
     #[test]

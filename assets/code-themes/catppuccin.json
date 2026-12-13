@@ -1,0 +1,53 @@
+{
+  "name": "Catppuccin",
+  "dark": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4",
+    "gutter_foreground": "#7f849c",
+    "gutter_active_foreground": "#b4befe",
+    "current_line": "#2a2b3c",
+    "selection": "#3b3d4f",
+    "indent_guide": "#313244",
+    "indent_guide_active": "#585b70",
+    "bracket_match": "#45475a",
+    "syntax": {
+      "comment": "#9399b2",
+      "string": "#a6e3a1",
+      "number": "#fab387",
+      "keyword": "#cba6f7",
+      "function": "#89b4fa",
+      "type": "#f9e2af",
+      "parameter": "#eba0ac",
+      "tag": "#89b4fa",
+      "property": "#b4befe",
+      "operator": "#89dceb",
+      "punctuation": "#9399b2",
+      "heading": "#f38ba8"
+    }
+  },
+  "light": {
+    "background": "#eff1f5",
+    "foreground": "#4c4f69",
+    "gutter_foreground": "#8c8fa1",
+    "gutter_active_foreground": "#7287fd",
+    "current_line": "#e4e6eb",
+    "selection": "#d2d4dc",
+    "indent_guide": "#ccd0da",
+    "indent_guide_active": "#acb0be",
+    "bracket_match": "#bcc0cc",
+    "syntax": {
+      "comment": "#6a6d81",
+      "string": "#327d22",
+      "number": "#bf4701",
+      "keyword": "#8839ef",
+      "function": "#1962f5",
+      "type": "#996214",
+      "parameter": "#d71d2d",
+      "tag": "#1962f5",
+      "property": "#3f5bfc",
+      "operator": "#0376a3",
+      "punctuation": "#6a6d81",
+      "heading": "#d20f39"
+    }
+  }
+}

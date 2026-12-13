@@ -298,3 +298,22 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 
 END OF TERMS AND CONDITIONS
 ```
+
+# Bundled code theme licenses
+
+The code themes in `assets/code-themes/` (SPEC 22) are xlr8 files built from the
+official color palettes of each project, all under the MIT license. Licenses
+were checked in each official repository on 2026-12-13; the notices are the
+standard MIT terms (as above) with the copyright line of each project.
+
+Modifications: every syntax color under 4.5:1 on its background was darkened
+(light variants) or lightened (dark variants), keeping its hue, until it
+reached that ratio. This affects One (both variants), GitHub Dark (heading),
+Tokyo Night (comment, both variants) and Catppuccin Latte.
+
+| Code theme | Project | Copyright | Source |
+| --- | --- | --- | --- |
+| One | Atom `one-dark-syntax` and `one-light-syntax` | Copyright (c) 2011-2022 GitHub Inc. | <https://github.com/atom/atom/blob/master/LICENSE.md> |
+| GitHub | primer/github-vscode-theme | Copyright (c) 2020 Primer | <https://github.com/primer/github-vscode-theme/blob/main/LICENSE> |
+| Tokyo Night | enkia/tokyo-night-vscode-theme | Copyright (c) 2018-present Enkia | <https://github.com/enkia/tokyo-night-vscode-theme/blob/master/LICENSE.txt> |
+| Catppuccin | catppuccin/catppuccin (palette: catppuccin/palette) | Copyright (c) 2021 Catppuccin | <https://github.com/catppuccin/catppuccin/blob/main/LICENSE> |

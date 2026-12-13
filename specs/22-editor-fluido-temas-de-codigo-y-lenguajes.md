@@ -172,6 +172,7 @@ Formato JSON (`assets/code-themes/one.json` y `code-themes/*.json`):
 
 - En los temas personalizados, todos los campos de una variante son opcionales salvo `background` y `foreground`. Los que faltan se derivan como en `resolve_ui` (SPEC 13): `syntax.*` de la tabla existente, `gutter_foreground` = mezcla 45 % de foreground sobre background, `current_line` = mezcla 6 %, `indent_guide` = mezcla 12 %, `indent_guide_active` = mezcla 30 %, `bracket_match` = mezcla 20 %, `selection` = mezcla 25 %.
 - Los incluidos definen todos los campos.
+  - **Desviación aprobada (paso 4):** las paletas oficiales no llegan a 4,5:1 en varios colores de sintaxis (sobre todo One Light y Catppuccin Latte). Los que fallan se aclaran u oscurecen sin cambiar el tono hasta llegar a 4,5:1; el resto queda oficial.
 - El tema resuelto para pintar (`ResolvedCodeTheme`) se calcula una vez al cambiar de tema de app, de tema de código o de archivo en `code-themes/`, nunca por frame.
 
 ### Configuración ampliada (`src/config/mod.rs`)
