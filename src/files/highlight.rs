@@ -115,6 +115,31 @@ pub fn syntax_set() -> &'static SyntaxSet {
     SET.get_or_init(load_syntaxes)
 }
 
+/// Web project files whose extension or name no grammar lists (SPEC 22):
+/// the name of the grammar they use.
+fn alias(path: &Path) -> Option<&'static str> {
+    let name = path.file_name()?.to_str()?.to_ascii_lowercase();
+    let by_name = match name.as_str() {
+        ".babelrc" | ".prettierrc" | ".eslintrc" | ".swcrc" | "bun.lock" | "jsconfig.json" => {
+            Some("JSON")
+        }
+        ".npmrc" | ".editorconfig" => Some("INI"),
+        ".gitattributes" => Some("Git Attributes"),
+        _ if name == ".env" || name.starts_with(".env.") => Some("DotENV"),
+        _ if name.starts_with("dockerfile.") => Some("Dockerfile"),
+        _ if name.starts_with("tsconfig.") && name.ends_with(".json") => Some("JSON"),
+        _ => None,
+    };
+    by_name.or_else(|| match name.rsplit_once('.')?.1 {
+        "mjs" | "cjs" => Some("JavaScript"),
+        "mts" | "cts" => Some("TypeScript"),
+        "jsonc" | "json5" | "code-workspace" => Some("JSON"),
+        "pcss" | "postcss" => Some("CSS"),
+        "dockerfile" => Some("Dockerfile"),
+        _ => None,
+    })
+}
+
 /// The syntax of `path` (extension, file name, then `first_line`); `None`
 /// for plain text.
 pub fn detect<'a>(
@@ -122,6 +147,9 @@ pub fn detect<'a>(
     path: &Path,
     first_line: &str,
 ) -> Option<&'a SyntaxReference> {
+    if let Some(syntax) = alias(path).and_then(|name| set.find_syntax_by_name(name)) {
+        return Some(syntax);
+    }
     let by_ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -620,6 +648,46 @@ mod tests {
         println!("syntax set: {took:?}");
         assert!(set.find_syntax_by_extension("astro").is_some());
         assert!(took.as_millis() < 50, "{took:?}");
+    }
+
+    #[test]
+    fn web_project_files_get_a_grammar() {
+        let set = syntax_set();
+        for (grammar, names) in [
+            ("JavaScript", &["a.mjs", "a.cjs"][..]),
+            ("TypeScript", &["a.mts", "a.cts", "store.svelte.ts"]),
+            (
+                "JSON",
+                &[
+                    "a.jsonc",
+                    "a.json5",
+                    "x.code-workspace",
+                    ".babelrc",
+                    ".prettierrc",
+                    ".eslintrc",
+                    ".swcrc",
+                    "bun.lock",
+                    "tsconfig.app.json",
+                    "jsconfig.json",
+                ],
+            ),
+            (
+                "DotENV",
+                &[".env", ".env.local", ".env.production", ".env.ci"],
+            ),
+            ("CSS", &["a.pcss", "a.postcss"]),
+            ("INI", &[".npmrc", ".editorconfig"]),
+            ("Git Attributes", &[".gitattributes"]),
+            ("Dockerfile", &["Dockerfile.dev", "api.dockerfile"]),
+            ("Astro", &["a.astro"]),
+            ("MDX", &["a.mdx"]),
+            ("Prisma", &["schema.prisma"]),
+        ] {
+            for name in names {
+                let found = detect(set, Path::new(name), "").map(|s| s.name.as_str());
+                assert_eq!(found, Some(grammar), "{name}");
+            }
+        }
     }
 
     #[test]

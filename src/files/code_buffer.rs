@@ -117,7 +117,8 @@ pub fn comment_style_for_path(path: &Path) -> CommentStyle {
         .unwrap_or_default();
     match name.as_str() {
         "dockerfile" | "containerfile" | "makefile" | "gnumakefile" | "justfile" | ".gitignore"
-        | ".gitattributes" | ".gitmodules" | ".dockerignore" | ".env" => {
+        | ".gitattributes" | ".gitmodules" | ".dockerignore" | ".env" | ".npmrc"
+        | ".editorconfig" => {
             return CommentStyle::Line("#");
         }
         _ if name.starts_with(".env.") || name.starts_with("dockerfile.") => {
@@ -134,12 +135,65 @@ pub fn comment_style_for_path(path: &Path) -> CommentStyle {
         | "yaml" | "rb" | "pl" | "r" | "jl" | "ex" | "exs" | "nix" | "conf" | "ini" | "cfg"
         | "env" => CommentStyle::Line("#"),
         "sql" | "lua" | "hs" | "elm" => CommentStyle::Line("--"),
-        "html" | "htm" | "xml" | "svg" | "md" | "markdown" | "mdx" | "vue" | "svelte" => {
+        "html" | "htm" | "xml" | "svg" | "md" | "markdown" | "vue" | "svelte" | "astro" => {
             CommentStyle::Block("<!--", "-->")
         }
-        "css" => CommentStyle::Block("/*", "*/"),
+        "mdx" => CommentStyle::Block("{/*", "*/}"),
+        "dockerfile" => CommentStyle::Line("#"),
+        "css" | "pcss" | "postcss" => CommentStyle::Block("/*", "*/"),
         "bat" | "cmd" => CommentStyle::Line("REM"),
         _ => CommentStyle::Line("//"),
+    }
+}
+
+/// [`comment_style_for_path`] for the zone of `line`: an Astro file takes
+/// `//` in its frontmatter, scripts and `{…}` expressions, CSS comments in
+/// `<style>` and HTML ones in the markup (SPEC 22).
+pub fn comment_style_at(path: &Path, lines: &[String], line: usize) -> CommentStyle {
+    let astro = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("astro"));
+    if !astro {
+        return comment_style_for_path(path);
+    }
+    let above = &lines[..line.min(lines.len())];
+    let mut rest = above.iter().skip_while(|l| l.trim().is_empty()).peekable();
+    if rest.peek().is_some_and(|l| l.trim_end() == "---") {
+        rest.next();
+        if !rest.by_ref().any(|l| l.trim_end() == "---") {
+            return CommentStyle::Line("//");
+        }
+    }
+    let (mut script, mut style, mut depth) = (false, false, 0i32);
+    for l in rest {
+        if l.contains("<script") {
+            script = true;
+        }
+        if l.contains("</script") {
+            script = false;
+        }
+        if l.contains("<style") {
+            style = true;
+        }
+        if l.contains("</style") {
+            style = false;
+        }
+        if !script && !style {
+            for c in l.chars() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => depth = (depth - 1).max(0),
+                    _ => {}
+                }
+            }
+        }
+    }
+    if style {
+        CommentStyle::Block("/*", "*/")
+    } else if script || depth > 0 {
+        CommentStyle::Line("//")
+    } else {
+        CommentStyle::Block("<!--", "-->")
     }
 }
 
@@ -2043,6 +2097,30 @@ mod tests {
         assert_eq!(
             buf.matching_bracket(|_, _| false),
             Some((CursorPos::new(1, 12), CursorPos::new(1, 4)))
+        );
+    }
+
+    #[test]
+    fn comment_prefixes_of_astro_mdx_and_prisma() {
+        let astro: Vec<String> = "---\nconst a = 1;\n---\n<div>\n  {list.map((x) =>\n    x\n  )}\n</div>\n<style>\n  p {}\n</style>\n<script>\n  run();\n</script>"
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        let at = |line| comment_style_at(Path::new("a.astro"), &astro, line);
+        let html = CommentStyle::Block("<!--", "-->");
+        assert_eq!(at(1), CommentStyle::Line("//"), "frontmatter");
+        assert_eq!(at(3), html);
+        assert_eq!(at(5), CommentStyle::Line("//"), "expression");
+        assert_eq!(at(7), html);
+        assert_eq!(at(9), CommentStyle::Block("/*", "*/"));
+        assert_eq!(at(12), CommentStyle::Line("//"), "script");
+        assert_eq!(
+            comment_style_for_path(Path::new("a.mdx")),
+            CommentStyle::Block("{/*", "*/}")
+        );
+        assert_eq!(
+            comment_style_for_path(Path::new("schema.prisma")),
+            CommentStyle::Line("//")
         );
     }
 

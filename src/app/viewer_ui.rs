@@ -12,7 +12,7 @@ use super::files_ui::{EditorRequest, FileMenu, FileMenuAction};
 use super::{App, Prompt};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
-use crate::files::code_buffer::{EditOptions, ExternalFileState, comment_style_for_path};
+use crate::files::code_buffer::{EditOptions, ExternalFileState, comment_style_at};
 use crate::files::document::{Document, OpenError};
 use crate::files::highlight::{HighlightRequest, HighlightWorker, StyledSpan};
 use crate::files::worker::{FsRequest, FsWorker};
@@ -2084,8 +2084,12 @@ impl App {
         if !view.is_editable() {
             return;
         }
-        let style = comment_style_for_path(&view.path);
-        if let Some(edited) = view.buffer.as_mut().and_then(|b| b.toggle_comment(style)) {
+        let Some(buf) = view.buffer.as_mut() else {
+            return;
+        };
+        let line = buf.selection().map_or(buf.cursor.line, |(a, _)| a.line);
+        let style = comment_style_at(&view.path, &buf.lines, line);
+        if let Some(edited) = buf.toggle_comment(style) {
             self.note_active_buffer_edited(edited);
         }
     }
