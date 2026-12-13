@@ -46,6 +46,8 @@ pub enum SettingsJob {
     /// Reads `config.json` for the config.json page.
     LoadConfigText,
     LoadThemes,
+    /// Reads the bundled and user code themes (SPEC 22).
+    LoadCodeThemes,
     WriteTheme {
         file: PathBuf,
         theme: Theme,
@@ -248,6 +250,12 @@ fn handle(paths: &Paths, job: SettingsJob, pending: &mut Pending, shared: &Share
                 })
                 .collect();
             sink(UserEvent::ThemesLoaded { cards, warnings })
+        }
+        SettingsJob::LoadCodeThemes => {
+            let mut warnings = Vec::new();
+            let themes =
+                crate::config::code_theme::load_all(&paths.code_themes_dir(), &mut warnings);
+            sink(UserEvent::CodeThemesLoaded { themes, warnings })
         }
         SettingsJob::RenameTheme { from, theme } => {
             // A debounced write of the old file must not bring it back.

@@ -106,7 +106,6 @@ impl Paths {
     }
 
     /// `config_dir/code-themes` (SPEC 22).
-    #[allow(dead_code)] // Read by the settings worker in step 5 of SPEC 22.
     pub fn code_themes_dir(&self) -> PathBuf {
         self.config_dir.join("code-themes")
     }

@@ -135,6 +135,22 @@ pub fn find(themes: &[CodeTheme], name: &str, warnings: &mut Vec<ConfigWarning>)
     CodeTheme::follow_app()
 }
 
+/// The themes to choose from besides `xlr8`: the bundled ones and those of
+/// `dir`. A file with the name of a bundled theme replaces it.
+pub fn load_all(dir: &Path, warnings: &mut Vec<ConfigWarning>) -> Vec<CodeTheme> {
+    let mut themes = builtin();
+    for theme in load_dir(dir, warnings) {
+        match themes
+            .iter_mut()
+            .find(|t| t.name.eq_ignore_ascii_case(&theme.name))
+        {
+            Some(existing) => *existing = theme,
+            None => themes.push(theme),
+        }
+    }
+    themes
+}
+
 /// Every `*.json` code theme of `dir`, in file name order. A file that cannot
 /// be used adds a warning and the rest still load.
 pub fn load_dir(dir: &Path, warnings: &mut Vec<ConfigWarning>) -> Vec<CodeTheme> {
@@ -401,6 +417,24 @@ mod tests {
             }
         }
         assert_eq!(names, ["One", "GitHub", "Tokyo Night", "Catppuccin"]);
+    }
+
+    #[test]
+    fn a_user_theme_replaces_the_bundled_one_of_its_name() {
+        let dir = std::env::temp_dir().join(format!("xlr8-code-merge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(dir.join("one.json"), r#"{ "name": "one" }"#).expect("one");
+        std::fs::write(dir.join("mine.json"), r#"{ "name": "Mine" }"#).expect("mine");
+
+        let themes = load_all(&dir, &mut Vec::new());
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let names: Vec<_> = themes.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["one", "GitHub", "Tokyo Night", "Catppuccin", "Mine"]
+        );
+        assert!(matches!(themes[0].source, CodeThemeSource::User(_)));
     }
 
     #[test]

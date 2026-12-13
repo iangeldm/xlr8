@@ -16,13 +16,19 @@ use serde_json::{Value, json};
 #[cfg(test)]
 use super::Config;
 #[cfg(test)]
-use super::theme::Theme;
+use super::theme::{Rgb, SyntaxTokens, Theme};
 
 /// File name of the config schema, next to `config.json`.
 pub const CONFIG_SCHEMA_FILE: &str = "config.schema.json";
 /// File name of the theme schema, in the config directory (themes refer to it
 /// as `../theme.schema.json`).
 pub const THEME_SCHEMA_FILE: &str = "theme.schema.json";
+
+/// File name of the code theme schema (`../code-theme.schema.json` in a file
+/// of `code-themes/`).
+pub const CODE_THEME_SCHEMA_FILE: &str = "code-theme.schema.json";
+/// Embedded JSON Schema of code theme files (SPEC 22).
+pub const CODE_THEME_SCHEMA_JSON: &str = include_str!("../../schemas/code-theme.schema.json");
 
 /// Embedded JSON Schema of `config.json`, kept in sync by `schemas_up_to_date`.
 pub const CONFIG_SCHEMA_JSON: &str = include_str!("../../schemas/config.schema.json");
@@ -54,6 +60,57 @@ pub fn theme_schema() -> String {
             }
         }
     }
+    to_text(&schema)
+}
+
+/// A file of `code-themes/`, as the schema describes it (parsing is in
+/// `code_theme`).
+#[cfg(test)]
+#[derive(JsonSchema)]
+#[schemars(deny_unknown_fields, title = "xlr8 code theme")]
+#[allow(dead_code)]
+struct CodeThemeFile {
+    /// Theme name, used in `"code_editor.theme"`; the file's name if omitted.
+    name: Option<String>,
+    /// Colors used under a dark app theme.
+    dark: Option<CodeThemeColors>,
+    /// Colors used under a light app theme.
+    light: Option<CodeThemeColors>,
+}
+
+#[cfg(test)]
+#[derive(JsonSchema)]
+#[schemars(deny_unknown_fields)]
+#[allow(dead_code)]
+struct CodeThemeColors {
+    /// Editor background: luminance at most 0.2 (dark) or at least 0.6
+    /// (light).
+    background: Rgb,
+    /// Code text: at least 4.5:1 on the background.
+    foreground: Rgb,
+    /// Line numbers.
+    gutter_foreground: Option<Rgb>,
+    /// Line number of the cursor's line.
+    gutter_active_foreground: Option<Rgb>,
+    /// Background of the cursor's line.
+    current_line: Option<Rgb>,
+    /// Selected text background.
+    selection: Option<Rgb>,
+    /// Indentation guides.
+    indent_guide: Option<Rgb>,
+    /// Guide of the block with the cursor.
+    indent_guide_active: Option<Rgb>,
+    /// Box around a matching bracket pair.
+    bracket_match: Option<Rgb>,
+    /// Syntax colors; the missing ones are derived.
+    syntax: Option<SyntaxTokens>,
+}
+
+/// Schema of a code theme file, as stable pretty-printed JSON.
+#[cfg(test)]
+pub fn code_theme_schema() -> String {
+    let mut schema = root_schema::<CodeThemeFile>();
+    allow_schema_key(&mut schema);
     to_text(&schema)
 }
 
@@ -136,6 +193,7 @@ mod tests {
         for (name, text) in [
             (CONFIG_SCHEMA_FILE, config_schema()),
             (THEME_SCHEMA_FILE, theme_schema()),
+            (CODE_THEME_SCHEMA_FILE, code_theme_schema()),
         ] {
             let path = repo_schema(name);
             if update {

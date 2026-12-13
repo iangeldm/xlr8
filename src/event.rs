@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use crate::clipboard::{ClipboardKind, PasteTarget};
+use crate::config::code_theme::CodeTheme;
 use crate::config::{ConfigWarning, Settings};
 use crate::files::tree::{DirEntryInfo, NodeId};
 use crate::git::{GitStatus, RepoChanges};
@@ -75,6 +76,14 @@ pub enum UserEvent {
     /// config.json could not be read (syntax or I/O): the last valid
     /// settings stay.
     SettingsError(String),
+    /// A file of `code-themes/` changed (SPEC 22).
+    CodeThemesChanged,
+    /// `settings-worker` read the code themes, with one warning per file or
+    /// variant it could not use.
+    CodeThemesLoaded {
+        themes: Vec<CodeTheme>,
+        warnings: Vec<ConfigWarning>,
+    },
     /// Background git status query completed for `cwd`.
     GitStatusUpdated {
         generation: u64,
@@ -370,6 +379,12 @@ impl fmt::Debug for UserEvent {
                 .debug_struct("SettingsValidated")
                 .field("seq", seq)
                 .field("diagnostics", &diagnostics.len())
+                .finish(),
+            Self::CodeThemesChanged => f.write_str("CodeThemesChanged"),
+            Self::CodeThemesLoaded { themes, warnings } => f
+                .debug_struct("CodeThemesLoaded")
+                .field("themes", &themes.len())
+                .field("warnings", warnings)
                 .finish(),
             Self::ThemesLoaded { cards, warnings } => f
                 .debug_struct("ThemesLoaded")

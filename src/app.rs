@@ -256,6 +256,9 @@ pub struct App {
     data_dir: Option<PathBuf>,
     /// User themes directory (`themes/*.json`), for live theme switching from
     /// the command palette.
+    /// Bundled and user code themes, once `settings-worker` read them.
+    #[allow(dead_code)] // Painted from step 6 of SPEC 22.
+    code_themes: Vec<crate::config::code_theme::CodeTheme>,
     themes_dir: Option<PathBuf>,
     /// Async `PATH` executable index for input editor syntax highlighting.
     command_index: CommandIndex,
@@ -802,6 +805,7 @@ impl App {
             profiles,
             requested_profile,
             data_dir,
+            code_themes: Vec::new(),
             themes_dir,
             command_index: command_index.clone(),
             suggest: SuggestionEngine::with_sources(
@@ -2180,6 +2184,17 @@ impl App {
             // Deferred background indexing & suggestions start right after the
             // first frame so they never delay startup (SPEC 20).
             self.command_index.start_indexing();
+            // Only a chosen code theme costs a read at startup (SPEC 22).
+            if !self
+                .settings
+                .config
+                .code_editor
+                .theme
+                .eq_ignore_ascii_case(crate::config::code_theme::DEFAULT_CODE_THEME)
+                && let Some(worker) = &self.settings_worker
+            {
+                worker.send(SettingsJob::LoadCodeThemes);
+            }
             if self
                 .bench
                 .as_ref()
@@ -7170,6 +7185,11 @@ impl ApplicationHandler<UserEvent> for App {
                 {
                     self.auto_fetch.reset();
                 }
+                if settings.config.code_editor.theme != self.settings.config.code_editor.theme
+                    && let Some(worker) = &self.settings_worker
+                {
+                    worker.send(SettingsJob::LoadCodeThemes);
+                }
                 if self.apply_settings(*settings, changed_at)
                     && let Some(text) = notice_text(&warnings)
                 {
@@ -7213,6 +7233,21 @@ impl ApplicationHandler<UserEvent> for App {
                 for warning in warnings {
                     self.push_toast(ToastKind::Warning, warning);
                 }
+            }
+            UserEvent::CodeThemesChanged => {
+                if let Some(worker) = &self.settings_worker {
+                    worker.send(SettingsJob::LoadCodeThemes);
+                }
+            }
+            UserEvent::CodeThemesLoaded { themes, warnings } => {
+                for warning in &warnings {
+                    log::warn!("code theme: {warning}");
+                }
+                if let Some(text) = notice_text(&warnings) {
+                    self.push_toast(ToastKind::Warning, text);
+                }
+                self.code_themes = themes;
+                self.schedule_redraw();
             }
             UserEvent::SettingsError(err) => {
                 log::warn!("config: {err}; keeping the previous settings");

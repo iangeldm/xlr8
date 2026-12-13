@@ -8,7 +8,10 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
 use super::paths::Paths;
-use super::schema::{CONFIG_SCHEMA_FILE, CONFIG_SCHEMA_JSON, THEME_SCHEMA_FILE, THEME_SCHEMA_JSON};
+use super::schema::{
+    CODE_THEME_SCHEMA_FILE, CODE_THEME_SCHEMA_JSON, CONFIG_SCHEMA_FILE, CONFIG_SCHEMA_JSON,
+    THEME_SCHEMA_FILE, THEME_SCHEMA_JSON,
+};
 
 /// `config.json` written on first run: only the schema link and the version,
 /// so the defaults stay in code and improve with every release.
@@ -40,10 +43,12 @@ pub fn spawn(paths: Paths) -> Option<JoinHandle<()>> {
 /// the files written; a second run returns nothing.
 pub fn run(paths: &Paths) -> io::Result<Vec<PathBuf>> {
     std::fs::create_dir_all(paths.themes_dir())?;
+    std::fs::create_dir_all(paths.code_themes_dir())?;
     let mut written = Vec::new();
     for (name, text) in [
         (CONFIG_SCHEMA_FILE, CONFIG_SCHEMA_JSON),
         (THEME_SCHEMA_FILE, THEME_SCHEMA_JSON),
+        (CODE_THEME_SCHEMA_FILE, CODE_THEME_SCHEMA_JSON),
     ] {
         let path = paths.config_dir.join(name);
         if write_if_changed(&path, text.as_bytes())? {
@@ -107,8 +112,9 @@ mod tests {
     fn first_run_creates_everything_once() {
         let paths = temp_paths("init");
         let written = run(&paths).expect("first run");
-        assert_eq!(written.len(), 3, "{written:?}");
+        assert_eq!(written.len(), 4, "{written:?}");
         assert!(paths.themes_dir().is_dir());
+        assert!(paths.code_themes_dir().is_dir());
         assert_eq!(
             std::fs::read_to_string(paths.config_file()).expect("config.json"),
             MINIMAL_CONFIG

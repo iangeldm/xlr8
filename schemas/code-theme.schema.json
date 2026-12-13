@@ -1,0 +1,302 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Theme name, used in `\"code_editor.theme\"`; the file's name if omitted."
+    },
+    "dark": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/CodeThemeColors"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Colors used under a dark app theme."
+    },
+    "light": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/CodeThemeColors"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Colors used under a light app theme."
+    },
+    "$schema": {
+      "description": "Path of the JSON Schema used by editors.",
+      "type": "string"
+    }
+  },
+  "title": "xlr8 code theme",
+  "description": "A file of `code-themes/`, as the schema describes it (parsing is in `code_theme`).",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "CodeThemeColors": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "description": "Editor background: luminance at most 0.2 (dark) or at least 0.6 (light).",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Color"
+            }
+          ]
+        },
+        "foreground": {
+          "description": "Code text: at least 4.5:1 on the background.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Color"
+            }
+          ]
+        },
+        "gutter_foreground": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Line numbers."
+        },
+        "gutter_active_foreground": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Line number of the cursor's line."
+        },
+        "current_line": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Background of the cursor's line."
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Selected text background."
+        },
+        "indent_guide": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Indentation guides."
+        },
+        "indent_guide_active": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Guide of the block with the cursor."
+        },
+        "bracket_match": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Box around a matching bracket pair."
+        },
+        "syntax": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SyntaxTokens"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Syntax colors; the missing ones are derived."
+        }
+      },
+      "required": [
+        "background",
+        "foreground"
+      ]
+    },
+    "Color": {
+      "description": "sRGB color \"#rrggbb\".",
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "SyntaxTokens": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "comment": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Comments."
+        },
+        "string": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Strings and character literals."
+        },
+        "number": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Numbers and language constants (`true`, `null`…)."
+        },
+        "keyword": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Keywords and storage modifiers."
+        },
+        "function": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Function names."
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Type and class names."
+        },
+        "parameter": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Parameters and attribute names."
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "HTML, XML and JSX tag names."
+        },
+        "property": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Object properties and key names."
+        },
+        "operator": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Language operators (`+`, `==`, `=>`…)."
+        },
+        "punctuation": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Punctuation and delimiters."
+        },
+        "heading": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Markup headings (drawn bold)."
+        }
+      },
+      "description": "Syntax highlighting colors (SPEC 13, extended in SPEC 18). A missing color comes from the theme's ANSI palette or another syntax token (see [`resolve_ui`])."
+    }
+  }
+}

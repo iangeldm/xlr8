@@ -38,12 +38,14 @@ pub fn spawn_with(
         .spawn(move || {
             // Directory creation and OS watcher setup run off the main thread
             // so startup never blocks on disk I/O before the first frame.
-            if let Err(err) = std::fs::create_dir_all(paths.themes_dir()) {
-                log::warn!(
-                    "config: cannot create {}: {err}; hot reload is off",
-                    paths.themes_dir().display()
-                );
-                return;
+            for dir in [paths.themes_dir(), paths.code_themes_dir()] {
+                if let Err(err) = std::fs::create_dir_all(&dir) {
+                    log::warn!(
+                        "config: cannot create {}: {err}; hot reload is off",
+                        dir.display()
+                    );
+                    return;
+                }
             }
             let (tx, rx) = mpsc::channel();
             let mut watcher = match RecommendedWatcher::new(tx, notify::Config::default()) {
@@ -53,7 +55,11 @@ pub fn spawn_with(
                     return;
                 }
             };
-            for dir in [paths.config_dir.clone(), paths.themes_dir()] {
+            for dir in [
+                paths.config_dir.clone(),
+                paths.themes_dir(),
+                paths.code_themes_dir(),
+            ] {
                 if let Err(err) = watcher.watch(&dir, RecursiveMode::NonRecursive) {
                     log::warn!(
                         "config: cannot watch {}: {err}; hot reload is off",
@@ -65,6 +71,8 @@ pub fn spawn_with(
             // The watcher lives as long as the thread.
             let _watcher = watcher;
             let mut debounce = Debounce::default();
+            // What the pending burst touched.
+            let (mut settings, mut code_themes) = (false, false);
             loop {
                 let received = match debounce.deadline() {
                     None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -74,7 +82,11 @@ pub fn spawn_with(
                 };
                 match received {
                     Ok(Ok(event)) => {
-                        if is_relevant(&event, &paths) {
+                        let touches_settings = is_relevant(&event, &paths);
+                        let touches_code_themes = is_code_theme_change(&event, &paths);
+                        if touches_settings || touches_code_themes {
+                            settings |= touches_settings;
+                            code_themes |= touches_code_themes;
                             debounce.event(Instant::now());
                         }
                     }
@@ -83,9 +95,12 @@ pub fn spawn_with(
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
                 if let Some(changed_at) = debounce.poll(Instant::now()) {
-                    let event = reload(&paths, changed_at);
-                    if !send(event) {
-                        break; // The event loop is gone.
+                    // A failed send: the event loop is gone.
+                    if std::mem::take(&mut settings) && !send(reload(&paths, changed_at)) {
+                        break;
+                    }
+                    if std::mem::take(&mut code_themes) && !send(UserEvent::CodeThemesChanged) {
+                        break;
                     }
                 }
             }
@@ -119,6 +134,19 @@ fn is_relevant(event: &notify::Event, paths: &Paths) -> bool {
     event.paths.iter().any(|path| is_settings_file(path, paths))
 }
 
+/// Whether `event` touches `code-themes/` or one of its themes.
+fn is_code_theme_change(event: &notify::Event, paths: &Paths) -> bool {
+    if matches!(event.kind, EventKind::Access(_)) {
+        return false;
+    }
+    let dir = paths.code_themes_dir();
+    event.paths.iter().any(|path| {
+        *path == dir
+            || (path.parent() == Some(dir.as_path())
+                && path.extension().is_some_and(|ext| ext == "json"))
+    })
+}
+
 fn is_settings_file(path: &Path, paths: &Paths) -> bool {
     if path == paths.themes_dir() {
         // themes/ itself created, removed or renamed.
@@ -138,7 +166,7 @@ fn is_settings_file(path: &Path, paths: &Paths) -> bool {
     if in_themes {
         return path.extension().is_some_and(|ext| ext == "json");
     }
-    name == "config.json"
+    name == "config.json" && path.parent() != Some(paths.code_themes_dir().as_path())
 }
 
 /// Debounce with injected instants: a reload is due [`DEBOUNCE`] after the
@@ -257,6 +285,13 @@ mod tests {
         // Reads never trigger a reload.
         let read = event(EventKind::Access(AccessKind::Any), p.config_file());
         assert!(!is_relevant(&read, &p));
+        // Code themes reload on their own (SPEC 22).
+        let code = |path: PathBuf| is_code_theme_change(&event(modify, path), &p);
+        assert!(code(p.code_themes_dir()));
+        assert!(code(p.code_themes_dir().join("mine.json")));
+        assert!(!code(p.code_themes_dir().join("mine.json.bak")));
+        assert!(!code(p.themes_dir().join("dracula.json")));
+        assert!(!relevant(p.code_themes_dir().join("mine.json")));
         let created = event(EventKind::Create(CreateKind::File), p.config_file());
         assert!(is_relevant(&created, &p));
     }
