@@ -7401,6 +7401,11 @@ impl ApplicationHandler<UserEvent> for App {
                 lines,
                 plain,
             } => self.on_highlighted(doc, version, lines, plain),
+            UserEvent::FoldRangesReady {
+                doc,
+                version,
+                ranges,
+            } => self.on_fold_ranges_ready(doc, version, ranges),
             UserEvent::LocalDiagnosticsReady {
                 doc,
                 version,

@@ -588,6 +588,8 @@ pub struct CodeEditorConfig {
     pub indent_guides: bool,
     /// Mark the bracket next to the cursor and its partner.
     pub bracket_matching: bool,
+    /// Offer folding of blocks, sections and indented lines.
+    pub folding: bool,
     /// Tab stop width in spaces (clamped to 1..=8).
     #[cfg_attr(test, schemars(range(min = 1, max = 8)))]
     pub tab_size: u8,
@@ -639,6 +641,7 @@ impl Default for CodeEditorConfig {
             line_height: 1.5,
             indent_guides: true,
             bracket_matching: true,
+            folding: true,
             tab_size: 4,
             insert_spaces: true,
             auto_close_brackets: true,
@@ -1337,6 +1340,7 @@ pub fn parse_config(
                     "line_height",
                     "indent_guides",
                     "bracket_matching",
+                    "folding",
                     "tab_size",
                     "insert_spaces",
                     "auto_close_brackets",
@@ -1385,6 +1389,7 @@ pub fn parse_config(
                     p,
                     d.code_editor.bracket_matching,
                 ),
+                folding: r.boolean(obj, "folding", p, d.code_editor.folding),
                 tab_size: r.int(
                     obj,
                     "tab_size",

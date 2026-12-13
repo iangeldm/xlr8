@@ -174,6 +174,9 @@ impl App {
             view.highlight_due = None;
             view.auto_save_due = None;
             view.local_lint_due = None;
+            // Due now: the next timers tick asks for the folds.
+            view.fold_due = Some(Instant::now());
+            view.fold_ranges = std::sync::Arc::from([]);
             view.local_diagnostics.clear();
             view.cli_diagnostics.clear();
             view.cli_diagnostics_stale = false;
@@ -2124,6 +2127,7 @@ impl App {
             if !view.cli_diagnostics.is_empty() {
                 view.cli_diagnostics_stale = true;
             }
+            view.fold_due = Some(now + LOCAL_LINT_DEBOUNCE);
             if local_validation {
                 view.local_lint_due = Some(now + LOCAL_LINT_DEBOUNCE);
             } else {
@@ -2197,6 +2201,8 @@ impl App {
         let mut local_lints: Vec<LintRequest> = Vec::new();
         let mut to_save: Vec<(TabId, usize)> = Vec::new();
         let local_validation = self.settings.config.code_editor.local_validation;
+        let folding = self.settings.config.code_editor.folding;
+        let tab_size = self.settings.config.code_editor.tab_size;
 
         for tab in self.tabs.tabs_mut() {
             let pane_id = tab.id;
@@ -2246,6 +2252,27 @@ impl App {
                                 version: buf.version,
                                 path: view.path.clone(),
                                 text,
+                            });
+                        }
+                    } else {
+                        next = Some(next.map_or(deadline, |cur| cur.min(deadline)));
+                    }
+                }
+                if let Some(deadline) = view.fold_due {
+                    if !folding {
+                        view.fold_due = None;
+                    } else if now >= deadline {
+                        view.fold_due = None;
+                        if let (Some(buf), Some(doc_id)) = (&view.buffer, view.doc_id)
+                            && view.git_output.is_none()
+                        {
+                            let (text, _) = buf.to_arc_text_and_line_starts();
+                            local_lints.push(LintRequest::Folds {
+                                doc: doc_id,
+                                version: buf.version,
+                                path: view.path.clone(),
+                                text,
+                                tab_size,
                             });
                         }
                     } else {
@@ -2940,6 +2967,32 @@ impl App {
 
     /// `UserEvent::LocalDiagnosticsReady`: applies local syntax diagnostics if
     /// the buffer version still matches.
+    /// `UserEvent::FoldRangesReady`: kept when the buffer has not changed
+    /// since they were asked for.
+    pub(super) fn on_fold_ranges_ready(
+        &mut self,
+        doc: crate::lint::DocId,
+        version: u64,
+        ranges: std::sync::Arc<[crate::files::fold::FoldRange]>,
+    ) {
+        if !self.settings.config.code_editor.folding {
+            return;
+        }
+        for tab in self.tabs.tabs_mut() {
+            let Some(ed) = tab.view.editor_mut() else {
+                continue;
+            };
+            for view in &mut ed.tabs {
+                if view.doc_id == Some(doc)
+                    && view.buffer.as_ref().is_some_and(|b| b.version == version)
+                {
+                    view.fold_ranges = std::sync::Arc::clone(&ranges);
+                }
+            }
+        }
+        self.schedule_redraw();
+    }
+
     pub(super) fn on_local_diagnostics_ready(
         &mut self,
         doc: crate::lint::DocId,
@@ -3048,6 +3101,7 @@ impl App {
                                 if !view.cli_diagnostics.is_empty() {
                                     view.cli_diagnostics_stale = true;
                                 }
+                                view.fold_due = Some(Instant::now() + LOCAL_LINT_DEBOUNCE);
                                 if self.settings.config.code_editor.local_validation {
                                     view.local_lint_due =
                                         Some(Instant::now() + LOCAL_LINT_DEBOUNCE);
@@ -3088,12 +3142,19 @@ impl App {
     pub(super) fn on_editor_lint_config_changed(&mut self) {
         let local_on = self.settings.config.code_editor.local_validation;
         let completions_on = self.settings.config.code_editor.word_completions;
+        let folding = self.settings.config.code_editor.folding;
         let mut to_validate = Vec::new();
         for tab in self.tabs.tabs_mut() {
             if let Some(ed) = tab.view.editor_mut() {
                 for view in &mut ed.tabs {
                     if !completions_on {
                         view.completion = None;
+                    }
+                    if !folding {
+                        view.fold_due = None;
+                        view.fold_ranges = std::sync::Arc::from([]);
+                    } else if view.fold_ranges.is_empty() && view.doc_id.is_some() {
+                        view.fold_due = Some(Instant::now());
                     }
                     if !local_on {
                         view.local_lint_due = None;

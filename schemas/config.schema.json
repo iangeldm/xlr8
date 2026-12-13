@@ -200,6 +200,7 @@
         "line_height": 1.5,
         "indent_guides": true,
         "bracket_matching": true,
+        "folding": true,
         "tab_size": 4,
         "insert_spaces": true,
         "auto_close_brackets": true,
@@ -793,6 +794,11 @@
         "bracket_matching": {
           "type": "boolean",
           "description": "Mark the bracket next to the cursor and its partner.",
+          "default": true
+        },
+        "folding": {
+          "type": "boolean",
+          "description": "Offer folding of blocks, sections and indented lines.",
           "default": true
         },
         "tab_size": {

@@ -228,6 +228,13 @@ pub enum UserEvent {
         version: u64,
         diagnostics: Vec<crate::lint::Diagnostic>,
     },
+    /// `lint-worker` found the foldable ranges of `doc` at `version`
+    /// (SPEC 22).
+    FoldRangesReady {
+        doc: crate::lint::DocId,
+        version: u64,
+        ranges: std::sync::Arc<[crate::files::fold::FoldRange]>,
+    },
     /// `lint-worker` finished an external CLI linter run for `doc` (SPEC 19).
     CliDiagnosticsReady {
         request: u64,
@@ -488,6 +495,16 @@ impl fmt::Debug for UserEvent {
                 .field("version", version)
                 .field("mtime", mtime)
                 .field("error", error)
+                .finish(),
+            Self::FoldRangesReady {
+                doc,
+                version,
+                ranges,
+            } => f
+                .debug_struct("FoldRangesReady")
+                .field("doc", doc)
+                .field("version", version)
+                .field("ranges", &ranges.len())
                 .finish(),
             Self::LocalDiagnosticsReady {
                 doc,

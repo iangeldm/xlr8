@@ -10,6 +10,7 @@ pub mod complete;
 pub mod diff;
 pub mod document;
 pub mod editors;
+pub mod fold;
 pub mod highlight;
 pub mod indent;
 pub mod ops;

@@ -740,6 +740,11 @@ pub struct FileView {
     pub format_then_save: bool,
     /// Pending debounced local validation deadline (~200 ms after last edit).
     pub local_lint_due: Option<Instant>,
+    /// When to compute the foldable ranges again (SPEC 22).
+    pub fold_due: Option<Instant>,
+    /// Sorted by start line.
+    #[allow(dead_code)] // Painted from step 12 of SPEC 22.
+    pub fold_ranges: std::sync::Arc<[crate::files::fold::FoldRange]>,
     /// Active in-memory word-completion popup anchored to the cursor (SPEC 19).
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
 }
@@ -796,6 +801,8 @@ impl FileView {
             formatting: false,
             format_then_save: false,
             local_lint_due: None,
+            fold_due: None,
+            fold_ranges: std::sync::Arc::from([]),
             completion: None,
         }
     }

@@ -66,6 +66,14 @@ pub enum LintRequest {
     CancelDoc {
         doc: DocId,
     },
+    /// Foldable ranges of the buffer (SPEC 22).
+    Folds {
+        doc: DocId,
+        version: u64,
+        path: PathBuf,
+        text: Arc<str>,
+        tab_size: u8,
+    },
 }
 
 /// Handle of the `lint-worker` thread. Dropping it closes the channel and
@@ -124,7 +132,7 @@ impl LintWorker {
                 cancel_entry(&self.active_cli, *doc);
                 cancel_entry(&self.active_format, *doc);
             }
-            LintRequest::ValidateLocal { .. } => {}
+            LintRequest::ValidateLocal { .. } | LintRequest::Folds { .. } => {}
         }
         let _ = self.tx.send(req);
     }
@@ -188,6 +196,20 @@ fn worker_loop(
 ) {
     while let Ok(req) = rx.recv() {
         match req {
+            LintRequest::Folds {
+                doc,
+                version,
+                path,
+                text,
+                tab_size,
+            } => {
+                let ranges = crate::files::fold::compute(&path, &text, tab_size);
+                emit(UserEvent::FoldRangesReady {
+                    doc,
+                    version,
+                    ranges: ranges.into(),
+                });
+            }
             LintRequest::ValidateLocal {
                 doc,
                 version,

@@ -472,10 +472,32 @@ fn opening_for(close: char) -> char {
     }
 }
 
-fn validate_brackets(text: &str, style: CommentStyle) -> Vec<Diagnostic> {
-    let mut diagnostics = Vec::new();
-    let mut stack: Vec<OpenBracket> = Vec::new();
+/// Calls `on(delimiter, line, column)` for every `()[]{}` of `text` outside
+/// strings and comments, in order. Files without a delimiter syntax (prose,
+/// markup) have none. Also used by the editor's folding (SPEC 22).
+pub fn scan_delimiters(path: &Path, text: &str, on: impl FnMut(char, u32, u32)) {
+    let plain = CommentStyle {
+        slash: false,
+        hash: false,
+        dash: false,
+        rust_like: false,
+        python_like: false,
+        backtick_strings: false,
+        single_quoted_strings: false,
+    };
+    let style = match classify_file(path) {
+        LocalKind::Code(style) => style,
+        LocalKind::Json => plain,
+        LocalKind::Jsonc => CommentStyle {
+            slash: true,
+            ..plain
+        },
+        LocalKind::Toml | LocalKind::Yaml | LocalKind::Skip => return,
+    };
+    scan(text, style, on);
+}
 
+fn scan(text: &str, style: CommentStyle, mut on: impl FnMut(char, u32, u32)) {
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
     let mut i = 0;
@@ -672,6 +694,19 @@ fn validate_brackets(text: &str, style: CommentStyle) -> Vec<Diagnostic> {
             continue;
         }
 
+        if matches!(ch, '(' | '[' | '{' | ')' | ']' | '}') {
+            on(ch, line, col);
+        }
+
+        advance(&mut i, &mut line, &mut col);
+    }
+}
+
+fn validate_brackets(text: &str, style: CommentStyle) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    let mut stack: Vec<OpenBracket> = Vec::new();
+
+    scan(text, style, |ch, line, col| {
         match ch {
             '(' | '[' | '{' => {
                 stack.push(OpenBracket { ch, line, col });
@@ -729,9 +764,7 @@ fn validate_brackets(text: &str, style: CommentStyle) -> Vec<Diagnostic> {
             }
             _ => {}
         }
-
-        advance(&mut i, &mut line, &mut col);
-    }
+    });
 
     for unclosed in stack {
         if diagnostics.len() >= MAX_LOCAL_DIAGNOSTICS {

@@ -414,6 +414,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "code_editor.folding",
+        page: Files,
+        label: "Code folding",
+        help: "Offer folding of blocks, sections and indented lines.",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "code_editor.tab_size",
         page: Files,
         label: "Tab size",
