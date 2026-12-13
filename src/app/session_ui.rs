@@ -587,12 +587,12 @@ fn tab_meta(
                 .filter(|v| v.git_output.is_none())
                 .map(|v| crate::restore::model::EditorTabSnapshot {
                     path: v.path.clone(),
-                    top_line: v.scroll_line.max(0.0) as u32,
+                    top_line: v.line_at_scroll(v.scroll_line) as u32,
                 })
                 .collect();
             ViewSnapshot::File {
                 path: active.path.clone(),
-                top_line: active.scroll_line.max(0.0) as u32,
+                top_line: active.line_at_scroll(active.scroll_line) as u32,
                 tabs,
                 active_tab: ed.active,
             }

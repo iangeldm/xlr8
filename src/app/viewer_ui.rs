@@ -176,7 +176,7 @@ impl App {
             view.local_lint_due = None;
             // Due now: the next timers tick asks for the folds.
             view.fold_due = Some(Instant::now());
-            view.fold_ranges = std::sync::Arc::from([]);
+            view.folds.clear();
             view.local_diagnostics.clear();
             view.cli_diagnostics.clear();
             view.cli_diagnostics_stale = false;
@@ -302,12 +302,12 @@ impl App {
         let Some(doc_id) = view.doc_id else {
             return;
         };
-        let line_count = view.line_count();
+        let range = modeled_range(top, view.layout.visible_lines(), view.row_count());
+        let range = view.lines_of_rows(range);
         let cache = &mut view.highlight;
         if cache.plain || cache.pending || cache.doc != Some(doc_id) {
             return;
         }
-        let range = modeled_range(top, view.layout.visible_lines(), line_count);
         let Some((first, last)) = cache.missing(range) else {
             return;
         };
@@ -954,6 +954,22 @@ impl App {
                     self.editor_toggle_comment();
                     return true;
                 }
+                crate::bindings::Action::EditorFold => {
+                    self.editor_fold();
+                    return true;
+                }
+                crate::bindings::Action::EditorUnfold => {
+                    self.editor_unfold();
+                    return true;
+                }
+                crate::bindings::Action::EditorFoldAll => {
+                    self.editor_fold_all();
+                    return true;
+                }
+                crate::bindings::Action::EditorUnfoldAll => {
+                    self.editor_unfold_all();
+                    return true;
+                }
                 crate::bindings::Action::EditorNextProblem => {
                     self.editor_jump_problem(true);
                     return true;
@@ -1286,13 +1302,16 @@ impl App {
             return;
         };
         let layout = tab.view.layout();
+        if let Some(view) = tab.view.file_mut() {
+            view.reveal_line(line as usize);
+        }
         let (row, text) = match &tab.view {
             TabView::File(ed) => {
                 let Some(v) = ed.active_view() else {
                     return;
                 };
                 (
-                    line as f32,
+                    v.folds.row_of(line as usize) as f32,
                     ((line as usize) < v.line_count())
                         .then(|| v.line_str(line as usize).to_owned()),
                 )
@@ -2027,6 +2046,37 @@ impl App {
     }
 
     /// Toggles line/block comments on the active editable buffer.
+    /// Runs a fold command on the active editor (SPEC 22).
+    fn with_folds(&mut self, run: impl FnOnce(&mut FileView)) {
+        let Some(view) = self.active_file_view_mut() else {
+            return;
+        };
+        run(view);
+        view.scroll_line = view.scroll_line.min(view.max_scroll_line());
+        self.schedule_redraw();
+    }
+
+    pub(super) fn editor_fold(&mut self) {
+        self.with_folds(FileView::fold_at_cursor);
+    }
+
+    pub(super) fn editor_unfold(&mut self) {
+        self.with_folds(FileView::unfold_at_cursor);
+    }
+
+    pub(super) fn editor_fold_all(&mut self) {
+        self.with_folds(FileView::fold_all);
+    }
+
+    pub(super) fn editor_unfold_all(&mut self) {
+        self.with_folds(|view| view.folds.unfold_all());
+    }
+
+    /// A click on a gutter chevron or on the `⋯` of a folded line.
+    pub(super) fn editor_toggle_fold(&mut self, line: u32) {
+        self.with_folds(|view| view.toggle_fold(line));
+    }
+
     pub(super) fn editor_toggle_comment(&mut self) {
         let Some(view) = self.active_file_view_mut() else {
             return;
@@ -2117,6 +2167,9 @@ impl App {
             && let Some(buf) = &view.buffer
         {
             let version = buf.version;
+            // Folds below the edit move with the added or removed lines.
+            view.folds
+                .shift(edited_from_line, buf.line_count(), |l| buf.line(l as usize));
             view.highlight
                 .invalidate_from(edited_from_line as u32, version);
             let hl_deadline = now + HIGHLIGHT_DEBOUNCE;
@@ -2162,8 +2215,11 @@ impl App {
             let Some(buf) = &view.buffer else {
                 return;
             };
+            // The cursor moved into a fold: open it (SPEC 22).
+            view.folds
+                .reveal(u32::try_from(buf.cursor.line).unwrap_or(u32::MAX));
             let visible = view.layout.visible_lines().max(1.0);
-            let line_f = buf.cursor.line as f32;
+            let line_f = view.folds.row_of(buf.cursor.line) as f32;
             if line_f < view.scroll_line {
                 view.scroll_line = line_f.clamp(0.0, view.max_scroll_line());
                 stop_anim_for = Some(tab_id);
@@ -2217,11 +2273,11 @@ impl App {
                             && !view.highlight.plain
                         {
                             let (text, line_starts) = buf.to_arc_text_and_line_starts();
-                            let range = modeled_range(
+                            let range = view.lines_of_rows(modeled_range(
                                 view.scroll_line,
                                 view.layout.visible_lines().max(1.0),
-                                buf.line_count(),
-                            );
+                                view.row_count(),
+                            ));
                             let visible = (!range.is_empty())
                                 .then(|| (range.start as u32, (range.end - 1) as u32));
                             view.highlight.pending = true;
@@ -2766,7 +2822,7 @@ impl App {
                     .count() as u32;
                 (line, col)
             } else {
-                (view.scroll_line.floor().max(0.0) as u32, 0)
+                (view.line_at_scroll(view.scroll_line) as u32, 0)
             };
             let items: Vec<(crate::lint::Diagnostic, bool)> = view
                 .all_diagnostics()
@@ -2826,8 +2882,10 @@ impl App {
                         false,
                     );
                 }
+                view.reveal_line(line_idx);
                 let vis = (view.layout.body.h / view.layout.line_h.max(1.0)).max(1.0);
-                let target = (line_idx as f32 - vis * 0.35).clamp(0.0, view.max_scroll_line());
+                let row = view.folds.row_of(line_idx) as f32;
+                let target = (row - vis * 0.35).clamp(0.0, view.max_scroll_line());
                 view.scroll_line = target;
                 jumped_tab = Some(tab_id);
             }
@@ -2984,9 +3042,13 @@ impl App {
             };
             for view in &mut ed.tabs {
                 if view.doc_id == Some(doc)
-                    && view.buffer.as_ref().is_some_and(|b| b.version == version)
+                    && let Some(lines) = view
+                        .buffer
+                        .as_ref()
+                        .filter(|b| b.version == version)
+                        .map(|b| b.line_count())
                 {
-                    view.fold_ranges = std::sync::Arc::clone(&ranges);
+                    view.folds.set_ranges(std::sync::Arc::clone(&ranges), lines);
                 }
             }
         }
@@ -3152,8 +3214,8 @@ impl App {
                     }
                     if !folding {
                         view.fold_due = None;
-                        view.fold_ranges = std::sync::Arc::from([]);
-                    } else if view.fold_ranges.is_empty() && view.doc_id.is_some() {
+                        view.folds.clear();
+                    } else if view.folds.ranges().is_empty() && view.doc_id.is_some() {
                         view.fold_due = Some(Instant::now());
                     }
                     if !local_on {

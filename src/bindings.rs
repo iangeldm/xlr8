@@ -124,11 +124,16 @@ pub enum Action {
     EditorFormat,
     EditorRunLinter,
     EditorTriggerCompletion,
+    /// Code folding (SPEC 22).
+    EditorFold,
+    EditorUnfold,
+    EditorFoldAll,
+    EditorUnfoldAll,
 }
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 66;
+    pub const COUNT: usize = 70;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -198,6 +203,10 @@ impl Action {
         Action::EditorFormat,
         Action::EditorRunLinter,
         Action::EditorTriggerCompletion,
+        Action::EditorFold,
+        Action::EditorUnfold,
+        Action::EditorFoldAll,
+        Action::EditorUnfoldAll,
     ];
 
     /// Name in `config.json`.
@@ -269,6 +278,10 @@ impl Action {
             Action::EditorFormat => "editor_format",
             Action::EditorRunLinter => "editor_run_linter",
             Action::EditorTriggerCompletion => "editor_trigger_completion",
+            Action::EditorFold => "editor_fold",
+            Action::EditorUnfold => "editor_unfold",
+            Action::EditorFoldAll => "editor_fold_all",
+            Action::EditorUnfoldAll => "editor_unfold_all",
         }
     }
 
@@ -342,6 +355,10 @@ impl Action {
             Action::EditorFormat => "Editor: Format Document",
             Action::EditorRunLinter => "Editor: Run Linter",
             Action::EditorTriggerCompletion => "Editor: Trigger Word Completion",
+            Action::EditorFold => "Editor: Fold",
+            Action::EditorUnfold => "Editor: Unfold",
+            Action::EditorFoldAll => "Editor: Fold All",
+            Action::EditorUnfoldAll => "Editor: Unfold All",
         }
     }
 
@@ -602,6 +619,10 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         Platform::Macos => ModMask::CMD,
         Platform::Windows | Platform::Linux => ctrl,
     };
+    let fold_mods = match platform {
+        Platform::Macos => ModMask::CMD.with(ModMask::ALT),
+        Platform::Windows | Platform::Linux => ctrl_shift,
+    };
     let (primary, secondary, copy_or_interrupt, paste_or_literal, tab_num_mod, rename_combo) =
         match platform {
             Platform::Macos => (
@@ -710,6 +731,12 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         None,
         None,
         None,
+        None,
+        None,
+        // SPEC 22: fold and unfold at the cursor; all of them from the
+        // palette.
+        Some((ch('['), fold_mods)),
+        Some((ch(']'), fold_mods)),
         None,
         None,
     ]
@@ -1214,8 +1241,9 @@ mod tests {
             // reset_stats have no default shortcut; nor clear_saved_session
             // (SPEC 14); nor the six git_* actions (SPEC 17); nor the seven
             // editor_*/files_new_* actions (SPEC 18); nor the six editor
-            // diagnostics/formatting/completion actions (SPEC 19).
-            let unbound = 24;
+            // diagnostics/formatting/completion actions (SPEC 19); nor
+            // editor_fold_all and editor_unfold_all (SPEC 22).
+            let unbound = 26;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

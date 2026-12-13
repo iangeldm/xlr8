@@ -742,9 +742,8 @@ pub struct FileView {
     pub local_lint_due: Option<Instant>,
     /// When to compute the foldable ranges again (SPEC 22).
     pub fold_due: Option<Instant>,
-    /// Sorted by start line.
-    #[allow(dead_code)] // Painted from step 12 of SPEC 22.
-    pub fold_ranges: std::sync::Arc<[crate::files::fold::FoldRange]>,
+    /// Foldable and folded ranges, kept in memory only.
+    pub folds: crate::files::fold::Folds,
     /// Active in-memory word-completion popup anchored to the cursor (SPEC 19).
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
 }
@@ -802,7 +801,7 @@ impl FileView {
             format_then_save: false,
             local_lint_due: None,
             fold_due: None,
-            fold_ranges: std::sync::Arc::from([]),
+            folds: crate::files::fold::Folds::default(),
             completion: None,
         }
     }
@@ -884,7 +883,98 @@ impl FileView {
 
     /// Highest first line: the last line at the bottom of the body.
     pub fn max_scroll_line(&self) -> f32 {
-        (self.line_count() as f32 - self.layout.visible_lines()).max(0.0)
+        (self.row_count() as f32 - self.layout.visible_lines()).max(0.0)
+    }
+
+    /// Rows on screen terms: the lines not hidden by a fold (SPEC 22).
+    pub fn row_count(&self) -> usize {
+        self.folds.visible_count(self.line_count())
+    }
+
+    /// The line at the top of the view for scroll position `scroll`.
+    pub fn line_at_scroll(&self, scroll: f32) -> usize {
+        self.folds.line_of(scroll.floor().max(0.0) as usize)
+    }
+
+    /// The buffer lines the rows `rows` show, folded ones between included.
+    pub fn lines_of_rows(&self, rows: std::ops::Range<usize>) -> std::ops::Range<usize> {
+        if rows.is_empty() {
+            return 0..0;
+        }
+        let last = self.folds.line_of(rows.end - 1);
+        self.folds.line_of(rows.start)..(last + 1).min(self.line_count())
+    }
+
+    /// Unfolds whatever hides `line`: the cursor or a jump went there.
+    pub fn reveal_line(&mut self, line: usize) {
+        self.folds.reveal(u32::try_from(line).unwrap_or(u32::MAX));
+    }
+
+    /// The text of `line` as an owned fold header.
+    fn header(&self, line: u32) -> String {
+        self.line_str(line as usize).to_owned()
+    }
+
+    /// Folds or unfolds the range starting at `line`. A cursor inside goes
+    /// to the header so the fold stays closed.
+    pub fn toggle_fold(&mut self, line: u32) {
+        if self.folds.unfold(line) {
+            return;
+        }
+        let header = self.header(line);
+        if !self.folds.fold(line, &header) {
+            return;
+        }
+        self.leave_hidden_lines();
+    }
+
+    /// Moves a cursor left inside a fold to the end of its header.
+    fn leave_hidden_lines(&mut self) {
+        let Some(buf) = &mut self.buffer else {
+            return;
+        };
+        let hidden = |line: usize| {
+            self.folds
+                .is_hidden(u32::try_from(line).unwrap_or(u32::MAX))
+        };
+        if hidden(buf.cursor.line) {
+            let row = self.folds.row_of(buf.cursor.line);
+            let line = self.folds.line_of(row);
+            let end = buf.line(line).len();
+            buf.set_cursor(CursorPos::new(line, end), false);
+        }
+    }
+
+    /// Folds the innermost open range around the cursor.
+    pub fn fold_at_cursor(&mut self) {
+        let line = u32::try_from(self.cursor_line()).unwrap_or(u32::MAX);
+        if let Some(range) = self.folds.innermost_open(line) {
+            self.toggle_fold(range.start_line);
+        }
+    }
+
+    /// Unfolds the innermost folded range around the cursor.
+    pub fn unfold_at_cursor(&mut self) {
+        let line = u32::try_from(self.cursor_line()).unwrap_or(u32::MAX);
+        if let Some(start) = self.folds.innermost_folded(line) {
+            self.folds.unfold(start);
+        }
+    }
+
+    pub fn fold_all(&mut self) {
+        let starts: Vec<u32> = self.folds.ranges().iter().map(|r| r.start_line).collect();
+        for start in starts {
+            let header = self.header(start);
+            self.folds.fold(start, &header);
+        }
+        self.leave_hidden_lines();
+    }
+
+    fn cursor_line(&self) -> usize {
+        self.buffer.as_ref().map_or_else(
+            || self.selection.map_or(0, |s| s.head.line as usize),
+            |b| b.cursor.line,
+        )
     }
 
     pub fn max_scroll_x(&self) -> f32 {
@@ -1019,7 +1109,7 @@ impl FileView {
             return None;
         }
         let row = ((y - l.body.y) / l.line_h + top).floor().max(0.0) as usize;
-        let line = row.min(count.saturating_sub(1));
+        let line = self.folds.line_of(row).min(count.saturating_sub(1));
         let col = ((x - l.text.x + self.scroll_x) / l.char_w).round().max(0.0) as usize;
         let byte = document::byte_of_column(self.line_str(line), col);
         Some(TextPos {
@@ -1040,7 +1130,7 @@ impl FileView {
             return None;
         }
         let row = ((y - l.body.y) / l.line_h + top).floor().max(0.0) as usize;
-        let line = row.min(count.saturating_sub(1));
+        let line = self.folds.line_of(row).min(count.saturating_sub(1));
         let col = ((x - l.text.x + self.scroll_x) / l.char_w).round().max(0.0) as usize;
         let byte_col = buf.byte_col_at_visual(line, col, tab_size);
         Some(CursorPos::new(line, byte_col))
@@ -1098,8 +1188,10 @@ impl FileView {
             };
             self.selection = Some(TextRange::caret(at));
         }
+        self.reveal_line(index);
         let third = (self.layout.visible_lines() / 3.0).floor();
-        self.scroll_line = (index as f32 - third).clamp(0.0, self.max_scroll_line());
+        self.scroll_line =
+            (self.folds.row_of(index) as f32 - third).clamp(0.0, self.max_scroll_line());
     }
 
     /// 1-based line «Open in editor» uses: the cursor's/selection's, else the
@@ -1110,7 +1202,7 @@ impl FileView {
         }
         match self.selection {
             Some(sel) => sel.head.line + 1,
-            None => self.scroll_line.floor().max(0.0) as u32 + 1,
+            None => self.line_at_scroll(self.scroll_line) as u32 + 1,
         }
     }
 }
@@ -1337,7 +1429,7 @@ pub fn render_viewer(
                     render_error(&mut p, ui, hits, body, &err, false);
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {
-                        code::render_code(&mut p, view, params, hits, body);
+                        code::render_code(&mut p, view, params, ui, hits, body);
                     }
                     if view.is_editable()
                         && let Some(popup) = view.completion.as_ref()
@@ -2350,7 +2442,7 @@ fn render_editor_footer(
         let selected = view.selected_text().map(|s| s.chars().count());
         (line_idx + 1, col, selected)
     } else {
-        (view.scroll_line.floor().max(0.0) as usize + 1, 1, None)
+        (view.line_at_scroll(view.scroll_line) + 1, 1, None)
     };
 
     let left_text = match sel_chars {

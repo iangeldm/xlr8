@@ -4,6 +4,8 @@
 //! advance, so a line is cut to the visible columns before shaping.
 
 use crate::files::indent::Indents;
+use crate::ui::icons::Icon;
+use crate::ui::state::UiState;
 use winit::window::CursorIcon;
 
 use crate::config::theme::{ResolvedSyntax, Rgb};
@@ -245,6 +247,19 @@ pub fn resolve_color(syntax: &ResolvedSyntax, color: SyntaxColor, foreground: Rg
     }
 }
 
+/// Hit region of a fold control, unless it is scrolled out.
+fn push_fold_hit(hits: &mut Vec<HitRegion>, id: WidgetId, rect: Rect) {
+    if rect.w > 0.0 && rect.h > 0.0 {
+        hits.push(HitRegion {
+            rect,
+            id,
+            cursor: CursorIcon::Pointer,
+            tooltip: None,
+            enabled: true,
+        });
+    }
+}
+
 /// Digits of the gutter for `count` lines (at least 3).
 pub fn gutter_digits(count: usize) -> usize {
     count.max(1).to_string().len().max(3)
@@ -254,6 +269,7 @@ pub(super) fn render_code(
     p: &mut Painter,
     view: &mut FileView,
     params: &ViewerParams,
+    ui: &UiState,
     hits: &mut Vec<HitRegion>,
     body: Rect,
 ) {
@@ -333,6 +349,8 @@ pub(super) fn render_code(
     let doc_ref = &view.doc;
     let highlight = &mut view.highlight;
     let search_ref = &view.search;
+    let folds = &view.folds;
+    let visible_rows = folds.visible_count(line_count);
     let local_diags = &view.local_diagnostics;
     let cli_diags = &view.cli_diagnostics;
     let cli_stale = view.cli_diagnostics_stale;
@@ -355,10 +373,12 @@ pub(super) fn render_code(
     let guide_w = 1.0;
 
     for row in 0..rows {
-        let i = first + row;
-        if i >= line_count {
+        let visible_row = first + row;
+        if visible_row >= visible_rows {
             break;
         }
+        // Folded lines take no row.
+        let i = folds.line_of(visible_row);
         let y = body.y + row as f32 * line_h - dy;
         let line = if let Some(buf) = buf_ref {
             buf.line(i)
@@ -458,6 +478,47 @@ pub(super) fn render_code(
         let nx = body.x + gutter_w - pad - number_gap - shaped.width;
         let color = if current == Some(i) { fg } else { muted };
         p.emit_centered_y(&shaped, nx, y, line_h, color, gutter);
+
+        let line_u32 = i as u32;
+        if folds.range_at(line_u32).is_some() {
+            let id = WidgetId::EditorFold(line_u32);
+            let folded = folds.is_folded(line_u32);
+            // Right of the number, in the gutter's extra room.
+            let slot = Rect::new(
+                body.x + gutter_w - pad - number_gap,
+                y,
+                pad + number_gap,
+                line_h,
+            );
+            let icon = if folded {
+                Icon::ChevronRight
+            } else {
+                Icon::ChevronDown
+            };
+            let color = if ui.hovered == Some(id) { fg } else { muted };
+            let icon_px = (line_h * 0.7).round().min(slot.w);
+            p.icon(icon, slot, icon_px, color, gutter);
+            push_fold_hit(hits, id, slot.intersect(body));
+            if folded {
+                let x =
+                    text.x + (display_columns_tab(line, tab_size) + 1) as f32 * char_w - scroll_x;
+                let pill = Rect::new(x, y + 1.0, char_w * 3.0, (line_h - 2.0).max(1.0));
+                if pill.right() > text.x && pill.x < text.right() {
+                    let alpha = if ui.hovered == Some(id) { 0.22 } else { 0.12 };
+                    p.rect(
+                        pill,
+                        rgba(colors.foreground, alpha),
+                        None,
+                        bracket_radius,
+                        text,
+                    );
+                    let dots = p.text("⋯", UiFont::Mono, size, WEIGHT_REGULAR, None);
+                    let dx = pill.x + ((pill.w - dots.width) * 0.5).floor();
+                    p.emit_centered_y(&dots, dx, y, line_h, rgba(colors.foreground, 0.7), text);
+                    push_fold_hit(hits, id, pill.intersect(text));
+                }
+            }
+        }
 
         if has_diags {
             let line_u32 = i as u32;

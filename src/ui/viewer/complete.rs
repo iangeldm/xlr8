@@ -42,7 +42,8 @@ pub(super) fn render_completion_popup(
     let line_str = view.line_str(popup.line);
     let start_col = column_of_byte_tab(line_str, popup.prefix_start_byte, tab_size);
     let anchor_x = text.x + start_col as f32 * char_w - view.scroll_x;
-    let cursor_y = body.y + (popup.line as f32 - params.top.max(0.0)) * line_h;
+    let row = view.folds.row_of(popup.line);
+    let cursor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
 
     let visible_rows = popup.candidates.len().min(EDITOR_COMPLETION_MAX_VISIBLE);
     let row_h = p.s(ROW_COMPACT_H);

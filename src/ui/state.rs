@@ -233,6 +233,8 @@ pub enum WidgetId {
     ProblemsRow(u32),
     /// A candidate row inside the floating code-editor word completion popup (SPEC 19).
     EditorCompletionItem(u16),
+    /// Gutter chevron or `⋯` of the fold starting at this line (SPEC 22).
+    EditorFold(u32),
     /// The text of the file viewer (selection, context menu).
     ViewerText,
     /// A mode of the diff view's selector (SPEC 13).

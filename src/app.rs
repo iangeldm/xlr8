@@ -1234,6 +1234,10 @@ impl App {
                 | Action::EditorCloseTab
                 | Action::EditorFindReplace
                 | Action::EditorToggleComment
+                | Action::EditorFold
+                | Action::EditorUnfold
+                | Action::EditorFoldAll
+                | Action::EditorUnfoldAll
                 | Action::EditorNextProblem
                 | Action::EditorPrevProblem
                 | Action::EditorToggleProblems
@@ -4795,6 +4799,7 @@ impl App {
                             WidgetId::EditorCompletionItem(idx) => {
                                 self.editor_accept_completion_at(usize::from(idx));
                             }
+                            WidgetId::EditorFold(line) => self.editor_toggle_fold(line),
                             WidgetId::EditorTabClose(pane, idx) => {
                                 self.editor_tab_close(pane, usize::from(idx));
                             }
@@ -6239,6 +6244,22 @@ impl App {
             }
             Action::EditorToggleComment => {
                 self.editor_toggle_comment();
+                true
+            }
+            Action::EditorFold => {
+                self.editor_fold();
+                true
+            }
+            Action::EditorUnfold => {
+                self.editor_unfold();
+                true
+            }
+            Action::EditorFoldAll => {
+                self.editor_fold_all();
+                true
+            }
+            Action::EditorUnfoldAll => {
+                self.editor_unfold_all();
                 true
             }
             Action::EditorNextProblem => {

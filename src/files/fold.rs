@@ -1,7 +1,9 @@
 //! Foldable ranges of the editor (SPEC 22). Computed by `lint-worker`, never
 //! on the UI thread.
 
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::lint::local::scan_delimiters;
 
@@ -13,6 +15,244 @@ pub struct FoldRange {
     pub start_line: u32,
     /// 0-based, inclusive, greater than `start_line`.
     pub end_line: u32,
+}
+
+/// The fold state of one editor tab, kept in memory only. Scroll positions
+/// count visible rows; [`Folds::row_of`] and [`Folds::line_of`] convert
+/// them to buffer lines.
+#[derive(Debug, Default)]
+pub struct Folds {
+    /// Sorted by start line, one per start line.
+    ranges: Arc<[FoldRange]>,
+    /// Folded start lines, each with the text of its line to follow it
+    /// through edits.
+    folded: BTreeMap<u32, String>,
+    /// The hidden stretches, sorted and disjoint: first and last line, and
+    /// how many lines are hidden before the first.
+    hidden: Vec<(u32, u32, u32)>,
+    /// Line count of the text `ranges` and `folded` refer to.
+    lines: usize,
+}
+
+impl Folds {
+    pub fn ranges(&self) -> &[FoldRange] {
+        &self.ranges
+    }
+
+    /// The range that starts at `line`.
+    pub fn range_at(&self, line: u32) -> Option<FoldRange> {
+        let at = self.ranges.binary_search_by_key(&line, |r| r.start_line);
+        at.ok().map(|i| self.ranges[i])
+    }
+
+    pub fn is_folded(&self, line: u32) -> bool {
+        self.folded.contains_key(&line)
+    }
+
+    /// Takes a new computation over a text of `lines` lines: what was folded
+    /// and no longer starts a range unfolds.
+    pub fn set_ranges(&mut self, ranges: Arc<[FoldRange]>, lines: usize) {
+        self.ranges = ranges;
+        self.lines = lines;
+        let starts = &self.ranges;
+        self.folded
+            .retain(|line, _| starts.binary_search_by_key(line, |r| r.start_line).is_ok());
+        self.rebuild();
+    }
+
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Folds the range starting at `line`, whose text is `header`.
+    pub fn fold(&mut self, line: u32, header: &str) -> bool {
+        if self.range_at(line).is_none() || self.is_folded(line) {
+            return false;
+        }
+        self.folded.insert(line, header.to_owned());
+        self.rebuild();
+        true
+    }
+
+    pub fn unfold(&mut self, line: u32) -> bool {
+        let done = self.folded.remove(&line).is_some();
+        if done {
+            self.rebuild();
+        }
+        done
+    }
+
+    /// The innermost unfolded range holding `line`.
+    pub fn innermost_open(&self, line: u32) -> Option<FoldRange> {
+        self.ranges
+            .iter()
+            .rev()
+            .find(|r| (r.start_line..=r.end_line).contains(&line) && !self.is_folded(r.start_line))
+            .copied()
+    }
+
+    /// The innermost folded range holding `line`.
+    pub fn innermost_folded(&self, line: u32) -> Option<u32> {
+        self.ranges
+            .iter()
+            .rev()
+            .find(|r| (r.start_line..=r.end_line).contains(&line) && self.is_folded(r.start_line))
+            .map(|r| r.start_line)
+    }
+
+    #[cfg(test)]
+    pub fn fold_all<'a>(&mut self, header: impl Fn(u32) -> &'a str) {
+        for r in self.ranges.iter() {
+            self.folded
+                .entry(r.start_line)
+                .or_insert_with(|| header(r.start_line).to_owned());
+        }
+        self.rebuild();
+    }
+
+    pub fn unfold_all(&mut self) {
+        self.folded.clear();
+        self.rebuild();
+    }
+
+    /// Unfolds whatever hides `line`: the cursor went there.
+    pub fn reveal(&mut self, line: u32) -> bool {
+        if !self.is_hidden(line) {
+            return false;
+        }
+        let ranges = &self.ranges;
+        self.folded.retain(|&start, _| {
+            ranges
+                .binary_search_by_key(&start, |r| r.start_line)
+                .is_ok_and(|i| !(start < line && line <= ranges[i].end_line))
+        });
+        self.rebuild();
+        true
+    }
+
+    /// The hidden stretch holding `line`.
+    fn stretch(&self, line: u32) -> Option<(u32, u32, u32)> {
+        let after = self.hidden.partition_point(|&(first, ..)| first <= line);
+        let &stretch = self.hidden.get(after.checked_sub(1)?)?;
+        (line <= stretch.1).then_some(stretch)
+    }
+
+    pub fn is_hidden(&self, line: u32) -> bool {
+        self.stretch(line).is_some()
+    }
+
+    /// Visible rows of a text of `lines` lines.
+    pub fn visible_count(&self, lines: usize) -> usize {
+        let hidden: usize = self
+            .hidden
+            .iter()
+            .map(|&(first, last, _)| {
+                (last as usize + 1)
+                    .min(lines)
+                    .saturating_sub(first as usize)
+            })
+            .sum();
+        lines - hidden.min(lines)
+    }
+
+    /// Visible row of `line`; a hidden line answers with its header's.
+    pub fn row_of(&self, line: usize) -> usize {
+        let at = u32::try_from(line).unwrap_or(u32::MAX);
+        let after = self.hidden.partition_point(|&(first, ..)| first <= at);
+        let Some(&(first, last, before)) = after.checked_sub(1).and_then(|i| self.hidden.get(i))
+        else {
+            return line;
+        };
+        if at <= last {
+            (first - before).saturating_sub(1) as usize
+        } else {
+            line - (before + last - first + 1) as usize
+        }
+    }
+
+    /// Buffer line of visible row `row`.
+    pub fn line_of(&self, row: usize) -> usize {
+        let at = u32::try_from(row).unwrap_or(u32::MAX);
+        // Stretches whose first hidden line comes at or before this row.
+        let after = self
+            .hidden
+            .partition_point(|&(first, _, before)| first - before <= at);
+        match after.checked_sub(1).and_then(|i| self.hidden.get(i)) {
+            Some(&(first, last, before)) => row + (before + last - first + 1) as usize,
+            None => row,
+        }
+    }
+
+    /// Follows an edit starting at line `from` that left `count` lines: what
+    /// is below moves with the added or removed lines.
+    pub fn shift<'a>(&mut self, from: usize, count: usize, line: impl Fn(u32) -> &'a str) {
+        let delta = count as i64 - self.lines as i64;
+        self.lines = count;
+        if delta == 0 || (self.ranges.is_empty() && self.folded.is_empty()) {
+            return;
+        }
+        let from = u32::try_from(from).unwrap_or(u32::MAX);
+        let moved = |l: u32| u32::try_from(i64::from(l) + delta).ok();
+        // A line inserted above a folded header at its first column moves
+        // the header itself.
+        let pushed = self.folded.get(&from).is_some_and(|header| {
+            line(from) != header && moved(from).is_some_and(|to| line(to) == header)
+        });
+        let new_start = |start: u32| -> Option<u32> {
+            if start > from || (pushed && start == from) {
+                // Lines removed with the edit take their folds along.
+                moved(start).filter(|&to| to >= from)
+            } else {
+                Some(start)
+            }
+        };
+        self.ranges = self
+            .ranges
+            .iter()
+            .filter_map(|r| {
+                let start_line = new_start(r.start_line)?;
+                let end_line = if r.end_line >= from {
+                    moved(r.end_line)?
+                } else {
+                    r.end_line
+                };
+                (end_line > start_line).then_some(FoldRange {
+                    start_line,
+                    end_line,
+                })
+            })
+            .collect();
+        self.folded = std::mem::take(&mut self.folded)
+            .into_iter()
+            .filter_map(|(start, header)| Some((new_start(start)?, header)))
+            .filter(|(start, _)| self.range_at(*start).is_some())
+            .collect();
+        self.rebuild();
+    }
+
+    fn rebuild(&mut self) {
+        self.hidden.clear();
+        let mut before = 0;
+        for &start in self.folded.keys() {
+            let Some(range) = self.range_at(start) else {
+                continue;
+            };
+            let (first, last) = (start + 1, range.end_line);
+            match self.hidden.last_mut() {
+                // Nested inside, or touching, the previous stretch.
+                Some(prev) if first <= prev.1 + 1 => {
+                    if last > prev.1 {
+                        before += last - prev.1;
+                        prev.1 = last;
+                    }
+                }
+                _ => {
+                    self.hidden.push((first, last, before));
+                    before += last - first + 1;
+                }
+            }
+        }
+    }
 }
 
 /// How the ranges of a file are found.
@@ -199,6 +439,72 @@ mod tests {
             .iter()
             .map(|r| (r.start_line, r.end_line))
             .collect()
+    }
+
+    fn state(lines: usize, ranges: &[(u32, u32)]) -> Folds {
+        let mut folds = Folds::default();
+        folds.set_ranges(
+            ranges
+                .iter()
+                .map(|&(start_line, end_line)| FoldRange {
+                    start_line,
+                    end_line,
+                })
+                .collect(),
+            lines,
+        );
+        folds
+    }
+
+    fn visible(folds: &Folds, lines: usize) -> Vec<usize> {
+        (0..folds.visible_count(lines))
+            .map(|row| folds.line_of(row))
+            .collect()
+    }
+
+    #[test]
+    fn rows_and_lines_map_with_nested_and_touching_folds() {
+        let mut folds = state(12, &[(1, 6), (2, 4), (7, 8)]);
+        assert!(folds.fold(2, ""));
+        assert_eq!(visible(&folds, 12), [0, 1, 2, 5, 6, 7, 8, 9, 10, 11]);
+        assert!(folds.fold(1, ""));
+        assert!(folds.fold(7, ""));
+        assert_eq!(visible(&folds, 12), [0, 1, 7, 9, 10, 11]);
+        for (row, line) in [(0, 0), (1, 1), (2, 7), (3, 9), (5, 11)] {
+            assert_eq!(folds.row_of(line), row, "line {line}");
+        }
+        // Hidden lines answer with their header's row.
+        assert_eq!((folds.row_of(4), folds.row_of(8)), (1, 2));
+    }
+
+    #[test]
+    fn the_cursor_reveals_every_fold_around_it() {
+        let mut folds = state(12, &[(1, 6), (2, 4), (7, 8)]);
+        folds.fold_all(|_| "");
+        assert!(!folds.reveal(1), "the header is visible");
+        assert!(folds.reveal(3));
+        assert_eq!(visible(&folds, 12), [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
+        assert_eq!(folds.innermost_open(3).map(|r| r.start_line), Some(2));
+        assert_eq!(folds.innermost_folded(8), Some(7));
+    }
+
+    #[test]
+    fn edits_move_folds_and_a_new_computation_drops_the_gone_ones() {
+        let text = ["a", "b {", "x", "}"];
+        let mut folds = state(4, &[(1, 2)]);
+        assert!(folds.fold(1, "b {"));
+        // A line added above.
+        let added = ["a", "new", "b {", "x", "}"];
+        folds.shift(0, 5, |l| added[l as usize]);
+        assert!(folds.is_folded(2));
+        // Enter at the header's first column pushes it down too.
+        let pushed = ["a", "new", "", "b {", "x", "}"];
+        folds.shift(2, 6, |l| pushed[l as usize]);
+        assert!(folds.is_folded(3));
+        folds.shift(0, 4, |l| text[l as usize]);
+        assert!(folds.is_folded(1));
+        folds.set_ranges(Arc::from([]), 4);
+        assert!(!folds.is_folded(1));
     }
 
     #[test]
