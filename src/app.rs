@@ -7503,6 +7503,9 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::SnippetHighlighted { key, lines } => {
                 self.on_snippet_highlighted(key, lines);
             }
+            UserEvent::MarkdownImageReady { key, result } => {
+                self.on_markdown_image_ready(key, result);
+            }
             UserEvent::CopiedImage {
                 width,
                 height,

@@ -7,12 +7,16 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::config::code_theme::ResolvedCodeTheme;
 use crate::files::highlight::{StyledSpan, SyntaxColor};
-use crate::markdown::{AlertKind, Align, Inline, MdBlock, MdBlockKind, MdDocument};
+use crate::markdown::{
+    AlertKind, Align, ImageKey, ImageRef, ImageSrc, Inline, MdBlock, MdBlockKind, MdDocument,
+};
+use crate::media::{DecodedImage, ImageId};
 use crate::ui::design::{BODY, CAPTION, RADIUS_SM, SPACE};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -38,6 +42,24 @@ pub struct MdPos {
     pub line: usize,
     pub run: usize,
     pub char_idx: usize,
+}
+
+/// Lifecycle state of an image referenced by a Markdown preview.
+#[derive(Debug, Clone)]
+pub enum ImageSlot {
+    /// Decoding or download is in flight.
+    Pending,
+    /// Decoded RGBA pixels waiting for GPU upload on the next paint.
+    Decoded { id: ImageId, image: DecodedImage },
+    /// Uploaded to the GPU renderer and ready to draw.
+    Ready {
+        id: ImageId,
+        width: u32,
+        height: u32,
+    },
+    /// Failed to load or decode.
+    #[allow(dead_code)]
+    Failed(String),
 }
 
 /// Per-tab Markdown preview state stored on [`super::FileView`].
@@ -70,6 +92,8 @@ pub struct MarkdownPreview {
     pub selection: Option<(MdPos, MdPos)>,
     /// Pending target 0-based source line to scroll to once `doc` arrives.
     pub pending_scroll_line: Option<u32>,
+    /// Pending `#anchor` to jump to once `doc` arrives (e.g. from a relative `.md#heading` link).
+    pub pending_anchor: Option<String>,
     /// Cached `(y_top, y_bottom)` of each top-level block from the last frame
     /// (in document-space physical pixels).
     block_spans: Vec<(f32, f32)>,
@@ -80,6 +104,10 @@ pub struct MarkdownPreview {
     pub pending_snippets: Vec<(u64, String, Arc<str>)>,
     /// Recently copied code block `(block_idx, copied_at)` for brief «Copied» feedback.
     pub copied_code: Option<(usize, Instant)>,
+    /// Loaded/pending images keyed by resolved [`ImageKey`].
+    pub images: HashMap<ImageKey, ImageSlot>,
+    /// Newly discovered local images queued for `media-worker` during render.
+    pub pending_local_images: Vec<(ImageKey, PathBuf, u32)>,
 }
 
 impl MarkdownPreview {
@@ -90,7 +118,9 @@ impl MarkdownPreview {
         self.layout_cache.clear();
         self.block_spans.clear();
         self.selection = None;
-        if let Some(line) = self.pending_scroll_line.take() {
+        if let Some(anchor) = self.pending_anchor.take() {
+            self.scroll_to_anchor(&anchor, scale);
+        } else if let Some(line) = self.pending_scroll_line.take() {
             self.scroll_to_source_line(line, scale);
         }
     }
@@ -420,6 +450,78 @@ impl MarkdownPreview {
         std::mem::take(&mut self.pending_snippets)
     }
 
+    /// Drains newly queued local images to send to `media-worker`.
+    pub fn take_pending_local_images(&mut self) -> Vec<(ImageKey, PathBuf, u32)> {
+        std::mem::take(&mut self.pending_local_images)
+    }
+
+    /// All GPU texture ids currently owned by this preview (for cleanup on close).
+    pub fn image_ids(&self) -> Vec<ImageId> {
+        self.images
+            .values()
+            .filter_map(|slot| match *slot {
+                ImageSlot::Decoded { id, .. } | ImageSlot::Ready { id, .. } => Some(id),
+                ImageSlot::Pending | ImageSlot::Failed(_) => None,
+            })
+            .collect()
+    }
+
+    /// Receives a decoded local or remote image, compensates `scroll_y` when
+    /// an image above the viewport changes height, and invalidates affected
+    /// block layouts. Returns `true` if this preview referenced `key`.
+    pub fn set_image_ready(
+        &mut self,
+        key: &ImageKey,
+        result: Result<DecodedImage, String>,
+        scale: f32,
+    ) -> bool {
+        if !self.images.contains_key(key) {
+            return false;
+        }
+        let new_slot = match result {
+            Ok(image) => ImageSlot::Decoded {
+                id: ImageId::next(),
+                image,
+            },
+            Err(err) => ImageSlot::Failed(err),
+        };
+        let new_dims = match &new_slot {
+            ImageSlot::Decoded { image, .. } => Some((image.width, image.height)),
+            _ => None,
+        };
+        self.images.insert(key.clone(), new_slot);
+
+        // Compensate scroll_y if an image block above the current viewport top
+        // changed height so the visible reading block does not jump.
+        if let (Some(doc), Some((nw, nh))) = (&self.doc, new_dims)
+            && self.col_w_px > 0
+            && self.block_spans.len() == doc.blocks.len()
+        {
+            let col_w = self.col_w_px as f32;
+            let mut delta_y = 0.0f32;
+            for (idx, block) in doc.blocks.iter().enumerate() {
+                if self.block_spans[idx].0 >= self.scroll_y {
+                    break;
+                }
+                if let MdBlockKind::Image(img) = &block.kind
+                    && let Some(layout) = self.layout_cache.get(&(idx, self.col_w_px))
+                    && layout.image_keys.contains(key)
+                {
+                    let old_h = self.block_spans[idx].1 - self.block_spans[idx].0;
+                    let (_, new_h) = compute_image_display_size(img, nw, nh, col_w, scale);
+                    delta_y += new_h - old_h;
+                }
+            }
+            if delta_y.abs() > 0.5 {
+                self.scroll_y = (self.scroll_y + delta_y).max(0.0);
+            }
+        }
+
+        self.layout_cache
+            .retain(|_, layout| !layout.image_keys.contains(key));
+        true
+    }
+
     /// If `pos` clicks a code block's «Copy» button, records brief feedback
     /// and returns the code text to copy.
     pub fn try_copy_code_at(&mut self, pos: [f32; 2]) -> Option<String> {
@@ -442,6 +544,80 @@ impl MarkdownPreview {
             return Some(text.to_string());
         }
         None
+    }
+
+    /// Returns the link target (`href`) under screen point `pos`, if any.
+    pub fn link_at(&self, pos: [f32; 2]) -> Option<String> {
+        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
+            return None;
+        }
+        let doc_y = pos[1] - self.body.y + self.scroll_y;
+        let idx = self.block_at_doc_y(doc_y)?;
+        let layout = self.layout_cache.get(&(idx, self.col_w_px))?;
+        let block_top = self.block_spans[idx].0;
+        let rel_y = doc_y - block_top;
+        let scroll_x = self.table_scroll.get(&idx).copied().unwrap_or(0.0);
+        let rel_x = pos[0] - self.col_x + scroll_x;
+
+        for line in &layout.lines {
+            if rel_y < line.y || rel_y > line.y + line.height {
+                continue;
+            }
+            for run in &line.runs {
+                if let Some(href) = &run.href
+                    && rel_x >= run.x
+                    && rel_x <= run.x + run.shaped.width
+                {
+                    return Some(href.clone());
+                }
+            }
+        }
+        None
+    }
+
+    /// Scrolls the preview to an in-document `#anchor` (heading slug,
+    /// `#fn-<label>` footnote definition, or `#fnref-<label>` footnote reference).
+    pub fn scroll_to_anchor(&mut self, raw_anchor: &str, scale: f32) -> bool {
+        let anchor = raw_anchor.trim().trim_start_matches('#');
+        if anchor.is_empty() {
+            return false;
+        }
+        let Some(doc) = &self.doc else {
+            self.pending_anchor = Some(anchor.to_owned());
+            return true;
+        };
+
+        let target_idx = if let Some(label) = anchor.strip_prefix("fn-") {
+            doc.blocks.iter().position(
+                |b| matches!(&b.kind, MdBlockKind::FootnoteDef { label: l, .. } if l == label),
+            )
+        } else if let Some(label) = anchor.strip_prefix("fnref-") {
+            doc.blocks
+                .iter()
+                .position(|b| block_has_footnote_ref(b, label))
+        } else {
+            let slug = crate::markdown::parse::slugify(anchor);
+            doc.headings
+                .iter()
+                .find(|(id, _)| id == anchor || id.eq_ignore_ascii_case(anchor) || *id == slug)
+                .map(|(_, idx)| *idx)
+        };
+
+        let Some(idx) = target_idx else {
+            return false;
+        };
+        if self.block_spans.len() == doc.blocks.len() {
+            let y = self.block_spans[idx].0;
+            self.scroll_y = (y - (PAD_Y * scale).round()).max(0.0);
+        } else {
+            let mut y = (PAD_Y * scale).round();
+            let gap = block_gap(scale);
+            for block in &doc.blocks[..idx] {
+                y += estimate_block_height(block, scale) + gap;
+            }
+            self.scroll_y = (y - (PAD_Y * scale).round()).max(0.0);
+        }
+        true
     }
 
     fn block_at_doc_y(&self, doc_y: f32) -> Option<usize> {
@@ -474,6 +650,93 @@ impl MarkdownPreview {
         }
         best
     }
+}
+
+/// Resolves a relative (or absolute local) Markdown link against `base_file`,
+/// splitting an optional `#fragment` and normalizing `.` / `..` components.
+pub fn resolve_relative_link(
+    base_file: &std::path::Path,
+    href: &str,
+) -> Option<(std::path::PathBuf, Option<String>)> {
+    let trimmed = href.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('#')
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("https://")
+        || trimmed.starts_with("mailto:")
+        || trimmed.starts_with("javascript:")
+    {
+        return None;
+    }
+    let (raw_path, fragment) = match trimmed.split_once('#') {
+        Some((p, f)) => (p, (!f.is_empty()).then(|| f.to_owned())),
+        None => (trimmed, None),
+    };
+    if raw_path.is_empty() {
+        return None;
+    }
+    let decoded = raw_path.replace("%20", " ");
+    let candidate = std::path::Path::new(&decoded);
+    let joined = if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        base_file
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join(candidate)
+    };
+    Some((normalize_path(&joined), fragment))
+}
+
+fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+fn block_has_footnote_ref(block: &MdBlock, label: &str) -> bool {
+    match &block.kind {
+        MdBlockKind::Paragraph(inlines) | MdBlockKind::Heading { inlines, .. } => {
+            inlines_have_footnote_ref(inlines, label)
+        }
+        MdBlockKind::Quote(bs) | MdBlockKind::Alert { blocks: bs, .. } => {
+            bs.iter().any(|b| block_has_footnote_ref(b, label))
+        }
+        MdBlockKind::List { items, .. } => items
+            .iter()
+            .any(|it| it.blocks.iter().any(|b| block_has_footnote_ref(b, label))),
+        MdBlockKind::Table { head, rows, .. } => {
+            head.iter().any(|c| inlines_have_footnote_ref(c, label))
+                || rows
+                    .iter()
+                    .any(|r| r.iter().any(|c| inlines_have_footnote_ref(c, label)))
+        }
+        MdBlockKind::Details { summary, blocks } => {
+            inlines_have_footnote_ref(summary, label)
+                || blocks.iter().any(|b| block_has_footnote_ref(b, label))
+        }
+        _ => false,
+    }
+}
+
+fn inlines_have_footnote_ref(inlines: &[Inline], label: &str) -> bool {
+    inlines.iter().any(|inline| match inline {
+        Inline::FootnoteRef(l) => l == label,
+        Inline::Strong(c)
+        | Inline::Emphasis(c)
+        | Inline::Strike(c)
+        | Inline::Link { children: c, .. } => inlines_have_footnote_ref(c, label),
+        _ => false,
+    })
 }
 
 /// Finds the block index whose `source_lines` contains `line`, or the nearest
@@ -537,6 +800,13 @@ pub enum BlockDecoration {
         size: f32,
         checked: bool,
     },
+    Image {
+        key: ImageKey,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
 }
 
 /// Cached layout for a single top-level block at a specific column width.
@@ -553,6 +823,8 @@ pub struct BlockLayout {
     pub code_snippet_key: Option<u64>,
     /// Set for fenced code blocks: relative rect of the «Copy» button and text to copy.
     pub code_copy: Option<(Rect, Arc<str>)>,
+    /// Resolved image keys referenced by this block (for layout invalidation).
+    pub image_keys: Vec<ImageKey>,
 }
 
 /// One wrapped visual line inside a [`BlockLayout`].
@@ -638,6 +910,7 @@ pub fn snippet_key(lang: Option<&str>, text: &str) -> u64 {
 pub(crate) fn render(
     p: &mut Painter<'_>,
     preview: &mut MarkdownPreview,
+    base_dir: Option<&Path>,
     code_theme: &ResolvedCodeTheme,
     ui: &UiState,
     _hits: &mut Vec<HitRegion>,
@@ -720,8 +993,11 @@ pub(crate) fn render(
                     block,
                     col_w,
                     is_open,
+                    base_dir,
                     &mut preview.code_highlights,
                     &mut preview.pending_snippets,
+                    &mut preview.images,
+                    &mut preview.pending_local_images,
                 );
                 preview.layout_cache.insert((idx, col_w_px), built);
             }
@@ -746,6 +1022,7 @@ pub(crate) fn render(
                     col_x - scroll_x,
                     screen_y,
                     code_theme,
+                    &mut preview.images,
                     norm_sel,
                     block_hovered,
                     copied_block == Some(idx),
@@ -857,17 +1134,25 @@ struct LayoutCtx<'a> {
     details_header_h: Option<f32>,
     code_snippet_key: Option<u64>,
     code_copy: Option<(Rect, Arc<str>)>,
+    image_keys: Vec<ImageKey>,
+    base_dir: Option<&'a Path>,
     code_highlights: &'a mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
     pending_snippets: &'a mut Vec<(u64, String, Arc<str>)>,
+    images: &'a mut HashMap<ImageKey, ImageSlot>,
+    pending_local_images: &'a mut Vec<(ImageKey, PathBuf, u32)>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn layout_block(
     p: &mut Painter<'_>,
     block: &MdBlock,
     col_w: f32,
     details_open: bool,
+    base_dir: Option<&Path>,
     code_highlights: &mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
     pending_snippets: &mut Vec<(u64, String, Arc<str>)>,
+    images: &mut HashMap<ImageKey, ImageSlot>,
+    pending_local_images: &mut Vec<(ImageKey, PathBuf, u32)>,
 ) -> BlockLayout {
     let mut ctx = LayoutCtx {
         lines: Vec::new(),
@@ -876,8 +1161,12 @@ fn layout_block(
         details_header_h: None,
         code_snippet_key: None,
         code_copy: None,
+        image_keys: Vec::new(),
+        base_dir,
         code_highlights,
         pending_snippets,
+        images,
+        pending_local_images,
     };
     let height = layout_block_into(p, block, 0.0, 0.0, col_w, 0, details_open, &mut ctx);
     BlockLayout {
@@ -888,6 +1177,7 @@ fn layout_block(
         details_header_h: ctx.details_header_h,
         code_snippet_key: ctx.code_snippet_key,
         code_copy: ctx.code_copy,
+        image_keys: ctx.image_keys,
     }
 }
 
@@ -1454,13 +1744,233 @@ fn layout_block_into(
             "[mermaid diagram]",
             &mut ctx.lines,
         ),
-        MdBlockKind::Image(img) => {
-            let label = if img.alt.is_empty() {
-                "[image]".to_owned()
+        MdBlockKind::Image(img) => layout_image_block(p, img, x_off, y_off, avail_w, ctx),
+    }
+}
+
+/// Resolves an [`ImageSrc`] against the Markdown file's directory into a stable [`ImageKey`].
+fn resolve_image_key(src: &ImageSrc, base_dir: Option<&Path>) -> ImageKey {
+    match src {
+        ImageSrc::Remote(url) => ImageKey::Remote(url.clone()),
+        ImageSrc::Local(rel) => {
+            let decoded = rel.to_string_lossy().replace("%20", " ");
+            let p = Path::new(&decoded);
+            let full = if p.is_absolute() {
+                p.to_path_buf()
+            } else if let Some(dir) = base_dir {
+                dir.join(p)
             } else {
-                format!("[image: {}]", img.alt)
+                p.to_path_buf()
             };
-            layout_muted_line(p, x_off, y_off, avail_w, &label, &mut ctx.lines)
+            ImageKey::Local(normalize_path(&full))
+        }
+    }
+}
+
+/// Computes `(display_w, display_h)` in physical pixels for an image given its
+/// natural pixel size, optional HTML `width`/`height` hints, column width, and UI scale.
+pub fn compute_image_display_size(
+    img: &ImageRef,
+    natural_w: u32,
+    natural_h: u32,
+    avail_w: f32,
+    scale: f32,
+) -> (f32, f32) {
+    let nw = (natural_w.max(1) as f32) * scale.clamp(1.0, 2.0);
+    let nh = (natural_h.max(1) as f32) * scale.clamp(1.0, 2.0);
+    let aspect = (natural_w.max(1) as f32) / (natural_h.max(1) as f32);
+    let (mut w, mut h) = match (img.width, img.height) {
+        (Some(ew), Some(eh)) => ((ew * scale).round(), (eh * scale).round()),
+        (Some(ew), None) => {
+            let w = (ew * scale).round();
+            (w, (w / aspect).round().max(1.0))
+        }
+        (None, Some(eh)) => {
+            let h = (eh * scale).round();
+            ((h * aspect).round().max(1.0), h)
+        }
+        (None, None) => (nw.round(), nh.round()),
+    };
+    if w > avail_w && avail_w > 0.0 {
+        let ratio = avail_w / w;
+        w = avail_w.floor();
+        h = (h * ratio).round().max(1.0);
+    }
+    (w.max(1.0), h.max(1.0))
+}
+
+fn layout_image_block(
+    p: &mut Painter<'_>,
+    img: &ImageRef,
+    x_off: f32,
+    y_off: f32,
+    avail_w: f32,
+    ctx: &mut LayoutCtx<'_>,
+) -> f32 {
+    let key = resolve_image_key(&img.src, ctx.base_dir);
+    ctx.image_keys.push(key.clone());
+
+    if !ctx.images.contains_key(&key)
+        && let ImageKey::Local(path) = &key
+    {
+        let max_side = (avail_w.max(512.0) * 2.0).round() as u32;
+        ctx.images.insert(key.clone(), ImageSlot::Pending);
+        ctx.pending_local_images
+            .push((key.clone(), path.clone(), max_side));
+    }
+
+    match ctx.images.get(&key).cloned() {
+        Some(ImageSlot::Decoded { image, .. }) => {
+            let (w, h) =
+                compute_image_display_size(img, image.width, image.height, avail_w, p.scale);
+            let x = if img.center {
+                x_off + ((avail_w - w) * 0.5).max(0.0).floor()
+            } else {
+                x_off
+            };
+            ctx.decorations.push(BlockDecoration::Image {
+                key,
+                x,
+                y: y_off,
+                w,
+                h,
+            });
+            h
+        }
+        Some(ImageSlot::Ready { width, height, .. }) => {
+            let (w, h) = compute_image_display_size(img, width, height, avail_w, p.scale);
+            let x = if img.center {
+                x_off + ((avail_w - w) * 0.5).max(0.0).floor()
+            } else {
+                x_off
+            };
+            ctx.decorations.push(BlockDecoration::Image {
+                key,
+                x,
+                y: y_off,
+                w,
+                h,
+            });
+            h
+        }
+        Some(ImageSlot::Failed(_)) => {
+            // Broken image fallback: warning icon + alt text (or source path/URL).
+            let label = if !img.alt.is_empty() {
+                img.alt.clone()
+            } else {
+                match &img.src {
+                    ImageSrc::Local(lp) => lp.display().to_string(),
+                    ImageSrc::Remote(u) => u.clone(),
+                }
+            };
+            let pad_x = p.s(10.0);
+            let pad_y = p.s(6.0);
+            let line_h = (CAPTION.size * 1.5 * p.scale).round().max(16.0);
+            let icon_str = Icon::Warning.codepoint().to_string();
+            let shaped_icon = p.text(&icon_str, UiFont::Icon, CAPTION.size + 1.0, 400, None);
+            let shaped_text = p.text(
+                &label,
+                UiFont::Sans,
+                CAPTION.size + 1.0,
+                400,
+                Some((avail_w - pad_x * 2.0 - shaped_icon.width - p.s(6.0)).max(40.0)),
+            );
+            let box_w =
+                (shaped_icon.width + p.s(6.0) + shaped_text.width + pad_x * 2.0).min(avail_w);
+            let box_h = line_h + pad_y * 2.0;
+            let bx = if img.center {
+                x_off + ((avail_w - box_w) * 0.5).max(0.0).floor()
+            } else {
+                x_off
+            };
+            ctx.decorations.push(BlockDecoration::Rect {
+                x: bx,
+                y: y_off,
+                w: box_w,
+                h: box_h,
+                fill: Some((DecorColor::Surface, 0.55)),
+                border: Some((DecorColor::Border, 0.7)),
+                radius: p.s(RADIUS_SM),
+            });
+            ctx.lines.push(LayoutLine {
+                y: y_off + pad_y,
+                height: line_h,
+                runs: vec![
+                    LayoutRun {
+                        x: bx + pad_x,
+                        text: String::new(),
+                        shaped: shaped_icon,
+                        color: RunColor::Warning,
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    },
+                    LayoutRun {
+                        x: bx + pad_x + p.s(18.0),
+                        text: label,
+                        shaped: shaped_text,
+                        color: RunColor::Muted,
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    },
+                ],
+            });
+            box_h
+        }
+        Some(ImageSlot::Pending) | None => {
+            // Reserve explicit width/height if given, else a compact 1-line placeholder.
+            let label = if img.alt.is_empty() {
+                "Loading image…".to_owned()
+            } else {
+                img.alt.clone()
+            };
+            if let (Some(ew), Some(eh)) = (img.width, img.height) {
+                let w = (ew * p.scale).round().min(avail_w).max(24.0);
+                let h = (eh * p.scale).round().max(24.0);
+                let bx = if img.center {
+                    x_off + ((avail_w - w) * 0.5).max(0.0).floor()
+                } else {
+                    x_off
+                };
+                ctx.decorations.push(BlockDecoration::Rect {
+                    x: bx,
+                    y: y_off,
+                    w,
+                    h,
+                    fill: Some((DecorColor::Surface, 0.45)),
+                    border: Some((DecorColor::Border, 0.5)),
+                    radius: p.s(RADIUS_SM),
+                });
+                let shaped = p.text(
+                    &label,
+                    UiFont::Sans,
+                    CAPTION.size,
+                    400,
+                    Some((w - p.s(8.0)).max(16.0)),
+                );
+                let tx = bx + ((w - shaped.width) * 0.5).max(p.s(4.0)).floor();
+                let line_h = shaped.height.max(14.0);
+                ctx.lines.push(LayoutLine {
+                    y: y_off + ((h - line_h) * 0.5).max(0.0).floor(),
+                    height: line_h,
+                    runs: vec![LayoutRun {
+                        x: tx,
+                        text: label,
+                        shaped,
+                        color: RunColor::Muted,
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    }],
+                });
+                h
+            } else {
+                layout_muted_line(p, x_off, y_off, avail_w, &label, &mut ctx.lines)
+            }
         }
     }
 }
@@ -1940,6 +2450,7 @@ fn paint_block(
     origin_x: f32,
     block_y: f32,
     code_theme: &ResolvedCodeTheme,
+    images: &mut HashMap<ImageKey, ImageSlot>,
     selection: Option<(MdPos, MdPos)>,
     block_hovered: bool,
     copied: bool,
@@ -1951,10 +2462,10 @@ fn paint_block(
     let code_pad_y = p.s(1.0);
     let radius = p.s(RADIUS_SM);
 
-    // 1. Paint block decorations (backgrounds, borders, rules, bullets, checkboxes).
+    // 1. Paint block decorations (backgrounds, borders, rules, bullets, checkboxes, images).
     for decor in &layout.decorations {
-        match *decor {
-            BlockDecoration::Rect {
+        match decor {
+            &BlockDecoration::Rect {
                 x,
                 y,
                 w,
@@ -1972,7 +2483,7 @@ fn paint_block(
                 let border_c = border.map(|(c, a)| resolve_decor_color(p, code_theme, c, a));
                 p.rect(rect, fill_c, border_c, r, clip);
             }
-            BlockDecoration::Rule { x, y, w, color } => {
+            &BlockDecoration::Rule { x, y, w, color } => {
                 let ry = (block_y + y).round();
                 if ry < clip.y || ry > clip.bottom() {
                     continue;
@@ -1985,7 +2496,7 @@ fn paint_block(
                     clip,
                 );
             }
-            BlockDecoration::Bullet { x, y, size, filled } => {
+            &BlockDecoration::Bullet { x, y, size, filled } => {
                 let rect = Rect::new(origin_x + x, block_y + y, size, size);
                 if rect.bottom() < clip.y || rect.y > clip.bottom() {
                     continue;
@@ -2002,7 +2513,7 @@ fn paint_block(
                     );
                 }
             }
-            BlockDecoration::Checkbox {
+            &BlockDecoration::Checkbox {
                 x,
                 y,
                 size,
@@ -2026,6 +2537,46 @@ fn paint_block(
                         Some(rgba(tokens.border, 0.95)),
                         r,
                         clip,
+                    );
+                }
+            }
+            BlockDecoration::Image { key, x, y, w, h } => {
+                let rect = Rect::new(origin_x + *x, block_y + *y, *w, *h);
+                if rect.bottom() < clip.y || rect.y > clip.bottom() {
+                    continue;
+                }
+                let id = match images.get_mut(key) {
+                    Some(slot @ ImageSlot::Decoded { .. }) => {
+                        let old = std::mem::replace(slot, ImageSlot::Pending);
+                        if let ImageSlot::Decoded { id, image } = old {
+                            let (iw, ih) = (image.width, image.height);
+                            if p.renderer.upload_image(id, &image) {
+                                *slot = ImageSlot::Ready {
+                                    id,
+                                    width: iw,
+                                    height: ih,
+                                };
+                                Some(id)
+                            } else {
+                                *slot =
+                                    ImageSlot::Failed("Image exceeds GPU texture limit".to_owned());
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    Some(ImageSlot::Ready { id, .. }) => Some(*id),
+                    _ => None,
+                };
+                if let Some(id) = id {
+                    p.out.push_image(
+                        id,
+                        [rect.x.round(), rect.y.round()],
+                        [rect.w.round(), rect.h.round()],
+                        clip.clip_array(),
+                        false,
+                        [0.0, 0.0],
                     );
                 }
             }
@@ -2240,6 +2791,7 @@ mod tests {
                 details_header_h: Some(32.0),
                 code_snippet_key: None,
                 code_copy: None,
+                image_keys: Vec::new(),
             },
         );
         assert!(preview.try_toggle_details_at([100.0, 35.0]));
@@ -2294,6 +2846,7 @@ mod tests {
                 details_header_h: None,
                 code_snippet_key: None,
                 code_copy: None,
+                image_keys: Vec::new(),
             },
         );
         preview.layout_cache.insert(
@@ -2319,6 +2872,7 @@ mod tests {
                 details_header_h: None,
                 code_snippet_key: None,
                 code_copy: None,
+                image_keys: Vec::new(),
             },
         );
         preview.selection = Some((
@@ -2363,6 +2917,7 @@ mod tests {
                 details_header_h: None,
                 code_snippet_key: Some(key),
                 code_copy: Some((Rect::new(640.0, 4.0, 54.0, 20.0), Arc::from("fn main() {}"))),
+                image_keys: Vec::new(),
             },
         );
         // Click inside the «Copy» button.
@@ -2381,5 +2936,110 @@ mod tests {
             "---\nconst x = 1;\n---\n<h1>Hi</h1>",
         );
         assert!(astro.iter().any(|l| !l.is_empty()));
+    }
+
+    #[test]
+    fn anchor_and_footnote_navigation_and_relative_links() {
+        let md =
+            "# Intro\n\nSee note[^1].\n\n## Details Section\n\nBody.\n\n[^1]: Footnote text.\n";
+        let doc = Arc::new(parse_markdown(md, 1, false));
+        let mut preview = MarkdownPreview {
+            active: true,
+            body: Rect::new(0.0, 0.0, 800.0, 400.0),
+            ..Default::default()
+        };
+        preview.set_doc(doc, 1.0);
+        preview.block_spans = vec![
+            (20.0, 60.0),
+            (72.0, 100.0),
+            (112.0, 150.0),
+            (162.0, 190.0),
+            (202.0, 240.0),
+        ];
+
+        // Heading anchor.
+        assert!(preview.scroll_to_anchor("#details-section", 1.0));
+        assert!((preview.scroll_y - 92.0).abs() < 1.0);
+
+        // Footnote definition anchor (#fn-1) -> jumps to footnote block.
+        assert!(preview.scroll_to_anchor("#fn-1", 1.0));
+        assert!((preview.scroll_y - 182.0).abs() < 1.0);
+
+        // Footnote back-link (#fnref-1) -> jumps back to paragraph containing [^1].
+        assert!(preview.scroll_to_anchor("#fnref-1", 1.0));
+        assert!((preview.scroll_y - 52.0).abs() < 1.0);
+
+        // Relative link resolution with `..` and `#fragment`.
+        let base = std::path::Path::new("/repo/docs/guide.md");
+        let (path, frag) = resolve_relative_link(base, "../README.md#install").unwrap();
+        assert!(path.ends_with("README.md"));
+        assert_eq!(frag.as_deref(), Some("install"));
+        assert!(resolve_relative_link(base, "https://example.com").is_none());
+        assert!(resolve_relative_link(base, "#local").is_none());
+    }
+
+    #[test]
+    fn image_display_size_and_scroll_compensation() {
+        let img = ImageRef {
+            src: ImageSrc::Local(PathBuf::from("logo.png")),
+            alt: "Logo".to_owned(),
+            width: Some(120.0),
+            height: None,
+            center: true,
+        };
+        // Aspect-preserving width=120 on a 240x120 image -> 120x60 at scale 1.0.
+        assert_eq!(
+            compute_image_display_size(&img, 240, 120, 800.0, 1.0),
+            (120.0, 60.0)
+        );
+        // Clamped to column width if wider than avail_w.
+        let wide = ImageRef {
+            src: ImageSrc::Local(PathBuf::from("wide.png")),
+            alt: String::new(),
+            width: None,
+            height: None,
+            center: false,
+        };
+        assert_eq!(
+            compute_image_display_size(&wide, 1600, 800, 800.0, 1.0),
+            (800.0, 400.0)
+        );
+
+        // Scroll compensation when an image above scroll_y grows from 24px -> 200px.
+        let md = "![Pic](pic.png)\n\n# Below\n";
+        let doc = Arc::new(parse_markdown(md, 1, false));
+        let key = ImageKey::Local(PathBuf::from("pic.png"));
+        let mut preview = MarkdownPreview {
+            active: true,
+            body: Rect::new(0.0, 0.0, 800.0, 400.0),
+            col_w_px: 700,
+            scroll_y: 100.0,
+            ..Default::default()
+        };
+        preview.set_doc(doc, 1.0);
+        preview.block_spans = vec![(20.0, 44.0), (56.0, 96.0)];
+        preview.images.insert(key.clone(), ImageSlot::Pending);
+        preview.layout_cache.insert(
+            (0, 700),
+            BlockLayout {
+                height: 24.0,
+                lines: Vec::new(),
+                decorations: Vec::new(),
+                table_scroll_width: None,
+                details_header_h: None,
+                code_snippet_key: None,
+                code_copy: None,
+                image_keys: vec![key.clone()],
+            },
+        );
+        let decoded = DecodedImage {
+            width: 400,
+            height: 200,
+            pixels: Arc::from([]),
+        };
+        assert!(preview.set_image_ready(&key, Ok(decoded), 1.0));
+        // scroll_y should increase by (200 - 24) = 176px -> 276px.
+        assert!((preview.scroll_y - 276.0).abs() < 1.0);
+        assert!(!preview.layout_cache.contains_key(&(0, 700)));
     }
 }

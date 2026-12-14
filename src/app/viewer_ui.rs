@@ -303,6 +303,20 @@ impl App {
                 .collect(),
             TabView::Terminal => Vec::new(),
         };
+        let md_images: Vec<crate::media::ImageId> = match &view {
+            TabView::File(ed) => ed
+                .tabs
+                .iter()
+                .filter_map(|v| v.markdown.as_ref())
+                .flat_map(crate::ui::viewer::markdown::MarkdownPreview::image_ids)
+                .collect(),
+            _ => Vec::new(),
+        };
+        if let Some(renderer) = &mut self.renderer {
+            for id in md_images {
+                renderer.free_image(id);
+            }
+        }
         if let Some(worker) = &self.highlight_worker {
             for doc in &docs {
                 worker.request(HighlightRequest::Close { doc: *doc });
@@ -3578,11 +3592,37 @@ impl App {
         }
     }
 
+    /// Receives a decoded local or remote image for any Markdown preview (SPEC 24).
+    pub(super) fn on_markdown_image_ready(
+        &mut self,
+        key: crate::markdown::ImageKey,
+        result: Result<crate::media::DecodedImage, String>,
+    ) {
+        let scale = self.effective_ui_scale();
+        let mut updated = false;
+        for tab in self.tabs.tabs_mut() {
+            let Some(ed) = tab.view.editor_mut() else {
+                continue;
+            };
+            for view in &mut ed.tabs {
+                if let Some(md) = view.markdown.as_mut()
+                    && md.set_image_ready(&key, result.clone(), scale)
+                {
+                    updated = true;
+                }
+            }
+        }
+        if updated {
+            self.schedule_redraw();
+        }
+    }
+
     /// Dispatches any background work queued by visible Markdown previews
-    /// during the frame (fenced code highlights, and in later steps images
-    /// and Mermaid diagrams).
+    /// during the frame (fenced code highlights, local images, and in later
+    /// steps remote images and Mermaid diagrams).
     pub(super) fn dispatch_markdown_requests(&mut self) {
         let mut snippets = Vec::new();
+        let mut local_images = Vec::new();
         for tab in self.tabs.tabs_mut() {
             let Some(ed) = tab.view.editor_mut() else {
                 continue;
@@ -3592,6 +3632,7 @@ impl App {
                     && let Some(md) = view.markdown.as_mut()
                 {
                     snippets.extend(md.take_pending_snippets());
+                    local_images.extend(md.take_pending_local_images());
                 }
             }
         }
@@ -3602,6 +3643,23 @@ impl App {
                 .get_or_insert_with(|| HighlightWorker::spawn(proxy.clone()));
             for (key, lang, text) in snippets {
                 worker.request(HighlightRequest::Snippet { key, lang, text });
+            }
+        }
+        if !local_images.is_empty() {
+            let max_side = self
+                .renderer
+                .as_ref()
+                .map_or(4096, crate::renderer::Renderer::max_image_side);
+            let proxy = &self.proxy;
+            let worker = self.media_worker.get_or_insert_with(|| {
+                crate::media::worker::MediaWorker::spawn(proxy.clone(), max_side)
+            });
+            for (key, path, req_max) in local_images {
+                worker.request(crate::media::worker::MediaRequest::DecodeMarkdownImage {
+                    key,
+                    path,
+                    max_side: req_max,
+                });
             }
         }
     }
@@ -3678,10 +3736,11 @@ impl App {
     }
 
     /// Left mouse press inside the Markdown preview: copies a code block,
-    /// toggles `<details>`, or starts a text selection.
+    /// toggles `<details>`, follows links, or starts a text selection.
     fn markdown_press(&mut self, pos: [f32; 2]) {
         let mut dragging = false;
         let mut copied_code: Option<String> = None;
+        let mut clicked_link: Option<String> = None;
         if let Some(view) = self.active_file_view_mut()
             && let Some(md) = view.markdown.as_mut()
         {
@@ -3691,6 +3750,8 @@ impl App {
                 self.viewer_dragging = false;
                 self.schedule_redraw();
                 return;
+            } else if let Some(href) = md.link_at(pos) {
+                clicked_link = Some(href);
             } else if let Some(at) = md.pos_at(pos) {
                 md.selection = Some((at, at));
                 dragging = true;
@@ -3704,11 +3765,77 @@ impl App {
             self.schedule_redraw();
             return;
         }
+        if let Some(href) = clicked_link {
+            self.viewer_dragging = false;
+            self.open_markdown_link(&href);
+            return;
+        }
         self.viewer_dragging = dragging;
         if !matches!(self.prompt, Prompt::None) {
             self.prompt = Prompt::None;
         }
         self.schedule_redraw();
+    }
+
+    /// Follows a link clicked inside the Markdown preview (SPEC 24):
+    /// - `http(s)://` opens via SPEC 03/14 (`open_url_in_panel` / system browser).
+    /// - `#anchor` scrolls to the matching heading or footnote.
+    /// - Relative paths open in a tab (in preview mode when Markdown).
+    fn open_markdown_link(&mut self, href: &str) {
+        let trimmed = href.trim();
+        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+            self.open_url_in_panel(trimmed.to_owned());
+            return;
+        }
+        if trimmed.starts_with('#') {
+            let scale = self.effective_ui_scale();
+            if let Some(md) = self
+                .active_file_view_mut()
+                .and_then(|v| v.markdown.as_mut())
+            {
+                md.scroll_to_anchor(trimmed, scale);
+            }
+            self.schedule_redraw();
+            return;
+        }
+        let Some(base_path) = self.active_file_view().map(|v| v.path.clone()) else {
+            return;
+        };
+        let Some((target, fragment)) =
+            crate::ui::viewer::markdown::resolve_relative_link(&base_path, trimmed)
+        else {
+            return;
+        };
+        if !target.exists() {
+            return;
+        }
+        self.open_file(target.clone());
+        if crate::markdown::is_markdown_path(&target) {
+            let scale = self.effective_ui_scale();
+            let mut need_toggle = false;
+            if let Some(view) = self.active_file_view_mut() {
+                if view.is_loaded() {
+                    if view.showing_markdown() {
+                        if let (Some(frag), Some(md)) = (fragment, view.markdown.as_mut()) {
+                            md.scroll_to_anchor(&frag, scale);
+                        }
+                    } else {
+                        let md = view.markdown.get_or_insert_with(Default::default);
+                        md.pending_anchor = fragment;
+                        need_toggle = true;
+                    }
+                } else {
+                    let md = view.markdown.get_or_insert_with(Default::default);
+                    md.active = true;
+                    md.pending_anchor = fragment;
+                }
+            }
+            if need_toggle {
+                self.markdown_toggle_preview();
+            } else {
+                self.schedule_redraw();
+            }
+        }
     }
 
     /// Pointer drag while selecting text in the Markdown preview.

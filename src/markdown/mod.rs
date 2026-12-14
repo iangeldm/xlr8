@@ -152,6 +152,13 @@ pub struct ImageRef {
     pub center: bool,
 }
 
+/// Cache key for a local or remote image referenced by a Markdown document.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ImageKey {
+    Local(PathBuf),
+    Remote(String),
+}
+
 /// Source location of an image referenced by Markdown or HTML `<img>`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ImageSrc {

@@ -319,6 +319,11 @@ pub enum UserEvent {
         key: u64,
         lines: Vec<Vec<crate::files::highlight::StyledSpan>>,
     },
+    /// `media-worker` or `md-fetch` finished decoding an image for Markdown preview (SPEC 24).
+    MarkdownImageReady {
+        key: crate::markdown::ImageKey,
+        result: Result<crate::media::DecodedImage, String>,
+    },
 }
 
 impl fmt::Debug for UserEvent {
@@ -677,6 +682,11 @@ impl fmt::Debug for UserEvent {
                 .debug_struct("SnippetHighlighted")
                 .field("key", key)
                 .field("lines", &lines.len())
+                .finish(),
+            Self::MarkdownImageReady { key, result } => f
+                .debug_struct("MarkdownImageReady")
+                .field("key", key)
+                .field("ok", &result.is_ok())
                 .finish(),
         }
     }

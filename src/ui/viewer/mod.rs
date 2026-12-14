@@ -1605,8 +1605,9 @@ pub fn render_viewer(
                         media::render(&mut p, shown, view.search.as_ref(), ui, hits, image);
                     }
                 } else if view.showing_markdown() {
+                    let base_dir = view.path.parent();
                     if let Some(md) = view.markdown.as_mut() {
-                        markdown::render(&mut p, md, &params.code, ui, hits, body);
+                        markdown::render(&mut p, md, base_dir, &params.code, ui, hits, body);
                     }
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {

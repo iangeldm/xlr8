@@ -72,6 +72,12 @@ pub enum MediaRequest {
     Close {
         doc: DocId,
     },
+    /// Decodes a local image (raster or SVG) for the Markdown preview (SPEC 24).
+    DecodeMarkdownImage {
+        key: crate::markdown::ImageKey,
+        path: PathBuf,
+        max_side: u32,
+    },
 }
 
 impl MediaRequest {
@@ -83,6 +89,7 @@ impl MediaRequest {
             | Self::ExtractPdfText { doc, .. }
             | Self::Copy { doc, .. }
             | Self::Close { doc } => *doc,
+            Self::DecodeMarkdownImage { .. } => 0,
         }
     }
 }
@@ -91,7 +98,7 @@ impl MediaRequest {
 /// file as a whole.
 fn failure_of(request: &MediaRequest) -> UserEvent {
     let doc = request.doc();
-    match *request {
+    match request {
         MediaRequest::RenderPdfPage {
             request,
             page,
@@ -99,9 +106,9 @@ fn failure_of(request: &MediaRequest) -> UserEvent {
             ..
         } => UserEvent::PdfPageRendered {
             doc,
-            request,
-            page,
-            thumbnail,
+            request: *request,
+            page: *page,
+            thumbnail: *thumbnail,
             image: DecodedImage {
                 width: 0,
                 height: 0,
@@ -110,12 +117,16 @@ fn failure_of(request: &MediaRequest) -> UserEvent {
         },
         MediaRequest::ExtractPdfText { page, .. } => UserEvent::PdfTextReady {
             doc,
-            page,
+            page: *page,
             runs: Arc::from([]),
         },
         MediaRequest::Copy { .. } => UserEvent::Toast {
             kind: ToastKind::Warning,
             message: "Cannot copy the image".to_owned(),
+        },
+        MediaRequest::DecodeMarkdownImage { key, .. } => UserEvent::MarkdownImageReady {
+            key: key.clone(),
+            result: Err("Cannot decode image".to_owned()),
         },
         _ => UserEvent::MediaFailed {
             doc,
@@ -270,6 +281,39 @@ impl MediaWorker {
                     }
                     MediaRequest::Close { doc } => {
                         documents.remove(&doc);
+                    }
+                    MediaRequest::DecodeMarkdownImage {
+                        key,
+                        path,
+                        max_side: req_max,
+                    } => {
+                        let cap = req_max.clamp(64, max_side);
+                        let is_svg = path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+                        let result = if is_svg {
+                            match std::fs::read_to_string(&path) {
+                                Ok(source) => {
+                                    let fonts = fonts.get_or_insert_with(svg::system_fonts);
+                                    svg::rasterize(&source, 2.0, fonts, cap, VRAM_BUDGET)
+                                        .map(|(img, _)| img)
+                                }
+                                Err(err) => Err(err.to_string()),
+                            }
+                        } else {
+                            match raster::load(&path, cap, VRAM_BUDGET, cancelled) {
+                                Ok((MediaContent::Still(img), _)) => Ok(img),
+                                Ok((MediaContent::Animated(anim), _)) => anim
+                                    .frames
+                                    .into_iter()
+                                    .next()
+                                    .ok_or_else(|| "Empty animation".to_owned()),
+                                Ok(_) => Err("Unsupported image format".to_owned()),
+                                Err(err) => Err(err),
+                            }
+                        };
+                        emit(UserEvent::MarkdownImageReady { key, result });
                     }
                     other => run(other, max_side, cancelled, emit),
                 }
