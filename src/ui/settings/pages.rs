@@ -252,7 +252,7 @@ fn render_files(
     let t = *p.tokens();
     let gap = p.s(SPACE[5]);
     let mut y = y0;
-    let sections: [(&str, Icon, &[&str]); 3] = [
+    let sections: [(&str, Icon, &[&str]); 4] = [
         (
             "Code Editor",
             Icon::FileCode,
@@ -269,6 +269,11 @@ fn render_files(
                 "code_editor.format_on_save",
                 "code_editor.word_completions",
             ],
+        ),
+        (
+            "Markdown preview",
+            Icon::Eye,
+            &["markdown.remote_images", "markdown.mermaid"],
         ),
         (
             "Files & Diff",

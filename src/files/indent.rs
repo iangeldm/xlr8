@@ -135,3 +135,336 @@ mod tests {
         assert_eq!(active(5), None);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Per-file indentation detection (.editorconfig -> content -> config fallback, SPEC 24)
+// ---------------------------------------------------------------------------
+
+/// Effective indentation settings for one open editor tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileIndent {
+    pub tab_size: u8,
+    pub insert_spaces: bool,
+}
+
+impl FileIndent {
+    /// Label shown in the editor footer («Spaces: 2», «Spaces: 4», «Tabs»).
+    pub fn footer_label(self) -> String {
+        if self.insert_spaces {
+            format!("Spaces: {}", self.tab_size.clamp(1, 8))
+        } else {
+            "Tabs".to_owned()
+        }
+    }
+
+    /// Cycles through Spaces: 2 -> Spaces: 4 -> Spaces: 8 -> Tabs -> Spaces: 2
+    /// when the user clicks the footer indicator (in memory only).
+    pub fn cycle(self) -> Self {
+        if self.insert_spaces {
+            match self.tab_size {
+                0..=2 => Self {
+                    tab_size: 4,
+                    insert_spaces: true,
+                },
+                3..=4 => Self {
+                    tab_size: 8,
+                    insert_spaces: true,
+                },
+                _ => Self {
+                    tab_size: 4,
+                    insert_spaces: false,
+                },
+            }
+        } else {
+            Self {
+                tab_size: 2,
+                insert_spaces: true,
+            }
+        }
+    }
+}
+
+/// Detects indentation for `path` with `text`, falling back to `fallback`.
+pub fn detect(path: &std::path::Path, text: &str, fallback: FileIndent) -> FileIndent {
+    let content = detect_from_content(text, fallback);
+    if let Some(ec) = detect_from_editorconfig(path, content) {
+        return ec;
+    }
+    content
+}
+
+/// Scans up to the first 500 lines to detect tabs vs 2/4/8 spaces.
+pub fn detect_from_content(text: &str, fallback: FileIndent) -> FileIndent {
+    let mut tab_lines = 0usize;
+    let mut space_lines = 0usize;
+    let mut delta_counts = [0usize; 9];
+    let mut prev_spaces: Option<usize> = None;
+
+    for line in text.lines().take(500) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let bytes = line.as_bytes();
+        if bytes[0] == b'\t' {
+            tab_lines += 1;
+            prev_spaces = None;
+            continue;
+        }
+        let leading_spaces = bytes.iter().take_while(|&&b| b == b' ').count();
+        if leading_spaces >= 2 {
+            space_lines += 1;
+            if let Some(prev) = prev_spaces {
+                let diff = leading_spaces.abs_diff(prev);
+                if (2..=8).contains(&diff) {
+                    delta_counts[diff] += 1;
+                }
+            }
+            if leading_spaces <= 8 {
+                delta_counts[leading_spaces] += 1;
+            }
+            prev_spaces = Some(leading_spaces);
+        } else {
+            prev_spaces = Some(0);
+        }
+    }
+
+    if tab_lines == 0 && space_lines == 0 {
+        return fallback;
+    }
+    if tab_lines > space_lines {
+        return FileIndent {
+            tab_size: fallback.tab_size.clamp(1, 8),
+            insert_spaces: false,
+        };
+    }
+
+    let best = [2usize, 4, 8]
+        .into_iter()
+        .max_by_key(|&w| delta_counts[w])
+        .filter(|&w| delta_counts[w] > 0)
+        .unwrap_or(fallback.tab_size.clamp(1, 8) as usize);
+
+    FileIndent {
+        tab_size: best as u8,
+        insert_spaces: true,
+    }
+}
+
+fn detect_from_editorconfig(path: &std::path::Path, base: FileIndent) -> Option<FileIndent> {
+    let mut configs = Vec::new();
+    let mut dir = path.parent()?;
+    for _ in 0..32 {
+        let candidate = dir.join(".editorconfig");
+        if candidate.is_file()
+            && let Ok(text) = std::fs::read_to_string(&candidate)
+        {
+            let is_root = editorconfig_is_root(&text);
+            configs.push(text);
+            if is_root {
+                break;
+            }
+        }
+        match dir.parent() {
+            Some(p) if p != dir => dir = p,
+            _ => break,
+        }
+    }
+    if configs.is_empty() {
+        return None;
+    }
+
+    let file_name = path.file_name()?.to_string_lossy();
+    let mut style: Option<bool> = None;
+    let mut size: Option<u8> = None;
+    let mut tab_width: Option<u8> = None;
+
+    for text in configs.into_iter().rev() {
+        let mut active = false;
+        for raw_line in text.lines() {
+            let line = raw_line.trim();
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+                continue;
+            }
+            if let Some(section) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                active = matches_editorconfig_glob(section.trim(), &file_name);
+                continue;
+            }
+            if !active {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_ascii_lowercase();
+            match key.as_str() {
+                "indent_style" => match val.as_str() {
+                    "space" => style = Some(true),
+                    "tab" => style = Some(false),
+                    _ => {}
+                },
+                "indent_size" => {
+                    if val == "tab" {
+                        if let Some(tw) = tab_width {
+                            size = Some(tw);
+                        }
+                    } else if let Ok(n) = val.parse::<u8>()
+                        && (1..=8).contains(&n)
+                    {
+                        size = Some(n);
+                    }
+                }
+                "tab_width" => {
+                    if let Ok(n) = val.parse::<u8>()
+                        && (1..=8).contains(&n)
+                    {
+                        tab_width = Some(n);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if style.is_none() && size.is_none() && tab_width.is_none() {
+        return None;
+    }
+    Some(FileIndent {
+        insert_spaces: style.unwrap_or(base.insert_spaces),
+        tab_size: size.or(tab_width).unwrap_or(base.tab_size).clamp(1, 8),
+    })
+}
+
+fn editorconfig_is_root(text: &str) -> bool {
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        if line.starts_with('[') {
+            break;
+        }
+        if let Some((k, v)) = line.split_once('=')
+            && k.trim().eq_ignore_ascii_case("root")
+            && v.trim().eq_ignore_ascii_case("true")
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn matches_editorconfig_glob(pattern: &str, file_name: &str) -> bool {
+    if let (Some(open), Some(close)) = (pattern.find('{'), pattern.find('}'))
+        && open < close
+    {
+        let prefix = &pattern[..open];
+        let suffix = &pattern[close + 1..];
+        return pattern[open + 1..close]
+            .split(',')
+            .any(|alt| matches_simple_glob(&format!("{prefix}{}{suffix}", alt.trim()), file_name));
+    }
+    matches_simple_glob(pattern, file_name)
+}
+
+fn matches_simple_glob(pat: &str, name: &str) -> bool {
+    let pat = pat.rsplit('/').next().unwrap_or(pat);
+    if pat == "*" {
+        return true;
+    }
+    if let Some(ext) = pat.strip_prefix("*.") {
+        return name
+            .rsplit_once('.')
+            .is_some_and(|(_, e)| e.eq_ignore_ascii_case(ext));
+    }
+    pat.eq_ignore_ascii_case(name)
+}
+
+#[cfg(test)]
+mod file_indent_tests {
+    use super::*;
+
+    const FALLBACK: FileIndent = FileIndent {
+        tab_size: 4,
+        insert_spaces: true,
+    };
+
+    #[test]
+    fn detects_two_spaces_four_spaces_tabs_and_empty() {
+        let two = "function a() {\n  const x = 1;\n  if (x) {\n    return x;\n  }\n}\n";
+        assert_eq!(
+            detect_from_content(two, FALLBACK),
+            FileIndent {
+                tab_size: 2,
+                insert_spaces: true
+            }
+        );
+        assert_eq!(
+            detect_from_content(two, FALLBACK).footer_label(),
+            "Spaces: 2"
+        );
+
+        let four =
+            "fn main() {\n    let x = 1;\n    if x > 0 {\n        println!(\"{x}\");\n    }\n}\n";
+        assert_eq!(
+            detect_from_content(four, FALLBACK),
+            FileIndent {
+                tab_size: 4,
+                insert_spaces: true
+            }
+        );
+        assert_eq!(
+            detect_from_content(four, FALLBACK).footer_label(),
+            "Spaces: 4"
+        );
+
+        let tabs = "func main() {\n\tfmt.Println(\"hi\")\n\tif true {\n\t\treturn\n\t}\n}\n";
+        assert_eq!(
+            detect_from_content(tabs, FALLBACK),
+            FileIndent {
+                tab_size: 4,
+                insert_spaces: false
+            }
+        );
+        assert_eq!(detect_from_content(tabs, FALLBACK).footer_label(), "Tabs");
+
+        assert_eq!(detect_from_content("", FALLBACK), FALLBACK);
+    }
+
+    #[test]
+    fn editorconfig_overrides_content() {
+        let dir = std::env::temp_dir().join(format!("xlr8_ec_test_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let ec = dir.join(".editorconfig");
+        std::fs::write(
+            &ec,
+            "root = true\n\n[*.{ts,tsx}]\nindent_style = space\nindent_size = 2\n",
+        )
+        .unwrap();
+        let tsx = dir.join("App.tsx");
+        let got = detect(&tsx, "function A() {\n    return 1;\n}\n", FALLBACK);
+        assert_eq!(
+            got,
+            FileIndent {
+                tab_size: 2,
+                insert_spaces: true
+            }
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cycle_rotates_through_standard_indents() {
+        let s2 = FileIndent {
+            tab_size: 2,
+            insert_spaces: true,
+        };
+        let s4 = s2.cycle();
+        assert_eq!(s4.footer_label(), "Spaces: 4");
+        let s8 = s4.cycle();
+        assert_eq!(s8.footer_label(), "Spaces: 8");
+        let tabs = s8.cycle();
+        assert_eq!(tabs.footer_label(), "Tabs");
+        assert_eq!(tabs.cycle(), s2);
+    }
+}

@@ -16,7 +16,7 @@ xlr8 includes a lightweight, GPU-rendered multi-tab code editor and a full-featu
 - **Cursor & selection:** beam cursor, active-line highlight, mouse click/drag, `Shift+click`, double-click word, triple-click line, `Ctrl+←/→` (`Option+←/→` on macOS) word navigation, smart `Home` (toggles between first non-whitespace character and column 0), `Ctrl+Home`/`Ctrl+End`, and `PgUp`/`PgDn`.
 - **Undo & redo:** `Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z` on macOS) with 400 ms typing coalescing, 500-entry line-delta history, and exact clean-state tracking (undoing back to the saved state clears `●`).
 - **Auto-close pairs:** automatically closes `()`, `[]`, `{}`, `""`, `''`, and `` `` `` (configurable via `code_editor.auto_close_brackets`), skips over an existing closing delimiter, deletes empty pairs together on `Backspace`, and wraps the active selection when typing an opening delimiter.
-- **Auto-indent & indentation:** `Enter` preserves line indentation (increasing after `{`, `(`, `[`, `:` and splitting `{|}` cleanly across lines); `Tab` / `Shift+Tab` indent and unindent single lines or multi-line selections using `code_editor.tab_size` and `code_editor.insert_spaces`.
+- **Auto-indent & per-file indentation:** indentation is detected automatically from `.editorconfig` (walking up to `root = true`) or the file's content, falling back to `code_editor.tab_size` and `code_editor.insert_spaces` for empty or unindented files. `Enter` preserves line indentation (increasing after `{`, `(`, `[`, `:` and splitting `{|}` cleanly across lines); `Tab` / `Shift+Tab` indent and unindent single lines or multi-line selections. Clicking `Spaces: N` / `Tabs` in the footer cycles indentation (`Spaces: 2`, `4`, `8`, or `Tabs`) in memory for that tab without editing `config.json`.
 - **Comments:** `Ctrl+/` (`Cmd+/`) toggles language-appropriate line (`//`, `#`, `--`, `REM`) or block (`<!-- -->`, `/* */`, `{/* */}` in MDX) comments. Astro takes the style of the zone: `//` in frontmatter, scripts and expressions, `/* */` in `<style>`, `<!-- -->` in the markup.
 - **Line editing:** `Alt+↑` / `Alt+↓` move lines up or down; `Shift+Alt+↓` duplicates the active line or selected lines.
 - **Matching brackets:** highlights matching `()`, `[]`, and `{}` pairs adjacent to the cursor.
@@ -77,6 +77,19 @@ Clicking an image, an SVG or a PDF in Files opens it as one more tab of the file
 - Files changed on disk reload by themselves, and open media tabs come back with the session.
 - Image textures take at most 256 MB of video memory; those of hidden tabs are freed first.
 
+## Markdown preview
+
+In any `.md`, `.markdown` or `.mdx` tab, press `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) or click the **Preview / Code** button in the header to toggle between the editor and a GFM preview in the same tab. In a terminal tab `Ctrl+Shift+V` continues to paste.
+
+- **Live in-memory preview:** opens in code by default and remembers the chosen mode per tab in memory. Edits appear in the preview without saving, and toggling preserves your reading position (±1 block).
+- **GFM & typography:** headings (`h1`–`h6` with rules under `h1`/`h2`), paragraphs, bold, italic, strikethrough, inline code, nested lists, read-only task lists, aligned tables with horizontal scroll for wide tables, horizontal rules, footnotes with round-trip links, and collapsible `<details>`/`<summary>`. Prose uses the UI proportional font centered up to ~860 px with app-theme colors; fenced code blocks use your **code theme** (SPEC 22) highlighted on `highlight-worker` with a language label and a hover **Copy** button.
+- **GitHub alerts:** `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]` with icons and theme colors.
+- **HTML & MDX:** supports `<img>` (`width`, `height`, `alt`), `<br>`, `<p/div align="center">`, `<picture>`, and `<details>`/`<summary>`; unsupported HTML is shown dimmed. In `.mdx`, top-level `import`/`export` lines are omitted and JSX tags render as inline code.
+- **Links & selection:** `http(s)` links open via the built-in browser or system browser according to `browser`; `#anchors` scroll to headings and footnotes; relative paths open in a tab (directly in preview for Markdown). Drag to select text and press `Ctrl+C` to copy plain text.
+- **Images:** local images (including SVG) decode on `media-worker` with scroll compensation when late images arrive. Remote `http(s)` images and SVG badges load lazily on `md-fetch` only when scrolled near view (up to 4 concurrent, 10 s timeout, 20 MB cap, 64 MB session LRU cache, no cookies). Set `markdown.remote_images: false` to show remote images as links and disable network requests completely.
+- **Mermaid diagrams:** ` ```mermaid ` blocks (`flowchart`/`graph`, `sequenceDiagram`, `classDiagram`, `stateDiagram`, and more) render in pure Rust (`mermaid-svg` + `resvg`) on `mermaid-worker` with colors derived from your app theme, a 2 s timeout, and a **Code** toggle per diagram. Set `markdown.mermaid: false` to keep them as highlighted code.
+- **Zero idle cost:** when no Markdown preview is visible, editing triggers no parsing, layout, downloads, or diagram renders, and the `md-fetch` and `mermaid-worker` threads are never spawned.
+
 ## Configuration
 
-All editor options live under `code_editor` in `config.json` (and in **Settings › Files › Code Editor**). See [Configuration](configuration.md#keys) for the full key table.
+All editor options live under `code_editor` and `markdown` in `config.json` (and in **Settings › Files › Code Editor** and **Markdown preview**). See [Configuration](configuration.md#keys) for the full key table.

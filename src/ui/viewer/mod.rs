@@ -259,6 +259,8 @@ pub enum ViewerAction {
     PlayPause,
     /// Switches an SVG between its image and its code (SPEC 23).
     ToggleSource,
+    /// Click the footer indentation indicator to cycle per-tab indent (SPEC 24).
+    CycleIndent,
     /// Folds the details panel of the media viewer (SPEC 23).
     ToggleDetails,
     /// The page number field of a PDF (SPEC 23).
@@ -411,7 +413,10 @@ impl ViewerLayout {
 /// first past [`LINE_CACHE`] lines.
 #[derive(Debug, Default)]
 pub struct HighlightCache {
-    lines: HashMap<u32, (Vec<StyledSpan>, u64)>,
+    /// `line -> (spans, lru_clock, buffer_version)`.
+    /// Lines whose `buffer_version < self.version` remain painted as stale
+    /// fallback until `highlight-worker` answers, preventing flicker (SPEC 24).
+    lines: HashMap<u32, (Vec<StyledSpan>, u64, u64)>,
     clock: u64,
     /// The document `highlight-worker` holds for this view.
     pub doc: Option<DocId>,
@@ -444,35 +449,60 @@ impl HighlightCache {
         self.pending = false;
     }
 
-    /// Drops cached lines at or after `from_line` and advances `version` so
-    /// older worker replies are discarded (SPEC 18).
-    pub fn invalidate_from(&mut self, from_line: u32, version: u64) {
+    /// Marks lines at or after `from_line` stale for `version` while keeping
+    /// previously highlighted spans (shifted by `line_delta` when lines are
+    /// inserted or deleted) so the code never flashes uncolored (SPEC 24).
+    pub fn invalidate_from(&mut self, from_line: u32, line_delta: isize, version: u64) {
         self.version = version;
         self.pending = false;
         self.revision += 1;
-        self.lines.retain(|&line, _| line < from_line);
+        if line_delta == 0 {
+            for (&line, (_, _, ver)) in &mut self.lines {
+                if line < from_line {
+                    *ver = version;
+                }
+            }
+            return;
+        }
+        let old = std::mem::take(&mut self.lines);
+        self.lines.reserve(old.len());
+        for (line, (spans, clock, _ver)) in old {
+            if line < from_line {
+                self.lines.insert(line, (spans, clock, version));
+            } else if line == from_line {
+                self.lines
+                    .insert(line, (spans, clock, version.saturating_sub(1)));
+            } else {
+                let shifted = line as isize + line_delta;
+                if shifted > from_line as isize && shifted >= 0 {
+                    self.lines
+                        .insert(shifted as u32, (spans, clock, version.saturating_sub(1)));
+                }
+            }
+        }
     }
 
     pub fn insert(&mut self, lines: Vec<(u32, Vec<StyledSpan>)>) {
         self.revision += 1;
+        let ver = self.version;
         for (line, spans) in lines {
             self.clock += 1;
-            self.lines.insert(line, (spans, self.clock));
+            self.lines.insert(line, (spans, self.clock, ver));
         }
         if self.lines.len() > LINE_CACHE {
             // Down to 7/8 of the cap, oldest first.
             let keep = LINE_CACHE * 7 / 8;
-            let mut stamps: Vec<u64> = self.lines.values().map(|(_, t)| *t).collect();
+            let mut stamps: Vec<u64> = self.lines.values().map(|(_, t, _)| *t).collect();
             let cut = stamps.len() - keep;
             let (_, &mut threshold, _) = stamps.select_nth_unstable(cut);
-            self.lines.retain(|_, (_, t)| *t >= threshold);
+            self.lines.retain(|_, (_, t, _)| *t >= threshold);
         }
     }
 
     /// Whether byte `byte` of `line` is in a string or a comment, as far as
     /// the cached spans know.
     pub fn quoted(&self, line: usize, byte: usize) -> bool {
-        self.lines.get(&(line as u32)).is_some_and(|(spans, _)| {
+        self.lines.get(&(line as u32)).is_some_and(|(spans, _, _)| {
             spans.iter().any(|s| {
                 matches!(s.color, SyntaxColor::String | SyntaxColor::Comment)
                     && (s.byte_start as usize..s.byte_end as usize).contains(&byte)
@@ -484,7 +514,7 @@ impl HighlightCache {
     pub fn get(&mut self, line: u32) -> Option<&[StyledSpan]> {
         self.clock += 1;
         let clock = self.clock;
-        self.lines.get_mut(&line).map(|(spans, t)| {
+        self.lines.get_mut(&line).map(|(spans, t, _)| {
             *t = clock;
             spans.as_slice()
         })
@@ -495,11 +525,17 @@ impl HighlightCache {
         self.lines.len()
     }
 
-    /// First and last line of `range` not highlighted yet.
+    /// First and last line of `range` not highlighted at the current version yet.
     pub fn missing(&self, range: std::ops::Range<usize>) -> Option<(u32, u32)> {
-        let absent = |i: &usize| !self.lines.contains_key(&(*i as u32));
-        let first = range.clone().find(absent)?;
-        let last = range.rev().find(absent).unwrap_or(first);
+        let ver = self.version;
+        let stale = |i: &usize| {
+            !self
+                .lines
+                .get(&(*i as u32))
+                .is_some_and(|(_, _, v)| *v == ver)
+        };
+        let first = range.clone().find(stale)?;
+        let last = range.rev().find(stale).unwrap_or(first);
         Some((first as u32, last as u32))
     }
 }
@@ -790,6 +826,10 @@ pub struct FileView {
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
     /// Per-tab Markdown preview state (SPEC 24); `None` until preview is toggled.
     pub markdown: Option<markdown::MarkdownPreview>,
+    /// Per-tab detected or user-overridden indentation (SPEC 24).
+    pub indent: Option<crate::files::indent::FileIndent>,
+    /// Last known buffer line count, used to shift highlight spans on edit (SPEC 24).
+    pub prev_line_count: usize,
 }
 
 impl FileView {
@@ -849,6 +889,8 @@ impl FileView {
             folds: crate::files::fold::Folds::default(),
             completion: None,
             markdown: None,
+            indent: None,
+            prev_line_count: 0,
         }
     }
 
@@ -929,6 +971,18 @@ impl FileView {
     /// Whether this tab is currently showing the rendered Markdown preview.
     pub fn showing_markdown(&self) -> bool {
         self.markdown.as_ref().is_some_and(|m| m.active)
+    }
+
+    /// Effective per-file indentation, falling back to `code_editor` config.
+    pub fn effective_indent(
+        &self,
+        fallback_tab_size: u8,
+        fallback_insert_spaces: bool,
+    ) -> crate::files::indent::FileIndent {
+        self.indent.unwrap_or(crate::files::indent::FileIndent {
+            tab_size: fallback_tab_size.clamp(1, 8),
+            insert_spaces: fallback_insert_spaces,
+        })
     }
 
     pub fn file_name(&self) -> String {
@@ -2242,9 +2296,12 @@ fn render_header(
             p.emit_centered_y(&shaped, right, header.y, header.h, muted, header);
             right -= gap;
         }
-        let w = p.s(220.0);
-        right -= w;
-        let rect = Rect::new(right, by, w, button);
+        let avail = (right - header.x - pad).max(p.s(110.0));
+        let w = p.s(220.0).min(avail);
+        let fx = (right - w).max(header.x + pad);
+        let fw = (right - fx).max(p.s(110.0)).min(w);
+        right = fx;
+        let rect = Rect::new(fx, by, fw, button);
         let edit = (search.focused && !search.replace_focused).then_some(EditView {
             text: &search.query,
             cursor: search.query.len(),
@@ -2699,25 +2756,50 @@ fn render_editor_footer(
     } else {
         (LineEnding::Lf, false)
     };
-    let indent = if params.insert_spaces {
-        format!("Spaces: {}", params.tab_size.clamp(1, 8))
-    } else {
-        format!("Tabs: {}", params.tab_size.clamp(1, 8))
-    };
+    let indent = view
+        .effective_indent(params.tab_size, params.insert_spaces)
+        .footer_label();
     let encoding = if has_bom { "UTF-8 BOM" } else { "UTF-8" };
     let lang = language_label(&view.path);
 
     // Paint right-to-left so narrower panes gracefully drop less critical items first.
-    let items: [&str; 4] = [lang, encoding, line_ending.label(), &indent];
+    let items: [(&str, Option<ViewerAction>); 4] = [
+        (lang, None),
+        (encoding, None),
+        (line_ending.label(), None),
+        (&indent, Some(ViewerAction::CycleIndent)),
+    ];
     let mut right = footer.right() - pad;
     let min_x = left_end + gap;
-    for item in items {
+    for (item, action) in items {
         let shaped = p.styled(item, CAPTION, None);
         let x = right - shaped.width;
         if x < min_x {
             break;
         }
-        p.emit_centered_y(&shaped, x, footer.y, footer.h, muted, footer);
+        let color = if let Some(act) = action {
+            let id = WidgetId::ViewerAction(act);
+            let rect = Rect::new(x - p.s(4.0), footer.y, shaped.width + p.s(8.0), footer.h);
+            let hovered = ui.hovered == Some(id);
+            if hovered {
+                p.rect(rect, p.fg(StateAlpha::HOVER), None, p.s(RADIUS_SM), footer);
+            }
+            hits.push(HitRegion {
+                id,
+                rect,
+                cursor: CursorIcon::Pointer,
+                tooltip: Some("Change indentation for this tab".to_owned()),
+                enabled: true,
+            });
+            if hovered {
+                rgba(p.theme.foreground, 1.0)
+            } else {
+                muted
+            }
+        } else {
+            muted
+        };
+        p.emit_centered_y(&shaped, x, footer.y, footer.h, color, footer);
         right = x - gap;
     }
 }

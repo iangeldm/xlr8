@@ -297,6 +297,18 @@
         }
       ]
     },
+    "markdown": {
+      "default": {
+        "remote_images": true,
+        "mermaid": true
+      },
+      "description": "Markdown preview settings (SPEC 24).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/MarkdownConfig"
+        }
+      ]
+    },
     "keybindings": {
       "default": {},
       "description": "Shortcut overrides: action → combination (`\"ctrl+shift+c\"`), `null` disables it. `windows`, `linux` and `macos` override the general map on their OS.",
@@ -1192,6 +1204,23 @@
         }
       },
       "description": "AI commit message generation (SPEC 17)."
+    },
+    "MarkdownConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "remote_images": {
+          "type": "boolean",
+          "description": "Load remote `http(s)` images when they scroll near the viewport. When `false`, remote images render as links and no network requests are made.",
+          "default": true
+        },
+        "mermaid": {
+          "type": "boolean",
+          "description": "Render `mermaid` fenced blocks as diagrams in pure Rust.",
+          "default": true
+        }
+      },
+      "description": "Markdown preview settings (SPEC 24)."
     },
     "KeybindingsConfig": {
       "type": "object",

@@ -36,7 +36,7 @@ python scripts/gen_third_party_licenses.py
 
 See the linked files in `assets/` for complete verbatim license texts.
 
-## Rust Dependencies (736 crates)
+## Rust Dependencies (739 crates)
 
 Extracted from `cargo metadata --format-version 1 --locked`.
 
@@ -44,8 +44,8 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 
 | SPDX License Expression | Crate Count |
 | ----------------------- | ----------- |
-| `MIT OR Apache-2.0` | 333 |
-| `MIT` | 176 |
+| `MIT OR Apache-2.0` | 334 |
+| `MIT` | 178 |
 | `Apache-2.0 OR MIT` | 66 |
 | `MIT/Apache-2.0` | 28 |
 | `Unicode-3.0` | 18 |
@@ -383,6 +383,7 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 | `memchr` | `2.8.4` | `Unlicense OR MIT` | <https://github.com/BurntSushi/memchr> |
 | `memmap2` | `0.9.12` | `MIT OR Apache-2.0` | <https://github.com/RazrFalcon/memmap2-rs> |
 | `memoffset` | `0.9.1` | `MIT` | <https://github.com/Gilnaa/memoffset> |
+| `mermaid-svg` | `0.8.0` | `MIT` | <https://github.com/xmiksay/mermaid> |
 | `metal` | `0.31.0` | `MIT OR Apache-2.0` | <https://github.com/gfx-rs/metal-rs> |
 | `miniz_oxide` | `0.8.9` | `MIT OR Zlib OR Apache-2.0` | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
 | `miniz_oxide` | `0.9.1` | `MIT OR Zlib OR Apache-2.0` | <https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide> |
@@ -497,6 +498,7 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 | `proc-macro-error-attr` | `1.0.4` | `MIT OR Apache-2.0` | <https://gitlab.com/CreepySkeleton/proc-macro-error> |
 | `proc-macro2` | `1.0.107` | `MIT OR Apache-2.0` | <https://github.com/dtolnay/proc-macro2> |
 | `profiling` | `1.0.18` | `MIT OR Apache-2.0` | <https://github.com/aclysma/profiling> |
+| `pulldown-cmark` | `0.13.6` | `MIT` | <https://github.com/raphlinus/pulldown-cmark> |
 | `pxfm` | `0.2.1` | `BSD-3-Clause OR Apache-2.0` | <https://github.com/awxkee/pxfm> |
 | `quick-error` | `2.0.1` | `MIT/Apache-2.0` | <http://github.com/tailhook/quick-error> |
 | `quick-xml` | `0.41.0` | `MIT` | <https://github.com/tafia/quick-xml> |
@@ -649,6 +651,7 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 | `two-face` | `0.5.3+bat-0.27.0` | `MIT OR Apache-2.0` | <https://codeberg.org/CosmicHarper/two-face> |
 | `typenum` | `1.20.1` | `MIT OR Apache-2.0` | <https://github.com/paholg/typenum> |
 | `uds_windows` | `1.2.1` | `MIT` | <https://github.com/haraldh/rust_uds_windows> |
+| `unicase` | `2.10.0` | `MIT OR Apache-2.0` | <https://github.com/seanmonstar/unicase> |
 | `unicode-bidi` | `0.3.18` | `MIT OR Apache-2.0` | <https://github.com/servo/unicode-bidi> |
 | `unicode-bidi-mirroring` | `0.2.0` | `MIT/Apache-2.0` | <https://github.com/RazrFalcon/unicode-bidi-mirroring> |
 | `unicode-ccc` | `0.2.0` | `MIT/Apache-2.0` | <https://github.com/RazrFalcon/unicode-ccc> |

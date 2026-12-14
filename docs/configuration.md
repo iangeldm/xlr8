@@ -146,6 +146,8 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `code_editor.word_completions` | boolean | `true` | | Suggest identifiers from the current file while typing. |
 | `code_editor.linters` | object | `{}` | | Custom CLI linter overrides keyed by file extension or language name (`command`, `args` with `{file}`/`{root}`, `format`: `biome`/`eslint`/`ruff`/`cargo`/`tsc`/`regex`, optional `pattern`, `disabled`). |
 | `code_editor.formatters` | object | `{}` | | Custom stdin/stdout formatter overrides keyed by file extension or language name (`command`, `args` with `{file}`/`{root}`, `disabled`). |
+| `markdown.remote_images` | boolean | `true` | | Load remote `http(s)` images in Markdown preview when scrolled near view; `false` renders them as links with zero network requests. |
+| `markdown.mermaid` | boolean | `true` | | Render ` ```mermaid ` blocks as diagrams in pure Rust; `false` shows them as highlighted code. |
 | `diff.default_view` | string | `"auto"` | `"auto"`, `"inline"`, `"side_by_side"` | Starting layout of the diff view. `"auto"`: side by side when the view is at least 160 columns wide, inline otherwise. `Alt+V` switches it for the rest of the session. |
 | `session.restore` | boolean | `true` | | Reopen the saved tabs (profile, folder, title, open file or diff), their output and blocks, the window and the sidebar at startup. `false` starts with one new tab, but the session is still saved, so turning it on again restores the last one. |
 | `session.max_lines_per_tab` | integer | `5000` | 0–50000 | Output lines saved per tab (the last ones of the main screen, with colors and links). `0` saves the tabs, folders and blocks without their output. |

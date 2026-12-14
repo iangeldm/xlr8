@@ -420,6 +420,21 @@ pub static FIELDS: &[FieldDesc] = &[
         help: "Offer folding of blocks, sections and indented lines.",
         kind: Bool,
     },
+    // Markdown preview (SPEC 24)
+    FieldDesc {
+        path: "markdown.remote_images",
+        page: Files,
+        label: "Remote images",
+        help: "Load remote `http(s)` images when they scroll near the viewport. When `false`, remote images render as links and no network requests are made.",
+        kind: Bool,
+    },
+    FieldDesc {
+        path: "markdown.mermaid",
+        page: Files,
+        label: "Mermaid diagrams",
+        help: "Render `mermaid` fenced blocks as diagrams in pure Rust.",
+        kind: Bool,
+    },
     FieldDesc {
         path: "code_editor.tab_size",
         page: Files,

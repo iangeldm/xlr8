@@ -7,11 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-12-13
+## [1.2.0] - 2026-12-14
 
-A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-de-codigo-y-lenguajes.md)), and images and PDF in the file window ([SPEC 23](specs/23-visor-de-imagenes-y-pdf.md)).
+A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-de-codigo-y-lenguajes.md)), images and PDF in the file window ([SPEC 23](specs/23-visor-de-imagenes-y-pdf.md)), and live Markdown preview with `Ctrl+Shift+V` ([SPEC 24](specs/24-vista-previa-de-markdown.md)).
 
 ### Added
+
+- **Markdown preview (`Ctrl+Shift+V` / `Cmd+Shift+V`):** toggle any `.md`, `.markdown` or `.mdx` tab between code and a virtualized GFM preview (headings, lists, read-only tasks, quotes, aligned tables with horizontal scroll, footnotes, collapsible `<details>`, GitHub alerts, syntax-highlighted code blocks with hover **Copy**, text selection, external/anchor/relative links, local & remote images with 64 MB LRU cache, and pure-Rust Mermaid diagrams via `mermaid-svg` + `resvg`). Configured via `markdown.remote_images` and `markdown.mermaid` in **Settings › Files › Markdown preview**.
+- **Per-file indentation:** auto-detected from `.editorconfig` and file content with config fallback, respected by `Tab`, `Enter` and indent guides, and clickable in the editor footer (`Spaces: N` / `Tabs`) per tab in memory.
 
 - **Image viewer:** PNG, JPG, GIF, WebP, BMP, ICO and AVIF open as tabs of the file window instead of «Binary file», with zoom, drag, EXIF orientation, a transparency checkerboard and animated GIF/WebP.
 - **SVG** shown as an image at any zoom, with `viewer_toggle_preview` (`Ctrl+Shift+V`) to edit its code.
@@ -38,6 +41,8 @@ A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-d
 - **Context menus, tooltips, toasts and spinners** no longer wait for the next event: animation deadlines were recomputed on every wakeup and never fired.
 - **The word completion popup** is opaque.
 - **Settings › Themes:** previews scrolled out of the list no longer paint over the header.
+- **Code highlighting while typing:** edited lines keep their shifted previous syntax colors until `highlight-worker` responds, eliminating uncolored flicker.
+- **PDF viewer:** error title now reads `"Cannot open file"` (fits with Details open) and the Find field stays readable in narrow windows.
 
 ### Performance
 

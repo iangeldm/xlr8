@@ -8271,6 +8271,18 @@ impl App {
                         }
                         {
                             let view = &mut tab.view;
+                            let indent = view.file().map_or(
+                                crate::files::indent::FileIndent {
+                                    tab_size: self.settings.config.code_editor.tab_size,
+                                    insert_spaces: self.settings.config.code_editor.insert_spaces,
+                                },
+                                |fv| {
+                                    fv.effective_indent(
+                                        self.settings.config.code_editor.tab_size,
+                                        self.settings.config.code_editor.insert_spaces,
+                                    )
+                                },
+                            );
                             let params = crate::ui::viewer::ViewerParams {
                                 details_open: self.media_details,
                                 area,
@@ -8283,8 +8295,8 @@ impl App {
                                 hunk_label: viewer_hunk.clone(),
                                 window: focused_window,
                                 focused: self.window_focused && matches!(self.prompt, Prompt::None),
-                                tab_size: self.settings.config.code_editor.tab_size,
-                                insert_spaces: self.settings.config.code_editor.insert_spaces,
+                                tab_size: indent.tab_size,
+                                insert_spaces: indent.insert_spaces,
                                 editor_font_px,
                                 editor_line_h,
                                 indent_guides: self.settings.config.code_editor.indent_guides,
@@ -9072,6 +9084,22 @@ impl App {
                                 );
                             } else {
                                 let top = tab.view.scroll();
+                                let indent = tab.view.file().map_or(
+                                    crate::files::indent::FileIndent {
+                                        tab_size: self.settings.config.code_editor.tab_size,
+                                        insert_spaces: self
+                                            .settings
+                                            .config
+                                            .code_editor
+                                            .insert_spaces,
+                                    },
+                                    |fv| {
+                                        fv.effective_indent(
+                                            self.settings.config.code_editor.tab_size,
+                                            self.settings.config.code_editor.insert_spaces,
+                                        )
+                                    },
+                                );
                                 let params = crate::ui::viewer::ViewerParams {
                                     details_open: self.media_details,
                                     area: content,
@@ -9087,8 +9115,8 @@ impl App {
                                         .find(|(t, _)| *t == id)
                                         .map(|(_, w)| *w),
                                     focused: false,
-                                    tab_size: self.settings.config.code_editor.tab_size,
-                                    insert_spaces: self.settings.config.code_editor.insert_spaces,
+                                    tab_size: indent.tab_size,
+                                    insert_spaces: indent.insert_spaces,
                                     editor_font_px,
                                     editor_line_h,
                                     indent_guides: self.settings.config.code_editor.indent_guides,

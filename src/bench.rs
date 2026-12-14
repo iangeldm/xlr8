@@ -358,6 +358,8 @@ pub struct PerfMetrics {
     /// Worst right-click to `present` of the menu, over Files, Changes and
     /// the editor's text (SPEC 22; 0 if none could be measured).
     pub context_menu_open_ms: f64,
+    /// Video memory occupied by uploaded image textures at the end of the run (SPEC 23/24).
+    pub image_vram_bytes: u64,
 }
 
 /// Snapshot of the current process's memory, thread count and cumulative CPU

@@ -305,7 +305,12 @@ impl App {
                 }
             }
             Phase::Finish => {
+                let vram = self
+                    .renderer
+                    .as_ref()
+                    .map_or(0, crate::renderer::Renderer::image_bytes);
                 if let Some(run) = self.perf_run() {
+                    run.report.image_vram_bytes = vram;
                     run.deadline = None;
                     run.phase = Phase::Done;
                     run.cleanup_tab_dir();

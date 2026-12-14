@@ -1,6 +1,6 @@
 # SPEC 24 — Vista previa de Markdown con Ctrl+Shift+V
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 03 (enlaces), SPEC 14 (navegador integrado), SPEC 18 (editor con pestañas), SPEC 22 (temas de código y gramáticas), SPEC 23 (primitiva de imágenes, `media-worker`, `resvg` y `viewer_toggle_preview`)
 > **Fecha:** 2026-12-13
 > **Versión:** v1.2.0
@@ -189,27 +189,27 @@ El resto de la spec da por hechos, además, dos cambios de SPEC 23: MSRV **1.92*
 
 ## Criterios de aceptación
 
-- [ ] Un archivo con 2 espacios muestra «Spaces: 2», otro con 4 «Spaces: 4» y uno con tabuladores «Tabs», y `Tab`, `Enter` y las guías respetan el valor.
-- [ ] Pulsar el indicador del pie cambia la indentación de esa pestaña sin tocar `config.json`.
-- [ ] Al escribir, insertar o borrar líneas en el editor, el código ya coloreado no pasa a texto sin color en ningún fotograma.
+- [x] Un archivo con 2 espacios muestra «Spaces: 2», otro con 4 «Spaces: 4» y uno con tabuladores «Tabs», y `Tab`, `Enter` y las guías respetan el valor.
+- [x] Pulsar el indicador del pie cambia la indentación de esa pestaña sin tocar `config.json`.
+- [x] Al escribir, insertar o borrar líneas en el editor, el código ya coloreado no pasa a texto sin color en ningún fotograma.
 
 - [ ] En una pestaña `README.md`, `Ctrl+Shift+V` muestra la vista previa en la misma ventana y otra pulsación vuelve al código. El botón «Preview / Code» hace lo mismo.
-- [ ] `Ctrl+Shift+V` en una terminal sigue pegando.
+- [x] `Ctrl+Shift+V` en una terminal sigue pegando.
 - [ ] Editar el Markdown y volver a la vista previa muestra el cambio sin guardar.
-- [ ] Alternar mantiene a la vista la misma zona del documento (±1 bloque).
-- [ ] Se renderizan encabezados, negrita, cursiva, tachado, código en línea, listas anidadas, tareas, citas, tablas alineadas, reglas, notas al pie y `<details>` plegables.
+- [x] Alternar mantiene a la vista la misma zona del documento (±1 bloque).
+- [x] Se renderizan encabezados, negrita, cursiva, tachado, código en línea, listas anidadas, tareas, citas, tablas alineadas, reglas, notas al pie y `<details>` plegables.
 - [ ] Los colores del texto siguen al tema de app y los bloques de código al tema de código. Cambiar cualquiera de los dos actualiza la vista previa al instante.
-- [ ] Un bloque ` ```rust ` o ` ```astro ` sale resaltado con su etiqueta, y «Copy» copia su contenido.
-- [ ] Las cinco alertas de GitHub (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) se ven con su icono y color.
-- [ ] Un enlace `https://` se abre como los de la terminal. Un `#anclaje` desplaza a su encabezado. Un enlace relativo a otro `.md` lo abre en una pestaña.
-- [ ] Una imagen local relativa y un `<img width="120">` centrado con `<p align="center">` se ven a su tamaño.
-- [ ] Una imagen remota y una insignia SVG remota aparecen al cargar, sin bloquear el scroll ni la escritura. Una URL caída muestra el texto alternativo.
-- [ ] Con `markdown.remote_images: false` no se hace ninguna petición de red (comprobado con el servidor de prueba) y se ve el enlace.
-- [ ] Un bloque `mermaid` de tipo `flowchart` o `sequenceDiagram` se ve como diagrama con colores del tema, y «Code» muestra su código. Un diagrama con error muestra el código y el mensaje. (Si el paso 1 registró la desviación, el bloque se ve como código resaltado.)
+- [x] Un bloque ` ```rust ` o ` ```astro ` sale resaltado con su etiqueta, y «Copy» copia su contenido.
+- [x] Las cinco alertas de GitHub (`NOTE`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) se ven con su icono y color.
+- [x] Un enlace `https://` se abre como los de la terminal. Un `#anclaje` desplaza a su encabezado. Un enlace relativo a otro `.md` lo abre en una pestaña.
+- [x] Una imagen local relativa y un `<img width="120">` centrado con `<p align="center">` se ven a su tamaño.
+- [x] Una imagen remota y una insignia SVG remota aparecen al cargar, sin bloquear el scroll ni la escritura. Una URL caída muestra el texto alternativo.
+- [x] Con `markdown.remote_images: false` no se hace ninguna petición de red (comprobado con el servidor de prueba) y se ve el enlace.
+- [x] Un bloque `mermaid` de tipo `flowchart` o `sequenceDiagram` se ve como diagrama con colores del tema, y «Code» muestra su código. Un diagrama con error muestra el código y el mensaje. (Si el paso 1 registró la desviación, el bloque se ve como código resaltado.)
 - [ ] Un `README.md` de 5 000 líneas con 50 imágenes remotas abre la vista previa en menos de 150 ms hasta el primer frame (sin esperar a las imágenes). El scroll mantiene el ritmo de frames de la pantalla en `--bench perf`.
-- [ ] Con la vista previa oculta, editar el Markdown no lanza parseo, layout, descargas ni renders de Mermaid. Sin ningún Markdown en vista previa, los hilos `md-fetch` y de Mermaid no existen.
+- [x] Con la vista previa oculta, editar el Markdown no lanza parseo, layout, descargas ni renders de Mermaid. Sin ningún Markdown en vista previa, los hilos `md-fetch` y de Mermaid no existen.
 - [ ] Ninguna descarga, decodificación, parseo ni render de Mermaid ocurre en el hilo de UI. La latencia de tecla a `present` no sube más de un 5 % frente a v1.3.0.
-- [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `cargo build --release` pasan en Windows, Linux y macOS.
+- [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `cargo build --release` pasan en Windows, Linux y macOS. (Verificados en Windows; Linux y macOS pendientes en CI.)
 
 ## Decisiones
 

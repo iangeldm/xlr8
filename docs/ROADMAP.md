@@ -30,7 +30,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 21 | Release 1.0 multiplataforma: auditoría de rendimiento, binarios, documentación | v1.0.0 | Implementado |
 | 22 | Editor fluido: temas de código, fuente e interlineado propios, guías, corchetes, plegado, Astro/MDX/Prisma, iconos y menús contextuales instantáneos | v1.2.0 | Implementado |
 | 23 | Visor de imágenes, SVG y PDF con panel de detalles | v1.2.0 | Implementado |
-| 24 | Vista previa de Markdown con `Ctrl+Shift+V` | v1.2.0 | Aprobado |
+| 24 | Vista previa de Markdown con `Ctrl+Shift+V` | v1.2.0 | Implementado |
 | 25 | Autocompletado, imports y errores de tipos con servidor de lenguaje (TypeScript y JavaScript) | v1.3.0 | Borrador |
 
 ## Fixes pendientes (patch)

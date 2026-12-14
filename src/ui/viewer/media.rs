@@ -435,7 +435,7 @@ fn render_failed(
     body: Rect,
     error: &str,
 ) {
-    let bottom = widgets::empty_state(p, body, Icon::AlertCircle, "Cannot show this image", error);
+    let bottom = widgets::empty_state(p, body, Icon::AlertCircle, "Cannot open file", error);
     let label = "Open with system viewer";
     let width = super::button_width(p, label, false);
     let x = body.x + ((body.w - width) * 0.5).floor();

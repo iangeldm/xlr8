@@ -192,6 +192,22 @@ impl App {
             let close = view.highlight.reset();
             let version = view.buffer.as_ref().map_or(0, |b| b.version);
             view.highlight.version = version;
+            view.prev_line_count = view.line_count();
+            // Detect per-file indentation (.editorconfig -> content -> config fallback, SPEC 24).
+            if view.git_output.is_none() {
+                let fallback = crate::files::indent::FileIndent {
+                    tab_size: self.settings.config.code_editor.tab_size.clamp(1, 8),
+                    insert_spaces: self.settings.config.code_editor.insert_spaces,
+                };
+                let sample = if let Some(buf) = &view.buffer {
+                    buf.to_arc_text_and_line_starts().0
+                } else if let Some(doc) = &view.doc {
+                    doc.text.clone()
+                } else {
+                    std::sync::Arc::from("")
+                };
+                view.indent = Some(crate::files::indent::detect(&view.path, &sample, fallback));
+            }
             if self.settings.config.code_editor.local_validation
                 && view.git_output.is_none()
                 && let Some(doc_id) = view.doc_id
@@ -889,6 +905,15 @@ impl App {
             ViewerAction::ToggleSource => {
                 if !self.media_toggle_source() {
                     self.markdown_toggle_preview();
+                }
+            }
+            ViewerAction::CycleIndent => {
+                let fb_tab = self.settings.config.code_editor.tab_size;
+                let fb_spaces = self.settings.config.code_editor.insert_spaces;
+                if let Some(view) = self.active_file_view_mut() {
+                    let next = view.effective_indent(fb_tab, fb_spaces).cycle();
+                    view.indent = Some(next);
+                    self.schedule_redraw();
                 }
             }
             ViewerAction::OpenExternal => self.open_with_system(&path),
@@ -1790,9 +1815,16 @@ impl App {
 
     pub(super) fn editor_options(&self) -> EditOptions {
         let cfg = &self.settings.config.code_editor;
+        let indent = self.active_file_view().map_or(
+            crate::files::indent::FileIndent {
+                tab_size: cfg.tab_size.clamp(1, 8),
+                insert_spaces: cfg.insert_spaces,
+            },
+            |v| v.effective_indent(cfg.tab_size, cfg.insert_spaces),
+        );
         EditOptions {
-            tab_size: cfg.tab_size.clamp(1, 8),
-            insert_spaces: cfg.insert_spaces,
+            tab_size: indent.tab_size.clamp(1, 8),
+            insert_spaces: indent.insert_spaces,
             auto_close_brackets: cfg.auto_close_brackets,
         }
     }
@@ -2295,11 +2327,14 @@ impl App {
             && let Some(buf) = &view.buffer
         {
             let version = buf.version;
+            let new_count = buf.line_count();
+            let line_delta = new_count as isize - view.prev_line_count as isize;
+            view.prev_line_count = new_count;
             // Folds below the edit move with the added or removed lines.
             view.folds
-                .shift(edited_from_line, buf.line_count(), |l| buf.line(l as usize));
+                .shift(edited_from_line, new_count, |l| buf.line(l as usize));
             view.highlight
-                .invalidate_from(edited_from_line as u32, version);
+                .invalidate_from(edited_from_line as u32, line_delta, version);
             let hl_deadline = now + HIGHLIGHT_DEBOUNCE;
             view.highlight_due = Some(match view.highlight_due {
                 Some((_, prev_line)) => (hl_deadline, prev_line.min(edited_from_line)),
@@ -3286,7 +3321,8 @@ impl App {
                     match &result {
                         Ok(formatted) => {
                             if buf.apply_formatted_text(formatted) {
-                                view.highlight.invalidate_from(0, buf.version);
+                                view.prev_line_count = buf.line_count();
+                                view.highlight.invalidate_from(0, 0, buf.version);
                                 view.highlight_due = Some((Instant::now() + HIGHLIGHT_DEBOUNCE, 0));
                                 if !view.cli_diagnostics.is_empty() {
                                     view.cli_diagnostics_stale = true;
