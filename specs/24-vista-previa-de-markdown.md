@@ -166,6 +166,7 @@ pub struct MarkdownConfig {
 Anotados por decisión del usuario (2026-12-14). Se resuelven dentro de esta spec, antes de cerrar la v1.2.0.
 
 - **Colores del código al escribir (obligatorio, pedido por el usuario):** al editar, las líneas desde el cursor pierden el color un instante y lo recuperan. `HighlightCache::invalidate_from` borra los tramos antes de que `highlight-worker` responda. Deben seguir pintados los colores anteriores hasta que lleguen los nuevos, desplazándolos al insertar o quitar líneas y recortándolos a la longitud nueva, sin subir la latencia de tecla a `present`.
+- **Indentación por archivo (pedido por el usuario):** el editor no mira el archivo; pie, `Tab`, `Enter` y guías usan siempre `code_editor.tab_size` e `insert_spaces`, así que un `.tsx` con 2 espacios dice «Spaces: 4». Al abrir se detecta del contenido (espacios o tabuladores y su ancho), después `.editorconfig` manda si existe, y la configuración queda como respaldo para archivos vacíos o sin sangría. Pulsar «Spaces: N» en el pie permite cambiarlo (espacios 2, 4 u 8, o tabuladores) para esa pestaña, en memoria.
 - **Título del error en un PDF:** en un PDF protegido o dañado dice «Cannot show this image» y sale cortado con el panel de detalles abierto. Debe ser un texto corto que valga para imagen y PDF.
 - **Búsqueda de PDF en ventana estrecha:** el campo queda tan pequeño que no se lee lo escrito.
 - **Tirón al subir una imagen muy grande:** con 50 MP el bucle de eventos se detiene una vez 52–60 ms (en reposo, 6 ms) mientras se sube la textura. La tecla a `present` no debe empeorar frente a la v1.2.0 sin SPEC 23.
@@ -188,6 +189,8 @@ El resto de la spec da por hechos, además, dos cambios de SPEC 23: MSRV **1.92*
 
 ## Criterios de aceptación
 
+- [ ] Un archivo con 2 espacios muestra «Spaces: 2», otro con 4 «Spaces: 4» y uno con tabuladores «Tabs», y `Tab`, `Enter` y las guías respetan el valor.
+- [ ] Pulsar el indicador del pie cambia la indentación de esa pestaña sin tocar `config.json`.
 - [ ] Al escribir, insertar o borrar líneas en el editor, el código ya coloreado no pasa a texto sin color en ningún fotograma.
 
 - [ ] En una pestaña `README.md`, `Ctrl+Shift+V` muestra la vista previa en la misma ventana y otra pulsación vuelve al código. El botón «Preview / Code» hace lo mismo.
