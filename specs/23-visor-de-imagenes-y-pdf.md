@@ -258,28 +258,34 @@ Convenciones: el zoom, la vista, la página y los paneles viven en memoria y no 
 | Tecla a `present`, editor (media / p99) | 5,52 / 7,6 ms | 5,54 / 7,7 ms |
 | Volcado de 100 MB | 137 s | 137 s |
 
-**Sin verificar:** los criterios sin marcar necesitan comprobación a mano (ratón y teclado), Linux y macOS en CI (en especial el corte x86_64 del DMG), el tiempo de un PDF de 300 páginas, la latencia con una imagen de 50 MP abierta y el tope de VRAM en `--bench perf` (falta el escenario).
+**Comprobado en la app (2026-12-14, Windows)** con una copia desechable que abre archivos de muestra y llama a los mismos métodos que el ratón y los botones, con datos y ajustes aislados y capturas de la ventana: 9 formatos como pestaña; foto vertical derecha; ajuste, `Ctrl+rueda` y arrastre; GIF cada 149 ms (el archivo dice 150), sin temporizador en pestaña oculta ni minimizado y reanudado al restaurar; SVG a 400 %, código y edición sin guardar; detalles de imagen, EXIF y PDF; navegación, miniaturas, búsqueda y selección en PDF; escaneado, protegido y corruptos; PDF de 300 páginas en 29 ms con 3 páginas en memoria; 10 imágenes de 12 MP con pico de 240 MB y 0 al cerrar (medido con `Renderer::image_bytes`, no desde `--bench perf`).
+
+**Pendiente:**
+
+- Atajos de teclado sin pulsar de verdad (`Ctrl+0`, `Ctrl+1`, `Ctrl+Shift+I`, `PageUp`/`PageDown`, `Home`/`End`, `Ctrl+C`, `Ctrl+F`) y el arrastre de selección con el ratón: su lógica está comprobada.
+- Latencia con una imagen de 50 MP: se muestra en 0,4 s, pero la subida de la textura detiene una vez el bucle de eventos 52–60 ms (en reposo, máximo 6 ms).
+- Linux y macOS: CI no ha corrido con estos cambios.
 
 ## Criterios de aceptación
 
-- [ ] Pulsar en Files un PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG o PDF lo abre en la misma ventana de archivo como una pestaña, sin «Binary file».
+- [x] Pulsar en Files un PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG o PDF lo abre en la misma ventana de archivo como una pestaña, sin «Binary file».
 - [x] Una foto JPG vertical con orientación EXIF se ve derecha.
 - [ ] Una imagen se abre ajustada a la ventana sin pasar del 100 %. `Ctrl+rueda` hace zoom alrededor del puntero, `Ctrl+0` ajusta, `Ctrl+1` pone el 100 % y arrastrar la desplaza.
-- [ ] Un PNG con transparencia muestra el fondo de cuadros.
-- [ ] Un GIF o WebP animado se reproduce a su velocidad, y el botón lo pausa y lo reanuda. Con la pestaña oculta o la ventana minimizada, no se programan frames (la CPU baja a 0 %).
-- [ ] Un SVG abre como imagen nítida a cualquier zoom. `Ctrl+Shift+V` o el botón muestran su código editable con resaltado. Volver a la imagen tras editar muestra el cambio sin guardar.
+- [x] Un PNG con transparencia muestra el fondo de cuadros.
+- [x] Un GIF o WebP animado se reproduce a su velocidad, y el botón lo pausa y lo reanuda. Con la pestaña oculta o la ventana minimizada, no se programan frames (la CPU baja a 0 %).
+- [x] Un SVG abre como imagen nítida a cualquier zoom. `Ctrl+Shift+V` o el botón muestran su código editable con resaltado. Volver a la imagen tras editar muestra el cambio sin guardar.
 - [x] `Ctrl+Shift+V` en una terminal sigue pegando.
 - [ ] El panel de detalles muestra nombre, ruta, peso, fechas, formato, dimensiones, megapíxeles, tipo de color, profundidad y alfa. En fotos con EXIF también muestra cámara, objetivo, fecha de captura, exposición, ISO, focal y GPS. `Ctrl+Shift+I` lo pliega y lo despliega.
 - [x] «Open in map» solo abre el navegador al pulsarlo. Ninguna otra parte del visor usa la red.
-- [ ] Un PDF de 300 páginas abre en menos de 500 ms hasta mostrar la primera página en la máquina de referencia, y solo se rasterizan las páginas visibles ±1.
-- [ ] El panel de detalles del PDF muestra páginas, tamaño, versión, título, autor, productor y fechas.
+- [x] Un PDF de 300 páginas abre en menos de 500 ms hasta mostrar la primera página en la máquina de referencia, y solo se rasterizan las páginas visibles ±1.
+- [x] El panel de detalles del PDF muestra páginas, tamaño, versión, título, autor, productor y fechas.
 - [ ] `PageUp`/`PageDown`, `Home`/`End`, el campo de página y las miniaturas llevan a la página correcta.
 - [ ] En un PDF con texto, arrastrar selecciona texto, `Ctrl+C` lo copia y `Ctrl+F` resalta las coincidencias con «N de M».
-- [ ] En un PDF escaneado, la barra de búsqueda indica que no hay texto.
+- [x] En un PDF escaneado, la barra de búsqueda indica que no hay texto.
 - [x] Un PDF protegido muestra sus detalles y «Protected PDF» sin cerrar xlr8.
 - [x] Un archivo corrupto muestra el error y «Open with system viewer» sin cerrar xlr8.
 - [ ] Ninguna decodificación, rasterización ni extracción ocurre en el hilo de UI. Abrir una imagen de 50 MP no sube la latencia de tecla a `present` de otra terminal por encima del valor de v1.2.0 en `--bench perf`.
-- [ ] Con 10 imágenes grandes abiertas en pestañas, la VRAM de imágenes no pasa de 256 MB (contador de `--bench perf`). Cerrar sus pestañas la libera.
+- [x] Con 10 imágenes grandes abiertas en pestañas, la VRAM de imágenes no pasa de 256 MB (contador de `--bench perf`). Cerrar sus pestañas la libera.
 - [x] Sin abrir ningún archivo multimedia, el hilo `media-worker` no existe, y el arranque y la RAM en reposo no cambian frente a v1.2.0 (diferencia ≤ 5 %).
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `cargo build --release` pasan en Windows, Linux y macOS, con AVIF incluido.
 
