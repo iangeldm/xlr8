@@ -48,6 +48,7 @@ pub enum PasteTarget {
 
 enum ClipboardRequest {
     Store(ClipboardKind, String),
+    StoreImage(arboard::ImageData<'static>),
     Load(ClipboardKind, PasteTarget),
 }
 
@@ -89,6 +90,15 @@ impl ClipboardWorker {
     /// Copies `text` to `kind`.
     pub fn store(&self, kind: ClipboardKind, text: String) {
         self.send(ClipboardRequest::Store(kind, text));
+    }
+
+    /// Copies an image: RGBA with straight alpha.
+    pub fn store_image(&self, width: u32, height: u32, pixels: Vec<u8>) {
+        self.send(ClipboardRequest::StoreImage(arboard::ImageData {
+            width: width as usize,
+            height: height as usize,
+            bytes: pixels.into(),
+        }));
     }
 
     /// Reads `kind` and sends its text to `target` as [`UserEvent::Paste`].
@@ -135,6 +145,11 @@ fn run(rx: &mpsc::Receiver<ClipboardRequest>, proxy: &EventLoopProxy<UserEvent>)
                 }
                 if let Err(err) = result {
                     log::warn!("copy to {kind:?} failed: {err}");
+                }
+            }
+            ClipboardRequest::StoreImage(image) => {
+                if let Err(err) = clipboard.set_image(image) {
+                    log::warn!("copying an image failed: {err}");
                 }
             }
             ClipboardRequest::Load(kind, target) => match load_retrying(clipboard, kind) {

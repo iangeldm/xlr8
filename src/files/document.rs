@@ -19,6 +19,8 @@ use crate::media::MediaKind;
 
 /// Identifier of a loaded document (the request that read it).
 pub type DocId = u64;
+/// Modification time and size of a file.
+pub type Stamp = (Option<SystemTime>, u64);
 
 /// Bytes looked at for a NUL to call a file binary.
 pub const BINARY_SNIFF: usize = 8 * 1024;
@@ -84,8 +86,9 @@ pub enum OpenError {
     Binary {
         size: u64,
     },
-    /// Shown by the media viewer instead (SPEC 23).
-    Media(MediaKind),
+    /// Shown by the media viewer instead (SPEC 23): when it was written and
+    /// its size tell a reload whether it changed.
+    Media(MediaKind, Stamp),
     TooLarge {
         size: u64,
         lines: Option<u32>,
@@ -111,7 +114,7 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
     // they were until the viewer draws them.
     let kind = MediaKind::detect(path, &bytes);
     if let Some(kind @ (MediaKind::Raster(_) | MediaKind::Pdf)) = kind {
-        return Err(OpenError::Media(kind));
+        return Err(OpenError::Media(kind, (mtime, size)));
     }
     // A drawing shows whatever its size: a large one only loses the
     // highlighting of its code.
@@ -629,7 +632,7 @@ mod tests {
         assert!(svgz.plain);
         assert!(matches!(
             load(3, &sample("sample.png"), false),
-            Err(OpenError::Media(MediaKind::Raster(_)))
+            Err(OpenError::Media(MediaKind::Raster(_), _))
         ));
     }
 }

@@ -80,6 +80,10 @@ pub(super) enum FileMenuAction {
     CopyPathLine,
     /// The viewer's menu: the file at the line clicked.
     OpenInEditorAtLine,
+    /// An image's menu: its pixels, or the PDF page at `line` (SPEC 23).
+    CopyImage,
+    /// An image's menu: the application the system opens it with.
+    OpenWithSystem,
     /// The folder itself in the OS file manager (status line, v0.17.0).
     OpenFolder,
     /// «Open with»: the editor at this index of [`FileMenu::editors`].
@@ -1179,6 +1183,8 @@ impl App {
                 });
             }
             FileMenuAction::CopyText => self.viewer_copy_or_line(menu.line),
+            FileMenuAction::CopyImage => self.media_copy_image(menu.line),
+            FileMenuAction::OpenWithSystem => self.open_with_system(&menu.path),
             FileMenuAction::CopyPathLine => self.clipboard.store(
                 ClipboardKind::Clipboard,
                 format!("{}:{}", menu.path.display(), menu.line.unwrap_or(1)),

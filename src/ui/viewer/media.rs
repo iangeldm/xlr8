@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use winit::window::CursorIcon;
 
 use crate::config::contrast::relative_luminance;
-use crate::files::document::DocId;
+use crate::files::document::{DocId, Stamp};
 use crate::media::details::MediaDetails;
 use crate::media::{Animation, DecodedImage, ImageId, MediaKind};
 use crate::ui::design::{self, CAPTION, ICON_LG, SPACE};
@@ -165,6 +165,8 @@ pub struct MediaView {
     pub kind: MediaKind,
     /// The read that opened it: names its work on `media-worker`.
     pub doc: DocId,
+    /// The file it was decoded from.
+    pub stamp: Option<Stamp>,
     /// Its texture.
     pub image: ImageId,
     pub zoom: Zoom,
@@ -198,6 +200,7 @@ impl MediaView {
         Self {
             kind,
             doc,
+            stamp: None,
             image: ImageId::next(),
             zoom: Zoom::Fit,
             pan: [0.0; 2],

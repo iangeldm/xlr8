@@ -103,6 +103,22 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 Requires **Rust 1.92+** (MSRV `1.92`, edition `2024`).
 
+AVIF images are decoded by `dav1d`, built from source and linked in. Building it
+needs `meson`, `ninja`, `nasm`, `pkg-config` and `git`:
+
+```bash
+# Windows
+winget install NASM.NASM bloodrock.pkg-config-lite
+pip install meson ninja
+# macOS
+brew install meson ninja nasm pkg-config
+# Debian/Ubuntu
+sudo apt-get install meson ninja-build nasm pkg-config
+```
+
+On Windows add `%LOCALAPPDATA%\bin\NASM` to `PATH`. To build without AVIF and
+without those tools: `cargo build --release --no-default-features --features browser`.
+
 On Debian/Ubuntu, install the windowing and WebKitGTK development packages first:
 
 ```bash

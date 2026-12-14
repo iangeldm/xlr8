@@ -1,0 +1,6 @@
+# AVIF (SPEC 23): `dav1d` is built from source and linked statically, so the
+# binary needs no library at run time. Building it takes meson, ninja, nasm
+# and pkg-config; `--no-default-features --features browser` leaves it out.
+[env]
+SYSTEM_DEPS_DAV1D_BUILD_INTERNAL = "always"
+SYSTEM_DEPS_DAV1D_LINK = "static"

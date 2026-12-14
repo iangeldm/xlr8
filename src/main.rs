@@ -60,10 +60,23 @@ use crate::config::paths::Paths;
 use crate::event::UserEvent;
 use crate::ui::settings::worker::SettingsWorker;
 
+/// A panic ends the process, except on `media-worker`: there it is a file a
+/// decoder cannot take, and the terminals must survive it (SPEC 23).
+fn abort_on_panic_outside_media() {
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        report(info);
+        if std::thread::current().name() != Some(media::worker::THREAD) {
+            std::process::abort();
+        }
+    }));
+}
+
 fn main() -> Result<(), winit::error::EventLoopError> {
     bench::mark_process_start();
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,xlr8=info"))
         .init();
+    abort_on_panic_outside_media();
     let (bench, profile) = match parse_args(std::env::args().skip(1)) {
         Ok(Command::Run { bench, profile }) => (bench, profile),
         Ok(Command::ListProfiles { profile }) => {

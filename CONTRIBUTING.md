@@ -28,6 +28,9 @@ and documentation tweaks do not need a full spec.
 ### Prerequisites
 
 - **Rust `1.92` or newer** (MSRV is `1.92`, edition `2024`).
+- **`meson`, `ninja`, `nasm`, `pkg-config` and `git`**, to build `dav1d` for AVIF
+  (see [README](README.md#build-from-source); not needed without the `avif`
+  feature).
 - **Windows:** MSVC Build Tools (Visual Studio Build Tools with the C++ desktop
   workload).
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`).

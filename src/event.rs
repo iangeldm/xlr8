@@ -297,6 +297,13 @@ pub enum UserEvent {
         page: u32,
         runs: std::sync::Arc<[crate::media::TextRun]>,
     },
+    /// `media-worker` decoded the image to copy (SPEC 23): RGBA, straight
+    /// alpha.
+    CopiedImage {
+        width: u32,
+        height: u32,
+        pixels: Vec<u8>,
+    },
     /// `media-worker` could not do a request of `doc` (SPEC 23).
     MediaFailed {
         doc: crate::files::document::DocId,
@@ -326,6 +333,11 @@ impl fmt::Debug for UserEvent {
                 .debug_struct("PdfTextReady")
                 .field("doc", doc)
                 .field("page", page)
+                .finish_non_exhaustive(),
+            Self::CopiedImage { width, height, .. } => f
+                .debug_struct("CopiedImage")
+                .field("width", width)
+                .field("height", height)
                 .finish_non_exhaustive(),
             Self::MediaFailed { doc, error } => f
                 .debug_struct("MediaFailed")

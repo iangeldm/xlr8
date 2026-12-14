@@ -1058,7 +1058,7 @@ impl FileView {
     /// so RAM is not doubled, and returns [`LoadedHighlight`] when the text
     /// changed so `highlight-worker` can open it without re-serializing.
     pub fn apply_loaded(&mut self, result: Result<Document, OpenError>) -> Option<LoadedHighlight> {
-        if let Err(OpenError::Media(kind)) = result {
+        if let Err(OpenError::Media(kind, stamp)) = result {
             self.doc = None;
             self.doc_id = None;
             self.buffer = None;
@@ -1069,10 +1069,16 @@ impl FileView {
             // A reload keeps the zoom, and the old picture until the new one.
             let doc = self.request;
             if let Some(media) = self.media_mut() {
-                media.kind = kind;
-                media.doc = doc;
+                // Something else changed in its folder: nothing to do.
+                if media.stamp != Some(stamp) {
+                    media.kind = kind;
+                    media.doc = doc;
+                    media.stamp = Some(stamp);
+                }
             } else {
-                self.content = ViewContent::Media(Box::new(MediaView::new(kind, self.request)));
+                let mut media = MediaView::new(kind, doc);
+                media.stamp = Some(stamp);
+                self.content = ViewContent::Media(Box::new(media));
             }
             return None;
         }
@@ -2820,7 +2826,7 @@ fn render_error(
 ) {
     let (icon, title, hint, buttons): (Icon, String, String, Vec<(&str, ViewerAction, bool)>) =
         match err {
-            OpenError::Binary { .. } | OpenError::Media(_) if diff => (
+            OpenError::Binary { .. } | OpenError::Media(..) if diff => (
                 Icon::FileArchive,
                 "Binary file changed".to_owned(),
                 "Binary files have no line diff".to_owned(),
@@ -2839,7 +2845,7 @@ fn render_error(
                 vec![("Close", ViewerAction::Close, true)],
             ),
             // Never kept as an error: the media viewer takes it.
-            OpenError::Media(_) => return,
+            OpenError::Media(..) => return,
             OpenError::Binary { size } => (
                 Icon::FileArchive,
                 format!("Binary file · {}", size_label(*size)),

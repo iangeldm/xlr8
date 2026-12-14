@@ -311,6 +311,14 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "avif")]
+    #[test]
+    fn avif_decodes_through_dav1d() {
+        let (image, details) = still("sample.avif", 8192);
+        assert_eq!((image.width, image.height), (4, 3));
+        assert_eq!(details.file.mime, "image/avif");
+    }
+
     #[test]
     fn a_large_animation_keeps_its_first_frame() {
         // Room for one frame of 48 bytes, not for two.

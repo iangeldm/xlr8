@@ -167,7 +167,11 @@ impl App {
         };
         let before = view.doc_id;
         let loaded_hl = view.apply_loaded(result);
-        let media = view.media().map(|m| (view.path.clone(), m.kind));
+        // Not for a file that did not change.
+        let media = view
+            .media()
+            .filter(|m| m.doc == request)
+            .map(|m| (view.path.clone(), m.kind));
         let changed = view.doc_id != before;
         let research = changed && view.search.as_ref().is_some_and(|s| !s.query.is_empty());
         let mut initial_local_lint: Option<(u64, u64, PathBuf, std::sync::Arc<str>)> = None;
@@ -829,15 +833,7 @@ impl App {
             ViewerAction::ToggleSource => {
                 self.media_toggle_source();
             }
-            ViewerAction::OpenExternal => {
-                if let Err(err) = open::that_detached(&path) {
-                    self.toasts.push(
-                        ToastKind::Warning,
-                        format!("Cannot open the file: {err}"),
-                        Instant::now(),
-                    );
-                }
-            }
+            ViewerAction::OpenExternal => self.open_with_system(&path),
             ViewerAction::Close => self.close_viewer(),
             ViewerAction::CopyPath | ViewerAction::Reveal
                 if self

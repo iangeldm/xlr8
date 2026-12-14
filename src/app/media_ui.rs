@@ -2,7 +2,7 @@
 //! `media-worker`, its answers, the textures to free and the input.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -18,13 +18,14 @@ use crate::clipboard::ClipboardKind;
 use crate::files::document::DocId;
 use crate::input::Mods;
 use crate::media::details::MediaDetails;
-use crate::media::worker::{MediaRequest, MediaWorker};
+use crate::media::worker::{CopySource, MediaRequest, MediaWorker};
 use crate::media::{DecodedImage, MediaContent, MediaKind, TextRun};
 use crate::ui::anim::AnimKey;
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::icons::Icon;
 use crate::ui::layout::Rect;
 use crate::ui::state::WidgetId;
+use crate::ui::toast::ToastKind;
 use crate::ui::viewer::details::{self, Row};
 use crate::ui::viewer::media::{MediaView, Playback, ZOOM_STEP, Zoom};
 use crate::ui::viewer::pdf::{self, PdfView};
@@ -691,20 +692,39 @@ impl App {
                 && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("v")))
     }
 
-    /// The context menu of a PDF: copy the selected text.
+    /// The context menu over an image or a PDF page.
     pub(super) fn open_media_menu(&mut self, pos: [f32; 2]) {
-        if !self.pdf_active() {
-            return;
-        }
         let Some(view) = self.active_tab().and_then(|t| t.view.file()) else {
             return;
         };
+        let Some(media) = view.media() else {
+            return;
+        };
         let (path, relative) = (view.path.clone(), view.relative.clone());
-        let items = vec![MenuItem::new(
-            "Copy",
-            Some(Icon::Copy),
-            FileMenuAction::CopyText,
-        )];
+        // The page under the pointer.
+        let page = media.pdf.as_ref().map(|pdf| pdf.spot_at(pos, media.body).0);
+        let selected = media
+            .pdf
+            .as_ref()
+            .is_some_and(|pdf| pdf.text.selected_text().is_some());
+        let mut items = Vec::new();
+        if selected {
+            items.push(MenuItem::new(
+                "Copy",
+                Some(Icon::Copy),
+                FileMenuAction::CopyText,
+            ));
+        }
+        items.extend([
+            MenuItem::new("Copy image", None, FileMenuAction::CopyImage),
+            MenuItem::new("Copy path", None, FileMenuAction::CopyPath),
+            MenuItem::new("Reveal in file manager", None, FileMenuAction::Reveal).group(),
+            MenuItem::new(
+                "Open with system viewer",
+                Some(Icon::ExternalLink),
+                FileMenuAction::OpenWithSystem,
+            ),
+        ]);
         self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, Rect::new(pos[0], pos[1], 0.0, 0.0)),
             path,
@@ -712,10 +732,56 @@ impl App {
             is_dir: false,
             change: None,
             from_tree: false,
-            line: None,
+            line: page,
             editors: Vec::new(),
             tab: None,
         });
+    }
+
+    /// Asks `media-worker` for the pixels of the focused image, or of `page`
+    /// of the PDF.
+    pub(super) fn media_copy_image(&mut self, page: Option<u32>) {
+        let Some(view) = self.active_tab().and_then(|t| t.view.file()) else {
+            return;
+        };
+        let Some(media) = view.media() else {
+            return;
+        };
+        let source = if let Some(pdf) = &media.pdf {
+            CopySource::PdfPage {
+                page: page.unwrap_or_else(|| pdf.current(media.body)),
+                // Sharp even from a small window: 144 dpi at least.
+                scale: pdf.scale.max(2.0),
+            }
+        } else if media.kind == MediaKind::Svg {
+            let source = match (&view.buffer, &view.doc) {
+                (Some(buffer), _) => buffer.to_arc_text_and_line_starts().0,
+                (None, Some(doc)) => Arc::clone(&doc.text),
+                (None, None) => return,
+            };
+            CopySource::Svg {
+                source,
+                scale: media.scale(),
+            }
+        } else if let Some(frame) = media.playback.as_ref().and_then(Playback::frame) {
+            CopySource::Frame(frame.clone())
+        } else {
+            CopySource::File(view.path.clone())
+        };
+        let doc = media.doc;
+        if let Some(worker) = &self.media_worker {
+            worker.request(MediaRequest::Copy { doc, source });
+        }
+    }
+
+    pub(super) fn open_with_system(&mut self, path: &Path) {
+        if let Err(err) = open::that_detached(path) {
+            self.toasts.push(
+                ToastKind::Warning,
+                format!("Cannot open the file: {err}"),
+                Instant::now(),
+            );
+        }
     }
 
     /// The page field and the page keys of a PDF.
