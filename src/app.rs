@@ -214,6 +214,7 @@ pub struct App {
     viewer_request: u64,
     /// Spawned when the first media file opens (SPEC 23).
     media_worker: Option<crate::media::worker::MediaWorker>,
+    markdown_worker: Option<crate::markdown::worker::MarkdownWorker>,
     /// The details panel of images and PDF: closed until asked for, then
     /// open for every one, until closed again. Not saved.
     media_details: bool,
@@ -803,6 +804,7 @@ impl App {
             pending_editor_open: None,
             viewer_request: 0,
             media_worker: None,
+            markdown_worker: None,
             media_details: false,
             media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
@@ -6290,7 +6292,9 @@ impl App {
             Action::ViewerZoomActual => {
                 self.media_zoom(crate::ui::viewer::media::Zoom::Factor(1.0))
             }
-            Action::ViewerTogglePreview => self.media_toggle_source(),
+            Action::ViewerTogglePreview => {
+                self.media_toggle_source() || self.markdown_toggle_preview()
+            }
             Action::ViewerToggleDetails => self.media_toggle_details(),
             Action::EditorNextProblem => {
                 self.editor_jump_problem(true);
@@ -7495,7 +7499,7 @@ impl ApplicationHandler<UserEvent> for App {
                 content,
             } => self.on_media_opened(doc, details, content),
             UserEvent::MediaFailed { doc, error } => self.on_media_failed(doc, error),
-            UserEvent::MarkdownParsed { .. } => {}
+            UserEvent::MarkdownParsed { doc, document } => self.on_markdown_parsed(doc, document),
             UserEvent::CopiedImage {
                 width,
                 height,

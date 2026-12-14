@@ -229,6 +229,33 @@ impl App {
                 if let Some(lw) = &self.lint_worker {
                     lw.send(LintRequest::CancelDoc { doc });
                 }
+                if let Some(mw) = &self.markdown_worker {
+                    mw.cancel(doc);
+                }
+            }
+            // Reloaded Markdown file: reparse immediately only if preview is visible.
+            if let Some(md) = view.markdown.as_mut() {
+                md.doc = None;
+                md.layout_cache.clear();
+                if md.active
+                    && let Some(doc_id) = view.doc_id
+                {
+                    let text = if let Some(buf) = &view.buffer {
+                        buf.to_arc_text_and_line_starts().0
+                    } else if let Some(doc) = &view.doc {
+                        doc.text.clone()
+                    } else {
+                        std::sync::Arc::from("")
+                    };
+                    let is_mdx = crate::markdown::is_mdx_path(&view.path);
+                    md.doc_version = version;
+                    let proxy = &self.proxy;
+                    self.markdown_worker
+                        .get_or_insert_with(|| {
+                            crate::markdown::worker::MarkdownWorker::spawn(proxy.clone())
+                        })
+                        .parse(doc_id, version, text, is_mdx, true);
+                }
             }
             if let Some(open) = open {
                 worker.request(open);
@@ -279,6 +306,11 @@ impl App {
         if let Some(worker) = &self.highlight_worker {
             for doc in &docs {
                 worker.request(HighlightRequest::Close { doc: *doc });
+            }
+        }
+        if let Some(mw) = &self.markdown_worker {
+            for doc in &docs {
+                mw.cancel(*doc);
             }
         }
         if let Some(worker) = &self.lint_worker {
@@ -594,6 +626,9 @@ impl App {
         if self.media_wheel(delta, x, y) {
             return true;
         }
+        if self.markdown_wheel(delta, x, y) {
+            return true;
+        }
         let Some(tab) = self.active_tab().filter(|t| !t.view.is_terminal()) else {
             return false;
         };
@@ -632,6 +667,9 @@ impl App {
     pub(super) fn viewer_press(&mut self, pos: [f32; 2]) {
         if self.media_active() {
             self.media_press(pos);
+            return;
+        }
+        if self.markdown_preview_active() {
             return;
         }
         if let Some(view) = self.active_file_view_mut() {
@@ -831,7 +869,9 @@ impl App {
                 self.media_toggle_details();
             }
             ViewerAction::ToggleSource => {
-                self.media_toggle_source();
+                if !self.media_toggle_source() {
+                    self.markdown_toggle_preview();
+                }
             }
             ViewerAction::OpenExternal => self.open_with_system(&path),
             ViewerAction::Close => self.close_viewer(),
@@ -940,11 +980,18 @@ impl App {
         } else {
             mods.ctrl()
         };
-        // Image and code of an SVG; only a file view takes it, so the
-        // terminal keeps pasting with these keys.
-        if self.drawing_active() && self.is_preview_key(event, mods) {
-            self.media_toggle_source();
+        // Image/code of an SVG or preview/code of a Markdown file; only a
+        // file view takes it, so the terminal keeps pasting with these keys.
+        if (self.drawing_active() || self.markdown_file_active())
+            && self.is_preview_key(event, mods)
+        {
+            if !self.media_toggle_source() {
+                self.markdown_toggle_preview();
+            }
             return true;
+        }
+        if self.markdown_preview_active() {
+            return self.markdown_key(event);
         }
         if self.media_active() {
             // A PDF has the editor's search bar.
@@ -3407,6 +3454,185 @@ impl App {
         } else {
             self.schedule_redraw();
         }
+    }
+
+    /// Whether the focused file tab is a loaded Markdown file (`.md`, `.markdown`, `.mdx`).
+    pub(super) fn markdown_file_active(&self) -> bool {
+        self.active_file_view()
+            .is_some_and(|v| v.is_markdown() && v.is_loaded())
+    }
+
+    /// Whether the focused file tab is currently displaying the Markdown preview.
+    pub(super) fn markdown_preview_active(&self) -> bool {
+        self.active_file_view()
+            .is_some_and(FileView::showing_markdown)
+    }
+
+    /// Toggles the focused Markdown tab between its code editor and rendered
+    /// preview (`Ctrl+Shift+V` / «Preview / Code» button, SPEC 24).
+    pub(super) fn markdown_toggle_preview(&mut self) -> bool {
+        let scale = self.effective_ui_scale();
+        let mut parse_job: Option<(u64, u64, std::sync::Arc<str>, bool)> = None;
+        let mut cancel_doc: Option<u64> = None;
+        {
+            let Some(view) = self.active_file_view_mut() else {
+                return false;
+            };
+            if !view.is_markdown() || !view.is_loaded() {
+                return false;
+            }
+            view.search = None;
+            view.goto = None;
+            view.completion = None;
+
+            if view.showing_markdown() {
+                // Preview -> Code: land cursor and scroll on the top visible block's line.
+                let target_line = view
+                    .markdown
+                    .as_ref()
+                    .map_or(0, |md| md.top_source_line() as usize);
+                if let Some(md) = view.markdown.as_mut() {
+                    md.active = false;
+                }
+                let max_line = view.line_count().saturating_sub(1);
+                let line = target_line.min(max_line);
+                view.scroll_line = (line as f32).clamp(0.0, view.max_scroll_line());
+                if let Some(buf) = view.buffer.as_mut() {
+                    let clamped = line.min(buf.line_count().saturating_sub(1));
+                    buf.cursor = crate::files::code_buffer::CursorPos {
+                        line: clamped,
+                        byte_col: 0,
+                    };
+                    buf.anchor = None;
+                }
+                cancel_doc = view.doc_id;
+            } else {
+                // Code -> Preview: sync to the top visible line and parse live buffer.
+                let top_line = view.scroll_line.floor().max(0.0) as u32;
+                let version = view.buffer.as_ref().map_or(0, |b| b.version);
+                let is_mdx = crate::markdown::is_mdx_path(&view.path);
+                let doc_id = view.doc_id;
+                let needs_parse = view
+                    .markdown
+                    .as_ref()
+                    .is_none_or(|md| md.doc.is_none() || md.doc_version != version);
+                let text = if needs_parse {
+                    if let Some(buf) = &view.buffer {
+                        Some(buf.to_arc_text_and_line_starts().0)
+                    } else {
+                        view.doc.as_ref().map(|d| d.text.clone())
+                    }
+                } else {
+                    None
+                };
+
+                let md = view.markdown.get_or_insert_with(Default::default);
+                md.active = true;
+                md.scroll_to_source_line(top_line, scale);
+                if let (Some(doc_id), Some(text)) = (doc_id, text) {
+                    md.doc_version = version;
+                    parse_job = Some((doc_id, version, text, is_mdx));
+                }
+            }
+        }
+
+        if let Some(doc_id) = cancel_doc
+            && let Some(mw) = &self.markdown_worker
+        {
+            mw.cancel(doc_id);
+        }
+        if let Some((doc_id, version, text, is_mdx)) = parse_job {
+            let proxy = &self.proxy;
+            self.markdown_worker
+                .get_or_insert_with(|| {
+                    crate::markdown::worker::MarkdownWorker::spawn(proxy.clone())
+                })
+                .parse(doc_id, version, text, is_mdx, true);
+        }
+        self.viewer_dragging = false;
+        self.schedule_redraw();
+        true
+    }
+
+    /// Receives a parsed Markdown document from `markdown-worker` (SPEC 24).
+    pub(super) fn on_markdown_parsed(
+        &mut self,
+        doc: u64,
+        document: std::sync::Arc<crate::markdown::MdDocument>,
+    ) {
+        let scale = self.effective_ui_scale();
+        let mut updated = false;
+        for tab in self.tabs.tabs_mut() {
+            let Some(ed) = tab.view.editor_mut() else {
+                continue;
+            };
+            for view in &mut ed.tabs {
+                if view.doc_id != Some(doc) {
+                    continue;
+                }
+                let current_version = view.buffer.as_ref().map_or(0, |b| b.version);
+                if document.version < current_version {
+                    continue;
+                }
+                if let Some(md) = view.markdown.as_mut() {
+                    md.set_doc(document.clone(), scale);
+                    updated = true;
+                }
+            }
+        }
+        if updated {
+            self.schedule_redraw();
+        }
+    }
+
+    /// Mouse wheel scrolling inside the Markdown preview.
+    fn markdown_wheel(&mut self, delta: MouseScrollDelta, x: f32, y: f32) -> bool {
+        let scale = self.effective_ui_scale();
+        let Some(view) = self.active_file_view_mut() else {
+            return false;
+        };
+        if !view.showing_markdown() {
+            return false;
+        }
+        let Some(md) = view.markdown.as_mut() else {
+            return false;
+        };
+        if !md.body.contains(x, y) {
+            return false;
+        }
+        let dy = match delta {
+            MouseScrollDelta::LineDelta(_, dy) => -dy * 48.0 * scale,
+            MouseScrollDelta::PixelDelta(p) => -p.y as f32,
+        };
+        if dy != 0.0 {
+            md.scroll_by(dy);
+            self.schedule_redraw();
+        }
+        true
+    }
+
+    /// Keyboard navigation while the Markdown preview is active.
+    fn markdown_key(&mut self, event: &KeyEvent) -> bool {
+        let scale = self.effective_ui_scale();
+        let Some(view) = self.active_file_view_mut() else {
+            return false;
+        };
+        let Some(md) = view.markdown.as_mut() else {
+            return false;
+        };
+        let step = (48.0 * scale).round();
+        let page = (md.body.h - step).max(step);
+        match &event.logical_key {
+            Key::Named(NamedKey::ArrowUp) => md.scroll_by(-step),
+            Key::Named(NamedKey::ArrowDown) => md.scroll_by(step),
+            Key::Named(NamedKey::PageUp) => md.scroll_by(-page),
+            Key::Named(NamedKey::PageDown) => md.scroll_by(page),
+            Key::Named(NamedKey::Home) => md.scroll_to(0.0),
+            Key::Named(NamedKey::End) => md.scroll_to(f32::MAX),
+            _ => return true,
+        }
+        self.schedule_redraw();
+        true
     }
 }
 

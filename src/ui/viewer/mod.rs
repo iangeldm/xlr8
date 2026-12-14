@@ -10,6 +10,7 @@ pub mod code;
 pub mod complete;
 pub mod details;
 pub mod diff;
+pub mod markdown;
 pub mod media;
 pub mod pdf;
 pub mod pdf_text;
@@ -787,6 +788,8 @@ pub struct FileView {
     pub folds: crate::files::fold::Folds,
     /// Active in-memory word-completion popup anchored to the cursor (SPEC 19).
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
+    /// Per-tab Markdown preview state (SPEC 24); `None` until preview is toggled.
+    pub markdown: Option<markdown::MarkdownPreview>,
 }
 
 impl FileView {
@@ -845,6 +848,7 @@ impl FileView {
             fold_due: None,
             folds: crate::files::fold::Folds::default(),
             completion: None,
+            markdown: None,
         }
     }
 
@@ -915,6 +919,16 @@ impl FileView {
     /// Whether an image covers the text of the file, if it has one.
     pub fn showing_image(&self) -> bool {
         self.media().is_some_and(|m| !m.show_source)
+    }
+
+    /// Whether this tab holds a Markdown file (`.md`, `.markdown`, `.mdx`).
+    pub fn is_markdown(&self) -> bool {
+        crate::markdown::is_markdown_path(&self.path)
+    }
+
+    /// Whether this tab is currently showing the rendered Markdown preview.
+    pub fn showing_markdown(&self) -> bool {
+        self.markdown.as_ref().is_some_and(|m| m.active)
     }
 
     pub fn file_name(&self) -> String {
@@ -1363,6 +1377,13 @@ pub struct ViewerWindow {
 }
 
 /// What the shared header shows.
+/// Preview toggle button shown in the viewer header (SPEC 23 SVG, SPEC 24 Markdown).
+#[derive(Debug, Clone, Copy)]
+enum PreviewToggle {
+    Svg { showing_source: bool },
+    Markdown { showing_preview: bool },
+}
+
 struct HeaderInfo<'a> {
     path: &'a std::path::Path,
     title: String,
@@ -1381,8 +1402,8 @@ struct HeaderInfo<'a> {
     media: bool,
     /// There is text to search.
     searchable: bool,
-    /// An SVG: whether its code shows instead of the image.
-    preview: Option<bool>,
+    /// Preview toggle for SVG (SPEC 23) or Markdown (SPEC 24).
+    preview: Option<PreviewToggle>,
     /// An image: whether its details panel is open.
     details: Option<bool>,
 }
@@ -1486,7 +1507,16 @@ pub fn render_viewer(
                     preview: view
                         .media()
                         .filter(|m| m.kind == MediaKind::Svg)
-                        .map(|m| m.show_source),
+                        .map(|m| PreviewToggle::Svg {
+                            showing_source: m.show_source,
+                        })
+                        .or_else(|| {
+                            (view.is_markdown() && view.is_loaded()).then(|| {
+                                PreviewToggle::Markdown {
+                                    showing_preview: view.showing_markdown(),
+                                }
+                            })
+                        }),
                 };
                 render_header(&mut p, &info, params, ui, hits, header);
                 let mut body = body;
@@ -1521,6 +1551,7 @@ pub fn render_viewer(
                 }
                 let show_footer = view.git_output.is_none()
                     && !view.showing_image()
+                    && !view.showing_markdown()
                     && view.error.is_none()
                     && (view.buffer.is_some() || view.doc.is_some())
                     && body.h >= p.s(64.0);
@@ -1534,6 +1565,7 @@ pub fn render_viewer(
                 };
                 let problems_tray = if problems_open
                     && !view.showing_image()
+                    && !view.showing_markdown()
                     && view.error.is_none()
                     && (view.buffer.is_some() || view.doc.is_some())
                     && body.h >= p.s(problems::PROBLEMS_MIN_HEIGHT + 40.0)
@@ -1571,6 +1603,10 @@ pub fn render_viewer(
                     }
                     if let ViewContent::Media(shown) = &mut view.content {
                         media::render(&mut p, shown, view.search.as_ref(), ui, hits, image);
+                    }
+                } else if view.showing_markdown() {
+                    if let Some(md) = view.markdown.as_mut() {
+                        markdown::render(&mut p, md, ui, hits, body);
                     }
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {
@@ -1971,18 +2007,31 @@ fn render_header(
             format!("{what} ({keys})"),
         ));
     }
-    if let Some(source) = info.preview {
+    if let Some(toggle) = info.preview {
         let keys = if cfg!(target_os = "macos") {
             "Cmd+Shift+V"
         } else {
             "Ctrl+Shift+V"
         };
-        let what = if source { "Show image" } else { "Show code" };
-        buttons.push((
-            ViewerAction::ToggleSource,
-            Icon::FileCode,
-            format!("{what} ({keys})"),
-        ));
+        let (icon, what) = match toggle {
+            PreviewToggle::Svg { showing_source } => (
+                Icon::FileCode,
+                if showing_source {
+                    "Show image"
+                } else {
+                    "Show code"
+                },
+            ),
+            PreviewToggle::Markdown { showing_preview } => (
+                if showing_preview {
+                    Icon::FileCode
+                } else {
+                    Icon::Eye
+                },
+                if showing_preview { "Code" } else { "Preview" },
+            ),
+        };
+        buttons.push((ViewerAction::ToggleSource, icon, format!("{what} ({keys})")));
     }
     match info.toggle {
         Some(true) => buttons.push((
