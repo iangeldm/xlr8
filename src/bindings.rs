@@ -129,11 +129,14 @@ pub enum Action {
     EditorUnfold,
     EditorFoldAll,
     EditorUnfoldAll,
+    /// Image viewer (SPEC 23); natively Ctrl+0 and Ctrl+1 there.
+    ViewerZoomFit,
+    ViewerZoomActual,
 }
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 70;
+    pub const COUNT: usize = 72;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -207,6 +210,8 @@ impl Action {
         Action::EditorUnfold,
         Action::EditorFoldAll,
         Action::EditorUnfoldAll,
+        Action::ViewerZoomFit,
+        Action::ViewerZoomActual,
     ];
 
     /// Name in `config.json`.
@@ -282,6 +287,8 @@ impl Action {
             Action::EditorUnfold => "editor_unfold",
             Action::EditorFoldAll => "editor_fold_all",
             Action::EditorUnfoldAll => "editor_unfold_all",
+            Action::ViewerZoomFit => "viewer_zoom_fit",
+            Action::ViewerZoomActual => "viewer_zoom_actual",
         }
     }
 
@@ -359,6 +366,8 @@ impl Action {
             Action::EditorUnfold => "Editor: Unfold",
             Action::EditorFoldAll => "Editor: Fold All",
             Action::EditorUnfoldAll => "Editor: Unfold All",
+            Action::ViewerZoomFit => "Viewer: Zoom to Fit",
+            Action::ViewerZoomActual => "Viewer: Zoom to 100%",
         }
     }
 
@@ -737,6 +746,9 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         // palette.
         Some((ch('['), fold_mods)),
         Some((ch(']'), fold_mods)),
+        None,
+        None,
+        // SPEC 23: the viewer's own keys (Ctrl+0 is the font zoom's here).
         None,
         None,
     ]
@@ -1242,8 +1254,9 @@ mod tests {
             // (SPEC 14); nor the six git_* actions (SPEC 17); nor the seven
             // editor_*/files_new_* actions (SPEC 18); nor the six editor
             // diagnostics/formatting/completion actions (SPEC 19); nor
-            // editor_fold_all and editor_unfold_all (SPEC 22).
-            let unbound = 26;
+            // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
+            // viewer_zoom_* actions (SPEC 23).
+            let unbound = 28;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

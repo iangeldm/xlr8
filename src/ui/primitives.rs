@@ -126,8 +126,9 @@ pub struct ImageInstance {
     /// Clip rectangle `[x, y, w, h]` in physical pixels (`w <= 0` or `h <= 0`
     /// disables clipping).
     pub clip: [f32; 4],
-    /// `[alpha, nearest, 0, 0]`: opacity, and `1.0` to sample without
-    /// filtering.
+    /// `[alpha, nearest, checker, dark]`: opacity, `1.0` to sample without
+    /// filtering, and the side and tone of the checkerboard behind what is
+    /// transparent (`0.0` for none).
     pub params: [f32; 4],
 }
 
@@ -200,7 +201,8 @@ impl UiDrawList {
 
     /// Draws the texture `id` at `pos`, over everything pushed before and
     /// under everything pushed after. `clip` as in [`RectInstance::clip`];
-    /// `nearest` shows the pixels as squares.
+    /// `nearest` shows the pixels as squares; `checker` is the side of a
+    /// square of the background and `1.0` for its dark tones.
     pub fn push_image(
         &mut self,
         id: ImageId,
@@ -208,6 +210,7 @@ impl UiDrawList {
         size: [f32; 2],
         clip: [f32; 4],
         nearest: bool,
+        checker: [f32; 2],
     ) {
         let rect = snap_rect(RectInstance::solid(pos, size, [0.0; 4]));
         self.finish_layer();
@@ -215,7 +218,7 @@ impl UiDrawList {
             pos: rect.pos,
             size: rect.size,
             clip,
-            params: [1.0, if nearest { 1.0 } else { 0.0 }, 0.0, 0.0],
+            params: [1.0, f32::from(u8::from(nearest)), checker[0], checker[1]],
         });
         self.image_ids.push(id);
         self.finish_layer();
@@ -610,7 +613,7 @@ mod tests {
         let mut list = UiDrawList::default();
         list.push_rect(RectInstance::solid([0.0; 2], [9.0; 2], [1.0; 4]));
         let from = list.mark();
-        list.push_image(ImageId(7), [1.4, 1.6], [4.0; 2], [0.0; 4], true);
+        list.push_image(ImageId(7), [1.4, 1.6], [4.0; 2], [0.0; 4], true, [0.0; 2]);
         list.push_rect(RectInstance::solid([0.0; 2], [2.0; 2], [1.0; 4]));
         let to = list.mark();
         assert_eq!(list.images[0].pos, [1.0, 2.0]);

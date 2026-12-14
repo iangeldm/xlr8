@@ -96,6 +96,7 @@ mod detach_ui;
 mod diff_ui;
 mod files_ui;
 mod float_ui;
+mod media_ui;
 mod mosaic_ui;
 mod notify_ui;
 mod ports_ui;
@@ -211,6 +212,10 @@ pub struct App {
     pending_editor_open: Option<files_ui::EditorRequest>,
     /// Last `ReadFile` request id of the viewer (SPEC 13).
     viewer_request: u64,
+    /// Spawned when the first media file opens (SPEC 23).
+    media_worker: Option<crate::media::worker::MediaWorker>,
+    /// The texture and request of every media view, to free what closes.
+    media_shown: std::collections::HashMap<crate::media::ImageId, crate::files::document::DocId>,
     /// A selection drag in the viewer is in progress.
     viewer_dragging: bool,
     /// `highlight-worker`, started with the first file opened.
@@ -794,6 +799,8 @@ impl App {
             editors_scanning: false,
             pending_editor_open: None,
             viewer_request: 0,
+            media_worker: None,
+            media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
             highlight_worker: None,
             lint_worker: None,
@@ -1243,7 +1250,9 @@ impl App {
                 | Action::EditorToggleProblems
                 | Action::EditorFormat
                 | Action::EditorRunLinter
-                | Action::EditorTriggerCompletion => Icon::FileCode,
+                | Action::EditorTriggerCompletion
+                | Action::ViewerZoomFit
+                | Action::ViewerZoomActual => Icon::FileCode,
                 Action::OpenChanges
                 | Action::GitCommit
                 | Action::GitCheckout
@@ -4589,7 +4598,9 @@ impl App {
                         Some(WidgetId::ProblemsResize) => {
                             self.editor_problems_resize_start(pos[1]);
                         }
-                        Some(WidgetId::ViewerText) => self.viewer_press(pos),
+                        Some(WidgetId::ViewerText | WidgetId::ViewerImage) => {
+                            self.viewer_press(pos);
+                        }
                         Some(WidgetId::InputEditor) => {
                             if let Some(tab) = self.tabs.active_mut() {
                                 let (line, col) =
@@ -6260,6 +6271,12 @@ impl App {
                 self.editor_unfold_all();
                 true
             }
+            // With an image focused its own keys handle them; from the
+            // palette they do the same.
+            Action::ViewerZoomFit => self.media_zoom(crate::ui::viewer::media::Zoom::Fit),
+            Action::ViewerZoomActual => {
+                self.media_zoom(crate::ui::viewer::media::Zoom::Factor(1.0))
+            }
             Action::EditorNextProblem => {
                 self.editor_jump_problem(true);
                 true
@@ -7457,12 +7474,16 @@ impl ApplicationHandler<UserEvent> for App {
             } => self.on_file_saved(request, path, version, mtime, error),
             UserEvent::SearchDone { request, matches } => self.on_search_done(request, matches),
             UserEvent::DiffReady { request, result } => self.on_diff_ready(request, result),
-            // Nothing asks for media yet (SPEC 23 step 4).
-            UserEvent::MediaOpened { .. }
-            | UserEvent::SvgRasterized { .. }
+            UserEvent::MediaOpened {
+                doc,
+                details,
+                content,
+            } => self.on_media_opened(doc, &details, content),
+            UserEvent::MediaFailed { doc, error } => self.on_media_failed(doc, error),
+            // SVG and PDF: the next steps of SPEC 23.
+            UserEvent::SvgRasterized { .. }
             | UserEvent::PdfPageRendered { .. }
-            | UserEvent::PdfTextReady { .. }
-            | UserEvent::MediaFailed { .. } => log::debug!("media event without a viewer"),
+            | UserEvent::PdfTextReady { .. } => log::debug!("media event without a viewer"),
             UserEvent::IndexProgress {
                 generation,
                 paths,
@@ -7657,7 +7678,9 @@ impl ApplicationHandler<UserEvent> for App {
         // The Git Output window follows the log; spinners turn while
         // scm-worker runs something (SPEC 17).
         self.sync_git_output();
-        let spinner_at = (!self.scm_pending.is_empty()).then_some(shown + scm_ui::SPINNER_FRAME);
+        let decoding = self.media_tick();
+        let spinner_at =
+            (decoding || !self.scm_pending.is_empty()).then_some(shown + scm_ui::SPINNER_FRAME);
         let auto_fetch_at = self.auto_fetch_tick(now);
         let files_drag_at = self.files_drag_tick(now);
         let editor_timers_at = self.editor_timers_tick(now);

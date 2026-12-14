@@ -1,11 +1,11 @@
 //! Images, SVG and PDF shown in the file window (SPEC 23): which files are
 //! media, and the types the `media-worker` thread answers with.
 
-// Until the viewer asks for media (SPEC 23 step 4), nothing outside the
-// tests reaches most of this module.
+// SVG, PDF and animations arrive with the next steps of SPEC 23.
 #![allow(dead_code)]
 
 pub mod details;
+pub mod raster;
 pub mod worker;
 
 use std::path::Path;

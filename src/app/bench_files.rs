@@ -83,7 +83,7 @@ impl FilesRun {
             viewport.x + (viewport.w - size[0]) * 0.5,
             viewport.y + (viewport.h - size[1]) * 0.5,
         ];
-        ui.push_image(id, pos, size, [0.0; 4], false);
+        ui.push_image(id, pos, size, [0.0; 4], false, [8.0, 1.0]);
     }
 
     /// The report with the frame statistics filled in.

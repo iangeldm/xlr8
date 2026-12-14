@@ -9,9 +9,10 @@ use std::thread;
 
 use winit::event_loop::EventLoopProxy;
 
-use super::MediaKind;
+use super::{MediaContent, MediaKind, RasterFormat, raster};
 use crate::event::UserEvent;
 use crate::files::document::DocId;
+use crate::renderer::VRAM_BUDGET;
 
 /// Work for `media-worker`.
 #[derive(Debug, Clone)]
@@ -84,11 +85,17 @@ pub struct MediaWorker {
 }
 
 impl MediaWorker {
-    /// Starts `media-worker`, answering through `proxy`.
-    pub fn spawn(proxy: EventLoopProxy<UserEvent>) -> Self {
-        Self::spawn_with(run, move |event| {
-            let _ = proxy.send_event(event);
-        })
+    /// Starts `media-worker`, answering through `proxy`. `max_side` is the
+    /// longest side a texture may have.
+    pub fn spawn(proxy: EventLoopProxy<UserEvent>, max_side: u32) -> Self {
+        Self::spawn_with(
+            move |request, _: &dyn Fn() -> bool, emit: &mut dyn FnMut(UserEvent)| {
+                run(request, max_side, emit);
+            },
+            move |event| {
+                let _ = proxy.send_event(event);
+            },
+        )
     }
 
     /// `run` does one request; `cancelled` turns true when its tab closes,
@@ -135,11 +142,25 @@ impl MediaWorker {
     }
 }
 
-/// Does one request. The decoders arrive with the next steps of SPEC 23.
-fn run(request: MediaRequest, _cancelled: &dyn Fn() -> bool, emit: &mut dyn FnMut(UserEvent)) {
-    emit(UserEvent::MediaFailed {
-        doc: request.doc(),
-        error: "Not supported yet".to_owned(),
+/// Does one request. The other decoders arrive with the next steps of
+/// SPEC 23.
+fn run(request: MediaRequest, max_side: u32, emit: &mut dyn FnMut(UserEvent)) {
+    let doc = request.doc();
+    let result = match request {
+        MediaRequest::Open {
+            path,
+            kind: MediaKind::Raster(format),
+            ..
+        } if format != RasterFormat::Avif => raster::load(&path, max_side, VRAM_BUDGET),
+        _ => Err("Not supported yet".to_owned()),
+    };
+    emit(match result {
+        Ok((image, details)) => UserEvent::MediaOpened {
+            doc,
+            details: Box::new(details),
+            content: MediaContent::Still(image),
+        },
+        Err(error) => UserEvent::MediaFailed { doc, error },
     });
 }
 

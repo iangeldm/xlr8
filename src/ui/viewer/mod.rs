@@ -9,6 +9,7 @@
 pub mod code;
 pub mod complete;
 pub mod diff;
+pub mod media;
 pub mod problems;
 
 use std::collections::HashMap;
@@ -41,6 +42,17 @@ use super::text::{ShapedText, TextCache};
 use super::widgets::{self, ButtonKind, EditView, Painter};
 use crate::files::diff::DiffMode;
 pub use diff::{DiffLayout, DiffView};
+use media::MediaView;
+
+/// What a tab of the file window holds.
+#[derive(Debug, Default)]
+pub enum ViewContent {
+    /// Text: the viewer and the editor.
+    #[default]
+    Code,
+    /// An image (SPEC 23).
+    Media(Box<MediaView>),
+}
 
 /// What a tab shows in its terminal area.
 #[derive(Debug, Default)]
@@ -235,6 +247,9 @@ pub enum ViewerAction {
     ToggleProblems,
     /// Manually runs the detected CLI linter from the Problems tray (SPEC 19).
     RunLinter,
+    /// «Open with system viewer» of a media file that cannot be shown
+    /// (SPEC 23).
+    OpenExternal,
 }
 
 /// The viewer's search: a literal query over the whole document, run in
@@ -722,6 +737,8 @@ pub struct FileView {
     /// The Git Output window (SPEC 17): an in-memory text, no file behind
     /// it. Holds the newest log entry shown.
     pub git_output: Option<u64>,
+    /// Text, or an image (SPEC 23).
+    pub content: ViewContent,
     /// In-process syntax diagnostics (`json`, `toml`, `yaml`, `brackets`) (SPEC 19).
     pub local_diagnostics: Vec<crate::lint::Diagnostic>,
     /// External CLI linter diagnostics (`biome`, `eslint`, `tsc`, `ruff`, `cargo`, custom) (SPEC 19).
@@ -791,6 +808,7 @@ impl FileView {
             highlight: HighlightCache::default(),
             bracket_pair: BracketCache::default(),
             git_output: None,
+            content: ViewContent::Code,
             local_diagnostics: Vec::new(),
             cli_diagnostics: Vec::new(),
             cli_diagnostics_stale: false,
@@ -856,6 +874,20 @@ impl FileView {
     }
 
     /// Short file name shown on an internal editor tab.
+    pub fn media(&self) -> Option<&MediaView> {
+        match &self.content {
+            ViewContent::Media(media) => Some(media),
+            ViewContent::Code => None,
+        }
+    }
+
+    pub fn media_mut(&mut self) -> Option<&mut MediaView> {
+        match &mut self.content {
+            ViewContent::Media(media) => Some(media),
+            ViewContent::Code => None,
+        }
+    }
+
     pub fn file_name(&self) -> String {
         self.path
             .file_name()
@@ -997,6 +1029,25 @@ impl FileView {
     /// so RAM is not doubled, and returns [`LoadedHighlight`] when the text
     /// changed so `highlight-worker` can open it without re-serializing.
     pub fn apply_loaded(&mut self, result: Result<Document, OpenError>) -> Option<LoadedHighlight> {
+        if let Err(OpenError::Media(kind)) = result {
+            self.doc = None;
+            self.doc_id = None;
+            self.buffer = None;
+            self.selection = None;
+            self.search = None;
+            self.goto = None;
+            self.error = None;
+            // A reload keeps the zoom, and the old picture until the new one.
+            let doc = self.request;
+            if let Some(media) = self.media_mut() {
+                media.kind = kind;
+                media.doc = doc;
+            } else {
+                self.content = ViewContent::Media(Box::new(MediaView::new(kind, self.request)));
+            }
+            return None;
+        }
+        self.content = ViewContent::Code;
         match result {
             Ok(doc) => {
                 let same = if let Some(buf) = &self.buffer {
@@ -1268,6 +1319,8 @@ struct HeaderInfo<'a> {
     in_memory: bool,
     /// Shows a subtle `Read-only` pill badge next to the path (SPEC 18).
     read_only: bool,
+    /// An image: no text to search or open in an editor (SPEC 23).
+    media: bool,
 }
 
 /// Draws `view` in `params.area`: header, then the code, the diff or an
@@ -1360,6 +1413,7 @@ pub fn render_viewer(
                     diff: None,
                     in_memory: view.git_output.is_some(),
                     read_only: view.read_only && view.git_output.is_none(),
+                    media: view.media().is_some(),
                 };
                 render_header(&mut p, &info, params, ui, hits, header);
                 let mut body = body;
@@ -1427,6 +1481,8 @@ pub fn render_viewer(
                 };
                 if let Some(err) = view.error.clone() {
                     render_error(&mut p, ui, hits, body, &err, false);
+                } else if let Some(shown) = view.media_mut() {
+                    media::render(&mut p, shown, ui, hits, body);
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {
                         code::render_code(&mut p, view, params, ui, hits, body);
@@ -1487,6 +1543,7 @@ pub fn render_viewer(
                 diff: Some((view.mode, shown)),
                 in_memory: false,
                 read_only: false,
+                media: false,
             };
             render_header(&mut p, &info, params, ui, hits, header);
             view.layout = layout;
@@ -1795,17 +1852,19 @@ fn render_header(
         buttons.push((ViewerAction::Maximize, Icon::Monitor, tip.to_owned()));
     }
     if !info.in_memory {
-        buttons.extend([
-            (ViewerAction::CopyPath, Icon::Copy, "Copy path".to_owned()),
-            (
-                ViewerAction::OpenInEditor,
-                // Not the pop-out arrow: that read as «new window».
-                Icon::Pencil,
-                format!("Open in {}", params.editor_name),
-            ),
-        ]);
+        buttons.push((ViewerAction::CopyPath, Icon::Copy, "Copy path".to_owned()));
     }
-    buttons.push((ViewerAction::Search, Icon::Search, find.to_owned()));
+    if !info.in_memory && !info.media {
+        buttons.push((
+            ViewerAction::OpenInEditor,
+            // Not the pop-out arrow: that read as «new window».
+            Icon::Pencil,
+            format!("Open in {}", params.editor_name),
+        ));
+    }
+    if !info.media {
+        buttons.push((ViewerAction::Search, Icon::Search, find.to_owned()));
+    }
     match info.toggle {
         Some(true) => buttons.push((
             ViewerAction::ToggleDiff,
@@ -2650,7 +2709,7 @@ fn render_error(
 ) {
     let (icon, title, hint, buttons): (Icon, String, String, Vec<(&str, ViewerAction, bool)>) =
         match err {
-            OpenError::Binary { .. } if diff => (
+            OpenError::Binary { .. } | OpenError::Media(_) if diff => (
                 Icon::FileArchive,
                 "Binary file changed".to_owned(),
                 "Binary files have no line diff".to_owned(),
@@ -2668,6 +2727,8 @@ fn render_error(
                 message.clone(),
                 vec![("Close", ViewerAction::Close, true)],
             ),
+            // Never kept as an error: the media viewer takes it.
+            OpenError::Media(_) => return,
             OpenError::Binary { size } => (
                 Icon::FileArchive,
                 format!("Binary file · {}", size_label(*size)),

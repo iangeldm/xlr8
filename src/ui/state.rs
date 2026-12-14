@@ -237,6 +237,8 @@ pub enum WidgetId {
     EditorFold(u32),
     /// The text of the file viewer (selection, context menu).
     ViewerText,
+    /// An image in the viewer: drags it (SPEC 23).
+    ViewerImage,
     /// A mode of the diff view's selector (SPEC 13).
     DiffModeSelect(crate::files::diff::DiffMode),
     /// A folded row of the diff view (its display row).

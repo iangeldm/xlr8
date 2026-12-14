@@ -167,6 +167,7 @@ impl App {
         };
         let before = view.doc_id;
         let loaded_hl = view.apply_loaded(result);
+        let media = view.media().map(|m| (view.path.clone(), m.kind));
         let changed = view.doc_id != before;
         let research = changed && view.search.as_ref().is_some_and(|s| !s.query.is_empty());
         let mut initial_local_lint: Option<(u64, u64, PathBuf, std::sync::Arc<str>)> = None;
@@ -248,6 +249,9 @@ impl App {
                 .is_some_and(|v| v.request == request)
         {
             self.run_viewer_search();
+        }
+        if let Some((path, kind)) = media {
+            self.request_media(request, path, kind);
         }
         self.schedule_redraw();
     }
@@ -583,6 +587,9 @@ impl App {
                 }
             }
         }
+        if self.media_wheel(delta, x, y) {
+            return true;
+        }
         let Some(tab) = self.active_tab().filter(|t| !t.view.is_terminal()) else {
             return false;
         };
@@ -619,6 +626,10 @@ impl App {
     /// A left press on the text: places the caret (Shift extends), double-click
     /// selects word, triple-click selects line.
     pub(super) fn viewer_press(&mut self, pos: [f32; 2]) {
+        if self.media_active() {
+            self.media_press(pos);
+            return;
+        }
         if let Some(view) = self.active_file_view_mut() {
             view.completion = None;
         }
@@ -687,6 +698,9 @@ impl App {
     /// The pointer moved while selecting: extends the selection and
     /// scrolls when it leaves the text.
     pub(super) fn viewer_drag(&mut self, pos: [f32; 2]) {
+        if self.media_drag(pos) {
+            return;
+        }
         let top = self.viewer_top(Instant::now());
         let tab_size = self.editor_options().tab_width();
         let Some(view) = self.active_file_view_mut() else {
@@ -798,6 +812,15 @@ impl App {
         };
         match action {
             ViewerAction::Maximize | ViewerAction::Detach => {}
+            ViewerAction::OpenExternal => {
+                if let Err(err) = open::that_detached(&path) {
+                    self.toasts.push(
+                        ToastKind::Warning,
+                        format!("Cannot open the file: {err}"),
+                        Instant::now(),
+                    );
+                }
+            }
             ViewerAction::Close => self.close_viewer(),
             ViewerAction::CopyPath | ViewerAction::Reveal
                 if self
@@ -904,6 +927,9 @@ impl App {
         } else {
             mods.ctrl()
         };
+        if self.media_active() {
+            return self.media_key(event);
+        }
         if self.goto_key(event, primary) {
             self.schedule_redraw();
             return true;

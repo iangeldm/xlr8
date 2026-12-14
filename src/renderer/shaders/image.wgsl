@@ -15,7 +15,7 @@ struct Instance {
     @location(0) pos: vec2<f32>,
     @location(1) size: vec2<f32>,
     @location(2) clip: vec4<f32>,   // [x, y, w, h]; w/h <= 0 disables clip
-    @location(3) params: vec4<f32>, // [alpha, nearest, 0, 0]
+    @location(3) params: vec4<f32>, // [alpha, nearest, checker, dark]
 };
 
 struct VertexOut {
@@ -24,6 +24,7 @@ struct VertexOut {
     @location(1) px: vec2<f32>,
     @location(2) @interpolate(flat) clip: vec4<f32>,
     @location(3) @interpolate(flat) params: vec4<f32>,
+    @location(4) local: vec2<f32>,
 };
 
 @vertex
@@ -41,6 +42,7 @@ fn vs_main(@builtin(vertex_index) vertex: u32, inst: Instance) -> VertexOut {
     out.px = px;
     out.clip = inst.clip;
     out.params = inst.params;
+    out.local = inst.size * corner;
     return out;
 }
 
@@ -62,6 +64,18 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         color = textureSampleLevel(image, sharp_sampler, in.uv, 0.0);
     } else {
         color = textureSampleLevel(image, smooth_sampler, in.uv, 0.0);
+    }
+    // Gray squares behind what is transparent, from the image's corner.
+    if (in.params.z > 0.0) {
+        let square = floor(in.local / in.params.z);
+        let odd = fract((square.x + square.y) * 0.5) > 0.25;
+        var tone: f32;
+        if (in.params.w > 0.5) {
+            tone = select(0.16, 0.22, odd);
+        } else {
+            tone = select(1.0, 0.86, odd);
+        }
+        color += vec4<f32>(tone, tone, tone, 1.0) * (1.0 - color.a);
     }
     return color * in.params.x; // premultiplied
 }

@@ -65,6 +65,7 @@ winit = "0.30"
 # 0.57 is the last release with MSRV 1.85.
 wry = { version = "0.57.4", optional = true, features = ["devtools"] }
 yaml-rust2 = "0.10"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 
 [target.'cfg(windows)'.dependencies]
 # Same version winit already pulls in; MapVirtualKeyW for win32-input-mode,

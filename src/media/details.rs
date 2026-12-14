@@ -17,7 +17,15 @@ pub struct FileDetails {
     pub mime: &'static str,
 }
 
+/// Size of an image in its file, upright.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ImageDetails {
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MediaDetails {
     pub file: FileDetails,
+    pub image: Option<ImageDetails>,
 }

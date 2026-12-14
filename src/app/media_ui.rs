@@ -1,0 +1,279 @@
+//! The image viewer's side of `App` (SPEC 23): the work asked of
+//! `media-worker`, its answers, the textures to free and the input.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use winit::event::{KeyEvent, MouseScrollDelta};
+use winit::keyboard::{Key, NamedKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+
+use super::App;
+use crate::bindings::Action;
+use crate::files::document::DocId;
+use crate::input::Mods;
+use crate::media::details::MediaDetails;
+use crate::media::worker::{MediaRequest, MediaWorker};
+use crate::media::{MediaContent, MediaKind};
+use crate::ui::anim::AnimKey;
+use crate::ui::viewer::media::{MediaView, ZOOM_STEP, Zoom};
+use crate::ui::viewer::{FileView, TabView, ViewContent};
+
+/// Pixels an arrow key moves a zoomed image.
+const PAN_STEP: f32 = 64.0;
+/// Lines of a line-based wheel notch, in pixels.
+const NOTCH: f32 = 48.0;
+
+impl App {
+    pub(super) fn request_media(&mut self, doc: DocId, path: PathBuf, kind: MediaKind) {
+        let Some(max_side) = self.renderer.as_ref().map(|r| r.max_image_side()) else {
+            return;
+        };
+        let proxy = &self.proxy;
+        self.media_worker
+            .get_or_insert_with(|| MediaWorker::spawn(proxy.clone(), max_side))
+            .request(MediaRequest::Open { doc, path, kind });
+    }
+
+    /// The media view of the focused window.
+    fn active_media_mut(&mut self) -> Option<&mut MediaView> {
+        self.active_tab_mut()
+            .and_then(|t| t.view.file_mut())
+            .and_then(FileView::media_mut)
+    }
+
+    pub(super) fn media_active(&self) -> bool {
+        self.active_tab()
+            .and_then(|t| t.view.file())
+            .is_some_and(|v| v.media().is_some())
+    }
+
+    /// Sets the zoom of the focused image; `false` without one.
+    pub(super) fn media_zoom(&mut self, zoom: Zoom) -> bool {
+        let Some(media) = self.active_media_mut() else {
+            return false;
+        };
+        media.set_zoom(zoom);
+        self.schedule_redraw();
+        true
+    }
+
+    /// Every media view, of every tab.
+    fn media_views(&mut self) -> impl Iterator<Item = (&PathBuf, &mut MediaView)> {
+        self.tabs
+            .tabs_mut()
+            .iter_mut()
+            .filter_map(|t| match &mut t.view {
+                TabView::File(editor) => Some(editor),
+                _ => None,
+            })
+            .flat_map(|editor| editor.tabs.iter_mut())
+            .filter_map(|view| match &mut view.content {
+                ViewContent::Media(media) => Some((&view.path, &mut **media)),
+                ViewContent::Code => None,
+            })
+    }
+
+    /// The view that asked for `doc`; an older read finds none.
+    fn media_of(&mut self, doc: DocId) -> Option<&mut MediaView> {
+        self.media_views()
+            .map(|(_, media)| media)
+            .find(|media| media.doc == doc)
+    }
+
+    pub(super) fn on_media_opened(
+        &mut self,
+        doc: DocId,
+        details: &MediaDetails,
+        content: MediaContent,
+    ) {
+        let Some(media) = self.media_of(doc) else {
+            return;
+        };
+        match (content, details.image) {
+            (MediaContent::Still(image), Some(size)) => {
+                media.natural = Some((size.width, size.height));
+                media.pending = Some(image);
+                media.error = None;
+            }
+            // Animations, SVG and PDF: the next steps of SPEC 23.
+            _ => media.error = Some("Not supported yet".to_owned()),
+        }
+        self.schedule_redraw();
+    }
+
+    pub(super) fn on_media_failed(&mut self, doc: DocId, error: String) {
+        if let Some(media) = self.media_of(doc) {
+            media.error = Some(error);
+            self.schedule_redraw();
+        }
+    }
+
+    /// Before sleeping: frees what no tab shows any more, cancels its work
+    /// and decodes again what lost its texture. `true` while something is
+    /// loading (its spinner turns).
+    pub(super) fn media_tick(&mut self) -> bool {
+        // Nothing to do, and no walk over the tabs, until media opens.
+        if self.media_worker.is_none() {
+            return false;
+        }
+        let mut shown = HashMap::new();
+        let mut again = Vec::new();
+        for (path, media) in self.media_views() {
+            shown.insert(media.image, media.doc);
+            if std::mem::take(&mut media.reload) {
+                again.push((media.doc, path.clone(), media.kind));
+            }
+        }
+        let loading = self
+            .active_tab()
+            .and_then(|t| t.view.file())
+            .and_then(FileView::media)
+            .is_some_and(MediaView::loading);
+        let gone: Vec<_> = self
+            .media_shown
+            .iter()
+            .filter(|&(image, doc)| shown.get(image) != Some(doc))
+            .map(|(&image, &doc)| (image, doc))
+            .collect();
+        for (image, doc) in gone {
+            // A reload keeps the texture until the new one arrives.
+            if !shown.contains_key(&image)
+                && let Some(renderer) = &mut self.renderer
+            {
+                renderer.free_image(image);
+            }
+            if let Some(worker) = &self.media_worker {
+                worker.request(MediaRequest::Close { doc });
+            }
+        }
+        self.media_shown = shown;
+        for (doc, path, kind) in again {
+            self.request_media(doc, path, kind);
+        }
+        loading
+    }
+
+    /// Wheel over the image: with Ctrl (Cmd) zooms around the pointer, else
+    /// moves it.
+    pub(super) fn media_wheel(&mut self, delta: MouseScrollDelta, x: f32, y: f32) -> bool {
+        let mods = Mods::from_winit(&self.modifiers);
+        let zooms = primary(mods);
+        let Some(media) = self.active_media_mut() else {
+            return false;
+        };
+        if !media.body.contains(x, y) {
+            return false;
+        }
+        let (dx, dy, notches) = match delta {
+            MouseScrollDelta::LineDelta(dx, dy) => (dx * NOTCH, dy * NOTCH, dy),
+            MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32, p.y as f32 / NOTCH),
+        };
+        if zooms {
+            media.zoom_by(ZOOM_STEP.powf(notches), Some([x, y]));
+        } else if mods.shift() && dx == 0.0 {
+            media.pan_by(dy, 0.0);
+        } else {
+            media.pan_by(dx, dy);
+        }
+        self.schedule_redraw();
+        true
+    }
+
+    /// A press on the image starts dragging it.
+    pub(super) fn media_press(&mut self, pos: [f32; 2]) {
+        if let Some(media) = self.active_media_mut() {
+            media.drag = Some(pos);
+            self.viewer_dragging = true;
+            self.schedule_redraw();
+        }
+    }
+
+    /// `true` when the pointer was dragging an image.
+    pub(super) fn media_drag(&mut self, pos: [f32; 2]) -> bool {
+        let Some(media) = self.active_media_mut() else {
+            return false;
+        };
+        if let Some(last) = media.drag.replace(pos) {
+            media.pan_by(pos[0] - last[0], pos[1] - last[1]);
+        }
+        self.schedule_redraw();
+        true
+    }
+
+    /// Keys of the image viewer. `false` leaves the key to the keymap.
+    pub(super) fn media_key(&mut self, event: &KeyEvent) -> bool {
+        let mods = Mods::from_winit(&self.modifiers);
+        let primary = primary(mods);
+        let bound = self
+            .settings
+            .keymap
+            .lookup(&event.key_without_modifiers(), mods);
+        let plain = !mods.alt() && !mods.shift();
+        let is = |text: &str| matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case(text));
+        // The font zoom keys zoom the image here; Ctrl+1 is not a tab.
+        let zoom = match bound {
+            Some(Action::ViewerZoomFit | Action::ZoomReset) => Some(Some(Zoom::Fit)),
+            Some(Action::ViewerZoomActual) => Some(Some(Zoom::Factor(1.0))),
+            Some(Action::ZoomIn | Action::ZoomOut) => Some(None),
+            _ if primary && plain && is("1") => Some(Some(Zoom::Factor(1.0))),
+            _ => None,
+        };
+        if let Some(zoom) = zoom {
+            if let Some(media) = self.active_media_mut() {
+                match zoom {
+                    Some(zoom) => media.set_zoom(zoom),
+                    None if bound == Some(Action::ZoomOut) => media.zoom_by(1.0 / ZOOM_STEP, None),
+                    None => media.zoom_by(ZOOM_STEP, None),
+                }
+            }
+            self.schedule_redraw();
+            return true;
+        }
+        let pan = |dx: f32, dy: f32| Some((dx * PAN_STEP, dy * PAN_STEP));
+        let step = match &event.logical_key {
+            Key::Named(NamedKey::ArrowLeft) => pan(1.0, 0.0),
+            Key::Named(NamedKey::ArrowRight) => pan(-1.0, 0.0),
+            Key::Named(NamedKey::ArrowUp) => pan(0.0, 1.0),
+            Key::Named(NamedKey::ArrowDown) => pan(0.0, -1.0),
+            _ => None,
+        };
+        if let Some((dx, dy)) = step
+            && !primary
+            && plain
+        {
+            if let Some(media) = self.active_media_mut() {
+                media.pan_by(dx, dy);
+            }
+            self.schedule_redraw();
+            return true;
+        }
+        match &event.logical_key {
+            Key::Named(NamedKey::Escape) => self.close_viewer(),
+            Key::Named(NamedKey::Tab) if mods.ctrl() && !mods.alt() && !mods.super_key() => {
+                let delta = if mods.shift() { -1 } else { 1 };
+                if let Some(tab) = self.active_tab_mut() {
+                    let id = tab.id.0;
+                    if let Some(editor) = tab.view.editor_mut()
+                        && editor.cycle(delta)
+                    {
+                        self.ui_state.anims.remove(AnimKey::ViewerScroll(id));
+                    }
+                }
+                self.schedule_redraw();
+            }
+            _ if primary && plain && is("w") => self.editor_close_active_tab(),
+            _ => return false,
+        }
+        true
+    }
+}
+
+/// Ctrl, or Cmd on macOS.
+fn primary(mods: Mods) -> bool {
+    if cfg!(target_os = "macos") {
+        mods.super_key()
+    } else {
+        mods.ctrl()
+    }
+}

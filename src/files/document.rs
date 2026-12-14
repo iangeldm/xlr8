@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use super::code_buffer::LineEnding;
+use crate::media::MediaKind;
 
 /// Identifier of a loaded document (the request that read it).
 pub type DocId = u64;
@@ -80,8 +81,15 @@ impl Document {
 /// Why a file does not open as text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenError {
-    Binary { size: u64 },
-    TooLarge { size: u64, lines: Option<u32> },
+    Binary {
+        size: u64,
+    },
+    /// Shown by the media viewer instead (SPEC 23).
+    Media(MediaKind),
+    TooLarge {
+        size: u64,
+        lines: Option<u32>,
+    },
     Io(String),
 }
 
@@ -92,9 +100,6 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
     let meta = std::fs::metadata(path).map_err(io)?;
     let size = meta.len();
     let mtime = meta.modified().ok();
-    if size > HARD_CAP || (size > LARGE_BYTES && !force_plain) {
-        return Err(OpenError::TooLarge { size, lines: None });
-    }
     let mut file = std::fs::File::open(path).map_err(io)?;
     // The head first: a binary file is not read any further.
     let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0).min(BINARY_SNIFF));
@@ -102,6 +107,14 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
         .take(BINARY_SNIFF as u64)
         .read_to_end(&mut bytes)
         .map_err(io)?;
+    // Before the size limits: the viewer has its own. SVG and PDF stay as
+    // they were until the viewer draws them.
+    if let Some(kind @ MediaKind::Raster(_)) = MediaKind::detect(path, &bytes) {
+        return Err(OpenError::Media(kind));
+    }
+    if size > HARD_CAP || (size > LARGE_BYTES && !force_plain) {
+        return Err(OpenError::TooLarge { size, lines: None });
+    }
     if is_binary(&bytes) {
         return Err(OpenError::Binary { size });
     }

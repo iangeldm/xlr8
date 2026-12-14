@@ -270,7 +270,6 @@ pub enum UserEvent {
     /// The `app-usage` sampler thread produced a new CPU / GPU / RAM snapshot.
     AppUsageUpdated(crate::usage::AppUsage),
     /// `media-worker` opened a media file (SPEC 23).
-    #[allow(dead_code)] // Sent from SPEC 23 step 4 on.
     MediaOpened {
         doc: crate::files::document::DocId,
         details: Box<crate::media::details::MediaDetails>,

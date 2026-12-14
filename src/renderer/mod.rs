@@ -33,6 +33,7 @@ use self::fonts::FontStyle;
 pub use self::fonts::{FontParams, FontSet, RasterStats};
 use self::grid::{BgInstance, DecoInstance, GlyphInstance, GlyphSource, GridInstances};
 use self::image::ImageStore;
+pub use self::image::VRAM_BUDGET;
 use self::overlay::{BarInstances, Overlay, bar_instances};
 pub use self::overlay::{BarStyle, OverlayBar};
 use self::palette::Palette;
@@ -1039,18 +1040,15 @@ impl Renderer {
         )
     }
 
-    #[allow(dead_code)] // The image viewer, SPEC 23 step 4.
     pub fn free_image(&mut self, id: ImageId) {
         self.images.free(id);
     }
 
-    #[allow(dead_code)] // The image viewer, SPEC 23 step 4.
     pub fn has_image(&self, id: ImageId) -> bool {
         self.images.contains(id)
     }
 
     /// Longest side an image texture may have, in pixels.
-    #[allow(dead_code)] // The media worker, SPEC 23 step 4.
     pub fn max_image_side(&self) -> u32 {
         self.device.limits().max_texture_dimension_2d
     }
