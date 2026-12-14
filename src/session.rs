@@ -241,6 +241,9 @@ pub struct TermSession {
     /// Commands seen through shell integration marks; written only by the
     /// reader thread.
     command_log: Arc<Mutex<CommandLog>>,
+    /// Shared with the reader thread so [`TermSession::resize`] can sync
+    /// `lines_to_history` immediately after `Term::resize`.
+    counter: Arc<Mutex<LineCounter>>,
     writer: SharedWriter,
     /// `None` once [`TermSession::close_pty`] dropped it.
     master: Option<Box<dyn MasterPty + Send>>,
@@ -358,6 +361,7 @@ impl TermSession {
             let scanner = MarkScanner::new(launch.nonce, local_hostname());
             let prelude = launch.prelude;
             let ports = launch.ports;
+            let reader_counter = Arc::clone(&counter);
             thread::Builder::new()
                 .name("pty-reader".into())
                 .spawn(move || {
@@ -365,7 +369,7 @@ impl TermSession {
                         reader,
                         &shared,
                         scanner,
-                        counter,
+                        reader_counter,
                         save,
                         prelude.as_ref(),
                         ports,
@@ -397,6 +401,7 @@ impl TermSession {
         Ok(Self {
             term,
             command_log,
+            counter,
             log_pending,
             writer,
             master: Some(pair.master),
@@ -437,6 +442,7 @@ impl TermSession {
         Self {
             term,
             command_log: Arc::new(Mutex::new(CommandLog::new(None))),
+            counter: Arc::new(Mutex::new(LineCounter::default())),
             log_pending: Arc::new(AtomicBool::new(false)),
             writer,
             master: None,
@@ -530,7 +536,15 @@ impl TermSession {
         self.resize_count = self.resize_count.saturating_add(1);
         self.resized.store(true, Ordering::Relaxed);
         self.resized_at = Some(Instant::now());
-        self.term.lock().resize(size);
+        let synced = {
+            let mut term = self.term.lock();
+            term.resize(size);
+            let lth = lock(&self.counter).sync_after_resize(&term);
+            (!term.mode().contains(TermMode::ALT_SCREEN)).then(|| (lth, term.grid().history_size()))
+        };
+        if let Some((lines_to_history, history_size)) = synced {
+            lock(&self.command_log).set_history(lines_to_history, history_size);
+        }
         if let Some(save) = &self.save {
             save.resized(self.tab_id);
         }

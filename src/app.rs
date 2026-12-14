@@ -342,6 +342,7 @@ pub struct App {
     pane_drag: Option<mosaic_ui::PaneDrag>,
     /// A gutter of the mosaic being dragged.
     gutter_drag: Option<crate::ui::mosaic::Gutter>,
+    pending_pane_resize: Option<mosaic_ui::PendingPaneResize>,
     /// The group a terminal being spawned joins.
     spawn_groups: std::collections::HashMap<TabId, u64>,
     /// The groups of windows, in the Sessions panel's order (v0.17.0).
@@ -870,6 +871,7 @@ impl App {
             mosaic: Default::default(),
             pane_drag: None,
             gutter_drag: None,
+            pending_pane_resize: None,
             spawn_groups: std::collections::HashMap::new(),
             groups: Vec::new(),
             next_group: 0,
@@ -1836,9 +1838,8 @@ impl App {
                 self.show_bar(None);
             }
         }
-        let size = self.current_term_size();
-        if let Some(tab) = self.active_tab_mut() {
-            tab.session.resize(size);
+        if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
+            self.resize_session(size);
         }
         if let Some(idx) = self.tabs.active_index() {
             let scale = self.effective_ui_scale();
@@ -7751,6 +7752,7 @@ impl ApplicationHandler<UserEvent> for App {
         let scrollbar_at = self.scrollbars.next_hide(now);
         self.run_pending_detach(event_loop);
         let detached_at = self.detached_tick(now);
+        let gutter_resize_at = self.flush_gutter_resize(now);
         let next = [
             self.redraw_at,
             blink_at,
@@ -7785,6 +7787,7 @@ impl ApplicationHandler<UserEvent> for App {
             pump_at,
             detached_at,
             perf_at,
+            gutter_resize_at,
             session_at,
             auto_fetch_at,
             validate_at,
@@ -8055,7 +8058,8 @@ impl App {
                     self.solo.is_none(),
                 );
                 let insets_changed = self.renderer.as_mut().is_some_and(|r| r.set_insets(insets));
-                if ((insets_changed && !self.sidebar_resize_pending) || self.first_frame.is_none())
+                if ((insets_changed && !self.sidebar_resize_pending && self.gutter_drag.is_none())
+                    || self.first_frame.is_none())
                     && let Some(size) = self.window.as_ref().map(|w| w.inner_size())
                 {
                     self.resize_session(size);
@@ -9078,19 +9082,24 @@ impl App {
                                     .lock()
                                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                                     .lines_to_history();
-                                let display = term.grid().display_offset() as i64;
+                                let display =
+                                    term.grid().display_offset().min(term.grid().history_size())
+                                        as i64;
                                 let rows: Vec<crate::renderer::ProjectedRow> = (0..term
                                     .screen_lines())
-                                    .map(|r| {
-                                        let line = r as i64 - display;
-                                        crate::renderer::ProjectedRow {
-                                            abs_line: AbsLine((lth as i64 + line).max(0) as u64),
-                                            x_px: content.x + padding,
-                                            y_px: content.y + padding + r as f32 * line_h,
-                                            clip: content.clip_array(),
-                                        }
+                                    .filter_map(|r| {
+                                        let abs = i64::try_from(lth).ok()? + r as i64 - display;
+                                        let abs = u64::try_from(abs).ok()?;
+                                        let y_px = content.y + padding + r as f32 * line_h;
+                                        (y_px < content.bottom()).then_some(
+                                            crate::renderer::ProjectedRow {
+                                                abs_line: AbsLine(abs),
+                                                x_px: content.x + padding,
+                                                y_px,
+                                                clip: content.clip_array(),
+                                            },
+                                        )
                                     })
-                                    .filter(|row| row.y_px < content.bottom())
                                     .collect();
                                 let snap =
                                     crate::renderer::snapshot_projected_rows(&term, &rows, lth);

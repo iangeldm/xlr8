@@ -68,6 +68,25 @@ impl LineCounter {
             _ => self.lines_to_history,
         }
     }
+
+    /// Synchronizes `lines_to_history` and resets the scroll region immediately
+    /// after `Term::resize` so callers reading `CommandLog` do not observe a
+    /// stale count before the next PTY read.
+    pub fn sync_after_resize<T>(&mut self, term: &Term<T>) -> u64 {
+        let dims = (term.columns(), term.screen_lines());
+        let cursor = primary_cursor_line(term);
+        if let Some((last_dims, last_line)) = self.last
+            && last_dims != dims
+        {
+            self.region = None;
+            if let (Some(before), Some(now)) = (last_line, cursor) {
+                let moved = i64::from(before) - i64::from(now);
+                self.lines_to_history = self.lines_to_history.saturating_add_signed(moved);
+            }
+        }
+        self.last = Some((dims, cursor));
+        self.lines_to_history
+    }
 }
 
 /// `Term` as a vte `Handler` that counts the lines entering the history.
@@ -799,5 +818,20 @@ mod tests {
         f.feed(&lines(40));
         assert_eq!(f.count(), f.history());
         assert!(f.count() > 0);
+    }
+
+    #[test]
+    fn sync_after_resize_updates_immediately_without_double_counting() {
+        let mut f = Fixture::new(24, 10_000);
+        f.feed(&lines(100));
+        let before_cursor = LineTracker::new(&mut f.term, &mut f.counter).cursor_line();
+        f.resize(10);
+        // Immediate sync matches history before any subsequent PTY read.
+        let synced = f.counter.sync_after_resize(&f.term);
+        assert_eq!(synced, f.history());
+        // The next LineTracker::new must not double-count the resize.
+        let after_cursor = LineTracker::new(&mut f.term, &mut f.counter).cursor_line();
+        assert_eq!(after_cursor, before_cursor);
+        assert_eq!(f.count(), f.history());
     }
 }

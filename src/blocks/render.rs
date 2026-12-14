@@ -126,10 +126,16 @@ pub fn hidden_lines_label(n: u64) -> String {
     }
 }
 
+/// Total horizontal inset (one side, physical pixels) reserved by block cards
+/// (`CARD_MARGIN_X + CARD_PAD_X`), so `TermSize` fits inside the block width.
+pub fn block_pad_x_px(scale: f32) -> f32 {
+    (CARD_MARGIN_X * scale).round() + (CARD_PAD_X * scale).round()
+}
+
 /// Horizontal X offset where projected terminal output cells begin inside the
 /// block viewport (physical pixels). Shared with pointer hit-testing.
 pub fn block_output_x(area: Rect, scale: f32) -> f32 {
-    area.x + (CARD_MARGIN_X * scale).round() + (CARD_PAD_X * scale).round()
+    area.x + block_pad_x_px(scale)
 }
 
 /// Pass 1 of block rendering (lock-free): paints block surfaces, headers and
@@ -689,5 +695,39 @@ mod tests {
         assert_eq!(hidden_lines_label(1), "1 line hidden");
         assert_eq!(hidden_lines_label(42), "42 lines hidden");
         assert_eq!(hidden_lines_label(0), "0 lines hidden");
+    }
+
+    #[test]
+    fn block_pad_x_matches_output_origin_and_reduces_columns() {
+        let scale = 1.0;
+        let pad = block_pad_x_px(scale);
+        assert_eq!(pad, CARD_MARGIN_X + CARD_PAD_X);
+        let area = Rect::new(10.0, 0.0, 800.0, 600.0);
+        assert_eq!(block_output_x(area, scale), area.x + pad);
+        let cell = crate::renderer::CellMetrics {
+            width: 8.0,
+            height: 16.0,
+            baseline: 12.0,
+            underline_pos: 14.0,
+            underline_thickness: 1.0,
+            strikeout_pos: 8.0,
+        };
+        let classic = crate::session::TermSize::from_pixels(
+            800,
+            600,
+            cell,
+            8.0,
+            crate::renderer::ViewportInsets::default(),
+        );
+        let extra = (pad - 8.0).max(0.0);
+        let block_insets = crate::renderer::ViewportInsets {
+            left: extra,
+            right: extra,
+            ..Default::default()
+        };
+        let blocks = crate::session::TermSize::from_pixels(800, 600, cell, 8.0, block_insets);
+        assert!(blocks.cols < classic.cols);
+        assert_eq!(blocks.rows, classic.rows);
+        assert!((blocks.cols as f32) * cell.width + 2.0 * pad <= 800.0);
     }
 }

@@ -3,15 +3,27 @@
 //! focus by click (a window, or the app between them), drag to reorder,
 //! gutters to resize, maximize, and file/diff windows.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::{App, Prompt};
+use crate::blocks::InputMode;
 use crate::event::TabId;
 use crate::renderer::ViewportInsets;
 use crate::session::TermSession;
 use crate::tabs::{Tab, TabKind};
 use crate::ui::layout::Rect;
 use crate::ui::mosaic::{self, Gutter, PanePart, PaneRect};
+
+/// Minimum interval between coalesced `Term::resize` + PTY resizes while
+/// dragging a mosaic gutter (exact commit always runs on release).
+pub(super) const GUTTER_RESIZE_COALESCE: Duration = Duration::from_millis(70);
+
+/// Coalesces PTY resizes while dragging a mosaic gutter (SPEC 25).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PendingPaneResize {
+    pub last_sent: Instant,
+    pub dirty: bool,
+}
 
 /// A window being dragged by its header.
 #[derive(Debug, Clone, Copy)]
@@ -202,40 +214,43 @@ impl App {
         )
     }
 
-    /// Resizes every terminal to its window (its input editor reserved);
-    /// the ones not shown keep the focused window's size.
+    /// Resizes every currently visible terminal pane to its rectangle (with
+    /// its input editor and block padding reserved). Hidden tabs and tabs in
+    /// other groups keep their existing size until they become visible again.
     pub(super) fn resize_panes(&mut self, surface_w: u32, surface_h: u32) {
         let Some(renderer) = &self.renderer else {
             return;
         };
         let cell = renderer.cell();
         let padding = renderer.padding();
-        let focused = renderer.insets();
         let eff = self.effective_ui_scale();
         let work = self.work_insets();
         let area = Self::mosaic_area(work, surface_w, surface_h, eff);
         let panes = self.panes_in(area, eff);
         let max_lines = self.settings.config.editor.max_height_lines;
+        let block_extra_x = (crate::blocks::render::block_pad_x_px(eff) - padding).max(0.0);
         let sizes: Vec<(TabId, crate::session::TermSize)> = self
             .tabs
             .tabs()
             .iter()
-            // Each window sizes its own tabs (v0.19.0).
+            // Each window sizes its own visible tabs (v0.19.0, SPEC 25).
             .filter(|tab| self.tab_in_context(tab.id))
-            .map(|tab| {
-                let insets = match panes.iter().find(|p| p.id == tab.id) {
-                    Some(p) => {
-                        let editor = editor_px(tab, max_lines, cell.height, eff);
-                        content_insets(p.content, surface_w, surface_h, editor)
-                    }
-                    None => focused,
-                };
-                (
+            .filter_map(|tab| {
+                let p = panes.iter().find(|p| p.id == tab.id)?;
+                let editor = editor_px(tab, max_lines, cell.height, eff);
+                let mut insets = content_insets(p.content, surface_w, surface_h, editor);
+                if matches!(tab.input_mode, InputMode::Editor | InputMode::DirectCommand)
+                    && block_extra_x > 0.0
+                {
+                    insets.left += block_extra_x;
+                    insets.right += block_extra_x;
+                }
+                Some((
                     tab.id,
                     crate::session::TermSize::from_pixels(
                         surface_w, surface_h, cell, padding, insets,
                     ),
-                )
+                ))
             })
             .collect();
         for (id, size) in sizes {
@@ -351,7 +366,25 @@ impl App {
             let gap = (mosaic::GAP * self.effective_ui_scale()).round();
             let at = if g.row.is_some() { pos[1] } else { pos[0] };
             self.mosaic.drag_gutter(g, at, gap);
-            self.relayout();
+            let now = Instant::now();
+            let due = self.pending_pane_resize.is_none_or(|p| {
+                now.saturating_duration_since(p.last_sent) >= GUTTER_RESIZE_COALESCE
+            });
+            if due {
+                if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
+                    self.resize_session(size);
+                }
+                self.pending_pane_resize = Some(PendingPaneResize {
+                    last_sent: now,
+                    dirty: false,
+                });
+            } else if let Some(p) = &mut self.pending_pane_resize {
+                p.dirty = true;
+            }
+            if let Some(renderer) = &mut self.renderer {
+                renderer.damage_all();
+            }
+            self.schedule_redraw();
             return true;
         }
         let threshold = 6.0 * self.effective_ui_scale();
@@ -396,6 +429,7 @@ impl App {
     /// Returns whether one was in progress.
     pub(super) fn mosaic_drag_end(&mut self) -> bool {
         if self.gutter_drag.take().is_some() {
+            self.pending_pane_resize = None;
             self.relayout();
             return true;
         }
@@ -558,6 +592,33 @@ impl App {
     /// A gutter was pressed: its drag starts.
     pub(super) fn gutter_press(&mut self, index: u16) {
         self.gutter_drag = self.mosaic.gutters.get(usize::from(index)).map(|(g, _)| *g);
+        if self.gutter_drag.is_some() {
+            self.pending_pane_resize = None;
+        }
+    }
+
+    /// Flushes a coalesced gutter resize once its cooldown has elapsed, or
+    /// returns the next deadline to wake up.
+    pub(super) fn flush_gutter_resize(&mut self, now: Instant) -> Option<Instant> {
+        self.gutter_drag?;
+        let pending = self.pending_pane_resize?;
+        if !pending.dirty {
+            return None;
+        }
+        let next_at = pending.last_sent + GUTTER_RESIZE_COALESCE;
+        if now >= next_at {
+            if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
+                self.resize_session(size);
+            }
+            self.pending_pane_resize = Some(PendingPaneResize {
+                last_sent: now,
+                dirty: false,
+            });
+            self.schedule_redraw();
+            None
+        } else {
+            Some(next_at)
+        }
     }
 
     /// Whether the keyboard goes to no terminal (the app has the focus, or
