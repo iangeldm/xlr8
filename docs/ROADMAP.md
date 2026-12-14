@@ -119,6 +119,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | `TERM_PROGRAM` y otras variables de identificación de la terminal | Fuera de SPEC 05. |
 | Integración por `ssh` en hosts remotos | Fuera de SPEC 05; hoy `OSC 7` de hosts remotos se ignora. |
 | Opciones en `config.json` para ocultar barra superior o barra de estado | Fuera de SPEC 06. |
+| Spec de consumo: medir y bajar la memoria en reposo | ~250 MB de RAM en reposo ya en v1.2.0 sin SPEC 23; medir en qué se va antes de tocar. Incluye los fotogramas de las animaciones en RAM y el tamaño del binario (33,6 MB). Sin perder funciones. |
 | Mipmaps para imágenes muy reducidas | SPEC 23 filtra en lineal sin mipmaps; una foto grande ajustada puede verse dentada. |
 | Contador de VRAM de imágenes en `--bench perf` | SPEC 23 pide medir los 256 MB ahí; `Renderer::image_bytes` existe, falta el escenario. |
 | Autocompletado asistido por IA | Opcional; nunca por defecto. |
