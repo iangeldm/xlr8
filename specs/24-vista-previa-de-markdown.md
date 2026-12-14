@@ -161,6 +161,17 @@ pub struct MarkdownConfig {
 }
 ```
 
+## Pendientes heredados de SPEC 23
+
+Anotados por decisión del usuario (2026-12-14). Se resuelven dentro de esta spec, antes de cerrar la v1.2.0.
+
+- **Título del error en un PDF:** en un PDF protegido o dañado dice «Cannot show this image» y sale cortado con el panel de detalles abierto. Debe ser un texto corto que valga para imagen y PDF.
+- **Búsqueda de PDF en ventana estrecha:** el campo queda tan pequeño que no se lee lo escrito.
+- **Tirón al subir una imagen muy grande:** con 50 MP el bucle de eventos se detiene una vez 52–60 ms (en reposo, 6 ms) mientras se sube la textura. La tecla a `present` no debe empeorar frente a la v1.2.0 sin SPEC 23.
+- **Contador de VRAM en `--bench perf`:** SPEC 23 lo pedía y falta el escenario.
+
+El resto de la spec da por hechos, además, dos cambios de SPEC 23: MSRV **1.92** (no 1.85) y versión **v1.2.0** (no v1.4.0).
+
 ## Plan de implementación
 
 1. **Prueba técnica de Mermaid.** Evaluar las crates de Mermaid → SVG en Rust puro: MSRV 1.85, licencia, aumento del binario y soporte de `flowchart`, `sequenceDiagram`, `classDiagram` y `stateDiagram`. Anotar en esta spec la elegida o la desviación.

@@ -39,7 +39,13 @@ impl Rect {
         }
     }
 
+    /// The clip of what is drawn inside this rectangle. To the shaders a
+    /// clip without size means «no clip», so an empty rectangle (something
+    /// scrolled out of its list) becomes one far off screen instead.
     pub fn clip_array(self) -> [f32; 4] {
+        if self.is_empty() {
+            return [-1.0e6, -1.0e6, 1.0, 1.0];
+        }
         [self.x, self.y, self.w, self.h]
     }
 
@@ -281,5 +287,14 @@ mod tests {
 
         let second = col.next_bottom(240.0, 40.0);
         assert_eq!(second, Rect::new(60.0, 112.0, 240.0, 40.0));
+    }
+
+    #[test]
+    fn an_empty_clip_hides_instead_of_showing_everything() {
+        let list = Rect::new(0.0, 100.0, 200.0, 300.0);
+        let scrolled_out = Rect::new(0.0, 0.0, 200.0, 80.0).intersect(list);
+        let [x, y, w, h] = scrolled_out.clip_array();
+        assert!(w > 0.0 && h > 0.0 && x + w < 0.0 && y + h < 0.0);
+        assert_eq!(list.clip_array(), [0.0, 100.0, 200.0, 300.0]);
     }
 }

@@ -30,24 +30,12 @@ pub struct Row {
 }
 
 /// The state of the panel in one file window.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Panel {
-    pub open: bool,
     pub scroll: f32,
     pub selected: Option<u16>,
     /// Where it is painted, empty while closed.
     pub rect: Rect,
-}
-
-impl Default for Panel {
-    fn default() -> Self {
-        Self {
-            open: true,
-            scroll: 0.0,
-            selected: None,
-            rect: Rect::default(),
-        }
-    }
 }
 
 /// The rows about a file, `name` and `relative` known before the details.

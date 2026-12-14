@@ -374,9 +374,7 @@ impl App {
         if !self.media_active() {
             return false;
         }
-        if let Some(panel) = self.details_panel() {
-            panel.open = !panel.open;
-        }
+        self.media_details = !self.media_details;
         self.schedule_redraw();
         true
     }

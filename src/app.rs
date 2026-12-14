@@ -214,6 +214,9 @@ pub struct App {
     viewer_request: u64,
     /// Spawned when the first media file opens (SPEC 23).
     media_worker: Option<crate::media::worker::MediaWorker>,
+    /// The details panel of images and PDF: closed until asked for, then
+    /// open for every one, until closed again. Not saved.
+    media_details: bool,
     /// The texture and request of every media view, to free what closes.
     media_shown: std::collections::HashMap<crate::media::ImageId, crate::files::document::DocId>,
     /// A selection drag in the viewer is in progress.
@@ -800,6 +803,7 @@ impl App {
             pending_editor_open: None,
             viewer_request: 0,
             media_worker: None,
+            media_details: false,
             media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
             highlight_worker: None,
@@ -8250,6 +8254,7 @@ impl App {
                         {
                             let view = &mut tab.view;
                             let params = crate::ui::viewer::ViewerParams {
+                                details_open: self.media_details,
                                 area,
                                 font_px: viewer_font_px,
                                 line_h: cell_metrics.height,
@@ -9049,6 +9054,7 @@ impl App {
                             } else {
                                 let top = tab.view.scroll();
                                 let params = crate::ui::viewer::ViewerParams {
+                                    details_open: self.media_details,
                                     area: content,
                                     font_px: viewer_font_px,
                                     line_h,

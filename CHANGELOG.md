@@ -16,7 +16,7 @@ A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-d
 - **Image viewer:** PNG, JPG, GIF, WebP, BMP, ICO and AVIF open as tabs of the file window instead of «Binary file», with zoom, drag, EXIF orientation, a transparency checkerboard and animated GIF/WebP.
 - **SVG** shown as an image at any zoom, with `viewer_toggle_preview` (`Ctrl+Shift+V`) to edit its code.
 - **PDF viewer:** continuous pages, thumbnails, page navigation, text selection, copy and search.
-- **Details panel** (`Ctrl+Shift+I`) with file, image, EXIF, SVG and PDF data, each value copyable.
+- **Details panel** (`Ctrl+Shift+I`, closed by default) with file, image, EXIF, SVG and PDF data, each value copyable. Under each image: dimensions, size on disk and zoom. Small images open enlarged to fill the view.
 - **Copy image**, Copy path, Reveal and Open with system viewer from the right click; media tabs reload when their file changes.
 - Actions `viewer_toggle_preview`, `viewer_toggle_details`, `viewer_zoom_fit` and `viewer_zoom_actual`.
 - **Code themes:** `One`, `GitHub`, `Tokyo Night` and `Catppuccin`, each with a dark and a light variant, for the editor and every diff; `xlr8` (default) keeps the app theme's colors. Your own in `code-themes/*.json`, hot reloaded, with `code-theme.schema.json`. Chosen in **Settings › Themes › Code theme**.
@@ -37,6 +37,7 @@ A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-d
 
 - **Context menus, tooltips, toasts and spinners** no longer wait for the next event: animation deadlines were recomputed on every wakeup and never fired.
 - **The word completion popup** is opaque.
+- **Settings › Themes:** previews scrolled out of the list no longer paint over the header.
 
 ### Performance
 

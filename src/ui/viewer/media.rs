@@ -32,7 +32,8 @@ const REDRAW_AFTER: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum Zoom {
-    /// The whole image, never over 100 %; a PDF, the width of its pages.
+    /// The whole image as large as the view lets it, so a tiny one shows
+    /// enlarged; a PDF, the width of its pages.
     #[default]
     Fit,
     /// Physical pixels per image pixel.
@@ -236,7 +237,7 @@ impl MediaView {
             (Zoom::Factor(factor), _) => factor,
             (Zoom::Fit, Some((w, h))) if w > 0 && h > 0 => (self.body.w / w as f32)
                 .min(self.body.h / h as f32)
-                .clamp(f32::MIN_POSITIVE, 1.0),
+                .clamp(f32::MIN_POSITIVE, MAX_ZOOM),
             (Zoom::Fit, _) => 1.0,
         }
     }
@@ -399,7 +400,12 @@ pub fn render(
     let bar = Rect::new(area.x, body.bottom(), area.w, bar_h);
     p.rect(bar, rgba(t.surface, 1.0), None, 0.0, area);
     let percent = view.scale() * 100.0;
-    let text = format!("{width} × {height} px · {percent:.0}%");
+    let weight = view
+        .details
+        .as_ref()
+        .map(|d| format!("{} · ", super::size_label(d.file.size)))
+        .unwrap_or_default();
+    let text = format!("{width} × {height} px · {weight}{percent:.0}%");
     let label = p.styled(&text, CAPTION, None);
     let x = bar.right() - label.width - p.s(SPACE[4]);
     p.emit_centered_y(&label, x, bar.y, bar.h, rgba(t.text_muted, 1.0), bar);
@@ -461,10 +467,13 @@ mod tests {
     }
 
     #[test]
-    fn it_opens_fitted_and_never_enlarged() {
+    fn it_opens_filling_the_view() {
         let small = view((100, 50));
-        assert_eq!(small.scale(), 1.0);
-        assert_eq!(small.image_rect(), Rect::new(150.0, 75.0, 100.0, 50.0));
+        assert_eq!(small.scale(), 4.0);
+        assert_eq!(small.image_rect(), Rect::new(0.0, 0.0, 400.0, 200.0));
+        // An icon, up to the largest zoom.
+        assert_eq!(view((25, 20)).scale(), 10.0);
+        assert_eq!(view((2, 2)).scale(), MAX_ZOOM);
         let large = view((1600, 400));
         assert_eq!(large.scale(), 0.25);
         assert_eq!(large.image_rect(), Rect::new(0.0, 50.0, 400.0, 100.0));

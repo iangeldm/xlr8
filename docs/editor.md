@@ -68,11 +68,11 @@ All validation, external CLI linting, and formatting run off the UI thread on a 
 Clicking an image, an SVG or a PDF in Files opens it as one more tab of the file window. Decoding, drawing and text extraction run on a separate thread.
 
 - **Formats:** PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG (and `.svgz`) and PDF. They are told apart by their content, then by their extension.
-- **Images:** open fitted to the window, never over 100 %. `Ctrl+wheel` (`Cmd` on macOS) zooms around the pointer, `Ctrl+0` fits, `Ctrl+1` shows 100 %, dragging and the arrows move. Photos are turned upright from their EXIF orientation. Transparency shows over a checkerboard.
+- **Images:** open filling the view, so tiny ones (icons) show enlarged. The bar under them gives dimensions, size on disk and zoom. `Ctrl+wheel` (`Cmd` on macOS) zooms around the pointer, `Ctrl+0` fits, `Ctrl+1` shows 100 %, dragging and the arrows move. Photos are turned upright from their EXIF orientation. Transparency shows over a checkerboard.
 - **Animations:** GIF and WebP play while visible; **Pause / Play** is in the bar under the image. Animations over 256 MB decoded show their first frame only.
 - **SVG:** `Ctrl+Shift+V` (`Cmd+Shift+V`), or the button in the header, switches between the image and its code, which is editable. The image shows unsaved edits. `.svgz` code is read only.
 - **PDF:** pages scroll continuously, fitted to the width (`Ctrl+0`). `PageUp` / `PageDown`, `Home` / `End` and the **Page N of M** field move; **Thumbnails** opens a column of pages. Drag to select text and `Ctrl+C` to copy it; `Ctrl+F` searches, `Enter` / `Shift+Enter` step through the matches. Scanned PDFs have no text to search. Password-protected PDFs show their details only.
-- **Details panel** (`Ctrl+Shift+I`): name, path, size, dates and format; dimensions, color type and frames of images; camera, exposure and GPS from EXIF; PDF metadata. Every value can be copied. **Open in map** opens the browser only when clicked; the viewer never uses the network otherwise.
+- **Details panel** (`Ctrl+Shift+I` or the ⓘ button, closed by default; once opened it stays open for the next files until closed): name, path, size, dates and format; dimensions, color type and frames of images; camera, exposure and GPS from EXIF; PDF metadata. Every value can be copied. **Open in map** opens the browser only when clicked; the viewer never uses the network otherwise.
 - **Right click:** Copy image (the page under the pointer in a PDF), Copy path, Reveal in file manager, Open with system viewer.
 - Files changed on disk reload by themselves, and open media tabs come back with the session.
 - Image textures take at most 256 MB of video memory; those of hidden tabs are freed first.

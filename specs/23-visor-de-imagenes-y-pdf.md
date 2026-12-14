@@ -46,7 +46,7 @@ En reposo, la CPU se queda en 0 %.
   - **Orientación EXIF:** se aplica al mostrar (las fotos verticales salen derechas).
   - **Animación:** GIF y WebP animados se reproducen con las duraciones de cada fotograma. Los fotogramas se decodifican en el worker, con un límite de 256 MB por animación (si se pasa, solo el primer fotograma y un aviso en detalles). El temporizador de animación solo corre mientras la pestaña está visible y la ventana no está minimizada. Un botón de pausa/reproducir está en la barra del visor.
   - **Controles:**
-    - Al abrir, la imagen se ajusta a la ventana sin pasar del 100 %.
+    - Al abrir, la imagen llena el visor (las pequeñas se ven ampliadas).
     - `Ctrl+rueda` o `Ctrl++`/`Ctrl+-` hacen zoom alrededor del puntero (10 %–3 200 %).
     - `Ctrl+0` vuelve a ajustar y `Ctrl+1` pone el 100 %.
     - Arrastrar con el ratón o con la rueda desplaza la imagen cuando no cabe.
@@ -75,7 +75,8 @@ En reposo, la CPU se queda en 0 %.
   - **PDF protegido con contraseña:** muestra sus detalles y «Protected PDF», sin pedir la contraseña.
 
 - **Panel de detalles** (`src/ui/viewer/details.rs`):
-  - Panel plegable a la derecha del visor, abierto por defecto y con un botón ⓘ en la barra del visor. Su estado se recuerda en memoria por ventana.
+  - Panel plegable a la derecha del visor, cerrado por defecto y con un botón ⓘ en la barra del visor. Una vez abierto, los siguientes archivos lo muestran hasta que se cierra; en memoria, no se guarda.
+  - Bajo cada imagen la barra muestra dimensiones, peso y zoom.
   - Una lista de etiqueta y valor que se puede seleccionar y copiar, y un botón para copiar cada valor.
   - **Comunes:** nombre, ruta relativa, tamaño en disco (legible y en bytes), fecha de modificación y de creación (si el SO la da), y formato con su tipo MIME.
   - **Imágenes:**
@@ -266,11 +267,20 @@ Convenciones: el zoom, la vista, la página y los paneles viven en memoria y no 
 - Latencia con una imagen de 50 MP: se muestra en 0,4 s, pero la subida de la textura detiene una vez el bucle de eventos 52–60 ms (en reposo, máximo 6 ms).
 - Linux y macOS: CI no ha corrido con estos cambios.
 
+### Ajustes tras la primera prueba del usuario (2026-12-14)
+
+Pedidos por el usuario y aplicados sobre la spec ya implementada:
+
+- El panel de detalles sale cerrado; al abrirlo queda abierto para los siguientes archivos hasta cerrarlo (antes: abierto, por ventana).
+- La barra bajo la imagen añade el peso: dimensiones · peso · zoom.
+- «Ajustar» llena el visor en vez de parar en el 100 %: un icono de 24×24 se ve ampliado al abrirlo.
+- Corregido un fallo ajeno al visor, visto en **Settings › Themes**: al desplazar, las vistas previas de las tarjetas fuera de la lista se pintaban sobre la cabecera. Un recorte vacío contaba como «sin recorte» (`Rect::clip_array`), así que se corrige para toda la interfaz.
+
 ## Criterios de aceptación
 
 - [x] Pulsar en Files un PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG o PDF lo abre en la misma ventana de archivo como una pestaña, sin «Binary file».
 - [x] Una foto JPG vertical con orientación EXIF se ve derecha.
-- [ ] Una imagen se abre ajustada a la ventana sin pasar del 100 %. `Ctrl+rueda` hace zoom alrededor del puntero, `Ctrl+0` ajusta, `Ctrl+1` pone el 100 % y arrastrar la desplaza.
+- [ ] Una imagen se abre llenando el visor, también las pequeñas. `Ctrl+rueda` hace zoom alrededor del puntero, `Ctrl+0` ajusta, `Ctrl+1` pone el 100 % y arrastrar la desplaza.
 - [x] Un PNG con transparencia muestra el fondo de cuadros.
 - [x] Un GIF o WebP animado se reproduce a su velocidad, y el botón lo pausa y lo reanuda. Con la pestaña oculta o la ventana minimizada, no se programan frames (la CPU baja a 0 %).
 - [x] Un SVG abre como imagen nítida a cualquier zoom. `Ctrl+Shift+V` o el botón muestran su código editable con resaltado. Volver a la imagen tras editar muestra el cambio sin guardar.

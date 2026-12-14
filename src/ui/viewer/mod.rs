@@ -1316,6 +1316,8 @@ impl FileView {
 
 /// What [`render_viewer`] needs besides the view.
 pub struct ViewerParams<'a> {
+    /// The details panel of images and PDF is shown (SPEC 23).
+    pub details_open: bool,
     pub area: Rect,
     /// Terminal font size in physical pixels, and its line height.
     pub font_px: f32,
@@ -1480,7 +1482,7 @@ pub fn render_viewer(
                     media: view.showing_image(),
                     searchable: !view.showing_image()
                         || view.media().is_some_and(|m| m.pdf.is_some()),
-                    details: view.showing_image().then_some(panel.open),
+                    details: view.showing_image().then_some(params.details_open),
                     preview: view
                         .media()
                         .filter(|m| m.kind == MediaKind::Svg)
@@ -1556,7 +1558,7 @@ pub fn render_viewer(
                     render_error(&mut p, ui, hits, body, &err, false);
                 } else if view.showing_image() {
                     let mut image = body;
-                    if panel.open {
+                    if params.details_open {
                         let width = p.s(details::WIDTH).min(body.w * 0.45).floor();
                         image.w -= width;
                         panel.rect = Rect::new(image.right(), body.y, width, body.h);
