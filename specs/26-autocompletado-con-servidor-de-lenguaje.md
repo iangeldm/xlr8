@@ -1,9 +1,9 @@
-# SPEC 25 — Autocompletado, imports y errores de tipos con servidor de lenguaje (TypeScript y JavaScript)
+# SPEC 26 — Autocompletado, imports y errores de tipos con servidor de lenguaje (TypeScript y JavaScript)
 
-> **Estado:** Borrador
+> **Estado:** Aprobado
 > **Depende de:** SPEC 18 (editor con pestañas), SPEC 19 (diagnósticos y autocompletado local), SPEC 20 (rendimiento), SPEC 22 (editor)
 > **Fecha:** 2026-12-14
-> **Versión:** v1.3.0
+> **Versión:** v1.4.0
 > **Objetivo:** Que el editor complete con conocimiento de los tipos (miembros, imports y rutas), importe solo lo que se usa y marque errores de tipos en TypeScript y JavaScript, hablando con un servidor de lenguaje en un proceso aparte que solo existe mientras se editan esos archivos.
 
 ## Por qué existe esta spec
@@ -84,7 +84,7 @@ No se guarda nada entre sesiones salvo la configuración.
 4. **Sincronización y diagnósticos.** `didOpen`/`didChange`/`didClose` y errores de tipos en Problems.
 5. **Completado.** Popup con resultados semánticos, mezclado con el local mientras el servidor no responde; auto-import.
 6. **Hover e ir a la definición.**
-7. **Documentación y cierre de `v1.3.0`.** `docs/editor.md`, `docs/configuration.md`, `docs/shortcuts.md`, `README.md`, `CHANGELOG.md`, licencias y medidas en `docs/PERFORMANCE.md`.
+7. **Documentación y cierre de `v1.4.0`.** `docs/editor.md`, `docs/configuration.md`, `docs/shortcuts.md`, `README.md`, `CHANGELOG.md`, licencias y medidas en `docs/PERFORMANCE.md`.
 
 ## Criterios de aceptación
 
@@ -109,7 +109,7 @@ No se guarda nada entre sesiones salvo la configuración.
 
 ## Preguntas abiertas (resolver antes de aprobar)
 
-1. ¿Hover e ir a la definición entran en la 1.3.0, o solo completado, imports y errores?
+1. ¿Hover e ir a la definición entran en la 1.4.0, o solo completado, imports y errores?
 2. ¿Activado por defecto, o se enciende a mano la primera vez?
 3. ¿Qué lenguaje va después: Rust o Python?
 
