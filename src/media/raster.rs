@@ -206,7 +206,7 @@ fn premultiply(image: &mut RgbaImage) {
 
 /// `width` × `height` scaled down, keeping its shape, until no side is over
 /// `max_side` and its RGBA pixels fit `max_bytes`.
-fn fitted(width: u32, height: u32, max_side: u32, max_bytes: u64) -> (u32, u32) {
+pub(super) fn fitted(width: u32, height: u32, max_side: u32, max_bytes: u64) -> (u32, u32) {
     let (w, h) = (f64::from(width), f64::from(height));
     let by_side = f64::from(max_side) / w.max(h);
     let by_bytes = (max_bytes as f64 / (w * h * 4.0)).sqrt();

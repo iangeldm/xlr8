@@ -6,6 +6,7 @@
 
 pub mod details;
 pub mod raster;
+pub mod svg;
 pub mod worker;
 
 use std::path::Path;

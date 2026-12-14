@@ -813,6 +813,9 @@ impl App {
         match action {
             ViewerAction::Maximize | ViewerAction::Detach => {}
             ViewerAction::PlayPause => self.media_play_pause(),
+            ViewerAction::ToggleSource => {
+                self.media_toggle_source();
+            }
             ViewerAction::OpenExternal => {
                 if let Err(err) = open::that_detached(&path) {
                     self.toasts.push(
@@ -928,6 +931,12 @@ impl App {
         } else {
             mods.ctrl()
         };
+        // Image and code of an SVG; only a file view takes it, so the
+        // terminal keeps pasting with these keys.
+        if self.drawing_active() && self.is_preview_key(event, mods) {
+            self.media_toggle_source();
+            return true;
+        }
         if self.media_active() {
             return self.media_key(event);
         }
@@ -2124,7 +2133,8 @@ impl App {
 
     /// Pastes clipboard text into the active editable buffer.
     pub(super) fn editor_paste(&mut self, text: &str) {
-        if text.is_empty() {
+        // The code under an image is not being typed in.
+        if text.is_empty() || self.media_active() {
             return;
         }
         let edited = self

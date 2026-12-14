@@ -109,16 +109,35 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
         .map_err(io)?;
     // Before the size limits: the viewer has its own. SVG and PDF stay as
     // they were until the viewer draws them.
-    if let Some(kind @ MediaKind::Raster(_)) = MediaKind::detect(path, &bytes) {
+    let kind = MediaKind::detect(path, &bytes);
+    if let Some(kind @ MediaKind::Raster(_)) = kind {
         return Err(OpenError::Media(kind));
     }
-    if size > HARD_CAP || (size > LARGE_BYTES && !force_plain) {
+    // A drawing shows whatever its size: a large one only loses the
+    // highlighting of its code.
+    let drawing = kind == Some(MediaKind::Svg);
+    if size > HARD_CAP || (size > LARGE_BYTES && !force_plain && !drawing) {
         return Err(OpenError::TooLarge { size, lines: None });
     }
-    if is_binary(&bytes) {
+    // Compressed SVG: shown and read, never written back.
+    let compressed = drawing && bytes.starts_with(&[0x1F, 0x8B]);
+    if is_binary(&bytes) && !compressed {
         return Err(OpenError::Binary { size });
     }
     file.read_to_end(&mut bytes).map_err(io)?;
+    if compressed {
+        // Bounded: a small file may unpack to any size.
+        let mut unpacked = Vec::new();
+        flate2::read::GzDecoder::new(bytes.as_slice())
+            .take(HARD_CAP + 1)
+            .read_to_end(&mut unpacked)
+            .map_err(io)?;
+        if unpacked.len() as u64 > HARD_CAP {
+            return Err(OpenError::TooLarge { size, lines: None });
+        }
+        bytes = unpacked;
+    }
+    let force_plain = force_plain || compressed || (drawing && size > LARGE_BYTES);
     let has_utf8_bom = bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
     let decoded = decode(&bytes);
     let line_ending = if decoded.contains("\r\n") {
@@ -128,7 +147,7 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
     };
     let text = normalize_newlines(decoded);
     let starts = line_starts(&text);
-    if starts.len() > LARGE_LINES && !force_plain {
+    if starts.len() > LARGE_LINES && !force_plain && !drawing {
         return Err(OpenError::TooLarge {
             size,
             lines: Some(u32::try_from(starts.len()).unwrap_or(u32::MAX)),
@@ -593,5 +612,24 @@ mod tests {
         let long = "x".repeat(MAX_PAINTED_CHARS + 50);
         assert!(painted_slice(&long, MAX_PAINTED_CHARS - 2, 10).ends_with("xx…"));
         assert_eq!(display_columns(&long), MAX_PAINTED_CHARS + 1);
+    }
+
+    #[test]
+    fn a_drawing_loads_as_text_and_an_image_goes_to_its_viewer() {
+        let sample = |name: &str| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/media")
+                .join(name)
+        };
+        let svg = load(1, &sample("sample.svg"), false).unwrap();
+        assert!(svg.text.contains("<svg") && !svg.plain);
+        // Compressed: the same text, read only.
+        let svgz = load(2, &sample("sample.svgz"), false).unwrap();
+        assert_eq!(svgz.text, svg.text);
+        assert!(svgz.plain);
+        assert!(matches!(
+            load(3, &sample("sample.png"), false),
+            Err(OpenError::Media(MediaKind::Raster(_)))
+        ));
     }
 }

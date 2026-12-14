@@ -41,6 +41,7 @@ use super::state::{HitRegion, UiState, WidgetId};
 use super::text::{ShapedText, TextCache};
 use super::widgets::{self, ButtonKind, EditView, Painter};
 use crate::files::diff::DiffMode;
+use crate::media::{MediaKind, SNIFF_BYTES};
 pub use diff::{DiffLayout, DiffView};
 use media::MediaView;
 
@@ -252,6 +253,8 @@ pub enum ViewerAction {
     OpenExternal,
     /// Pauses or resumes an animation (SPEC 23).
     PlayPause,
+    /// Switches an SVG between its image and its code (SPEC 23).
+    ToggleSource,
 }
 
 /// The viewer's search: a literal query over the whole document, run in
@@ -890,6 +893,11 @@ impl FileView {
         }
     }
 
+    /// Whether an image covers the text of the file, if it has one.
+    pub fn showing_image(&self) -> bool {
+        self.media().is_some_and(|m| !m.show_source)
+    }
+
     pub fn file_name(&self) -> String {
         self.path
             .file_name()
@@ -1049,7 +1057,15 @@ impl FileView {
             }
             return None;
         }
-        self.content = ViewContent::Code;
+        let drawing = self.git_output.is_none()
+            && result.as_ref().is_ok_and(|doc| {
+                let head = &doc.text.as_bytes()[..doc.text.len().min(SNIFF_BYTES)];
+                MediaKind::detect(&doc.path, head) == Some(MediaKind::Svg)
+            });
+        // An SVG is text with an image over it: its view survives a reload.
+        if !drawing {
+            self.content = ViewContent::Code;
+        }
         match result {
             Ok(doc) => {
                 let same = if let Some(buf) = &self.buffer {
@@ -1132,6 +1148,19 @@ impl FileView {
                 }
                 self.error = None;
                 self.scroll_line = self.scroll_line.clamp(0.0, self.max_scroll_line());
+                if drawing {
+                    let request = self.request;
+                    match self.media_mut() {
+                        Some(media) => {
+                            media.doc = request;
+                            media.drawing.reset();
+                        }
+                        None => {
+                            let media = MediaView::new(MediaKind::Svg, request);
+                            self.content = ViewContent::Media(Box::new(media));
+                        }
+                    }
+                }
                 loaded_hl
             }
             Err(err) => {
@@ -1323,6 +1352,8 @@ struct HeaderInfo<'a> {
     read_only: bool,
     /// An image: no text to search or open in an editor (SPEC 23).
     media: bool,
+    /// An SVG: whether its code shows instead of the image.
+    preview: Option<bool>,
 }
 
 /// Draws `view` in `params.area`: header, then the code, the diff or an
@@ -1415,7 +1446,11 @@ pub fn render_viewer(
                     diff: None,
                     in_memory: view.git_output.is_some(),
                     read_only: view.read_only && view.git_output.is_none(),
-                    media: view.media().is_some(),
+                    media: view.showing_image(),
+                    preview: view
+                        .media()
+                        .filter(|m| m.kind == MediaKind::Svg)
+                        .map(|m| m.show_source),
                 };
                 render_header(&mut p, &info, params, ui, hits, header);
                 let mut body = body;
@@ -1449,6 +1484,7 @@ pub fn render_viewer(
                     );
                 }
                 let show_footer = view.git_output.is_none()
+                    && !view.showing_image()
                     && view.error.is_none()
                     && (view.buffer.is_some() || view.doc.is_some())
                     && body.h >= p.s(64.0);
@@ -1461,6 +1497,7 @@ pub fn render_viewer(
                     None
                 };
                 let problems_tray = if problems_open
+                    && !view.showing_image()
                     && view.error.is_none()
                     && (view.buffer.is_some() || view.doc.is_some())
                     && body.h >= p.s(problems::PROBLEMS_MIN_HEIGHT + 40.0)
@@ -1483,7 +1520,7 @@ pub fn render_viewer(
                 };
                 if let Some(err) = view.error.clone() {
                     render_error(&mut p, ui, hits, body, &err, false);
-                } else if let Some(shown) = view.media_mut() {
+                } else if let Some(shown) = view.media_mut().filter(|m| !m.show_source) {
                     media::render(&mut p, shown, ui, hits, body);
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {
@@ -1546,6 +1583,7 @@ pub fn render_viewer(
                 in_memory: false,
                 read_only: false,
                 media: false,
+                preview: None,
             };
             render_header(&mut p, &info, params, ui, hits, header);
             view.layout = layout;
@@ -1866,6 +1904,19 @@ fn render_header(
     }
     if !info.media {
         buttons.push((ViewerAction::Search, Icon::Search, find.to_owned()));
+    }
+    if let Some(source) = info.preview {
+        let keys = if cfg!(target_os = "macos") {
+            "Cmd+Shift+V"
+        } else {
+            "Ctrl+Shift+V"
+        };
+        let what = if source { "Show image" } else { "Show code" };
+        buttons.push((
+            ViewerAction::ToggleSource,
+            Icon::FileCode,
+            format!("{what} ({keys})"),
+        ));
     }
     match info.toggle {
         Some(true) => buttons.push((

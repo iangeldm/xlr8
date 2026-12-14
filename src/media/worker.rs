@@ -9,7 +9,7 @@ use std::thread;
 
 use winit::event_loop::EventLoopProxy;
 
-use super::{MediaKind, RasterFormat, raster};
+use super::{MediaKind, RasterFormat, raster, svg};
 use crate::event::UserEvent;
 use crate::files::document::DocId;
 use crate::renderer::VRAM_BUDGET;
@@ -88,9 +88,32 @@ impl MediaWorker {
     /// Starts `media-worker`, answering through `proxy`. `max_side` is the
     /// longest side a texture may have.
     pub fn spawn(proxy: EventLoopProxy<UserEvent>, max_side: u32) -> Self {
+        // Loaded by the first drawing that needs them.
+        let mut fonts = None;
         Self::spawn_with(
             move |request, cancelled: &dyn Fn() -> bool, emit: &mut dyn FnMut(UserEvent)| {
-                run(request, max_side, cancelled, emit);
+                match request {
+                    MediaRequest::RasterizeSvg {
+                        doc,
+                        request,
+                        source,
+                        scale,
+                    } => {
+                        let fonts = fonts.get_or_insert_with(svg::system_fonts);
+                        emit(
+                            match svg::rasterize(&source, scale, fonts, max_side, VRAM_BUDGET) {
+                                Ok((image, size)) => UserEvent::SvgRasterized {
+                                    doc,
+                                    request,
+                                    image,
+                                    size,
+                                },
+                                Err(error) => UserEvent::MediaFailed { doc, error },
+                            },
+                        );
+                    }
+                    other => run(other, max_side, cancelled, emit),
+                }
             },
             move |event| {
                 let _ = proxy.send_event(event);

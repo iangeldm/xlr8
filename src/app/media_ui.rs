@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use winit::event::{KeyEvent, MouseScrollDelta};
@@ -16,7 +17,7 @@ use crate::files::document::DocId;
 use crate::input::Mods;
 use crate::media::details::MediaDetails;
 use crate::media::worker::{MediaRequest, MediaWorker};
-use crate::media::{MediaContent, MediaKind};
+use crate::media::{DecodedImage, MediaContent, MediaKind};
 use crate::ui::anim::AnimKey;
 use crate::ui::viewer::media::{MediaView, Playback, ZOOM_STEP, Zoom};
 use crate::ui::viewer::{FileView, TabView, ViewContent};
@@ -32,9 +33,113 @@ impl App {
             return;
         };
         let proxy = &self.proxy;
-        self.media_worker
-            .get_or_insert_with(|| MediaWorker::spawn(proxy.clone(), max_side))
-            .request(MediaRequest::Open { doc, path, kind });
+        let worker = self
+            .media_worker
+            .get_or_insert_with(|| MediaWorker::spawn(proxy.clone(), max_side));
+        // A drawing comes from the text already loaded: it is asked for once
+        // its size on screen is known (see `media_draw`).
+        if kind != MediaKind::Svg {
+            worker.request(MediaRequest::Open { doc, path, kind });
+        }
+    }
+
+    pub(super) fn on_svg_rasterized(
+        &mut self,
+        doc: DocId,
+        request: u64,
+        image: DecodedImage,
+        size: (u32, u32),
+    ) {
+        let Some(media) = self.media_of(doc) else {
+            return;
+        };
+        if media.drawing.request != request {
+            return;
+        }
+        media.natural = Some(size);
+        media.pending = Some(image);
+        media.error = None;
+        self.schedule_redraw();
+    }
+
+    /// Asks for the drawings whose text or zoom changed and returns when the
+    /// next one is due.
+    pub(super) fn media_draw(&mut self, now: Instant) -> Option<Instant> {
+        self.media_worker.as_ref()?;
+        let mut next: Option<Instant> = None;
+        let mut requests = Vec::new();
+        let views = self
+            .tabs
+            .tabs_mut()
+            .iter_mut()
+            .filter_map(|t| match &mut t.view {
+                TabView::File(editor) => Some(editor),
+                _ => None,
+            })
+            .flat_map(|editor| editor.tabs.iter_mut());
+        for view in views {
+            let ViewContent::Media(media) = &mut view.content else {
+                continue;
+            };
+            // Not painted yet: its size on screen is unknown.
+            if media.kind != MediaKind::Svg || media.show_source || media.body.w <= 0.0 {
+                continue;
+            }
+            let version = view.buffer.as_ref().map_or(0, |b| b.version);
+            let scale = media.scale();
+            let (request, due) = media.drawing.want(version, scale, now);
+            if let Some(due) = due {
+                next = Some(next.map_or(due, |n| n.min(due)));
+            }
+            let Some(request) = request else {
+                continue;
+            };
+            let source: Arc<str> = match (&view.buffer, &view.doc) {
+                (Some(buffer), _) => buffer.to_arc_text_and_line_starts().0,
+                (None, Some(doc)) => Arc::clone(&doc.text),
+                (None, None) => continue,
+            };
+            media.error = None;
+            requests.push(MediaRequest::RasterizeSvg {
+                doc: media.doc,
+                request,
+                source,
+                scale,
+            });
+        }
+        if let Some(worker) = &self.media_worker {
+            for request in requests {
+                worker.request(request);
+            }
+        }
+        next
+    }
+
+    /// Whether the focused window shows an SVG, as image or as code.
+    pub(super) fn drawing_active(&self) -> bool {
+        self.active_tab()
+            .and_then(|t| t.view.file())
+            .and_then(FileView::media)
+            .is_some_and(|m| m.kind == MediaKind::Svg)
+    }
+
+    /// Switches the focused SVG between image and code.
+    pub(super) fn media_toggle_source(&mut self) -> bool {
+        if !self.drawing_active() {
+            return false;
+        }
+        if let Some(view) = self.active_tab_mut().and_then(|t| t.view.file_mut()) {
+            view.search = None;
+            view.goto = None;
+            view.completion = None;
+            if let Some(media) = view.media_mut() {
+                media.show_source = !media.show_source;
+                media.drag = None;
+            }
+        }
+        self.viewer_dragging = false;
+        self.schedule_redraw();
+        true
     }
 
     /// The media view of the focused window.
@@ -42,12 +147,13 @@ impl App {
         self.active_tab_mut()
             .and_then(|t| t.view.file_mut())
             .and_then(FileView::media_mut)
+            .filter(|m| !m.show_source)
     }
 
     pub(super) fn media_active(&self) -> bool {
         self.active_tab()
             .and_then(|t| t.view.file())
-            .is_some_and(|v| v.media().is_some())
+            .is_some_and(FileView::showing_image)
     }
 
     /// Sets the zoom of the focused image; `false` without one.
@@ -187,14 +293,18 @@ impl App {
         for (path, media) in self.media_views() {
             shown.insert(media.image, media.doc);
             if std::mem::take(&mut media.reload) {
-                again.push((media.doc, path.clone(), media.kind));
+                if media.kind == MediaKind::Svg {
+                    media.drawing.reset();
+                } else {
+                    again.push((media.doc, path.clone(), media.kind));
+                }
             }
         }
         let loading = self
             .active_tab()
             .and_then(|t| t.view.file())
             .and_then(FileView::media)
-            .is_some_and(MediaView::loading);
+            .is_some_and(|m| !m.show_source && m.loading());
         let gone: Vec<_> = self
             .media_shown
             .iter()
@@ -266,6 +376,18 @@ impl App {
         true
     }
 
+    pub(super) fn is_preview_key(&self, event: &KeyEvent, mods: Mods) -> bool {
+        let bound = self
+            .settings
+            .keymap
+            .lookup(&event.key_without_modifiers(), mods);
+        bound == Some(Action::ViewerTogglePreview)
+            || (primary(mods)
+                && mods.shift()
+                && !mods.alt()
+                && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("v")))
+    }
+
     /// Keys of the image viewer. `false` leaves the key to the keymap.
     pub(super) fn media_key(&mut self, event: &KeyEvent) -> bool {
         let mods = Mods::from_winit(&self.modifiers);
@@ -328,6 +450,8 @@ impl App {
                 self.schedule_redraw();
             }
             _ if primary && plain && is("w") => self.editor_close_active_tab(),
+            // An edited SVG saves from its image too.
+            _ if primary && plain && is("s") => self.editor_save_active(),
             _ => return false,
         }
         true

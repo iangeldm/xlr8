@@ -132,11 +132,14 @@ pub enum Action {
     /// Image viewer (SPEC 23); natively Ctrl+0 and Ctrl+1 there.
     ViewerZoomFit,
     ViewerZoomActual,
+    /// SVG: image or code; natively Ctrl+Shift+V in a file view, where the
+    /// terminal's paste cannot be.
+    ViewerTogglePreview,
 }
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 72;
+    pub const COUNT: usize = 73;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -212,6 +215,7 @@ impl Action {
         Action::EditorUnfoldAll,
         Action::ViewerZoomFit,
         Action::ViewerZoomActual,
+        Action::ViewerTogglePreview,
     ];
 
     /// Name in `config.json`.
@@ -289,6 +293,7 @@ impl Action {
             Action::EditorUnfoldAll => "editor_unfold_all",
             Action::ViewerZoomFit => "viewer_zoom_fit",
             Action::ViewerZoomActual => "viewer_zoom_actual",
+            Action::ViewerTogglePreview => "viewer_toggle_preview",
         }
     }
 
@@ -368,6 +373,7 @@ impl Action {
             Action::EditorUnfoldAll => "Editor: Unfold All",
             Action::ViewerZoomFit => "Viewer: Zoom to Fit",
             Action::ViewerZoomActual => "Viewer: Zoom to 100%",
+            Action::ViewerTogglePreview => "Viewer: Toggle Preview",
         }
     }
 
@@ -748,7 +754,9 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         Some((ch(']'), fold_mods)),
         None,
         None,
-        // SPEC 23: the viewer's own keys (Ctrl+0 is the font zoom's here).
+        // SPEC 23: the viewer's own keys (Ctrl+0 is the font zoom's here, and
+        // Ctrl+Shift+V the terminal's paste).
+        None,
         None,
         None,
     ]
@@ -1207,6 +1215,23 @@ mod tests {
     }
 
     #[test]
+    fn the_preview_keys_keep_pasting_in_the_terminal() {
+        // `viewer_toggle_preview` is the file view's own: Ctrl+Shift+V (Cmd+
+        // Shift+V) stays unbound or a paste in the keymap (SPEC 23).
+        for platform in [Platform::Windows, Platform::Linux, Platform::Macos] {
+            let map = Keymap::defaults(platform);
+            assert_eq!(map.combo_of(Action::ViewerTogglePreview), None);
+        }
+        let ctrl_shift = Mods::from_winit(
+            &(winit::keyboard::ModifiersState::CONTROL | winit::keyboard::ModifiersState::SHIFT)
+                .into(),
+        );
+        let map = Keymap::defaults(Platform::Windows);
+        let key = Key::Character("v".into());
+        assert_eq!(map.lookup(&key, ctrl_shift), Some(Action::Paste));
+    }
+
+    #[test]
     fn conflict_keeps_the_first_action() {
         // paste comes before open_search in Action::ALL.
         let (map, warnings) = keymap(
@@ -1255,8 +1280,8 @@ mod tests {
             // editor_*/files_new_* actions (SPEC 18); nor the six editor
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
-            // viewer_zoom_* actions (SPEC 23).
-            let unbound = 28;
+            // viewer_zoom_* actions and viewer_toggle_preview (SPEC 23).
+            let unbound = 29;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

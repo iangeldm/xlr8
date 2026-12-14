@@ -1252,7 +1252,8 @@ impl App {
                 | Action::EditorRunLinter
                 | Action::EditorTriggerCompletion
                 | Action::ViewerZoomFit
-                | Action::ViewerZoomActual => Icon::FileCode,
+                | Action::ViewerZoomActual
+                | Action::ViewerTogglePreview => Icon::FileCode,
                 Action::OpenChanges
                 | Action::GitCommit
                 | Action::GitCheckout
@@ -6277,6 +6278,7 @@ impl App {
             Action::ViewerZoomActual => {
                 self.media_zoom(crate::ui::viewer::media::Zoom::Factor(1.0))
             }
+            Action::ViewerTogglePreview => self.media_toggle_source(),
             Action::EditorNextProblem => {
                 self.editor_jump_problem(true);
                 true
@@ -7480,10 +7482,16 @@ impl ApplicationHandler<UserEvent> for App {
                 content,
             } => self.on_media_opened(doc, &details, content),
             UserEvent::MediaFailed { doc, error } => self.on_media_failed(doc, error),
-            // SVG and PDF: the next steps of SPEC 23.
-            UserEvent::SvgRasterized { .. }
-            | UserEvent::PdfPageRendered { .. }
-            | UserEvent::PdfTextReady { .. } => log::debug!("media event without a viewer"),
+            UserEvent::SvgRasterized {
+                doc,
+                request,
+                image,
+                size,
+            } => self.on_svg_rasterized(doc, request, image, size),
+            // PDF: the next steps of SPEC 23.
+            UserEvent::PdfPageRendered { .. } | UserEvent::PdfTextReady { .. } => {
+                log::debug!("media event without a viewer")
+            }
             UserEvent::IndexProgress {
                 generation,
                 paths,
@@ -7680,6 +7688,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.sync_git_output();
         let decoding = self.media_tick();
         let animation_at = self.media_animate(now);
+        let drawing_at = self.media_draw(now);
         let spinner_at =
             (decoding || !self.scm_pending.is_empty()).then_some(shown + scm_ui::SPINNER_FRAME);
         let auto_fetch_at = self.auto_fetch_tick(now);
@@ -7709,6 +7718,7 @@ impl ApplicationHandler<UserEvent> for App {
             background_at,
             spinner_at,
             animation_at,
+            drawing_at,
             auto_fetch_at,
             files_drag_at,
             editor_timers_at,

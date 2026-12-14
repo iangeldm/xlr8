@@ -25,6 +25,8 @@ pub const ZOOM_STEP: f32 = 1.25;
 const SHARP_ZOOM: f32 = 4.0;
 /// Side of a square of the transparency checkerboard.
 const CHECKER: f32 = 8.0;
+/// A drawing is redrawn this long after its zoom stops changing.
+const REDRAW_AFTER: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum Zoom {
@@ -107,6 +109,54 @@ impl Playback {
     }
 }
 
+/// What was asked of `media-worker` for a drawing: its text (by version) at
+/// a scale.
+#[derive(Debug, Default)]
+pub struct Drawing {
+    asked: Option<(u64, u32)>,
+    waiting: Option<((u64, u32), Instant)>,
+    /// The request whose answer counts.
+    pub request: u64,
+}
+
+impl Drawing {
+    /// Whether to ask now, as request number, and if not yet, when. A new
+    /// text is drawn at once; a new zoom after [`REDRAW_AFTER`] without
+    /// another one.
+    pub fn want(
+        &mut self,
+        version: u64,
+        scale: f32,
+        now: Instant,
+    ) -> (Option<u64>, Option<Instant>) {
+        let key = (version, scale.to_bits());
+        if self.asked == Some(key) {
+            self.waiting = None;
+            return (None, None);
+        }
+        if self.asked.is_some_and(|(asked, _)| asked == version) {
+            let due = match self.waiting {
+                Some((waiting, due)) if waiting == key => due,
+                _ => now + REDRAW_AFTER,
+            };
+            if now < due {
+                self.waiting = Some((key, due));
+                return (None, Some(due));
+            }
+        }
+        self.asked = Some(key);
+        self.waiting = None;
+        self.request += 1;
+        (Some(self.request), None)
+    }
+
+    /// Ask again, whatever was asked before.
+    pub fn reset(&mut self) {
+        self.asked = None;
+        self.waiting = None;
+    }
+}
+
 /// One media file shown in the file window.
 #[derive(Debug)]
 pub struct MediaView {
@@ -123,6 +173,9 @@ pub struct MediaView {
     /// Decoded and not yet uploaded.
     pub pending: Option<DecodedImage>,
     pub playback: Option<Playback>,
+    pub drawing: Drawing,
+    /// An SVG shows its code instead of the image.
+    pub show_source: bool,
     /// The animation was too large: only its first frame.
     pub frames_omitted: bool,
     pub error: Option<String>,
@@ -145,6 +198,8 @@ impl MediaView {
             natural: None,
             pending: None,
             playback: None,
+            drawing: Drawing::default(),
+            show_source: false,
             frames_omitted: false,
             error: None,
             reload: false,
@@ -450,6 +505,26 @@ mod tests {
         p.toggle();
         p.painted(start);
         assert!(p.due().is_some());
+    }
+
+    #[test]
+    fn a_drawing_waits_for_the_zoom_to_settle() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let mut d = Drawing::default();
+        assert_eq!(d.want(0, 1.0, start), (Some(1), None));
+        assert_eq!(d.want(0, 1.0, start), (None, None));
+        // Zooming: each new scale restarts the wait.
+        assert_eq!(d.want(0, 2.0, start), (None, Some(start + ms(100))));
+        assert_eq!(
+            d.want(0, 3.0, start + ms(50)),
+            (None, Some(start + ms(150)))
+        );
+        assert_eq!(d.want(0, 3.0, start + ms(150)), (Some(2), None));
+        // An edited text does not wait.
+        assert_eq!(d.want(1, 3.0, start + ms(151)), (Some(3), None));
+        d.reset();
+        assert_eq!(d.want(1, 3.0, start + ms(152)), (Some(4), None));
     }
 
     #[test]

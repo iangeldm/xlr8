@@ -276,11 +276,12 @@ pub enum UserEvent {
         content: crate::media::MediaContent,
     },
     /// `media-worker` rasterized an SVG at the size it is shown (SPEC 23).
-    #[allow(dead_code)] // Sent from SPEC 23 step 7 on.
     SvgRasterized {
         doc: crate::files::document::DocId,
         request: u64,
         image: crate::media::DecodedImage,
+        /// Size of the drawing, in whole units.
+        size: (u32, u32),
     },
     /// `media-worker` rendered a PDF page or its thumbnail (SPEC 23).
     #[allow(dead_code)] // Sent from SPEC 23 step 9 on.
