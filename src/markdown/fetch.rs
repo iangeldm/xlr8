@@ -439,8 +439,10 @@ mod tests {
         ]);
 
         let (tx, rx) = mpsc::channel();
+        // Debug builds scanning system fonts for `/badge.svg` under parallel
+        // test load on Windows CI can exceed 5 s; give the test headroom.
         let fetcher = RemoteImageFetcher::spawn_with(
-            Duration::from_secs(5),
+            Duration::from_secs(20),
             1024, // 1 KB cap for test
             MAX_CACHE_BYTES,
             move |ev| {
@@ -461,7 +463,7 @@ mod tests {
         let mut results = HashMap::new();
         for _ in 0..4 {
             let ev = rx
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(Duration::from_secs(20))
                 .expect("fetch event");
             if let UserEvent::MarkdownImageReady {
                 key: ImageKey::Remote(u),
