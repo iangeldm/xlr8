@@ -7704,13 +7704,22 @@ impl ApplicationHandler<UserEvent> for App {
         // animations/tooltips/toasts, or scrollbar hiding; with none, sleep
         // until the next event.
         let blink_at = self.renderer.as_ref().and_then(Renderer::next_blink);
-        // Frame-driven deadlines count from the last presented frame: counted
-        // from `now` they would move forward on every wakeup and never fire.
+        // Frame-driven deadlines evaluate state at `now`, while pacing active
+        // animations against the last presented frame so wakeups don't drift.
         let shown = self.last_frame.unwrap_or(now);
-        let ui_at = self.ui_state.next_frame_at(shown, self.frame_interval);
+        let ui_at = self
+            .ui_state
+            .next_frame_at(now, self.frame_interval)
+            .map(|at| {
+                if self.ui_state.anims.is_active(now) {
+                    (shown + self.frame_interval).min(at)
+                } else {
+                    at
+                }
+            });
         let toast_anim_at = self
             .toasts
-            .is_animating(shown)
+            .is_animating(now)
             .then_some(shown + self.frame_interval);
         // config.json page: validate 150 ms after the last edit.
         let mut validate_at = None;
@@ -7751,17 +7760,10 @@ impl ApplicationHandler<UserEvent> for App {
             scrollbar_at,
             bell_at,
             copy_at,
-            validate_at,
             typing_at,
-            session_at,
-            shutdown_at,
-            background_at,
             spinner_at,
             animation_at,
             drawing_at,
-            auto_fetch_at,
-            files_drag_at,
-            editor_timers_at,
         ]
         .into_iter()
         .flatten()
@@ -7776,9 +7778,24 @@ impl ApplicationHandler<UserEvent> for App {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         };
-        // Detached windows (v0.19.0) and `--bench perf` wake the loop without
-        // forcing a redraw.
-        let pump_at = [pump_at, detached_at, perf_at].into_iter().flatten().min();
+        // Non-visual timers (detached windows, `--bench perf`, session meta,
+        // auto-fetch, settings validation, editor/files timers, shutdown) wake
+        // the loop without forcing a redraw unless their tick schedules one.
+        let pump_at = [
+            pump_at,
+            detached_at,
+            perf_at,
+            session_at,
+            auto_fetch_at,
+            validate_at,
+            editor_timers_at,
+            files_drag_at,
+            background_at,
+            shutdown_at,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         match next {
             Some(at) if Instant::now() >= at => {
                 self.redraw_at = None;
@@ -8038,7 +8055,7 @@ impl App {
                     self.solo.is_none(),
                 );
                 let insets_changed = self.renderer.as_mut().is_some_and(|r| r.set_insets(insets));
-                if (insets_changed || self.first_frame.is_none())
+                if ((insets_changed && !self.sidebar_resize_pending) || self.first_frame.is_none())
                     && let Some(size) = self.window.as_ref().map(|w| w.inner_size())
                 {
                     self.resize_session(size);
@@ -8754,6 +8771,7 @@ impl App {
                         let ty = row as f32 * cell.height;
                         let anims = &mut self.ui_state.anims;
                         let snap = !anims.has(cursor_keys.0)
+                            || !anims.has(cursor_keys.1)
                             || frac > 0.0
                             || self.cursor_display != Some((tab.id, display_now));
                         let x = anims.slide(cursor_keys.0, tx, anim::CURSOR, snap, now);

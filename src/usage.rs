@@ -257,6 +257,10 @@ mod platform {
             })
         }
 
+        fn reset_prime(&mut self) {
+            self.primed = false;
+        }
+
         fn sample(&mut self) -> Option<f32> {
             // SAFETY: `self.query` and `self.counter` are valid handles owned by `Self`.
             unsafe {
@@ -361,6 +365,9 @@ mod platform {
             let gpu_pct = if gpu_active {
                 self.gpu.as_mut().and_then(PdhGpu::sample)
             } else {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.reset_prime();
+                }
                 self.gpu.as_ref().map(|_| 0.0)
             };
 

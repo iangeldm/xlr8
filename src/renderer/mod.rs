@@ -1079,7 +1079,11 @@ impl Renderer {
             self.grid.last_uploaded_bytes()
         );
         let layout = self.layout();
-        self.next_blink = self.cursor.tick(Instant::now());
+        self.next_blink = if self.suppress_native_grid {
+            None
+        } else {
+            self.cursor.tick(Instant::now())
+        };
         let mut cursor = self.cursor.instances(layout, self.palette.cursor);
         let sliding = self.cursor_offset != [0.0; 2];
         if sliding {

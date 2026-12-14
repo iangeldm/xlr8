@@ -243,8 +243,17 @@ impl AnimationMap {
         let from = match self.items.get(&key) {
             Some(existing) if (existing.to - target).abs() < f32::EPSILON => return,
             Some(existing) => existing.value(now),
+            None if target.abs() < f32::EPSILON => return,
             None => 0.0,
         };
+        if (from - target).abs() < f32::EPSILON {
+            if target.abs() < f32::EPSILON {
+                self.items.remove(&key);
+            } else {
+                self.set_immediate(key, target, now);
+            }
+            return;
+        }
         self.start(
             key,
             from,
@@ -470,5 +479,36 @@ mod tests {
         assert!(Easing::InCubic.apply(0.25) < 0.25);
         assert_eq!(Easing::InOutCubic.apply(0.5), 0.5);
         assert_eq!(exit(Duration::from_millis(160)), Duration::from_millis(120));
+    }
+
+    #[test]
+    fn zero_target_after_prune_does_not_restart_phantom_animation() {
+        let mut map = AnimationMap::default();
+        let t0 = Instant::now();
+
+        // Missing keys targeted at 0.0 must never start a 0.0 -> 0.0 animation.
+        map.set_target(AnimKey::TabOffset(1), 0.0, BASE, t0);
+        map.set_target(AnimKey::TabIndicator, 0.0, SLOW, t0);
+        assert!(!map.is_active(t0));
+
+        // Animate away from 0.0, return to 0.0, finish, prune, then retarget 0.0.
+        map.set_target(AnimKey::TabOffset(1), 120.0, BASE, t0);
+        map.set_target(AnimKey::TabIndicator, 120.0, SLOW, t0);
+        let t1 = t0 + SLOW;
+        map.set_target(AnimKey::TabOffset(1), 0.0, BASE, t1);
+        map.set_target(AnimKey::TabIndicator, 0.0, SLOW, t1);
+        let t2 = t1 + SLOW;
+        map.prune(t2);
+        assert!(!map.is_active(t2));
+
+        // Repeated calls with target 0.0 (as happens every frame after closing
+        // the sessions sidebar) must keep 0 active animations.
+        for step in 0..10 {
+            let t = t2 + Duration::from_millis(step * 16);
+            map.set_target(AnimKey::TabOffset(1), 0.0, BASE, t);
+            map.set_target(AnimKey::TabIndicator, 0.0, SLOW, t);
+            map.prune(t);
+            assert!(!map.is_active(t), "phantom animation at step {step}");
+        }
     }
 }
