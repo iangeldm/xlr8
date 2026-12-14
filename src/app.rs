@@ -7679,6 +7679,7 @@ impl ApplicationHandler<UserEvent> for App {
         // scm-worker runs something (SPEC 17).
         self.sync_git_output();
         let decoding = self.media_tick();
+        let animation_at = self.media_animate(now);
         let spinner_at =
             (decoding || !self.scm_pending.is_empty()).then_some(shown + scm_ui::SPINNER_FRAME);
         let auto_fetch_at = self.auto_fetch_tick(now);
@@ -7707,6 +7708,7 @@ impl ApplicationHandler<UserEvent> for App {
             shutdown_at,
             background_at,
             spinner_at,
+            animation_at,
             auto_fetch_at,
             files_drag_at,
             editor_timers_at,

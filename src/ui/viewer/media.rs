@@ -1,13 +1,13 @@
 //! The image viewer (SPEC 23): a media file in a tab of the file window,
 //! fitted, zoomed around the pointer and dragged.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use winit::window::CursorIcon;
 
 use crate::config::contrast::relative_luminance;
 use crate::files::document::DocId;
-use crate::media::{DecodedImage, ImageId, MediaKind};
+use crate::media::{Animation, DecodedImage, ImageId, MediaKind};
 use crate::ui::design::{self, CAPTION, ICON_LG, SPACE};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -35,6 +35,78 @@ pub enum Zoom {
     Factor(f32),
 }
 
+/// An animation playing. Its clock only runs while it is drawn: painting a
+/// frame sets when the next one is due, so a hidden tab wakes nothing.
+#[derive(Debug)]
+pub struct Playback {
+    animation: Animation,
+    index: usize,
+    pub playing: bool,
+    due: Option<Instant>,
+    /// When the frame on screen was due: delays do not drift.
+    last: Option<Instant>,
+}
+
+impl Playback {
+    pub fn new(animation: Animation) -> Self {
+        Self {
+            animation,
+            index: 0,
+            playing: true,
+            due: None,
+            last: None,
+        }
+    }
+
+    pub fn frame(&self) -> Option<&DecodedImage> {
+        self.animation.frames.get(self.index)
+    }
+
+    /// The frame was painted at `now`: the next one gets its time.
+    pub fn painted(&mut self, now: Instant) {
+        if !self.playing || self.due.is_some() {
+            return;
+        }
+        let delay = self
+            .animation
+            .delays
+            .get(self.index)
+            .copied()
+            .unwrap_or(Duration::from_millis(100));
+        let from = self
+            .last
+            .filter(|&at| now.saturating_duration_since(at) < delay)
+            .unwrap_or(now);
+        self.due = Some(from + delay);
+    }
+
+    /// Moves on when the next frame is due; `true` when it did.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let Some(due) = self.due.filter(|&due| now >= due) else {
+            return false;
+        };
+        self.index = (self.index + 1) % self.animation.frames.len().max(1);
+        self.last = Some(due);
+        self.due = None;
+        true
+    }
+
+    pub fn due(&self) -> Option<Instant> {
+        self.due
+    }
+
+    /// Stops the clock until the next paint (paused, minimized).
+    pub fn stop(&mut self) {
+        self.due = None;
+        self.last = None;
+    }
+
+    pub fn toggle(&mut self) {
+        self.playing = !self.playing;
+        self.stop();
+    }
+}
+
 /// One media file shown in the file window.
 #[derive(Debug)]
 pub struct MediaView {
@@ -50,6 +122,9 @@ pub struct MediaView {
     pub natural: Option<(u32, u32)>,
     /// Decoded and not yet uploaded.
     pub pending: Option<DecodedImage>,
+    pub playback: Option<Playback>,
+    /// The animation was too large: only its first frame.
+    pub frames_omitted: bool,
     pub error: Option<String>,
     /// The texture was freed: decode it again.
     pub reload: bool,
@@ -69,6 +144,8 @@ impl MediaView {
             pan: [0.0; 2],
             natural: None,
             pending: None,
+            playback: None,
+            frames_omitted: false,
             error: None,
             reload: false,
             body: Rect::default(),
@@ -146,6 +223,18 @@ impl MediaView {
         self.pan = self.clamped(target);
     }
 
+    /// Advances the animation; the frame to paint waits in `pending`.
+    pub fn tick(&mut self, now: Instant) -> bool {
+        let Some(playback) = &mut self.playback else {
+            return false;
+        };
+        if !playback.tick(now) {
+            return false;
+        }
+        self.pending = playback.frame().cloned();
+        true
+    }
+
     pub fn set_zoom(&mut self, zoom: Zoom) {
         self.zoom = zoom;
         self.pan = [0.0; 2];
@@ -175,10 +264,18 @@ pub fn render(
         view.error = Some("The image does not fit a texture".to_owned());
         return;
     }
-    // Freed to make room, or uploaded to another window's renderer.
+    // Freed to make room, or uploaded to another window's renderer: an
+    // animation has its frames at hand, a still image is decoded again.
     if view.natural.is_some() && !p.renderer.has_image(view.image) {
-        view.natural = None;
-        view.reload = true;
+        match view.playback.as_ref().and_then(Playback::frame) {
+            Some(frame) => {
+                p.renderer.upload_image(view.image, frame);
+            }
+            None => {
+                view.natural = None;
+                view.reload = true;
+            }
+        }
     }
     let Some((width, height)) = view.natural else {
         let size = p.s(ICON_LG);
@@ -202,6 +299,9 @@ pub fn render(
         view.scale() >= SHARP_ZOOM,
         [cell, if dark { 1.0 } else { 0.0 }],
     );
+    if let Some(playback) = &mut view.playback {
+        playback.painted(Instant::now());
+    }
     hits.push(HitRegion {
         id: WidgetId::ViewerImage,
         rect: body,
@@ -217,6 +317,23 @@ pub fn render(
     let label = p.styled(&text, CAPTION, None);
     let x = bar.right() - label.width - p.s(SPACE[4]);
     p.emit_centered_y(&label, x, bar.y, bar.h, rgba(t.text_muted, 1.0), bar);
+    if let Some(playback) = &view.playback {
+        let name = if playback.playing { "Pause" } else { "Play" };
+        super::compact_text(
+            p,
+            ui,
+            hits,
+            x - p.s(SPACE[4]),
+            bar,
+            name,
+            false,
+            WidgetId::ViewerAction(ViewerAction::PlayPause),
+        );
+    } else if view.frames_omitted {
+        let note = p.styled("First frame only: animation too large", CAPTION, None);
+        let x = bar.x + p.s(SPACE[4]);
+        p.emit_centered_y(&note, x, bar.y, bar.h, rgba(t.text_muted, 1.0), bar);
+    }
 }
 
 fn render_failed(
@@ -290,6 +407,49 @@ mod tests {
         // Wider than the body: up to its edge. Shorter: centered.
         assert_eq!(v.pan, [200.0, 0.0]);
         assert_eq!(v.image_rect().x, 0.0);
+    }
+
+    fn playback() -> Playback {
+        let frame = DecodedImage {
+            width: 1,
+            height: 1,
+            pixels: vec![0; 4].into(),
+        };
+        Playback::new(Animation {
+            frames: vec![frame.clone(), frame],
+            delays: vec![Duration::from_millis(100); 2],
+        })
+    }
+
+    #[test]
+    fn a_hidden_animation_has_no_timer() {
+        let start = Instant::now();
+        let ms = Duration::from_millis;
+        let mut p = playback();
+        assert_eq!(p.due(), None, "never painted");
+        p.painted(start);
+        assert_eq!(p.due(), Some(start + ms(100)));
+        assert!(!p.tick(start + ms(99)));
+        assert!(p.tick(start + ms(100)));
+        // Its tab is hidden: nothing paints, so nothing is due again.
+        assert_eq!(p.due(), None);
+        assert!(!p.tick(start + ms(10_000)));
+        // Shown a little late: the delay counts from when it was due.
+        p.painted(start + ms(105));
+        assert_eq!(p.due(), Some(start + ms(200)));
+    }
+
+    #[test]
+    fn pause_stops_the_clock() {
+        let start = Instant::now();
+        let mut p = playback();
+        p.painted(start);
+        p.toggle();
+        p.painted(start);
+        assert_eq!(p.due(), None);
+        p.toggle();
+        p.painted(start);
+        assert!(p.due().is_some());
     }
 
     #[test]

@@ -137,11 +137,16 @@ impl Pipeline {
     }
 }
 
+struct Texture {
+    texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+}
+
 /// The image textures of one renderer.
 pub struct ImageStore {
     format: wgpu::TextureFormat,
     pipeline: Option<Pipeline>,
-    textures: HashMap<ImageId, wgpu::BindGroup>,
+    textures: HashMap<ImageId, Texture>,
     budget: Budget,
 }
 
@@ -185,6 +190,25 @@ impl ImageStore {
             height: image.height,
             depth_or_array_layers: 1,
         };
+        let write = |texture: &wgpu::Texture| {
+            queue.write_texture(
+                texture.as_image_copy(),
+                &image.pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(image.width * 4),
+                    rows_per_image: None,
+                },
+                size,
+            );
+        };
+        // The next frame of an animation: only the pixels change.
+        if let Some(old) = self.textures.get(&id)
+            && old.texture.size() == size
+        {
+            write(&old.texture);
+            return true;
+        }
         // The pixels are sRGB encoded: on a non-sRGB target (the usual one)
         // they pass through, on an sRGB one the sampler decodes them.
         let format = if self.format.is_srgb() {
@@ -202,16 +226,7 @@ impl ImageStore {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        queue.write_texture(
-            texture.as_image_copy(),
-            &image.pixels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(image.width * 4),
-                rows_per_image: None,
-            },
-            size,
-        );
+        write(&texture);
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let pipeline = self
             .pipeline
@@ -238,7 +253,13 @@ impl ImageStore {
                 },
             ],
         });
-        self.textures.insert(id, bind_group);
+        self.textures.insert(
+            id,
+            Texture {
+                texture,
+                bind_group,
+            },
+        );
         for freed in self.budget.insert(id, image.byte_len()) {
             self.textures.remove(&freed);
         }
@@ -267,7 +288,10 @@ impl ImageStore {
 
     /// The pipeline and bind group to draw `id` with, if it has a texture.
     pub fn get(&self, id: ImageId) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)> {
-        Some((&self.pipeline.as_ref()?.pipeline, self.textures.get(&id)?))
+        Some((
+            &self.pipeline.as_ref()?.pipeline,
+            &self.textures.get(&id)?.bind_group,
+        ))
     }
 }
 

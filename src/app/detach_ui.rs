@@ -134,7 +134,7 @@ impl Detached {
         self.ctx.window.as_ref().map(|w| w.id())
     }
 
-    fn window(&self) -> Option<&Arc<Window>> {
+    pub(super) fn window(&self) -> Option<&Arc<Window>> {
         self.ctx.window.as_ref()
     }
 

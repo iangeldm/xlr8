@@ -1,27 +1,40 @@
 //! Raster images (SPEC 23): decoded on `media-worker`, turned upright, shrunk
 //! to fit a texture and premultiplied.
 
+use std::fs::File;
+use std::io::BufReader;
 use std::path::Path;
+use std::time::Duration;
 
+use image::codecs::gif::GifDecoder;
+use image::codecs::webp::WebPDecoder;
 use image::imageops::{self, FilterType};
-use image::{DynamicImage, ImageDecoder, ImageReader, Limits, RgbaImage};
+use image::{
+    AnimationDecoder, DynamicImage, Frames, ImageDecoder, ImageFormat, ImageReader, Limits,
+    RgbaImage,
+};
 
-use super::DecodedImage;
 use super::details::{FileDetails, ImageDetails, MediaDetails};
+use super::{Animation, DecodedImage, MediaContent};
 
 /// Larger images are not decoded.
 pub const MAX_PIXELS: u64 = 200_000_000;
 /// Memory a decoder may take.
 const MAX_ALLOC: u64 = 1 << 30;
+/// Frames this short or shorter stay [`DEFAULT_DELAY`], as browsers show them.
+const MIN_DELAY: Duration = Duration::from_millis(10);
+const DEFAULT_DELAY: Duration = Duration::from_millis(100);
 
 /// Decodes the image at `path`. Its pixels are no wider or taller than
 /// `max_side` and take no more than `max_bytes`; the details keep the size of
-/// the file. An animation gives its first frame.
+/// the file. An animation whose frames are over `max_bytes` gives only the
+/// first one. `cancelled` turns true when nobody waits for it any more.
 pub fn load(
     path: &Path,
     max_side: u32,
     max_bytes: u64,
-) -> Result<(DecodedImage, MediaDetails), String> {
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(MediaContent, MediaDetails), String> {
     let text = |err: image::ImageError| err.to_string();
     let meta = std::fs::metadata(path).map_err(|err| err.to_string())?;
     let mut reader = ImageReader::open(path)
@@ -38,21 +51,28 @@ pub fn load(
     }
     // A broken orientation tag is no reason not to show the picture.
     let orientation = decoder.orientation().ok();
-    let mut image = DynamicImage::from_decoder(decoder).map_err(text)?;
-    if let Some(orientation) = orientation {
-        image.apply_orientation(orientation);
-    }
-    let mut pixels = image.into_rgba8();
-    let (width, height) = pixels.dimensions();
-    premultiply(&mut pixels);
-    let (w, h) = fitted(width, height, max_side, max_bytes);
-    if (w, h) != (width, height) {
-        pixels = imageops::resize(&pixels, w, h, FilterType::Triangle);
-    }
-    let decoded = DecodedImage {
-        width: w,
-        height: h,
-        pixels: pixels.into_raw().into(),
+    let (content, width, height, omitted) = match animation_frames(path, format)? {
+        Some(frames) => {
+            let (animation, omitted) = animate(frames, max_side, max_bytes, cancelled)?;
+            (animation, width, height, omitted)
+        }
+        None => {
+            let mut image = DynamicImage::from_decoder(decoder).map_err(text)?;
+            if let Some(orientation) = orientation {
+                image.apply_orientation(orientation);
+            }
+            let pixels = image.into_rgba8();
+            let (width, height) = pixels.dimensions();
+            let still = MediaContent::Still(frame(pixels, max_side, max_bytes));
+            (still, width, height, false)
+        }
+    };
+    let (frames, duration) = match &content {
+        MediaContent::Animated(animation) => (
+            u32::try_from(animation.frames.len()).unwrap_or(u32::MAX),
+            animation.delays.iter().sum(),
+        ),
+        _ => (1, Duration::ZERO),
     };
     let details = MediaDetails {
         file: FileDetails {
@@ -66,9 +86,111 @@ pub fn load(
             created: meta.created().ok(),
             mime: format.map_or("", |f| f.to_mime_type()),
         },
-        image: Some(ImageDetails { width, height }),
+        image: Some(ImageDetails {
+            width,
+            height,
+            frames,
+            duration,
+            frames_omitted: omitted,
+        }),
     };
-    Ok((decoded, details))
+    Ok((content, details))
+}
+
+/// The pixels of one frame as the renderer takes them.
+fn frame(mut pixels: RgbaImage, max_side: u32, max_bytes: u64) -> DecodedImage {
+    premultiply(&mut pixels);
+    let (width, height) = pixels.dimensions();
+    let (w, h) = fitted(width, height, max_side, max_bytes);
+    if (w, h) != (width, height) {
+        pixels = imageops::resize(&pixels, w, h, FilterType::Triangle);
+    }
+    DecodedImage {
+        width: w,
+        height: h,
+        pixels: pixels.into_raw().into(),
+    }
+}
+
+/// The frames of an animated GIF or WebP; `None` for anything else.
+fn animation_frames(
+    path: &Path,
+    format: Option<ImageFormat>,
+) -> Result<Option<Frames<'static>>, String> {
+    let open = || {
+        File::open(path)
+            .map(BufReader::new)
+            .map_err(|err| err.to_string())
+    };
+    let text = |err: image::ImageError| err.to_string();
+    let mut limits = Limits::no_limits();
+    limits.max_alloc = Some(MAX_ALLOC);
+    Ok(match format {
+        Some(ImageFormat::Gif) => {
+            let mut decoder = GifDecoder::new(open()?).map_err(text)?;
+            decoder.set_limits(limits).map_err(text)?;
+            Some(decoder.into_frames())
+        }
+        Some(ImageFormat::WebP) => {
+            let mut decoder = WebPDecoder::new(open()?).map_err(text)?;
+            decoder.set_limits(limits).map_err(text)?;
+            decoder.has_animation().then(|| decoder.into_frames())
+        }
+        _ => None,
+    })
+}
+
+/// Decodes `frames` while they fit `max_bytes`. A single frame is a still
+/// image; over the limit only the first is kept, and `true` says so.
+fn animate(
+    frames: Frames<'_>,
+    max_side: u32,
+    max_bytes: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(MediaContent, bool), String> {
+    let mut decoded = Vec::new();
+    let mut delays = Vec::new();
+    let mut bytes = 0;
+    let mut omitted = false;
+    for next in frames {
+        if cancelled() {
+            return Err("Cancelled".to_owned());
+        }
+        let next = match next {
+            Ok(next) => next,
+            // A truncated file still shows what it has.
+            Err(err) if decoded.is_empty() => return Err(err.to_string()),
+            Err(_) => break,
+        };
+        let (numer, denom) = next.delay().numer_denom_ms();
+        let delay = Duration::from_millis(u64::from(numer / denom.max(1)));
+        let image = frame(next.into_buffer(), max_side, max_bytes);
+        bytes += image.byte_len();
+        if bytes > max_bytes && !decoded.is_empty() {
+            decoded.truncate(1);
+            delays.truncate(1);
+            omitted = true;
+            break;
+        }
+        decoded.push(image);
+        delays.push(if delay <= MIN_DELAY {
+            DEFAULT_DELAY
+        } else {
+            delay
+        });
+    }
+    let content = if decoded.len() > 1 {
+        MediaContent::Animated(Animation {
+            frames: decoded,
+            delays,
+        })
+    } else {
+        match decoded.pop() {
+            Some(still) => MediaContent::Still(still),
+            None => return Err("The image has no frames".to_owned()),
+        }
+    };
+    Ok((content, omitted))
 }
 
 fn premultiply(image: &mut RgbaImage) {
@@ -106,50 +228,78 @@ mod tests {
             .join(name)
     }
 
+    fn still(name: &str, max_side: u32) -> (DecodedImage, MediaDetails) {
+        match load(&sample(name), max_side, 1 << 20, &|| false).unwrap() {
+            (MediaContent::Still(image), details) => (image, details),
+            (other, _) => panic!("{name}: {other:?}"),
+        }
+    }
+
+    fn size(details: &MediaDetails) -> (u32, u32) {
+        let image = details.image.unwrap();
+        (image.width, image.height)
+    }
+
     #[test]
     fn decodes_each_format_premultiplied() {
-        for name in [
-            "sample.png",
-            "sample.jpg",
-            "sample.gif",
-            "sample.webp",
-            "sample.bmp",
-        ] {
-            let (image, details) = load(&sample(name), 8192, 1 << 20).unwrap();
+        for name in ["sample.png", "sample.jpg", "sample.bmp"] {
+            let (image, details) = still(name, 8192);
             assert_eq!((image.width, image.height), (4, 3), "{name}");
             assert_eq!(image.pixels.len(), 48, "{name}");
-            assert_eq!(
-                details.image,
-                Some(ImageDetails {
-                    width: 4,
-                    height: 3
-                }),
-                "{name}"
-            );
+            assert_eq!(size(&details), (4, 3), "{name}");
         }
         // Half-transparent red.
-        let (png, _) = load(&sample("sample.png"), 8192, 1 << 20).unwrap();
+        let (png, _) = still("sample.png", 8192);
         assert_eq!(png.pixels[..4], [128, 0, 0, 128]);
     }
 
     #[test]
+    fn animations_give_every_frame_and_its_delay() {
+        for name in ["sample.gif", "sample.webp"] {
+            let (content, details) = load(&sample(name), 8192, 1 << 20, &|| false).unwrap();
+            let MediaContent::Animated(animation) = content else {
+                panic!("{name}: not animated");
+            };
+            assert_eq!(animation.frames.len(), 2, "{name}");
+            assert_eq!(animation.delays, [Duration::from_millis(100); 2], "{name}");
+            let image = details.image.unwrap();
+            assert_eq!(image.frames, 2, "{name}");
+            assert_eq!(image.duration, Duration::from_millis(200), "{name}");
+            assert!(!image.frames_omitted, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_large_animation_keeps_its_first_frame() {
+        // Room for one frame of 48 bytes, not for two.
+        let (content, details) = load(&sample("sample.gif"), 8192, 60, &|| false).unwrap();
+        assert!(matches!(content, MediaContent::Still(_)));
+        assert!(details.image.unwrap().frames_omitted);
+    }
+
+    #[test]
+    fn a_closed_tab_stops_the_frames() {
+        assert!(load(&sample("sample.gif"), 8192, 1 << 20, &|| true).is_err());
+    }
+
+    #[test]
     fn an_icon_shows_its_largest_size() {
-        let (image, _) = load(&sample("sample.ico"), 8192, 1 << 20).unwrap();
+        let (image, _) = still("sample.ico", 8192);
         assert_eq!((image.width, image.height), (32, 32));
     }
 
     #[test]
     fn the_exif_orientation_turns_it_upright() {
-        let (image, details) = load(&sample("rotated.jpg"), 8192, 1 << 20).unwrap();
+        let (image, details) = still("rotated.jpg", 8192);
         assert_eq!((image.width, image.height), (3, 4));
-        assert_eq!(details.image.map(|i| i.width), Some(3));
+        assert_eq!(size(&details), (3, 4));
     }
 
     #[test]
     fn a_small_texture_shrinks_the_pixels_but_not_the_details() {
-        let (image, details) = load(&sample("sample.png"), 2, 1 << 20).unwrap();
+        let (image, details) = still("sample.png", 2);
         assert_eq!((image.width, image.height), (2, 1));
-        assert_eq!(details.image.map(|i| i.width), Some(4));
+        assert_eq!(size(&details), (4, 3));
         assert_eq!(fitted(4000, 2000, 8192, 8_000_000), (2000, 1000));
         assert_eq!(fitted(400, 200, 8192, 1 << 30), (400, 200));
         assert_eq!(fitted(20_000, 10, 8192, 1 << 30), (8192, 4));
@@ -157,7 +307,8 @@ mod tests {
 
     #[test]
     fn a_damaged_file_says_why() {
-        assert!(load(&sample("sample.svg"), 8192, 1 << 20).is_err());
-        assert!(load(&sample("missing.png"), 8192, 1 << 20).is_err());
+        for name in ["sample.svg", "missing.png"] {
+            assert!(load(&sample(name), 8192, 1 << 20, &|| false).is_err());
+        }
     }
 }

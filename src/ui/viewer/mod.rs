@@ -250,6 +250,8 @@ pub enum ViewerAction {
     /// «Open with system viewer» of a media file that cannot be shown
     /// (SPEC 23).
     OpenExternal,
+    /// Pauses or resumes an animation (SPEC 23).
+    PlayPause,
 }
 
 /// The viewer's search: a literal query over the whole document, run in

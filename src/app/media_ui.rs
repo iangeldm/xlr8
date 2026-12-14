@@ -3,12 +3,14 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use winit::event::{KeyEvent, MouseScrollDelta};
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use super::App;
+use super::detach_ui::DetachKind;
 use crate::bindings::Action;
 use crate::files::document::DocId;
 use crate::input::Mods;
@@ -16,7 +18,7 @@ use crate::media::details::MediaDetails;
 use crate::media::worker::{MediaRequest, MediaWorker};
 use crate::media::{MediaContent, MediaKind};
 use crate::ui::anim::AnimKey;
-use crate::ui::viewer::media::{MediaView, ZOOM_STEP, Zoom};
+use crate::ui::viewer::media::{MediaView, Playback, ZOOM_STEP, Zoom};
 use crate::ui::viewer::{FileView, TabView, ViewContent};
 
 /// Pixels an arrow key moves a zoomed image.
@@ -90,13 +92,23 @@ impl App {
         let Some(media) = self.media_of(doc) else {
             return;
         };
-        match (content, details.image) {
-            (MediaContent::Still(image), Some(size)) => {
+        let (first, playback) = match content {
+            MediaContent::Still(image) => (Some(image), None),
+            MediaContent::Animated(animation) => {
+                let playback = Playback::new(animation);
+                (playback.frame().cloned(), Some(playback))
+            }
+            // SVG and PDF: the next steps of SPEC 23.
+            MediaContent::Svg | MediaContent::Pdf { .. } => (None, None),
+        };
+        match (first, details.image) {
+            (Some(image), Some(size)) => {
                 media.natural = Some((size.width, size.height));
                 media.pending = Some(image);
+                media.playback = playback;
+                media.frames_omitted = size.frames_omitted;
                 media.error = None;
             }
-            // Animations, SVG and PDF: the next steps of SPEC 23.
             _ => media.error = Some("Not supported yet".to_owned()),
         }
         self.schedule_redraw();
@@ -107,6 +119,59 @@ impl App {
             media.error = Some(error);
             self.schedule_redraw();
         }
+    }
+
+    pub(super) fn media_play_pause(&mut self) {
+        if let Some(playback) = self.active_media_mut().and_then(|m| m.playback.as_mut()) {
+            playback.toggle();
+        }
+    }
+
+    /// Moves on the animations that are due and returns when the next one
+    /// is. A minimized window's animations stop until it paints again.
+    pub(super) fn media_animate(&mut self, now: Instant) -> Option<Instant> {
+        // No media was ever opened.
+        self.media_worker.as_ref()?;
+        let minimized = |window: Option<&std::sync::Arc<winit::window::Window>>| {
+            window.and_then(|w| w.is_minimized()) == Some(true)
+        };
+        let main = minimized(self.window.as_ref());
+        let detached: HashMap<_, _> = self
+            .detached
+            .iter()
+            .filter_map(|d| match d.kind {
+                DetachKind::Tab(id) => Some((id, minimized(d.window()))),
+                DetachKind::Tools => None,
+            })
+            .collect();
+        let mut next: Option<Instant> = None;
+        let mut advanced = false;
+        for tab in self.tabs.tabs_mut() {
+            let hidden = detached.get(&tab.id).copied().unwrap_or(main);
+            let TabView::File(editor) = &mut tab.view else {
+                continue;
+            };
+            for view in &mut editor.tabs {
+                let ViewContent::Media(media) = &mut view.content else {
+                    continue;
+                };
+                if hidden {
+                    if let Some(playback) = &mut media.playback {
+                        playback.stop();
+                    }
+                    continue;
+                }
+                advanced |= media.tick(now);
+                if let Some(due) = media.playback.as_ref().and_then(Playback::due) {
+                    next = Some(next.map_or(due, |n| n.min(due)));
+                }
+            }
+        }
+        if advanced {
+            self.schedule_redraw();
+            self.redraw_detached();
+        }
+        next
     }
 
     /// Before sleeping: frees what no tab shows any more, cancels its work
