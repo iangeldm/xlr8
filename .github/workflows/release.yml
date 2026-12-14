@@ -46,13 +46,18 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-      # `dav1d` (AVIF, SPEC 23) is built from source.
+      # `dav1d` (AVIF, SPEC 23) is built from source; activate MSVC so meson
+      # does not pick MinGW gcc from PATH.
+      - name: Set up MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+
       - name: Install dav1d build tools
         shell: pwsh
         run: |
           pip install meson ninja
           choco install nasm pkgconfiglite -y --no-progress
           "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append
+          "CC=cl" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Build release binary
         run: cargo build --release --locked
@@ -139,12 +144,44 @@ jobs:
       - name: Build aarch64-apple-darwin
         run: cargo build --release --locked --target aarch64-apple-darwin
 
-      # meson builds for what the compiler targets: the second slice has to
-      # say so, and pkg-config has to accept it.
+      # `dav1d-sys` invokes meson without a cross-file, so cross-compiling
+      # x86_64 from an arm64 runner fails on ARM assembly. Pre-build static
+      # dav1d 1.5.0 with a Meson cross-file and point pkg-config at it.
+      - name: Cross-compile dav1d for x86_64-apple-darwin
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/dav1d-x86_64.ini <<'EOF'
+          [binaries]
+          c = ['clang', '-arch', 'x86_64']
+          ar = 'ar'
+          strip = 'strip'
+
+          [host_machine]
+          system = 'darwin'
+          cpu_family = 'x86_64'
+          cpu = 'x86_64'
+          endian = 'little'
+          EOF
+
+          git clone --depth 1 -b 1.5.0 https://code.videolan.org/videolan/dav1d.git /tmp/dav1d-src
+          meson setup \
+            --cross-file /tmp/dav1d-x86_64.ini \
+            --prefix /tmp/dav1d-x86_64 \
+            --libdir lib \
+            -Ddefault_library=static \
+            -Dbuildtype=release \
+            -Denable_tools=false \
+            -Denable_tests=false \
+            -Denable_examples=false \
+            /tmp/dav1d-build /tmp/dav1d-src
+          ninja -C /tmp/dav1d-build
+          meson install -C /tmp/dav1d-build
+
       - name: Build x86_64-apple-darwin
         env:
-          CC: clang -arch x86_64
-          CXX: clang++ -arch x86_64
+          SYSTEM_DEPS_DAV1D_BUILD_INTERNAL: never
+          PKG_CONFIG_PATH: /tmp/dav1d-x86_64/lib/pkgconfig
           PKG_CONFIG_ALLOW_CROSS: '1'
         run: cargo build --release --locked --target x86_64-apple-darwin
 

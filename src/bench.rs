@@ -495,14 +495,13 @@ fn sample_process_metrics_linux() -> ProcessMetrics {
                 {
                     out.private_bytes = kb.saturating_mul(1024);
                 }
-            } else if let Some(rest) = line.strip_prefix("Threads:") {
-                if let Some(n) = rest
+            } else if let Some(rest) = line.strip_prefix("Threads:")
+                && let Some(n) = rest
                     .split_whitespace()
                     .next()
                     .and_then(|s| s.parse::<u32>().ok())
-                {
-                    out.threads = n;
-                }
+            {
+                out.threads = n;
             }
         }
     }

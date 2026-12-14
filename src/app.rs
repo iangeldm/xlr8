@@ -2564,11 +2564,11 @@ impl App {
             }
         }
         #[cfg(target_os = "macos")]
-        if diff.option_as_meta {
-            if let Some(window) = &self.window {
-                use winit::platform::macos::WindowExtMacOS;
-                window.set_option_as_alt(option_as_alt(config.behavior.option_as_meta));
-            }
+        if diff.option_as_meta
+            && let Some(window) = &self.window
+        {
+            use winit::platform::macos::WindowExtMacOS;
+            window.set_option_as_alt(option_as_alt(config.behavior.option_as_meta));
         }
         if diff.layout {
             self.layout_mode = self.settings.config.layout.mode;
