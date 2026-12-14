@@ -639,8 +639,9 @@ fn pty_resize_reaches_the_shell() {
             cols: 100,
             rows: 40,
         });
-        // Git Bash can drop a key typed while it handles the resize: one
-        // throwaway command lets it settle (its result does not matter).
+        // Let the shell process SIGWINCH and finish redrawing its prompt
+        // before sending input; Git Bash can also drop a key while resizing.
+        live.pump(Duration::from_millis(150));
         live.run("true");
         let check = if is_pwsh(&profile) {
             "$s = $Host.UI.RawUI.WindowSize; if ($s.Width -ne 100 -or $s.Height -ne 40) { throw \"size $($s.Width)x$($s.Height)\" }"

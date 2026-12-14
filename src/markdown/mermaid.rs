@@ -266,7 +266,9 @@ mod tests {
     #[test]
     fn worker_emits_rendered_event_and_caches_by_hash() {
         let (tx, rx) = mpsc::channel();
-        let worker = MermaidWorker::spawn_with(TIMEOUT, move |ev| {
+        // Debug builds scanning system fonts under parallel test load on macOS
+        // can exceed the 2 s runtime timeout; give the test generous headroom.
+        let worker = MermaidWorker::spawn_with(Duration::from_secs(15), move |ev| {
             let _ = tx.send(ev);
         });
         let colors = sample_colors();
@@ -277,11 +279,11 @@ mod tests {
                 .render_or_cached(h, src.clone(), colors.clone(), 512)
                 .is_none()
         );
-        let ev = rx.recv_timeout(Duration::from_secs(5)).expect("event");
+        let ev = rx.recv_timeout(Duration::from_secs(20)).expect("event");
         match ev {
             UserEvent::MermaidRendered { hash, result } => {
                 assert_eq!(hash, h);
-                assert!(result.is_ok());
+                assert!(result.is_ok(), "mermaid render failed: {result:?}");
             }
             other => panic!("unexpected: {other:?}"),
         }

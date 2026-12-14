@@ -50,14 +50,45 @@ jobs:
       - name: Install dav1d build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install meson ninja nasm pkg-config
-      - name: Install dav1d build tools (Windows)
+      - name: Install dav1d build tools and build dav1d (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          $ErrorActionPreference = 'Stop'
           pip install meson ninja
-          choco install nasm pkgconfiglite -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          choco install nasm -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:Path = "C:\Program Files\NASM;$env:Path"
           "C:\Program Files\NASM" | Out-File -FilePath $env:GITHUB_PATH -Append
+          $env:CC = "cl"
           "CC=cl" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+          $root = Join-Path $env:RUNNER_TEMP "dav1d"
+          $src = Join-Path $root "src"
+          $build = Join-Path $root "build"
+          $prefix = (Join-Path $root "prefix") -replace '\\', '/'
+          git clone --depth 1 -b 1.5.0 https://code.videolan.org/videolan/dav1d.git $src
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          meson setup --prefix $prefix --libdir lib -Ddefault_library=static -Dbuildtype=release -Denable_tools=false -Denable_tests=false -Denable_examples=false $build $src
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ninja -C $build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          meson install -C $build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $libDir = Join-Path $root "prefix\lib"
+          if ((Test-Path (Join-Path $libDir "libdav1d.a")) -and -not (Test-Path (Join-Path $libDir "dav1d.lib"))) {
+            Copy-Item (Join-Path $libDir "libdav1d.a") (Join-Path $libDir "dav1d.lib")
+          }
+          if (-not (Test-Path (Join-Path $libDir "dav1d.lib"))) {
+            throw "dav1d.lib was not produced in $libDir"
+          }
+          "SYSTEM_DEPS_DAV1D_BUILD_INTERNAL=never" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SYSTEM_DEPS_DAV1D_NO_PKG_CONFIG=1" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SYSTEM_DEPS_DAV1D_LIB=dav1d" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SYSTEM_DEPS_DAV1D_SEARCH_NATIVE=$prefix/lib" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SYSTEM_DEPS_DAV1D_INCLUDE=$prefix/include" | Out-File -FilePath $env:GITHUB_ENV -Append
       # Shells for the shell integration tests (pwsh is preinstalled on every
       # runner, Git Bash on Windows, zsh on macOS).
       - name: Install zsh and fish (Linux)
@@ -74,9 +105,9 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           dir="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-          sudo mkdir -p "$dir"
-          sudo chown "$(id -u):$(id -g)" "$dir"
-          sudo chmod 700 "$dir"
+          sudo mkdir -p "$dir/.dotnet/shm"
+          sudo chown -R "$(id -u):$(id -g)" "$dir"
+          sudo chmod 700 "$dir" "$dir/.dotnet" "$dir/.dotnet/shm"
           echo "XDG_RUNTIME_DIR=$dir" >> "$GITHUB_ENV"
       - name: Install fish (macOS)
         if: runner.os == 'macOS'
