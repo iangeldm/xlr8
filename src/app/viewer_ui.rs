@@ -68,7 +68,7 @@ impl App {
         self.active_tab().and_then(|t| t.view.file())
     }
 
-    fn active_file_view_mut(&mut self) -> Option<&mut FileView> {
+    pub(super) fn active_file_view_mut(&mut self) -> Option<&mut FileView> {
         self.active_tab_mut().and_then(|t| t.view.file_mut())
     }
 
@@ -614,6 +614,14 @@ impl App {
 
     /// The scrollbar moved the view to `offset` pixels.
     pub(super) fn viewer_set_offset(&mut self, offset: f32) {
+        if let Some(view) = self.active_file_view_mut()
+            && view.showing_markdown()
+            && let Some(md) = view.markdown.as_mut()
+        {
+            md.scroll_y = offset.clamp(0.0, md.max_scroll());
+            self.schedule_redraw();
+            return;
+        }
         let line_h = self
             .active_tab()
             .map_or(1.0, |t| t.view.layout().line_h.max(1.0));
@@ -814,7 +822,8 @@ impl App {
         }
     }
 
-    /// The menu's «Copy»: the selection, else the line clicked.
+    /// The menu's «Copy»: the selection, else the line clicked (in Markdown
+    /// preview, only copies an active selection).
     pub(super) fn viewer_copy_or_line(&mut self, line: Option<u32>) {
         if self.media_active() {
             self.pdf_copy();
@@ -823,6 +832,12 @@ impl App {
         let Some(view) = self.active_file_view() else {
             return;
         };
+        if view.showing_markdown() {
+            if let Some(text) = view.markdown.as_ref().and_then(|md| md.selected_text()) {
+                self.clipboard.store(ClipboardKind::Clipboard, text);
+            }
+            return;
+        }
         let text = view.selected_text().or_else(|| {
             let i = line?.checked_sub(1)? as usize;
             (i < view.line_count()).then(|| view.line_str(i).to_owned())
@@ -832,11 +847,85 @@ impl App {
         }
     }
 
-    /// Right click on the text: Copy, Copy path:line, Open in <editor> at
-    /// line.
+    /// Right click on the text: dedicated read-only menu in Markdown preview,
+    /// or Copy, Copy path:line, Open in <editor> at line in code view.
     pub(super) fn open_viewer_menu(&mut self, pos: [f32; 2]) {
         if self.media_active() {
             self.open_media_menu(pos);
+            return;
+        }
+        let is_md = self
+            .active_file_view()
+            .is_some_and(FileView::showing_markdown);
+        if is_md {
+            let Some(view) = self.active_file_view() else {
+                return;
+            };
+            let Some(md) = view.markdown.as_ref() else {
+                return;
+            };
+            if !md.body.contains(pos[0], pos[1]) {
+                return;
+            }
+            let has_sel = md.has_selection();
+            let link = md.link_at(pos);
+            let (path, relative) = (view.path.clone(), view.relative.clone());
+            let name = self.editor_name();
+            let copy_hint = if cfg!(target_os = "macos") {
+                "Cmd+C"
+            } else {
+                "Ctrl+C"
+            };
+            let all_hint = if cfg!(target_os = "macos") {
+                "Cmd+A"
+            } else {
+                "Ctrl+A"
+            };
+            let mut items = vec![
+                MenuItem::new("Copy", Some(Icon::Copy), FileMenuAction::MarkdownCopy)
+                    .shortcut(copy_hint)
+                    .enabled(has_sel),
+                MenuItem::new("Select All", None, FileMenuAction::MarkdownSelectAll)
+                    .shortcut(all_hint),
+            ];
+            if link.is_some() {
+                items.push(MenuItem::new(
+                    "Copy Link Address",
+                    Some(Icon::ExternalLink),
+                    FileMenuAction::MarkdownCopyLink,
+                ));
+            }
+            items.push(
+                MenuItem::new(
+                    "Show Code",
+                    Some(Icon::FileCode),
+                    FileMenuAction::MarkdownShowCode,
+                )
+                .group(),
+            );
+            items.push(MenuItem::new("Copy Path", None, FileMenuAction::CopyPath).group());
+            items.push(MenuItem::new(
+                "Reveal in File Manager",
+                None,
+                FileMenuAction::Reveal,
+            ));
+            items.push(MenuItem::new(
+                format!("Open in {name}"),
+                Some(Icon::ExternalLink),
+                FileMenuAction::OpenInEditor,
+            ));
+            self.show_context_menu(FileMenu {
+                menu: ContextMenu::new(items, Rect::new(pos[0], pos[1], 0.0, 0.0)),
+                path,
+                relative,
+                is_dir: false,
+                change: None,
+                from_tree: false,
+                line: None,
+                editors: Vec::new(),
+                tab: None,
+                link,
+            });
             return;
         }
         let top = self.viewer_top(Instant::now());
@@ -870,6 +959,7 @@ impl App {
             line: Some(line),
             editors,
             tab: None,
+            link: None,
         });
     }
 
@@ -3830,27 +3920,60 @@ impl App {
     }
 
     /// Left mouse press inside the Markdown preview: copies a code block,
-    /// toggles `<details>`, follows links, or starts a text selection.
+    /// toggles `<details>`, arms links for release, or starts/extends selection
+    /// (including `Shift+click`, double-click word, triple-click line/paragraph).
     fn markdown_press(&mut self, pos: [f32; 2]) {
         let mut dragging = false;
         let mut copied_code: Option<String> = None;
-        let mut clicked_link: Option<String> = None;
+        let shift = Mods::from_winit(&self.modifiers).shift();
+        let now = Instant::now();
         if let Some(view) = self.active_file_view_mut()
             && let Some(md) = view.markdown.as_mut()
         {
+            md.pending_link = None;
             if let Some(code) = md.try_copy_code_at(pos) {
                 copied_code = Some(code);
             } else if md.try_toggle_mermaid_at(pos) || md.try_toggle_details_at(pos) {
                 self.viewer_dragging = false;
                 self.schedule_redraw();
                 return;
-            } else if let Some(href) = md.link_at(pos) {
-                clicked_link = Some(href);
-            } else if let Some(at) = md.pos_at(pos) {
-                md.selection = Some((at, at));
-                dragging = true;
             } else {
-                md.selection = None;
+                let clicks = match md.last_click {
+                    Some((prev_at, prev_pos, count))
+                        if now.saturating_duration_since(prev_at)
+                            <= std::time::Duration::from_millis(400)
+                            && (pos[0] - prev_pos[0]).hypot(pos[1] - prev_pos[1]) <= 6.0 =>
+                    {
+                        if count >= 3 { 1 } else { count + 1 }
+                    }
+                    _ => 1,
+                };
+                md.last_click = Some((now, pos, clicks));
+                if clicks == 1
+                    && !shift
+                    && let Some(href) = md.link_at(pos)
+                {
+                    md.pending_link = Some((href, pos));
+                }
+                if let Some(at) = md.pos_at(pos) {
+                    if shift {
+                        let anchor = md.selection.map_or(at, |(a, _)| a);
+                        md.selection = Some((anchor, at));
+                        dragging = true;
+                    } else if clicks == 2 {
+                        md.selection = md.word_bounds_at(at);
+                        dragging = false;
+                    } else if clicks >= 3 {
+                        md.selection = md.line_or_block_bounds_at(at);
+                        dragging = false;
+                    } else {
+                        md.selection = Some((at, at));
+                        dragging = true;
+                    }
+                } else {
+                    md.selection = None;
+                    dragging = md.pending_link.is_some();
+                }
             }
         }
         if let Some(code) = copied_code {
@@ -3859,16 +3982,28 @@ impl App {
             self.schedule_redraw();
             return;
         }
-        if let Some(href) = clicked_link {
-            self.viewer_dragging = false;
-            self.open_markdown_link(&href);
-            return;
-        }
         self.viewer_dragging = dragging;
         if !matches!(self.prompt, Prompt::None) {
             self.prompt = Prompt::None;
         }
         self.schedule_redraw();
+    }
+
+    /// Left mouse release after a press inside the Markdown preview: opens a
+    /// pending link only if the pointer did not drag and no text was selected.
+    pub(super) fn markdown_release(&mut self, pos: [f32; 2]) {
+        let link = self
+            .active_file_view_mut()
+            .filter(|v| v.showing_markdown())
+            .and_then(|v| v.markdown.as_mut())
+            .and_then(|md| {
+                let (href, down) = md.pending_link.take()?;
+                let moved = (pos[0] - down[0]).hypot(pos[1] - down[1]);
+                (moved <= 4.0 && !md.has_selection()).then_some(href)
+            });
+        if let Some(href) = link {
+            self.open_markdown_link(&href);
+        }
     }
 
     /// Follows a link clicked inside the Markdown preview (SPEC 24):
@@ -3942,6 +4077,11 @@ impl App {
             return false;
         }
         if let Some(md) = view.markdown.as_mut() {
+            if let Some((_, down)) = &md.pending_link
+                && (pos[0] - down[0]).hypot(pos[1] - down[1]) > 4.0
+            {
+                md.pending_link = None;
+            }
             let body = md.body;
             let step = (24.0 * scale).round();
             if pos[1] < body.y {

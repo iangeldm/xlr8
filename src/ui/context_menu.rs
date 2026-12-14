@@ -27,6 +27,8 @@ pub struct MenuItem<A> {
     pub separator: bool,
     /// Optional shortcut hint drawn muted on the right.
     pub shortcut: Option<&'static str>,
+    /// Disabled items render muted and cannot be selected or activated.
+    pub enabled: bool,
 }
 
 impl<A> MenuItem<A> {
@@ -37,6 +39,7 @@ impl<A> MenuItem<A> {
             action,
             separator: false,
             shortcut: None,
+            enabled: true,
         }
     }
 
@@ -49,6 +52,12 @@ impl<A> MenuItem<A> {
     /// Adds a right-aligned shortcut hint (e.g. `"F2"`).
     pub fn shortcut(mut self, hint: &'static str) -> Self {
         self.shortcut = Some(hint);
+        self
+    }
+
+    /// Sets whether this item can be selected and activated.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
         self
     }
 }
@@ -67,9 +76,10 @@ pub struct ContextMenu<A> {
 
 impl<A: Copy> ContextMenu<A> {
     pub fn new(items: Vec<MenuItem<A>>, anchor: Rect) -> Self {
+        let selected = items.iter().position(|item| item.enabled).unwrap_or(0);
         Self {
             items,
-            selected: 0,
+            selected,
             anchor,
             rect: Rect::default(),
         }
@@ -77,24 +87,42 @@ impl<A: Copy> ContextMenu<A> {
 
     pub fn move_by(&mut self, delta: isize) {
         let n = self.items.len();
-        if n == 0 {
+        if n == 0 || !self.items.iter().any(|item| item.enabled) {
             return;
         }
-        self.selected = (self.selected as isize + delta).rem_euclid(n as isize) as usize;
+        let step = if delta < 0 { -1 } else { 1 };
+        let mut idx = self.selected as isize;
+        let mut remaining = delta.abs().max(1);
+        for _ in 0..n * 2 {
+            idx = (idx + step).rem_euclid(n as isize);
+            if self.items[idx as usize].enabled {
+                remaining -= 1;
+                if remaining == 0 {
+                    self.selected = idx as usize;
+                    return;
+                }
+            }
+        }
     }
 
     pub fn select(&mut self, i: usize) {
-        if i < self.items.len() {
+        if self.items.get(i).is_some_and(|item| item.enabled) {
             self.selected = i;
         }
     }
 
     pub fn selected_action(&self) -> Option<A> {
-        self.items.get(self.selected).map(|item| item.action)
+        self.items
+            .get(self.selected)
+            .filter(|item| item.enabled)
+            .map(|item| item.action)
     }
 
     pub fn action_at(&self, i: usize) -> Option<A> {
-        self.items.get(i).map(|item| item.action)
+        self.items
+            .get(i)
+            .filter(|item| item.enabled)
+            .map(|item| item.action)
     }
 }
 
@@ -160,15 +188,24 @@ pub fn render_context_menu<A: Copy>(
         let row = Rect::new(inner.x, y, inner.w, item_h);
         y += item_h;
         let id = WidgetId::ContextMenuItem(u16::try_from(i).unwrap_or(u16::MAX));
-        let selected = i == menu.selected;
-        widgets::list_row(&mut p, ui_state, hits, row, selected, Some(id), rect);
+        let selected = item.enabled && i == menu.selected;
+        widgets::list_row(
+            &mut p,
+            ui_state,
+            hits,
+            row,
+            selected,
+            item.enabled.then_some(id),
+            rect,
+        );
+        let alpha = if item.enabled { 1.0 } else { 0.4 };
         if let Some(icon) = item.icon {
             let color = if selected { t.accent } else { t.text_muted };
             p.icon(
                 icon,
                 Rect::new(row.x + row_pad, row.y, icon_px, row.h),
                 icon_px,
-                rgba(color, 1.0),
+                rgba(color, alpha),
                 rect,
             );
         }
@@ -177,13 +214,20 @@ pub fn render_context_menu<A: Copy>(
         if let Some(hint) = item.shortcut {
             let shaped = p.styled(hint, CAPTION, None);
             right -= shaped.width;
-            p.emit_centered_y(&shaped, right, row.y, row.h, rgba(t.text_muted, 0.85), rect);
+            p.emit_centered_y(
+                &shaped,
+                right,
+                row.y,
+                row.h,
+                rgba(t.text_muted, 0.85 * alpha),
+                rect,
+            );
             right -= row_pad;
         }
         let w = (right - x).max(0.0);
         if w > 4.0 {
             let shaped = p.styled(&item.label, BODY, Some(w));
-            let fg = p.fg(1.0);
+            let fg = p.fg(alpha);
             p.emit_centered_y(&shaped, x, row.y, row.h, fg, rect);
         }
     }

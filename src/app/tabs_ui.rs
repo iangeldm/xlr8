@@ -224,6 +224,7 @@ impl App {
             line: None,
             editors: Vec::new(),
             tab: Some(id),
+            link: None,
         });
     }
 
@@ -261,6 +262,7 @@ impl App {
             line: None,
             editors: Vec::new(),
             tab: Some(id),
+            link: None,
         });
     }
 

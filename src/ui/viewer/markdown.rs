@@ -19,7 +19,7 @@ use crate::markdown::{
     AlertKind, Align, ImageKey, ImageRef, ImageSrc, Inline, MdBlock, MdBlockKind, MdDocument,
 };
 use crate::media::{DecodedImage, ImageId};
-use crate::ui::design::{BODY, CAPTION, RADIUS_SM, SPACE};
+use crate::ui::design::{BODY, CAPTION, RADIUS_SM};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState};
@@ -134,6 +134,10 @@ pub struct MarkdownPreview {
     pub pending_diagrams: Vec<(u64, Arc<str>, MermaidThemeColors, u32)>,
     /// Mermaid block indices toggled by the user to display source code.
     pub mermaid_show_code: BTreeSet<usize>,
+    /// Link pressed on mouse-down, opened on mouse-up if not dragged.
+    pub pending_link: Option<(String, [f32; 2])>,
+    /// Multi-click tracking `(at, pos, click_count)` for double/triple click.
+    pub last_click: Option<(Instant, [f32; 2], u8)>,
 }
 
 impl MarkdownPreview {
@@ -332,14 +336,7 @@ impl MarkdownPreview {
         }
         let run = &line.runs[run_idx];
         let char_count = run.text.chars().count();
-        let char_idx = if rel_x <= run.x || char_count == 0 || run.shaped.width <= 0.0 {
-            0
-        } else if rel_x >= run.x + run.shaped.width {
-            char_count
-        } else {
-            let frac = ((rel_x - run.x) / run.shaped.width).clamp(0.0, 1.0);
-            (frac * char_count as f32).round() as usize
-        };
+        let char_idx = char_idx_at_x(run, rel_x);
 
         Some(MdPos {
             block: block_idx,
@@ -349,110 +346,230 @@ impl MarkdownPreview {
         })
     }
 
-    /// Selects all currently laid-out text in the document.
+    /// Whether a non-empty text selection is active.
+    pub fn has_selection(&self) -> bool {
+        self.selection.is_some_and(|(a, b)| a != b)
+    }
+
+    /// Selects the word containing `pos` (for double-click).
+    pub fn word_bounds_at(&self, pos: MdPos) -> Option<(MdPos, MdPos)> {
+        let layout = self.layout_cache.get(&(pos.block, self.col_w_px))?;
+        let line = layout.lines.get(pos.line)?;
+        if line.runs.is_empty() {
+            return None;
+        }
+        let mut flat: Vec<(usize, usize, char)> = Vec::new();
+        let mut target_idx = None;
+        for (r_idx, run) in line.runs.iter().enumerate() {
+            for (c_idx, ch) in run.text.chars().enumerate() {
+                if r_idx == pos.run && c_idx == pos.char_idx {
+                    target_idx = Some(flat.len());
+                }
+                flat.push((r_idx, c_idx, ch));
+            }
+            if r_idx == pos.run && target_idx.is_none() {
+                target_idx = Some(flat.len().saturating_sub(1));
+            }
+        }
+        if flat.is_empty() {
+            return None;
+        }
+        let center = target_idx.unwrap_or(flat.len() - 1).min(flat.len() - 1);
+        let class = |c: char| -> u8 {
+            if c.is_alphanumeric() || c == '_' {
+                1
+            } else if c.is_whitespace() {
+                2
+            } else {
+                3
+            }
+        };
+        let want = class(flat[center].2);
+        let mut s = center;
+        while s > 0 && class(flat[s - 1].2) == want {
+            s -= 1;
+        }
+        let mut e = center + 1;
+        while e < flat.len() && class(flat[e].2) == want {
+            e += 1;
+        }
+        let (sr, sc, _) = flat[s];
+        let (er, ec) = if e < flat.len() {
+            (flat[e].0, flat[e].1)
+        } else {
+            let last_r = line.runs.len() - 1;
+            (last_r, line.runs[last_r].text.chars().count())
+        };
+        Some((
+            MdPos {
+                block: pos.block,
+                line: pos.line,
+                run: sr,
+                char_idx: sc,
+            },
+            MdPos {
+                block: pos.block,
+                line: pos.line,
+                run: er,
+                char_idx: ec,
+            },
+        ))
+    }
+
+    /// Selects the current line (in code blocks) or whole block/paragraph (for triple-click).
+    pub fn line_or_block_bounds_at(&self, pos: MdPos) -> Option<(MdPos, MdPos)> {
+        let layout = self.layout_cache.get(&(pos.block, self.col_w_px))?;
+        if layout.lines.is_empty() {
+            return None;
+        }
+        let is_code = self
+            .doc
+            .as_ref()
+            .and_then(|d| d.blocks.get(pos.block))
+            .is_some_and(|b| matches!(b.kind, MdBlockKind::Code { .. }));
+        let (l0, l1) = if is_code {
+            let l = pos.line.min(layout.lines.len() - 1);
+            (l, l)
+        } else {
+            (0, layout.lines.len() - 1)
+        };
+        let (last_run, last_char) = layout
+            .lines
+            .get(l1)
+            .and_then(|l| {
+                l.runs
+                    .len()
+                    .checked_sub(1)
+                    .map(|r| (r, l.runs[r].text.chars().count()))
+            })
+            .unwrap_or((0, 0));
+        Some((
+            MdPos {
+                block: pos.block,
+                line: l0,
+                run: 0,
+                char_idx: 0,
+            },
+            MdPos {
+                block: pos.block,
+                line: l1,
+                run: last_run,
+                char_idx: last_char,
+            },
+        ))
+    }
+
+    /// Selects the entire parsed Markdown document (including off-screen blocks).
     pub fn select_all(&mut self) {
         let Some(doc) = &self.doc else {
             return;
         };
-        if doc.blocks.is_empty() || self.col_w_px == 0 {
+        if doc.blocks.is_empty() {
             return;
         }
-        let first =
-            (0..doc.blocks.len()).find(|&i| self.layout_cache.contains_key(&(i, self.col_w_px)));
-        let last = (0..doc.blocks.len())
-            .rev()
-            .find(|&i| self.layout_cache.contains_key(&(i, self.col_w_px)));
-        if let (Some(fb), Some(lb)) = (first, last)
-            && let Some(last_layout) = self.layout_cache.get(&(lb, self.col_w_px))
-        {
-            let last_line = last_layout.lines.len().saturating_sub(1);
-            let (last_run, last_char) = last_layout
-                .lines
-                .get(last_line)
-                .and_then(|l| {
-                    l.runs
-                        .len()
-                        .checked_sub(1)
-                        .map(|r| (r, l.runs[r].text.chars().count()))
-                })
-                .unwrap_or((0, 0));
-            self.selection = Some((
-                MdPos {
-                    block: fb,
-                    line: 0,
-                    run: 0,
-                    char_idx: 0,
-                },
-                MdPos {
-                    block: lb,
-                    line: last_line,
-                    run: last_run,
-                    char_idx: last_char,
-                },
-            ));
-        }
+        self.selection = Some((
+            MdPos {
+                block: 0,
+                line: 0,
+                run: 0,
+                char_idx: 0,
+            },
+            MdPos {
+                block: doc.blocks.len() - 1,
+                line: usize::MAX,
+                run: usize::MAX,
+                char_idx: usize::MAX,
+            },
+        ));
     }
 
-    /// Extracts the currently selected text as plain text for `Ctrl+C`.
+    /// Extracts the currently selected text as plain text for `Ctrl+C`,
+    /// falling back to [`MdDocument`] blocks that are not in `layout_cache`.
     pub fn selected_text(&self) -> Option<String> {
         let (a, b) = self.selection?;
-        if a == b || self.col_w_px == 0 {
+        if a == b {
             return None;
         }
         let (start, end) = if a <= b { (a, b) } else { (b, a) };
         let mut out = String::new();
         let mut first_block = true;
         for b_idx in start.block..=end.block {
-            let Some(layout) = self.layout_cache.get(&(b_idx, self.col_w_px)) else {
-                continue;
-            };
-            if !first_block {
-                out.push_str("\n\n");
-            }
-            first_block = false;
-            let l_start = if b_idx == start.block { start.line } else { 0 };
-            let l_end = if b_idx == end.block {
-                end.line.min(layout.lines.len().saturating_sub(1))
-            } else {
-                layout.lines.len().saturating_sub(1)
-            };
-            for l_idx in l_start..=l_end {
-                let Some(line) = layout.lines.get(l_idx) else {
+            let full_block = (b_idx > start.block
+                || (start.line == 0 && start.run == 0 && start.char_idx == 0))
+                && (b_idx < end.block || end.line == usize::MAX);
+            if let Some(layout) = (self.col_w_px > 0)
+                .then(|| self.layout_cache.get(&(b_idx, self.col_w_px)))
+                .flatten()
+            {
+                if layout.lines.is_empty() {
                     continue;
-                };
-                if l_idx > l_start {
-                    out.push('\n');
                 }
-                let r_start = if b_idx == start.block && l_idx == start.line {
-                    start.run
+                if !first_block {
+                    out.push_str("\n\n");
+                }
+                first_block = false;
+                let l_start = if b_idx == start.block {
+                    start.line.min(layout.lines.len().saturating_sub(1))
                 } else {
                     0
                 };
-                let r_end = if b_idx == end.block && l_idx == end.line {
-                    end.run.min(line.runs.len().saturating_sub(1))
+                let l_end = if b_idx == end.block {
+                    end.line.min(layout.lines.len().saturating_sub(1))
                 } else {
-                    line.runs.len().saturating_sub(1)
+                    layout.lines.len().saturating_sub(1)
                 };
-                for r_idx in r_start..=r_end {
-                    let Some(run) = line.runs.get(r_idx) else {
+                for l_idx in l_start..=l_end {
+                    let Some(line) = layout.lines.get(l_idx) else {
                         continue;
                     };
-                    let c_start =
-                        if b_idx == start.block && l_idx == start.line && r_idx == start.run {
-                            start.char_idx
-                        } else {
-                            0
-                        };
-                    let c_end = if b_idx == end.block && l_idx == end.line && r_idx == end.run {
-                        end.char_idx
+                    if l_idx > l_start {
+                        out.push('\n');
+                    }
+                    if line.runs.is_empty() {
+                        continue;
+                    }
+                    let r_start = if b_idx == start.block && l_idx == start.line {
+                        start.run.min(line.runs.len().saturating_sub(1))
                     } else {
-                        run.text.chars().count()
+                        0
                     };
-                    if c_start < c_end {
-                        for ch in run.text.chars().skip(c_start).take(c_end - c_start) {
-                            out.push(ch);
+                    let r_end = if b_idx == end.block && l_idx == end.line {
+                        end.run.min(line.runs.len().saturating_sub(1))
+                    } else {
+                        line.runs.len().saturating_sub(1)
+                    };
+                    for r_idx in r_start..=r_end {
+                        let Some(run) = line.runs.get(r_idx) else {
+                            continue;
+                        };
+                        let c_start =
+                            if b_idx == start.block && l_idx == start.line && r_idx == start.run {
+                                start.char_idx
+                            } else {
+                                0
+                            };
+                        let c_end = if b_idx == end.block && l_idx == end.line && r_idx == end.run {
+                            end.char_idx
+                        } else {
+                            run.text.chars().count()
+                        };
+                        if c_start < c_end {
+                            for ch in run.text.chars().skip(c_start).take(c_end - c_start) {
+                                out.push(ch);
+                            }
                         }
                     }
+                }
+            } else if full_block
+                && let Some(block) = self.doc.as_ref().and_then(|d| d.blocks.get(b_idx))
+            {
+                let text = block_plain_text(block);
+                if !text.is_empty() {
+                    if !first_block {
+                        out.push_str("\n\n");
+                    }
+                    first_block = false;
+                    out.push_str(&text);
                 }
             }
         }
@@ -1018,10 +1135,11 @@ pub(crate) fn render(
     code_theme: &ResolvedCodeTheme,
     config: MarkdownConfig,
     ui: &UiState,
-    _hits: &mut Vec<HitRegion>,
+    hits: &mut Vec<HitRegion>,
     body: Rect,
 ) {
     preview.body = body;
+    super::push_text_hit(hits, body);
     let tokens = *p.tokens();
     let bg = p.theme.background;
     p.rect(body, rgba(bg, 1.0), None, 0.0, body);
@@ -1173,34 +1291,6 @@ pub(crate) fn render(
 
     preview.total_height = (y - gap + pad_y).max(0.0);
     preview.scroll_y = preview.scroll_y.clamp(0.0, preview.max_scroll());
-
-    // Thin vertical scrollbar when document overflows the viewport.
-    if preview.total_height > body.h + 1.0 && body.h > 0.0 {
-        let track_w = p.s(6.0).max(4.0);
-        let margin = p.s(SPACE[1]);
-        let track = Rect::new(
-            body.right() - track_w - margin,
-            body.y + margin,
-            track_w,
-            (body.h - margin * 2.0).max(1.0),
-        );
-        let ratio = (body.h / preview.total_height).clamp(0.05, 1.0);
-        let thumb_h = (track.h * ratio).max(p.s(24.0)).min(track.h);
-        let frac = if preview.max_scroll() > 0.0 {
-            preview.scroll_y / preview.max_scroll()
-        } else {
-            0.0
-        };
-        let thumb_y = track.y + (track.h - thumb_h) * frac;
-        let thumb = Rect::new(track.x, thumb_y, track.w, thumb_h);
-        p.rect(
-            thumb,
-            rgba(tokens.text_muted, 0.35),
-            None,
-            track_w * 0.5,
-            body,
-        );
-    }
 }
 
 /// Fast height estimate for off-screen blocks that have not been laid out yet.
@@ -3135,6 +3225,143 @@ fn paint_block(
     }
 }
 
+/// X offset (relative to `run.x`) of character `char_idx` using shaped glyph
+/// positions when available, falling back to proportional interpolation.
+fn char_x_in_run(run: &LayoutRun, char_idx: usize) -> f32 {
+    let count = run.text.chars().count();
+    if char_idx == 0 || count == 0 || run.shaped.width <= 0.0 {
+        return 0.0;
+    }
+    if char_idx >= count {
+        return run.shaped.width;
+    }
+    let glyphs = &run.shaped.glyphs;
+    if !glyphs.is_empty() {
+        let g_idx = if glyphs.len() == count {
+            char_idx
+        } else {
+            (char_idx * glyphs.len() / count).min(glyphs.len() - 1)
+        };
+        return glyphs[g_idx].x.clamp(0.0, run.shaped.width);
+    }
+    run.shaped.width * (char_idx as f32 / count as f32)
+}
+
+/// Character index inside `run` closest to `rel_x` (document-column X).
+fn char_idx_at_x(run: &LayoutRun, rel_x: f32) -> usize {
+    let count = run.text.chars().count();
+    let local_x = rel_x - run.x;
+    if local_x <= 0.0 || count == 0 || run.shaped.width <= 0.0 {
+        return 0;
+    }
+    if local_x >= run.shaped.width {
+        return count;
+    }
+    if !run.shaped.glyphs.is_empty() {
+        for i in 0..count {
+            let x0 = char_x_in_run(run, i);
+            let x1 = char_x_in_run(run, i + 1);
+            if local_x < (x0 + x1) * 0.5 {
+                return i;
+            }
+        }
+        return count;
+    }
+    ((local_x / run.shaped.width).clamp(0.0, 1.0) * count as f32).round() as usize
+}
+
+/// Plain text extraction for an un-laid-out [`MdBlock`] (used by full-document
+/// `select_all()` + `selected_text()`).
+fn block_plain_text(block: &MdBlock) -> String {
+    match &block.kind {
+        MdBlockKind::Heading { inlines, .. } | MdBlockKind::Paragraph(inlines) => {
+            inlines_plain_text(inlines)
+        }
+        MdBlockKind::Code { text, .. } | MdBlockKind::Mermaid { source: text } => {
+            text.trim_end_matches('\n').to_owned()
+        }
+        MdBlockKind::Quote(blocks)
+        | MdBlockKind::Alert { blocks, .. }
+        | MdBlockKind::FootnoteDef { blocks, .. } => blocks
+            .iter()
+            .map(block_plain_text)
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+        MdBlockKind::Details { summary, blocks } => {
+            let mut parts = Vec::new();
+            let s = inlines_plain_text(summary);
+            if !s.is_empty() {
+                parts.push(s);
+            }
+            for b in blocks {
+                let t = block_plain_text(b);
+                if !t.is_empty() {
+                    parts.push(t);
+                }
+            }
+            parts.join("\n")
+        }
+        MdBlockKind::List { items, .. } => items
+            .iter()
+            .map(|item| {
+                item.blocks
+                    .iter()
+                    .map(block_plain_text)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            })
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        MdBlockKind::Table { head, rows, .. } => {
+            let mut lines = Vec::new();
+            if !head.is_empty() {
+                lines.push(
+                    head.iter()
+                        .map(|cell| inlines_plain_text(cell))
+                        .collect::<Vec<_>>()
+                        .join("\t"),
+                );
+            }
+            for row in rows {
+                lines.push(
+                    row.iter()
+                        .map(|cell| inlines_plain_text(cell))
+                        .collect::<Vec<_>>()
+                        .join("\t"),
+                );
+            }
+            lines.join("\n")
+        }
+        MdBlockKind::Image(img) => img.alt.clone(),
+        MdBlockKind::Html(raw) => raw.clone(),
+        MdBlockKind::Rule => String::new(),
+    }
+}
+
+fn inlines_plain_text(inlines: &[Inline]) -> String {
+    let mut out = String::new();
+    for inline in inlines {
+        match inline {
+            Inline::Text(t) | Inline::Code(t) => out.push_str(t),
+            Inline::Strong(c)
+            | Inline::Emphasis(c)
+            | Inline::Strike(c)
+            | Inline::Link { children: c, .. } => out.push_str(&inlines_plain_text(c)),
+            Inline::Image(img) => out.push_str(&img.alt),
+            Inline::FootnoteRef(label) => {
+                out.push('[');
+                out.push_str(label);
+                out.push(']');
+            }
+            Inline::LineBreak => out.push('\n'),
+        }
+    }
+    out
+}
+
 /// Returns `(offset_x, width)` of the selected portion of `run`, if any.
 fn run_selection_span(
     block: usize,
@@ -3165,8 +3392,8 @@ fn run_selection_span(
     if c0 >= c1 {
         return None;
     }
-    let x0 = run.shaped.width * (c0 as f32 / count as f32);
-    let x1 = run.shaped.width * (c1 as f32 / count as f32);
+    let x0 = char_x_in_run(run, c0);
+    let x1 = char_x_in_run(run, c1);
     Some((x0, (x1 - x0).max(2.0)))
 }
 
@@ -3499,5 +3726,129 @@ mod tests {
         // scroll_y should increase by (200 - 24) = 176px -> 276px.
         assert!((preview.scroll_y - 276.0).abs() < 1.0);
         assert!(!preview.layout_cache.contains_key(&(0, 700)));
+    }
+
+    #[test]
+    fn glyph_positions_drive_hit_test_and_selection_span() {
+        use crate::ui::text::PositionedGlyph;
+        let xs = [0.0, 3.0, 6.0, 9.0, 12.0, 24.0, 36.0, 48.0];
+        let glyphs: Vec<PositionedGlyph> = xs
+            .iter()
+            .map(|&x| PositionedGlyph {
+                font_id: cosmic_text::fontdb::ID::dummy(),
+                glyph_id: 1,
+                x,
+                y: 0.0,
+                size_px: 14.0,
+            })
+            .collect();
+        let run = LayoutRun {
+            x: 10.0,
+            text: "iiiiMMMM".to_owned(),
+            shaped: ShapedText {
+                width: 60.0,
+                height: 16.0,
+                glyphs,
+                truncated: false,
+            },
+            color: RunColor::Body,
+            underline: false,
+            strike: false,
+            code_bg: false,
+            href: None,
+        };
+        // Character 4 ('M') starts at x=12.0 relative to run.x=10.0 -> 22.0.
+        assert_eq!(char_x_in_run(&run, 4), 12.0);
+        assert_eq!(char_idx_at_x(&run, 10.0 + 13.0), 4);
+        assert_eq!(char_idx_at_x(&run, 10.0 + 20.0), 5);
+        let span = run_selection_span(
+            0,
+            0,
+            0,
+            &run,
+            MdPos {
+                block: 0,
+                line: 0,
+                run: 0,
+                char_idx: 4,
+            },
+            MdPos {
+                block: 0,
+                line: 0,
+                run: 0,
+                char_idx: 6,
+            },
+        );
+        assert_eq!(span, Some((12.0, 24.0)));
+    }
+
+    #[test]
+    fn select_all_extracts_full_document_even_without_layout_cache() {
+        let doc = Arc::new(parse_markdown(
+            "# Heading\n\nFirst **bold** paragraph.\n\n- item one\n- item two\n\n```rs\nfn main() {}\n```\n",
+            1,
+            false,
+        ));
+        let mut preview = MarkdownPreview::default();
+        preview.set_doc(doc, 1.0);
+        preview.select_all();
+        let text = preview.selected_text().expect("full doc text");
+        assert!(text.contains("Heading"));
+        assert!(text.contains("First bold paragraph."));
+        assert!(text.contains("item one"));
+        assert!(text.contains("fn main() {}"));
+    }
+
+    #[test]
+    fn word_and_block_bounds_select_expected_ranges() {
+        let doc = Arc::new(parse_markdown("hello world\n", 1, false));
+        let mut preview = MarkdownPreview {
+            col_w_px: 400,
+            ..Default::default()
+        };
+        preview.set_doc(doc, 1.0);
+        preview.layout_cache.insert(
+            (0, 400),
+            BlockLayout {
+                height: 20.0,
+                lines: vec![LayoutLine {
+                    y: 0.0,
+                    height: 20.0,
+                    runs: vec![LayoutRun {
+                        x: 0.0,
+                        text: "hello world".to_owned(),
+                        shaped: ShapedText {
+                            width: 110.0,
+                            height: 20.0,
+                            glyphs: Vec::new(),
+                            truncated: false,
+                        },
+                        color: RunColor::Body,
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    }],
+                }],
+                decorations: Vec::new(),
+                table_scroll_width: None,
+                details_header_h: None,
+                code_snippet_key: None,
+                code_copy: None,
+                image_keys: Vec::new(),
+                mermaid_hash: None,
+                mermaid_toggle: None,
+            },
+        );
+        let at_world = MdPos {
+            block: 0,
+            line: 0,
+            run: 0,
+            char_idx: 7,
+        };
+        preview.selection = preview.word_bounds_at(at_world);
+        assert_eq!(preview.selected_text().as_deref(), Some("world"));
+        preview.selection = preview.line_or_block_bounds_at(at_world);
+        assert_eq!(preview.selected_text().as_deref(), Some("hello world"));
     }
 }

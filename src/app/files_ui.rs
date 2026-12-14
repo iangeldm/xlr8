@@ -92,6 +92,11 @@ pub(super) enum FileMenuAction {
     Session(super::tabs_ui::SessionAction),
     /// A Source Control row's menu (SPEC 17): on [`FileMenu::change`].
     Scm(super::scm_ui::ScmMenuAction),
+    /// Markdown preview read-only menu actions (SPEC 25).
+    MarkdownCopy,
+    MarkdownSelectAll,
+    MarkdownCopyLink,
+    MarkdownShowCode,
 }
 
 /// The open context menu of a Files or Changes row.
@@ -112,6 +117,8 @@ pub(super) struct FileMenu {
     pub(super) editors: Vec<String>,
     /// The session a session menu is about.
     pub(super) tab: Option<crate::event::TabId>,
+    /// Link URL under the pointer (Markdown preview context menu).
+    pub(super) link: Option<String>,
 }
 
 /// Index progress redraws at most this often.
@@ -989,6 +996,7 @@ impl App {
             line: None,
             editors,
             tab: None,
+            link: None,
         });
     }
 
@@ -1069,6 +1077,7 @@ impl App {
             line: None,
             editors,
             tab: None,
+            link: None,
         });
     }
 
@@ -1183,6 +1192,24 @@ impl App {
                 });
             }
             FileMenuAction::CopyText => self.viewer_copy_or_line(menu.line),
+            FileMenuAction::MarkdownCopy => self.viewer_copy_or_line(None),
+            FileMenuAction::MarkdownSelectAll => {
+                if let Some(md) = self
+                    .active_file_view_mut()
+                    .and_then(|v| v.markdown.as_mut())
+                {
+                    md.select_all();
+                    self.schedule_redraw();
+                }
+            }
+            FileMenuAction::MarkdownCopyLink => {
+                if let Some(href) = menu.link {
+                    self.clipboard.store(ClipboardKind::Clipboard, href);
+                }
+            }
+            FileMenuAction::MarkdownShowCode => {
+                self.markdown_toggle_preview();
+            }
             FileMenuAction::CopyImage => self.media_copy_image(menu.line),
             FileMenuAction::OpenWithSystem => self.open_with_system(&menu.path),
             FileMenuAction::CopyPathLine => self.clipboard.store(

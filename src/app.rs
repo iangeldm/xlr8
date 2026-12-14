@@ -4667,6 +4667,7 @@ impl App {
                 if self.viewer_dragging {
                     self.viewer_dragging = false;
                     self.ui_state.pressed = None;
+                    self.markdown_release(pos);
                     self.schedule_redraw();
                     return;
                 }
@@ -8337,12 +8338,24 @@ impl App {
                                 &mut hits,
                             );
                             {
+                                let showing_image = view
+                                    .file()
+                                    .is_some_and(crate::ui::viewer::FileView::showing_image);
+                                let md_scroll = view
+                                    .file()
+                                    .filter(|f| f.showing_markdown())
+                                    .and_then(|f| f.markdown.as_ref())
+                                    .map(|md| {
+                                        (
+                                            md.body,
+                                            ScrollMetrics {
+                                                content: md.total_height.max(md.body.h),
+                                                view: md.body.h,
+                                                offset: md.scroll_y,
+                                            },
+                                        )
+                                    });
                                 let layout = view.layout();
-                                let metrics = ScrollMetrics {
-                                    content: view.max_scroll() * layout.line_h + layout.body.h,
-                                    view: layout.body.h,
-                                    offset: viewer_top * layout.line_h,
-                                };
                                 let mut p = Painter::new(
                                     renderer,
                                     &mut self.text_cache,
@@ -8357,13 +8370,26 @@ impl App {
                                         layout.body,
                                     );
                                 }
-                                self.scrollbars.draw(
-                                    &mut p,
-                                    ScrollTarget::Viewer,
-                                    layout.body,
-                                    metrics,
-                                    now,
-                                );
+                                if !showing_image {
+                                    let (track_rect, metrics) = md_scroll.unwrap_or_else(|| {
+                                        (
+                                            layout.body,
+                                            ScrollMetrics {
+                                                content: view.max_scroll() * layout.line_h
+                                                    + layout.body.h,
+                                                view: layout.body.h,
+                                                offset: viewer_top * layout.line_h,
+                                            },
+                                        )
+                                    });
+                                    self.scrollbars.draw(
+                                        &mut p,
+                                        ScrollTarget::Viewer,
+                                        track_rect,
+                                        metrics,
+                                        now,
+                                    );
+                                }
                             }
                         }
                     }

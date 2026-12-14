@@ -733,6 +733,7 @@ impl App {
             line: page,
             editors: Vec::new(),
             tab: None,
+            link: None,
         });
     }
 
