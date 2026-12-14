@@ -57,7 +57,8 @@ Ghostty) so it fits in your dotfiles; machine data follows Apple's convention.
 the defaults.
 
 On first start xlr8 creates the configuration directory, `themes/`,
-`config.schema.json`, `theme.schema.json` and a minimal `config.json`:
+`code-themes/`, `config.schema.json`, `theme.schema.json`, `code-theme.schema.json` and
+a minimal `config.json`:
 
 ```json
 {
@@ -126,6 +127,12 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `external_editor.custom` | object or `null` | `null` | see below | Your own editor: `program` and argument lists, run without a shell. |
 | `files.show_hidden` | boolean | `true` | | Show files and folders whose name starts with a dot in the file tree. |
 | `files.respect_gitignore` | boolean | `true` | | Hide what `.gitignore`, `.ignore`, `.git/info/exclude` and the global git excludes list. `.git/` is always hidden. |
+| `code_editor.theme` | string | `"xlr8"` | `xlr8`, a bundled or a `code-themes/` name | [Code theme](themes.md#code-themes) of the editor and the diffs. |
+| `code_editor.font_size` | number or null | `null` | 8–32 | Editor font size; `null` is the terminal's size minus 2, at least 9. |
+| `code_editor.line_height` | number | `1.5` | 1.0–2.0 | Editor line height as a multiple of its font size. |
+| `code_editor.indent_guides` | boolean | `true` | | Draw a vertical guide per indentation level. |
+| `code_editor.bracket_matching` | boolean | `true` | | Mark the bracket next to the cursor and its partner. |
+| `code_editor.folding` | boolean | `true` | | Offer folding of blocks, sections and indented lines. |
 | `code_editor.tab_size` | integer | `4` | 1–8 | Tab stop width in spaces. |
 | `code_editor.insert_spaces` | boolean | `true` | | Insert spaces when pressing Tab; `false` inserts a literal tab character. |
 | `code_editor.auto_close_brackets` | boolean | `true` | | Automatically insert matching closing brackets and quotes while typing. |
@@ -381,7 +388,7 @@ Rules:
 
 ## Hot reload
 
-xlr8 watches the configuration directory and `themes/`. When you save:
+xlr8 watches the configuration directory, `themes/` and `code-themes/`. When you save:
 
 - The file is read in the background and the result applies within ~100 ms, without
   restarting: font, padding, theme, cursor, scrollback, word separators, shortcuts,

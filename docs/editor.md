@@ -17,11 +17,21 @@ xlr8 includes a lightweight, GPU-rendered multi-tab code editor and a full-featu
 - **Undo & redo:** `Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z` on macOS) with 400 ms typing coalescing, 500-entry line-delta history, and exact clean-state tracking (undoing back to the saved state clears `●`).
 - **Auto-close pairs:** automatically closes `()`, `[]`, `{}`, `""`, `''`, and `` `` `` (configurable via `code_editor.auto_close_brackets`), skips over an existing closing delimiter, deletes empty pairs together on `Backspace`, and wraps the active selection when typing an opening delimiter.
 - **Auto-indent & indentation:** `Enter` preserves line indentation (increasing after `{`, `(`, `[`, `:` and splitting `{|}` cleanly across lines); `Tab` / `Shift+Tab` indent and unindent single lines or multi-line selections using `code_editor.tab_size` and `code_editor.insert_spaces`.
-- **Comments:** `Ctrl+/` (`Cmd+/`) toggles language-appropriate line (`//`, `#`, `--`, `REM`) or block (`<!-- -->`, `/* */`) comments.
+- **Comments:** `Ctrl+/` (`Cmd+/`) toggles language-appropriate line (`//`, `#`, `--`, `REM`) or block (`<!-- -->`, `/* */`, `{/* */}` in MDX) comments. Astro takes the style of the zone: `//` in frontmatter, scripts and expressions, `/* */` in `<style>`, `<!-- -->` in the markup.
 - **Line editing:** `Alt+↑` / `Alt+↓` move lines up or down; `Shift+Alt+↓` duplicates the active line or selected lines.
 - **Matching brackets:** highlights matching `()`, `[]`, and `{}` pairs adjacent to the cursor.
 - **Find & Replace:** `Ctrl+F` (`Cmd+F`) opens Find; `Ctrl+H` (`Cmd+Option+F`) or the chevron next to Find expands the Replace bar (`Enter` replaces the current match, `Ctrl+Alt+Enter` or `Replace All` replaces every match as a single undo step).
 - **Status footer:** shows the clickable diagnostic counter (`✕ N  ⚠ M`, plus `"Linting…"` / `"Formatting…"` while `lint-worker` is active), `Ln / Col` (plus selection count), indentation (`Spaces: N` / `Tabs: N`), line ending (`LF` / `CRLF`), encoding (`UTF-8` / `UTF-8 BOM`), and detected language.
+
+## Look, folding and languages
+
+- **Code themes (`code_editor.theme`, default `xlr8`):** colors of the editor and every diff. `xlr8` follows the app theme; `One`, `GitHub`, `Tokyo Night`, `Catppuccin` and your own have a dark and a light variant, picked by the app theme's mode. Choose one in **Settings › Themes › Code theme** ([format](themes.md#code-themes)).
+- **Font and line height:** `code_editor.font_size` (by default the terminal's size minus 2, at least 9; app zoom scales it) and `code_editor.line_height` (1.5). Same font family as the terminal. Diffs keep the terminal's size.
+- **Gutter and current line:** dimmed line numbers with the cursor's one highlighted, and a subtle background on the cursor's line when nothing is selected.
+- **Indentation guides (`code_editor.indent_guides`):** one per level, with the block holding the cursor highlighted.
+- **Matching brackets (`code_editor.bracket_matching`):** the pair by the cursor gets a box. A bracket in a string or comment does not pair with one in code (lines not yet highlighted count as code).
+- **Folding (`code_editor.folding`):** chevrons in the gutter and a `⋯` pill on folded lines. Brace languages fold by brackets, Python, YAML, TOML and plain text by indentation, Markdown and MDX by headings. `Ctrl+Shift+[` / `Ctrl+Shift+]` (`Cmd+Option+[` / `]`) fold and unfold at the cursor; **Editor: Fold All** and **Unfold All** are in the palette. Moving or jumping into a folded block opens it. Folds are not saved between sessions.
+- **More languages:** Astro, MDX and Prisma, plus `.mjs`, `.cjs`, `.mts`, `.cts`, `.jsonc`, `.json5`, `.code-workspace`, `.babelrc`, `.prettierrc`, `.eslintrc`, `.swcrc`, `bun.lock`, `tsconfig.*.json`, `jsconfig.json`, `.env*`, `.pcss`, `.postcss`, `.npmrc`, `.editorconfig`, `.gitattributes`, `Dockerfile.*` and `*.dockerfile`.
 
 ## Diagnostics, linters, formatting & word completion
 

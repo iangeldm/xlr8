@@ -6491,7 +6491,11 @@ fn link_modifier(mods: Mods) -> bool {
 /// more)`. Theme warnings already name their file.
 fn notice_text(warnings: &[ConfigWarning]) -> Option<String> {
     let first = warnings.first()?;
-    let mut text = if first.path.starts_with("themes/") {
+    // A theme file names itself; anything else is in config.json.
+    let mut text = if ["themes/", "code-themes/"]
+        .iter()
+        .any(|dir| first.path.starts_with(dir))
+    {
         first.to_string()
     } else {
         format!("config.json: {first}")

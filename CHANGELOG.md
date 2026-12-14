@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-13
+
+A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-de-codigo-y-lenguajes.md)).
+
+### Added
+
+- **Code themes:** `One`, `GitHub`, `Tokyo Night` and `Catppuccin`, each with a dark and a light variant, for the editor and every diff; `xlr8` (default) keeps the app theme's colors. Your own in `code-themes/*.json`, hot reloaded, with `code-theme.schema.json`. Chosen in **Settings › Themes › Code theme**.
+- **Editor font size and line height** (`code_editor.font_size`, `code_editor.line_height`).
+- **Indentation guides, matching bracket boxes and code folding** (`code_editor.indent_guides`, `bracket_matching`, `folding`), with the `editor_fold`, `editor_unfold`, `editor_fold_all` and `editor_unfold_all` actions.
+- **Astro, MDX and Prisma highlighting**, and grammars for `.mjs`, `.cjs`, `.mts`, `.cts`, `.jsonc`, `.json5`, `.env*`, `.pcss`, `.editorconfig`, `Dockerfile.*` and other web project files.
+- **File icons** for Astro, MDX and Prisma, symbols for README, LICENSE, CHANGELOG, AGENTS and other project files, and tool logos for CLAUDE.md, GEMINI.md, Copilot and Cursor instructions.
+
+### Changed
+
+- The editor uses a font 2 px smaller than the terminal's with 1.5 line height, more room around line numbers and a subtler current line.
+- `Ctrl+/` uses `{/* */}` in MDX and the style of the zone in Astro.
+
+### Fixed
+
+- **Context menus, tooltips, toasts and spinners** no longer wait for the next event: animation deadlines were recomputed on every wakeup and never fired.
+- **The word completion popup** is opaque.
+
+### Performance
+
+- xlr8's grammars are linked and dumped by `build.rs`, so the first highlighted file loads them in about 40 ms.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added
@@ -691,7 +717,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/iangelmanuel/xlr8/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/iangelmanuel/xlr8/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/iangelmanuel/xlr8/compare/v0.22.0...v1.0.0
 [0.22.0]: https://github.com/iangelmanuel/xlr8/compare/v0.21.0...v0.22.0

@@ -111,6 +111,10 @@ Inside the panel (fixed keys):
 | `editor_format` | — | — | Format the active document via stdin/stdout (also `Shift+Alt+F` / `Shift+Option+F` inside the editor) |
 | `editor_run_linter` | — | — | Run the detected CLI linter on the active file (palette / Problems tray Refresh button) |
 | `editor_trigger_completion` | — | — | Open the local word-completion popup (also `Ctrl+Space` inside the editor) |
+| `editor_fold` | `Ctrl+Shift+[` | `Cmd+Option+[` | Fold the innermost block around the cursor |
+| `editor_unfold` | `Ctrl+Shift+]` | `Cmd+Option+]` | Unfold the folded block at the cursor |
+| `editor_fold_all` | — | — | Fold every block (palette) |
+| `editor_unfold_all` | — | — | Unfold every block (palette) |
 
 Inside the code editor and diff view these keys work directly when focused:
 
@@ -123,6 +127,7 @@ Inside the code editor and diff view these keys work directly when focused:
 | `Ctrl+Shift+M` | `Cmd+Shift+M` | Toggle the collapsible Problems tray |
 | `Shift+Alt+F` | `Shift+Option+F` | Format active document via stdin/stdout |
 | `Ctrl+Space` | same | Trigger local word completion popup |
+| `Ctrl+Shift+[` / `Ctrl+Shift+]` | `Cmd+Option+[` / `]` | Fold / unfold at the cursor (on layouts that type `[` with `AltGr`, rebind them or click the chevrons) |
 | `Ctrl+F` | `Cmd+F` | Find in the file or diff |
 | `Ctrl+H` | `Cmd+Option+F` | Find and Replace in an editable file (`Tab` switches fields, `Enter` replaces one, `Ctrl+Alt+Enter` / `Cmd+Option+Enter` replaces all) |
 | `F3` / `Shift+F3`, `Enter` / `Shift+Enter` in Find | same | Next / previous match |

@@ -1,6 +1,6 @@
 # SPEC 22 — Editor fluido: temas de código, nuevo aspecto, plegado y más lenguajes
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 04 (configuración y temas), SPEC 10 (centro de configuración), SPEC 13 (visor de código), SPEC 18 (editor de código e iconos), SPEC 19 (diagnósticos y autocompletado), SPEC 20 (rendimiento)
 > **Fecha:** 2026-12-13
 > **Versión:** v1.2.0
@@ -245,25 +245,35 @@ El paso de línea visible a línea del buffer (saltando las plegadas) se calcula
 
 - [ ] Con `Ctrl+Space` en el editor, el popup de autocompletado tiene fondo opaco y ningún carácter del código se ve a través de él, en xlr8 Dark, xlr8 Light y con cualquier tema de código.
 - [ ] El tooltip de diagnósticos tampoco deja ver el código a través.
-- [ ] El clic derecho sobre una fila de Files, el fondo del árbol, una fila de Changes y el texto del editor (con selección y sin ella) muestra el menú en el siguiente frame. `--bench perf` reporta `context_menu_open` ≤ 1 frame (≤ 16,7 ms a 60 Hz) en la máquina de referencia.
-- [ ] Con `code_editor.theme: "xlr8"`, el editor se ve con el fondo de la terminal (negro en xlr8 Dark) y los colores de sintaxis del tema de app, igual que en v1.1.0 salvo el nuevo aspecto.
+- [x] El clic derecho sobre una fila de Files, el fondo del árbol, una fila de Changes y el texto del editor (con selección y sin ella) muestra el menú en el siguiente frame. `--bench perf` reporta `context_menu_open` ≤ 1 frame (≤ 16,7 ms a 60 Hz) en la máquina de referencia.
+- [x] Con `code_editor.theme: "xlr8"`, el editor se ve con el fondo de la terminal (negro en xlr8 Dark) y los colores de sintaxis del tema de app, igual que en v1.1.0 salvo el nuevo aspecto.
 - [ ] Elegir One, GitHub, Tokyo Night o Catppuccin en Settings › Themes › Code theme cambia al instante el fondo y los colores del cuerpo del código, el gutter, la vista de diff y los diffs de Source Control, sin cambiar pestañas, barra de estado, Problems ni el resto de la app.
-- [ ] Con un tema de app claro, los cuatro temas incluidos muestran su variante clara (fondo con luminancia ≥ 0,6). Con uno oscuro muestran la variante oscura (≤ 0,2). Un test lo verifica junto al contraste 4,5:1.
+- [x] Con un tema de app claro, los cuatro temas incluidos muestran su variante clara (fondo con luminancia ≥ 0,6). Con uno oscuro muestran la variante oscura (≤ 0,2). Un test lo verifica junto al contraste 4,5:1.
 - [ ] Un archivo nuevo en `code-themes/` aparece en Settings sin reiniciar. Editarlo se aplica al instante si está activo. Un JSON inválido o una variante que incumple la regla de modos muestra un toast y deja `xlr8` en ese modo, sin cerrar xlr8.
-- [ ] El tema de código no aparece en la paleta de comandos.
-- [ ] Con la configuración por defecto, el texto del editor es 2 px más pequeño que el de la terminal y el alto de línea es 1,5 veces el tamaño de la fuente. Cambiar `code_editor.font_size` o `code_editor.line_height` en Settings › Code Editor se aplica sin reiniciar.
-- [ ] Los números de línea se ven atenuados. El de la línea del cursor resalta y esa línea tiene un fondo sutil.
+- [x] El tema de código no aparece en la paleta de comandos.
+- [x] Con la configuración por defecto, el texto del editor es 2 px más pequeño que el de la terminal y el alto de línea es 1,5 veces el tamaño de la fuente. Cambiar `code_editor.font_size` o `code_editor.line_height` en Settings › Code Editor se aplica sin reiniciar.
+- [x] Los números de línea se ven atenuados. El de la línea del cursor resalta y esa línea tiene un fondo sutil.
 - [ ] Las guías de indentación se pintan en cada nivel de las líneas visibles y la del bloque del cursor resalta. Con `indent_guides: false` desaparecen.
 - [ ] Con el cursor junto a un corchete, se marcan él y su pareja. Un corchete dentro de un string o comentario no se empareja con uno de código. Con `bracket_matching: false` no se marca nada.
-- [ ] Un archivo `.rs`, `.ts` o `.astro` muestra chevrons en las líneas que abren bloques multilínea. Un `.py` o `.yaml` los muestra por indentación y un `.md` por encabezados.
+- [x] Un archivo `.rs`, `.ts` o `.astro` muestra chevrons en las líneas que abren bloques multilínea. Un `.py` o `.yaml` los muestra por indentación y un `.md` por encabezados.
 - [ ] Clic en el chevron o `Ctrl+Shift+[` pliega el bloque y muestra `⋯`. Clic en `⋯`, en el chevron o `Ctrl+Shift+]` lo despliega. «Fold All» y «Unfold All» funcionan desde la paleta.
 - [ ] Saltar con `Ctrl+G`, `F8`, la búsqueda o Problems a una línea plegada la despliega. Escribir encima de un bloque plegado lo mantiene plegado en su nueva posición.
-- [ ] Un `.astro` resalta el frontmatter como TypeScript, el marcado como HTML, `{expresiones}` como TypeScript y `<style>` como CSS. Un `.mdx` resalta Markdown, `import`/`export` y JSX. Un `.prisma` resalta modelos, tipos y atributos. `Ctrl+/` comenta con el prefijo correcto en los tres.
-- [ ] Cada extensión y nombre de la lista de archivos web abre con resaltado. Un test lo verifica.
-- [ ] `.astro`, `.mdx` y `.prisma` tienen icono propio en Files. `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` y `.cursorrules` muestran el logo de su herramienta. `AGENTS.md`, `README.md`, `SECURITY.md`, `LICENSE`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `ROADMAP.md` y `TODO.md` muestran su símbolo.
-- [ ] La primera apertura de un `.astro` no bloquea el hilo de UI (la gramática carga en `highlight-worker`). El arranque de xlr8 no cambia en `--bench perf` (diferencia ≤ 5 % frente a v1.1.0).
+- [x] Un `.astro` resalta el frontmatter como TypeScript, el marcado como HTML, `{expresiones}` como TypeScript y `<style>` como CSS. Un `.mdx` resalta Markdown, `import`/`export` y JSX. Un `.prisma` resalta modelos, tipos y atributos. `Ctrl+/` comenta con el prefijo correcto en los tres.
+- [x] Cada extensión y nombre de la lista de archivos web abre con resaltado. Un test lo verifica.
+- [x] `.astro`, `.mdx` y `.prisma` tienen icono propio en Files. `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md` y `.cursorrules` muestran el logo de su herramienta. `AGENTS.md`, `README.md`, `SECURITY.md`, `LICENSE`, `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `ROADMAP.md` y `TODO.md` muestran su símbolo.
+- [x] La primera apertura de un `.astro` no bloquea el hilo de UI (la gramática carga en `highlight-worker`). El arranque de xlr8 no cambia en `--bench perf` (diferencia ≤ 5 % frente a v1.1.0).
 - [ ] Con un archivo de 10 000 líneas abierto y sin teclear, la CPU está en 0 %. Teclear en él no sube la latencia de tecla a `present` de `--bench perf` más de un 5 % frente a v1.1.0.
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `cargo build --release` pasan en Windows, Linux y macOS.
+
+**Verificación al cierre (2026-12-13, Windows, RTX 4050):**
+
+- `fmt`, `clippy`, `cargo test` y el build release pasan. Algún test de shell en vivo falla en paralelo y pasa en serie.
+- `context_menu_open`: 4,9 ms (Files), 2,8 ms (Changes), 1,7 ms (texto del editor).
+- Arranque frente a v1.1.0, mediana de 8 ejecuciones alternas: +1,0 %.
+- Latencia de `--bench typing` (editor de entrada del terminal) sin regresión; no se midió tecleando en un archivo de 10 000 líneas.
+- CPU en reposo con un archivo de 10 000 líneas abierto: 0 ms en 5 s (a los 10, 25 y 45 s).
+- Vistos en capturas: temas oscuro y claro, gutter, línea actual, guías, chevrons, resaltado de Astro, recarga en caliente de un tema propio, toast de tema inválido y cambios de `font_size` e `indent_guides` sin reiniciar.
+- Pendiente a mano (requieren ratón o teclado): popup y tooltip opacos, elegir tema en Settings y diffs, lista de temas propios en Settings, guía activa, caja de corchetes, plegar y desplegar, saltos a líneas plegadas e iconos en Files. Linux y macOS, en CI.
 
 ## Decisiones
 

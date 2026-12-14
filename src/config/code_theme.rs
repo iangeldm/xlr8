@@ -243,7 +243,7 @@ pub fn load_dir(dir: &Path, warnings: &mut Vec<ConfigWarning>) -> Vec<CodeTheme>
     for path in files {
         let file = path
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
+            .map(|n| format!("code-themes/{}", n.to_string_lossy()))
             .unwrap_or_default();
         let text = match std::fs::read_to_string(&path) {
             Ok(text) => text,
@@ -616,6 +616,6 @@ mod tests {
         let names: Vec<_> = themes.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["b"]);
         let paths: Vec<_> = warnings.iter().map(|w| w.path.as_str()).collect();
-        assert_eq!(paths, ["a.json", "c.json"]);
+        assert_eq!(paths, ["code-themes/a.json", "code-themes/c.json"]);
     }
 }

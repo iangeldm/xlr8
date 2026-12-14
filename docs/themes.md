@@ -164,6 +164,47 @@ flashes `foreground` at 10 %.
 
 Colors set by applications (OSC 4, 10, 11) still win over the theme.
 
+## Code themes
+
+A code theme colors the editor and the diffs, apart from the app theme. It is chosen
+in **Settings › Themes › Code theme** (`code_editor.theme`). `xlr8`, the default,
+follows the app theme. `One`, `GitHub`, `Tokyo Night` and `Catppuccin` are bundled
+([licenses](../assets/themes/LICENSES.md)).
+
+Your own go in `code-themes/*.json` of the configuration directory (**Open folder**
+in that section). Saving a file applies it at once; a file with the name of a bundled
+theme replaces it, and `xlr8` is reserved.
+
+```json
+{
+  "$schema": "../code-theme.schema.json",
+  "name": "Mine",
+  "dark": {
+    "background": "#1e1e2e",
+    "foreground": "#cdd6f4",
+    "syntax": { "keyword": "#cba6f7", "string": "#a6e3a1" }
+  },
+  "light": { "background": "#fafafa", "foreground": "#383a42" }
+}
+```
+
+Each variant needs `background` and `foreground`. The rest is derived when missing:
+
+| Key | Derived as |
+| --- | --- |
+| `gutter_foreground` | 45 % of `foreground` over `background` |
+| `gutter_active_foreground` | `foreground` |
+| `current_line` | 6 % |
+| `selection` | 25 % |
+| `indent_guide` / `indent_guide_active` | 12 % / 30 % |
+| `bracket_match` | 20 % |
+| `syntax.*` | as [`ui.syntax`](#diff-and-syntax-tokens), over xlr8 Dark or Light |
+
+Rules: a `dark` background has a relative luminance of at most 0.2, a `light` one of
+at least 0.6, and `foreground` contrasts 4.5:1 or more. A variant that breaks them is
+reported and `xlr8` is used in that mode. Low contrast syntax colors only warn in the
+log. Code themes are not part of settings export and import.
+
 ## Theme gallery and editor
 
 The `Themes` page of the settings screen (`Ctrl+,` / `Cmd+,`, or `Theme gallery` in

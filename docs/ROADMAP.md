@@ -1,6 +1,6 @@
 # Roadmap
 
-Estado de las specs de xlr8 hasta `v1.0.0`. El detalle de cada spec y el prompt para generarla con `/spec` están en [`SPEC_PLAN.md`](SPEC_PLAN.md).
+Estado de las specs de xlr8 hasta la última planeada. El detalle de cada spec y el prompt para generarla con `/spec` están en [`SPEC_PLAN.md`](SPEC_PLAN.md).
 
 Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec implementada es una release minor.
 
@@ -28,6 +28,9 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 19 | Validación sintáctica (JSON/TOML/YAML) y linters CLI externos bajo un sistema unificado de diagnósticos | v0.22.0 | Implementado |
 | 20 | Optimización de rendimiento, consumo de RAM/VRAM/CPU, arranque, tamaño del binario y autocompletado `Tab` instantáneo (`--bench perf`) | v0.21.0 | Implementado |
 | 21 | Release 1.0 multiplataforma: auditoría de rendimiento, binarios, documentación | v1.0.0 | Implementado |
+| 22 | Editor fluido: temas de código, fuente e interlineado propios, guías, corchetes, plegado, Astro/MDX/Prisma, iconos y menús contextuales instantáneos | v1.2.0 | Implementado |
+| 23 | Visor de imágenes, SVG y PDF con panel de detalles | v1.3.0 | Aprobado |
+| 24 | Vista previa de Markdown con `Ctrl+Shift+V` | v1.4.0 | Aprobado |
 
 ## Fixes pendientes (patch)
 
@@ -71,9 +74,11 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Guardar el borrador del commit entre sesiones | SPEC 17 lo guarda en memoria por repo. |
 | Prompt de sistema multilínea en Settings | SPEC 17 lo edita en un campo de una línea; los saltos de línea se escriben en la página config.json. |
 | Iconos propios de commit, IA, stash, tags y `…` | El subset de Lucide no los tiene; SPEC 17 usa iconos cercanos y los caracteres `✦` y `…`. Hay que ampliar `assets/icons/lucide-subset.ttf`. |
-| Vista de imágenes y vista previa de Markdown | No hay primitiva de imágenes RGBA (SPEC 13). |
 | Búsqueda de texto en todo el proyecto (grep global) | Fuera de SPEC 13. |
-| Plegado de código y minimapa en el visor | Fuera de SPEC 13 y SPEC 18. |
+| Minimapa en el visor | Fuera de SPEC 13, SPEC 18 y SPEC 22. |
+| Pareja de corchetes exacta fuera de pantalla | Las líneas aún sin resaltar cuentan como código (SPEC 22); usar el escáner de `lint::local`. |
+| `code-themes/` en exportar e importar ajustes | Fuera de SPEC 22. |
+| Medir `context_menu_open` en `--bench perf` | La marca existe (SPEC 22), pero en la primera ejecución no encontró dónde hacer clic. |
 | Resultados de `--bench files` | Pendientes de ejecutar en la máquina de referencia (SPEC 13, `docs/PERFORMANCE.md`). |
 | Restaurar el estado de los procesos o relanzar comandos | Fuera de SPEC 14: los shells se relanzan y `Rerun` solo pone el comando en el editor. |
 | MCP o skills para el navegador | Fuera de SPEC 14. |

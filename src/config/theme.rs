@@ -1749,9 +1749,17 @@ pub(crate) mod tests {
         assert!(blocks.len() >= 2);
         for block in blocks {
             let mut warnings = Vec::new();
-            let theme = parse_theme(&block, &mut warnings).expect("valid JSON");
+            // A code theme (SPEC 22) is the example with `dark` and `light`.
+            if block.contains("\"dark\": {") {
+                use crate::config::code_theme::{CodeThemeSource, parse};
+                let theme = parse(&block, "", CodeThemeSource::Builtin, &mut warnings);
+                let theme = theme.expect("valid JSON");
+                assert!(theme.dark.is_some() && theme.light.is_some());
+            } else {
+                let theme = parse_theme(&block, &mut warnings).expect("valid JSON");
+                assert!(!theme.name.is_empty());
+            }
             assert!(warnings.is_empty(), "{block}\n{warnings:?}");
-            assert!(!theme.name.is_empty());
         }
     }
 
