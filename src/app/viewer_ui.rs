@@ -670,6 +670,7 @@ impl App {
             return;
         }
         if self.markdown_preview_active() {
+            self.markdown_press(pos);
             return;
         }
         if let Some(view) = self.active_file_view_mut() {
@@ -741,6 +742,9 @@ impl App {
     /// scrolls when it leaves the text.
     pub(super) fn viewer_drag(&mut self, pos: [f32; 2]) {
         if self.media_drag(pos) {
+            return;
+        }
+        if self.markdown_drag(pos) {
             return;
         }
         let top = self.viewer_top(Instant::now());
@@ -991,7 +995,7 @@ impl App {
             return true;
         }
         if self.markdown_preview_active() {
-            return self.markdown_key(event);
+            return self.markdown_key(event, primary);
         }
         if self.media_active() {
             // A PDF has the editor's search bar.
@@ -3585,9 +3589,11 @@ impl App {
         }
     }
 
-    /// Mouse wheel scrolling inside the Markdown preview.
+    /// Mouse wheel scrolling inside the Markdown preview (vertical document
+    /// scroll, plus horizontal scroll over wide tables).
     fn markdown_wheel(&mut self, delta: MouseScrollDelta, x: f32, y: f32) -> bool {
         let scale = self.effective_ui_scale();
+        let shift = Mods::from_winit(&self.modifiers).shift();
         let Some(view) = self.active_file_view_mut() else {
             return false;
         };
@@ -3600,19 +3606,110 @@ impl App {
         if !md.body.contains(x, y) {
             return false;
         }
-        let dy = match delta {
-            MouseScrollDelta::LineDelta(_, dy) => -dy * 48.0 * scale,
-            MouseScrollDelta::PixelDelta(p) => -p.y as f32,
+        let (dx, dy) = match delta {
+            MouseScrollDelta::LineDelta(dx, dy) => (-dx * 48.0 * scale, -dy * 48.0 * scale),
+            MouseScrollDelta::PixelDelta(p) => (-p.x as f32, -p.y as f32),
         };
+        let (dx, dy) = if shift && dx == 0.0 {
+            (dy, 0.0)
+        } else {
+            (dx, dy)
+        };
+        let mut changed = false;
+        if dx != 0.0 && md.scroll_table_at(x, y, dx) {
+            changed = true;
+        }
         if dy != 0.0 {
             md.scroll_by(dy);
+            changed = true;
+        }
+        if changed {
             self.schedule_redraw();
         }
         true
     }
 
-    /// Keyboard navigation while the Markdown preview is active.
-    fn markdown_key(&mut self, event: &KeyEvent) -> bool {
+    /// Left mouse press inside the Markdown preview: toggles `<details>` or
+    /// starts a text selection.
+    fn markdown_press(&mut self, pos: [f32; 2]) {
+        let mut dragging = false;
+        if let Some(view) = self.active_file_view_mut()
+            && let Some(md) = view.markdown.as_mut()
+        {
+            if md.try_toggle_details_at(pos) {
+                self.viewer_dragging = false;
+                self.schedule_redraw();
+                return;
+            }
+            if let Some(at) = md.pos_at(pos) {
+                md.selection = Some((at, at));
+                dragging = true;
+            } else {
+                md.selection = None;
+            }
+        }
+        self.viewer_dragging = dragging;
+        if !matches!(self.prompt, Prompt::None) {
+            self.prompt = Prompt::None;
+        }
+        self.schedule_redraw();
+    }
+
+    /// Pointer drag while selecting text in the Markdown preview.
+    fn markdown_drag(&mut self, pos: [f32; 2]) -> bool {
+        let scale = self.effective_ui_scale();
+        let Some(view) = self.active_file_view_mut() else {
+            return false;
+        };
+        if !view.showing_markdown() {
+            return false;
+        }
+        if let Some(md) = view.markdown.as_mut() {
+            let body = md.body;
+            let step = (24.0 * scale).round();
+            if pos[1] < body.y {
+                md.scroll_by(-step);
+            } else if pos[1] > body.bottom() {
+                md.scroll_by(step);
+            }
+            if let Some(at) = md.pos_at(pos)
+                && let Some((_, head)) = &mut md.selection
+            {
+                *head = at;
+            }
+        }
+        self.schedule_redraw();
+        true
+    }
+
+    /// Keyboard navigation and selection copy (`Ctrl+C` / `Ctrl+A`) while the
+    /// Markdown preview is active.
+    fn markdown_key(&mut self, event: &KeyEvent, primary: bool) -> bool {
+        if primary {
+            match &event.logical_key {
+                Key::Character(c) if c.eq_ignore_ascii_case("c") => {
+                    if let Some(text) = self
+                        .active_file_view()
+                        .and_then(|v| v.markdown.as_ref())
+                        .and_then(|md| md.selected_text())
+                    {
+                        self.clipboard.store(ClipboardKind::Clipboard, text);
+                    }
+                    return true;
+                }
+                Key::Character(c) if c.eq_ignore_ascii_case("a") => {
+                    if let Some(md) = self
+                        .active_file_view_mut()
+                        .and_then(|v| v.markdown.as_mut())
+                    {
+                        md.select_all();
+                        self.schedule_redraw();
+                    }
+                    return true;
+                }
+                _ => {}
+            }
+        }
         let scale = self.effective_ui_scale();
         let Some(view) = self.active_file_view_mut() else {
             return false;
@@ -3629,6 +3726,7 @@ impl App {
             Key::Named(NamedKey::PageDown) => md.scroll_by(page),
             Key::Named(NamedKey::Home) => md.scroll_to(0.0),
             Key::Named(NamedKey::End) => md.scroll_to(f32::MAX),
+            Key::Named(NamedKey::Escape) => md.selection = None,
             _ => return true,
         }
         self.schedule_redraw();

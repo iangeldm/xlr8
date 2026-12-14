@@ -9,8 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use crate::markdown::parse::plain_text;
-use crate::markdown::{Inline, MdBlock, MdBlockKind, MdDocument};
+use crate::markdown::{Align, Inline, MdBlock, MdBlockKind, MdDocument};
 use crate::ui::design::{BODY, CAPTION, RADIUS_SM, SPACE};
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState};
@@ -28,6 +27,15 @@ const BASE_FONT_SIZE: f32 = 14.5;
 /// Line height multiplier for prose.
 const LINE_HEIGHT_RATIO: f32 = 1.55;
 
+/// Character position inside the laid-out Markdown preview for text selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MdPos {
+    pub block: usize,
+    pub line: usize,
+    pub run: usize,
+    pub char_idx: usize,
+}
+
 /// Per-tab Markdown preview state stored on [`super::FileView`].
 #[derive(Debug, Default)]
 pub struct MarkdownPreview {
@@ -41,19 +49,25 @@ pub struct MarkdownPreview {
     pub scroll_y: f32,
     /// Last rendered viewport rectangle (physical pixels).
     pub body: Rect,
+    /// Last rendered reading column `(x, width)` in physical pixels.
+    pub col_x: f32,
+    pub col_w_px: u32,
     /// Total document height in physical pixels (measured + estimated).
     pub total_height: f32,
     /// Cached block layouts keyed by `(block_index, column_width_px)`.
     pub layout_cache: HashMap<(usize, u32), BlockLayout>,
     /// Theme + scale fingerprint; changing either drops `layout_cache`.
     pub layout_theme_key: u64,
-    /// Expanded `<details>` block indices (used in Step 4).
-    #[allow(dead_code)]
+    /// Expanded `<details>` block indices.
     pub open_details: BTreeSet<usize>,
+    /// Horizontal scroll offset (physical pixels) for wide tables keyed by block index.
+    pub table_scroll: HashMap<usize, f32>,
+    /// Active text selection `(anchor, head)` in preview coordinates.
+    pub selection: Option<(MdPos, MdPos)>,
     /// Pending target 0-based source line to scroll to once `doc` arrives.
     pub pending_scroll_line: Option<u32>,
     /// Cached `(y_top, y_bottom)` of each top-level block from the last frame
-    /// (in document-space physical pixels) for fast `top_source_line` lookup.
+    /// (in document-space physical pixels).
     block_spans: Vec<(f32, f32)>,
 }
 
@@ -64,6 +78,7 @@ impl MarkdownPreview {
         self.doc = Some(document);
         self.layout_cache.clear();
         self.block_spans.clear();
+        self.selection = None;
         if let Some(line) = self.pending_scroll_line.take() {
             self.scroll_to_source_line(line, scale);
         }
@@ -123,13 +138,289 @@ impl MarkdownPreview {
             self.scroll_y = (y - (PAD_Y * scale).round()).max(0.0);
             return;
         }
-        // Estimate Y offset before the first layout pass runs.
         let mut y = (PAD_Y * scale).round();
         let gap = block_gap(scale);
         for block in &doc.blocks[..target_idx] {
             y += estimate_block_height(block, scale) + gap;
         }
         self.scroll_y = (y - (PAD_Y * scale).round()).max(0.0);
+    }
+
+    /// Handles a left click at screen position `pos`. Returns `true` if a
+    /// `<details>` header was toggled (so no text selection should start).
+    pub fn try_toggle_details_at(&mut self, pos: [f32; 2]) -> bool {
+        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
+            return false;
+        }
+        let doc_y = pos[1] - self.body.y + self.scroll_y;
+        let Some(idx) = self.block_at_doc_y(doc_y) else {
+            return false;
+        };
+        let Some(layout) = self.layout_cache.get(&(idx, self.col_w_px)) else {
+            return false;
+        };
+        let Some(header_h) = layout.details_header_h else {
+            return false;
+        };
+        let block_top = self.block_spans[idx].0;
+        if doc_y >= block_top
+            && doc_y <= block_top + header_h
+            && pos[0] >= self.col_x
+            && pos[0] <= self.col_x + self.col_w_px as f32
+        {
+            if !self.open_details.remove(&idx) {
+                self.open_details.insert(idx);
+            }
+            self.layout_cache.remove(&(idx, self.col_w_px));
+            self.selection = None;
+            return true;
+        }
+        false
+    }
+
+    /// Scrolls a wide table under screen point `(x, y)` horizontally by `dx_px`.
+    /// Returns `true` if a scrollable table consumed the delta.
+    pub fn scroll_table_at(&mut self, x: f32, y: f32, dx_px: f32) -> bool {
+        if !self.body.contains(x, y) || self.col_w_px == 0 || dx_px == 0.0 {
+            return false;
+        }
+        let doc_y = y - self.body.y + self.scroll_y;
+        let Some(idx) = self.block_at_doc_y(doc_y) else {
+            return false;
+        };
+        let Some(layout) = self.layout_cache.get(&(idx, self.col_w_px)) else {
+            return false;
+        };
+        let Some(table_w) = layout.table_scroll_width else {
+            return false;
+        };
+        let max_x = (table_w - self.col_w_px as f32).max(0.0);
+        if max_x <= 0.5 {
+            return false;
+        }
+        let entry = self.table_scroll.entry(idx).or_insert(0.0);
+        let next = (*entry + dx_px).clamp(0.0, max_x);
+        if (next - *entry).abs() > 0.01 {
+            *entry = next;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Maps a screen position `[x, y]` to the nearest text position [`MdPos`].
+    pub fn pos_at(&self, pos: [f32; 2]) -> Option<MdPos> {
+        if self.block_spans.is_empty() || self.col_w_px == 0 {
+            return None;
+        }
+        let doc_y = (pos[1] - self.body.y + self.scroll_y).max(0.0);
+        let block_idx = self.nearest_laid_out_block(doc_y)?;
+        let layout = self.layout_cache.get(&(block_idx, self.col_w_px))?;
+        if layout.lines.is_empty() {
+            return Some(MdPos {
+                block: block_idx,
+                line: 0,
+                run: 0,
+                char_idx: 0,
+            });
+        }
+        let block_top = self.block_spans[block_idx].0;
+        let rel_y = doc_y - block_top;
+        let scroll_x = self.table_scroll.get(&block_idx).copied().unwrap_or(0.0);
+        let rel_x = pos[0] - self.col_x + scroll_x;
+
+        // Pick line whose vertical span covers `rel_y` (or nearest line).
+        let mut line_idx = 0usize;
+        let mut best_dist = f32::MAX;
+        for (i, line) in layout.lines.iter().enumerate() {
+            let mid = line.y + line.height * 0.5;
+            let dist = if rel_y >= line.y && rel_y <= line.y + line.height {
+                0.0
+            } else {
+                (rel_y - mid).abs()
+            };
+            if dist < best_dist {
+                best_dist = dist;
+                line_idx = i;
+            }
+        }
+        let line = &layout.lines[line_idx];
+        if line.runs.is_empty() {
+            return Some(MdPos {
+                block: block_idx,
+                line: line_idx,
+                run: 0,
+                char_idx: 0,
+            });
+        }
+
+        // Pick run on `line` closest to `rel_x`.
+        let mut run_idx = 0usize;
+        for (i, run) in line.runs.iter().enumerate() {
+            let run_end = run.x + run.shaped.width;
+            if rel_x <= run_end || i + 1 == line.runs.len() {
+                run_idx = i;
+                break;
+            }
+        }
+        let run = &line.runs[run_idx];
+        let char_count = run.text.chars().count();
+        let char_idx = if rel_x <= run.x || char_count == 0 || run.shaped.width <= 0.0 {
+            0
+        } else if rel_x >= run.x + run.shaped.width {
+            char_count
+        } else {
+            let frac = ((rel_x - run.x) / run.shaped.width).clamp(0.0, 1.0);
+            (frac * char_count as f32).round() as usize
+        };
+
+        Some(MdPos {
+            block: block_idx,
+            line: line_idx,
+            run: run_idx,
+            char_idx: char_idx.min(char_count),
+        })
+    }
+
+    /// Selects all currently laid-out text in the document.
+    pub fn select_all(&mut self) {
+        let Some(doc) = &self.doc else {
+            return;
+        };
+        if doc.blocks.is_empty() || self.col_w_px == 0 {
+            return;
+        }
+        let first =
+            (0..doc.blocks.len()).find(|&i| self.layout_cache.contains_key(&(i, self.col_w_px)));
+        let last = (0..doc.blocks.len())
+            .rev()
+            .find(|&i| self.layout_cache.contains_key(&(i, self.col_w_px)));
+        if let (Some(fb), Some(lb)) = (first, last)
+            && let Some(last_layout) = self.layout_cache.get(&(lb, self.col_w_px))
+        {
+            let last_line = last_layout.lines.len().saturating_sub(1);
+            let (last_run, last_char) = last_layout
+                .lines
+                .get(last_line)
+                .and_then(|l| {
+                    l.runs
+                        .len()
+                        .checked_sub(1)
+                        .map(|r| (r, l.runs[r].text.chars().count()))
+                })
+                .unwrap_or((0, 0));
+            self.selection = Some((
+                MdPos {
+                    block: fb,
+                    line: 0,
+                    run: 0,
+                    char_idx: 0,
+                },
+                MdPos {
+                    block: lb,
+                    line: last_line,
+                    run: last_run,
+                    char_idx: last_char,
+                },
+            ));
+        }
+    }
+
+    /// Extracts the currently selected text as plain text for `Ctrl+C`.
+    pub fn selected_text(&self) -> Option<String> {
+        let (a, b) = self.selection?;
+        if a == b || self.col_w_px == 0 {
+            return None;
+        }
+        let (start, end) = if a <= b { (a, b) } else { (b, a) };
+        let mut out = String::new();
+        let mut first_block = true;
+        for b_idx in start.block..=end.block {
+            let Some(layout) = self.layout_cache.get(&(b_idx, self.col_w_px)) else {
+                continue;
+            };
+            if !first_block {
+                out.push_str("\n\n");
+            }
+            first_block = false;
+            let l_start = if b_idx == start.block { start.line } else { 0 };
+            let l_end = if b_idx == end.block {
+                end.line.min(layout.lines.len().saturating_sub(1))
+            } else {
+                layout.lines.len().saturating_sub(1)
+            };
+            for l_idx in l_start..=l_end {
+                let Some(line) = layout.lines.get(l_idx) else {
+                    continue;
+                };
+                if l_idx > l_start {
+                    out.push('\n');
+                }
+                let r_start = if b_idx == start.block && l_idx == start.line {
+                    start.run
+                } else {
+                    0
+                };
+                let r_end = if b_idx == end.block && l_idx == end.line {
+                    end.run.min(line.runs.len().saturating_sub(1))
+                } else {
+                    line.runs.len().saturating_sub(1)
+                };
+                for r_idx in r_start..=r_end {
+                    let Some(run) = line.runs.get(r_idx) else {
+                        continue;
+                    };
+                    let c_start =
+                        if b_idx == start.block && l_idx == start.line && r_idx == start.run {
+                            start.char_idx
+                        } else {
+                            0
+                        };
+                    let c_end = if b_idx == end.block && l_idx == end.line && r_idx == end.run {
+                        end.char_idx
+                    } else {
+                        run.text.chars().count()
+                    };
+                    if c_start < c_end {
+                        for ch in run.text.chars().skip(c_start).take(c_end - c_start) {
+                            out.push(ch);
+                        }
+                    }
+                }
+            }
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
+    fn block_at_doc_y(&self, doc_y: f32) -> Option<usize> {
+        for (idx, &(top, bottom)) in self.block_spans.iter().enumerate() {
+            if doc_y >= top && doc_y <= bottom {
+                return Some(idx);
+            }
+        }
+        None
+    }
+
+    fn nearest_laid_out_block(&self, doc_y: f32) -> Option<usize> {
+        let mut best = None;
+        let mut best_dist = f32::MAX;
+        for (idx, &(top, bottom)) in self.block_spans.iter().enumerate() {
+            if !self.layout_cache.contains_key(&(idx, self.col_w_px)) {
+                continue;
+            }
+            let dist = if doc_y >= top && doc_y <= bottom {
+                0.0
+            } else if doc_y < top {
+                top - doc_y
+            } else {
+                doc_y - bottom
+            };
+            if dist < best_dist {
+                best_dist = dist;
+                best = Some(idx);
+            }
+        }
+        best
     }
 }
 
@@ -150,13 +441,59 @@ pub fn find_block_for_line(blocks: &[MdBlock], line: u32) -> usize {
     blocks.len() - 1
 }
 
+/// Color role for block decorations resolved from the app theme at paint time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecorColor {
+    Border,
+    Surface,
+    SurfaceElevated,
+    #[allow(dead_code)]
+    Accent,
+    QuoteBar,
+}
+
+/// Geometric decoration positioned relative to `(col_x, block_y)`.
+#[derive(Debug, Clone)]
+pub enum BlockDecoration {
+    Rect {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        fill: Option<(DecorColor, f32)>,
+        border: Option<(DecorColor, f32)>,
+        radius: f32,
+    },
+    Rule {
+        x: f32,
+        y: f32,
+        w: f32,
+        color: DecorColor,
+    },
+    Bullet {
+        x: f32,
+        y: f32,
+        size: f32,
+        filled: bool,
+    },
+    Checkbox {
+        x: f32,
+        y: f32,
+        size: f32,
+        checked: bool,
+    },
+}
+
 /// Cached layout for a single top-level block at a specific column width.
 #[derive(Debug, Clone)]
 pub struct BlockLayout {
     pub height: f32,
     pub lines: Vec<LayoutLine>,
-    /// Optional horizontal rule drawn at the bottom of `h1` and `h2` headings.
-    pub bottom_rule_y: Option<f32>,
+    pub decorations: Vec<BlockDecoration>,
+    /// Set for wide tables that exceed `col_w` and can scroll horizontally.
+    pub table_scroll_width: Option<f32>,
+    /// Set for `<details>` blocks: height of the clickable `<summary>` bar.
+    pub details_header_h: Option<f32>,
 }
 
 /// One wrapped visual line inside a [`BlockLayout`].
@@ -174,6 +511,7 @@ pub struct LayoutLine {
 pub enum RunColor {
     Body,
     Muted,
+    #[allow(dead_code)]
     Accent,
     Code,
 }
@@ -182,6 +520,7 @@ pub enum RunColor {
 #[derive(Debug, Clone)]
 pub struct LayoutRun {
     pub x: f32,
+    pub text: String,
     pub shaped: ShapedText,
     pub color: RunColor,
     pub underline: bool,
@@ -270,13 +609,19 @@ pub(crate) fn render(
     let col_w = (body.w - pad_x * 2.0).clamp(p.s(160.0), max_col);
     let col_w_px = col_w.round().max(1.0) as u32;
     let col_x = (body.x + ((body.w - col_w) * 0.5)).floor();
+    preview.col_x = col_x;
+    preview.col_w_px = col_w_px;
 
     let gap = block_gap(p.scale);
     let view_top = preview.scroll_y;
     let view_bottom = preview.scroll_y + body.h;
-    // Virtualization margin: 1 screen above and 1 screen below the viewport.
     let margin_top = (view_top - body.h).max(0.0);
     let margin_bottom = view_bottom + body.h;
+
+    let norm_sel = preview
+        .selection
+        .filter(|(a, b)| a != b)
+        .map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
 
     preview.block_spans.clear();
     preview.block_spans.reserve(doc.blocks.len());
@@ -290,14 +635,47 @@ pub(crate) fn render(
         let near_viewport = (y + est_h) >= margin_top && y <= margin_bottom;
 
         let height = if near_viewport {
+            let is_open = preview.open_details.contains(&idx);
             let layout = preview
                 .layout_cache
                 .entry((idx, col_w_px))
-                .or_insert_with(|| layout_block(p, block, col_w));
+                .or_insert_with(|| layout_block(p, block, col_w, is_open));
             let h = layout.height;
             if (y + h) >= view_top && y <= view_bottom {
                 let screen_y = body.y + y - preview.scroll_y;
-                paint_block(p, layout, col_x, screen_y, col_w, body);
+                let scroll_x = preview.table_scroll.get(&idx).copied().unwrap_or(0.0);
+                let block_clip = if layout.table_scroll_width.is_some() {
+                    Rect::new(col_x, body.y, col_w, body.h).intersect(body)
+                } else {
+                    body
+                };
+                paint_block(
+                    p,
+                    layout,
+                    idx,
+                    col_x - scroll_x,
+                    screen_y,
+                    norm_sel,
+                    block_clip,
+                );
+                // Subtle horizontal scrollbar indicator under wide scrolled tables.
+                if let Some(table_w) = layout.table_scroll_width
+                    && table_w > col_w + 1.0
+                {
+                    let bar_h = p.s(3.0).max(2.0);
+                    let bar_y = screen_y + h - bar_h;
+                    let ratio = (col_w / table_w).clamp(0.1, 1.0);
+                    let thumb_w = (col_w * ratio).max(p.s(24.0));
+                    let max_sx = (table_w - col_w).max(1.0);
+                    let thumb_x = col_x + (col_w - thumb_w) * (scroll_x / max_sx).clamp(0.0, 1.0);
+                    p.rect(
+                        Rect::new(thumb_x, bar_y, thumb_w, bar_h),
+                        rgba(tokens.text_muted, 0.35),
+                        None,
+                        bar_h * 0.5,
+                        body,
+                    );
+                }
             }
             h
         } else {
@@ -360,6 +738,10 @@ fn estimate_block_height(block: &MdBlock, scale: f32) -> f32 {
             .map_or((180.0 * scale).round(), |h| (h * scale).round()),
         MdBlockKind::Mermaid { .. } => (220.0 * scale).round(),
         MdBlockKind::Code { .. } => (lines * line_h + 24.0 * scale).round(),
+        MdBlockKind::Table { rows, .. } => {
+            ((rows.len() as f32 + 1.0) * (line_h + 12.0 * scale)).round()
+        }
+        MdBlockKind::Details { .. } => (32.0 * scale).round(),
         _ => (lines * line_h).max(line_h),
     }
 }
@@ -375,91 +757,582 @@ fn heading_font_size(level: u8) -> f32 {
     }
 }
 
-fn layout_block(p: &mut Painter<'_>, block: &MdBlock, col_w: f32) -> BlockLayout {
+fn layout_block(
+    p: &mut Painter<'_>,
+    block: &MdBlock,
+    col_w: f32,
+    details_open: bool,
+) -> BlockLayout {
+    let mut lines = Vec::new();
+    let mut decorations = Vec::new();
+    let mut table_scroll_width = None;
+    let mut details_header_h = None;
+    let height = layout_block_into(
+        p,
+        block,
+        0.0,
+        0.0,
+        col_w,
+        0,
+        details_open,
+        &mut lines,
+        &mut decorations,
+        &mut table_scroll_width,
+        &mut details_header_h,
+    );
+    BlockLayout {
+        height,
+        lines,
+        decorations,
+        table_scroll_width,
+        details_header_h,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn layout_block_into(
+    p: &mut Painter<'_>,
+    block: &MdBlock,
+    x_off: f32,
+    y_off: f32,
+    avail_w: f32,
+    list_depth: usize,
+    details_open: bool,
+    out_lines: &mut Vec<LayoutLine>,
+    out_decor: &mut Vec<BlockDecoration>,
+    out_table_w: &mut Option<f32>,
+    out_details_h: &mut Option<f32>,
+) -> f32 {
     match &block.kind {
         MdBlockKind::Heading { level, inlines, .. } => {
             let size = heading_font_size(*level);
             let top_pad = if *level <= 2 { p.s(8.0) } else { p.s(4.0) };
             let mut atoms = Vec::new();
             flatten_inlines(inlines, 700, RunColor::Body, false, false, None, &mut atoms);
-            let (mut lines, text_h) = wrap_atoms(p, &atoms, size, col_w);
-            for line in &mut lines {
-                line.y += top_pad;
-            }
-            let (height, bottom_rule_y) = if *level <= 2 {
-                let rule_y = top_pad + text_h + p.s(6.0);
-                (rule_y + p.s(4.0), Some(rule_y))
+            let (mut lines, text_h) = wrap_atoms(p, &atoms, size, avail_w);
+            offset_lines(&mut lines, x_off, y_off + top_pad);
+            out_lines.extend(lines);
+            if *level <= 2 {
+                let rule_y = y_off + top_pad + text_h + p.s(6.0);
+                out_decor.push(BlockDecoration::Rule {
+                    x: x_off,
+                    y: rule_y,
+                    w: avail_w,
+                    color: DecorColor::Border,
+                });
+                top_pad + text_h + p.s(10.0)
             } else {
-                (top_pad + text_h, None)
-            };
-            BlockLayout {
-                height,
-                lines,
-                bottom_rule_y,
+                top_pad + text_h
             }
         }
         MdBlockKind::Paragraph(inlines) => {
             let mut atoms = Vec::new();
             flatten_inlines(inlines, 400, RunColor::Body, false, false, None, &mut atoms);
-            let (lines, height) = wrap_atoms(p, &atoms, BASE_FONT_SIZE, col_w);
-            BlockLayout {
-                height,
-                lines,
-                bottom_rule_y: None,
-            }
+            let (mut lines, h) = wrap_atoms(p, &atoms, BASE_FONT_SIZE, avail_w);
+            offset_lines(&mut lines, x_off, y_off);
+            out_lines.extend(lines);
+            h
         }
-        MdBlockKind::Rule => BlockLayout {
-            height: p.s(12.0),
-            lines: Vec::new(),
-            bottom_rule_y: Some(p.s(6.0)),
-        },
-        // Compact placeholders for block kinds expanded in Steps 4–9.
+        MdBlockKind::Rule => {
+            out_decor.push(BlockDecoration::Rule {
+                x: x_off,
+                y: y_off + p.s(8.0),
+                w: avail_w,
+                color: DecorColor::Border,
+            });
+            p.s(16.0)
+        }
+        MdBlockKind::Quote(blocks) => {
+            let bar_w = p.s(3.0).max(2.0);
+            let indent = p.s(16.0);
+            let pad_v = p.s(4.0);
+            let child_w = (avail_w - indent).max(p.s(80.0));
+            let gap = p.s(8.0);
+            let mut cy = pad_v;
+            for (i, child) in blocks.iter().enumerate() {
+                if i > 0 {
+                    cy += gap;
+                }
+                let start_len = out_lines.len();
+                let ch = layout_block_into(
+                    p,
+                    child,
+                    x_off + indent,
+                    y_off + cy,
+                    child_w,
+                    list_depth,
+                    false,
+                    out_lines,
+                    out_decor,
+                    out_table_w,
+                    &mut None,
+                );
+                // Slightly soften prose color inside blockquotes.
+                for line in &mut out_lines[start_len..] {
+                    for run in &mut line.runs {
+                        if run.color == RunColor::Body {
+                            run.color = RunColor::Muted;
+                        }
+                    }
+                }
+                cy += ch;
+            }
+            let total_h = (cy + pad_v).max(p.s(20.0));
+            out_decor.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off,
+                w: bar_w,
+                h: total_h,
+                fill: Some((DecorColor::QuoteBar, 0.75)),
+                border: None,
+                radius: bar_w * 0.5,
+            });
+            total_h
+        }
+        MdBlockKind::List { ordered, items } => {
+            let indent = p.s(24.0);
+            let child_w = (avail_w - indent).max(p.s(80.0));
+            let item_gap = p.s(4.0);
+            let line_h = (BASE_FONT_SIZE * LINE_HEIGHT_RATIO * p.scale)
+                .round()
+                .max(12.0);
+            let mut cy = 0.0f32;
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    cy += item_gap;
+                }
+                let marker_y = y_off + cy;
+                if let Some(checked) = item.task {
+                    let sz = p.s(13.0).max(10.0);
+                    out_decor.push(BlockDecoration::Checkbox {
+                        x: x_off + p.s(4.0),
+                        y: marker_y + ((line_h - sz) * 0.5).floor(),
+                        size: sz,
+                        checked,
+                    });
+                } else if let Some(start) = ordered {
+                    let num = format!("{}.", start + i as u64);
+                    let shaped = p.text(&num, UiFont::Sans, BASE_FONT_SIZE, 500, None);
+                    let mx = (x_off + indent - p.s(6.0) - shaped.width).max(x_off);
+                    out_lines.push(LayoutLine {
+                        y: marker_y,
+                        height: line_h,
+                        runs: vec![LayoutRun {
+                            x: mx,
+                            text: num,
+                            shaped,
+                            color: RunColor::Muted,
+                            underline: false,
+                            strike: false,
+                            code_bg: false,
+                            href: None,
+                        }],
+                    });
+                } else {
+                    let sz = p.s(5.0).max(4.0);
+                    out_decor.push(BlockDecoration::Bullet {
+                        x: x_off + p.s(8.0),
+                        y: marker_y + ((line_h - sz) * 0.5).floor(),
+                        size: sz,
+                        filled: list_depth == 0,
+                    });
+                }
+
+                let mut item_h = 0.0f32;
+                for (bi, child) in item.blocks.iter().enumerate() {
+                    if bi > 0 {
+                        item_h += item_gap;
+                    }
+                    let ch = layout_block_into(
+                        p,
+                        child,
+                        x_off + indent,
+                        y_off + cy + item_h,
+                        child_w,
+                        list_depth + 1,
+                        false,
+                        out_lines,
+                        out_decor,
+                        out_table_w,
+                        &mut None,
+                    );
+                    item_h += ch;
+                }
+                cy += item_h.max(line_h);
+            }
+            cy
+        }
+        MdBlockKind::Table { align, head, rows } => layout_table(
+            p,
+            x_off,
+            y_off,
+            avail_w,
+            align,
+            head,
+            rows,
+            out_lines,
+            out_decor,
+            out_table_w,
+        ),
+        MdBlockKind::FootnoteDef { label, blocks } => {
+            let mut cy = p.s(6.0);
+            out_decor.push(BlockDecoration::Rule {
+                x: x_off,
+                y: y_off,
+                w: (avail_w * 0.35).min(p.s(180.0)),
+                color: DecorColor::Border,
+            });
+            let prefix = format!("[{label}] ");
+            let shaped_prefix = p.text(&prefix, UiFont::Sans, CAPTION.size + 1.0, 600, None);
+            let indent = shaped_prefix.width + p.s(4.0);
+            let line_h = ((CAPTION.size + 1.0) * LINE_HEIGHT_RATIO * p.scale)
+                .round()
+                .max(12.0);
+            out_lines.push(LayoutLine {
+                y: y_off + cy,
+                height: line_h,
+                runs: vec![LayoutRun {
+                    x: x_off,
+                    text: prefix,
+                    shaped: shaped_prefix,
+                    color: RunColor::Accent,
+                    underline: false,
+                    strike: false,
+                    code_bg: false,
+                    href: Some(format!("#fnref-{label}")),
+                }],
+            });
+            let child_w = (avail_w - indent).max(p.s(80.0));
+            for (i, child) in blocks.iter().enumerate() {
+                if i > 0 {
+                    cy += p.s(4.0);
+                }
+                cy += layout_block_into(
+                    p,
+                    child,
+                    x_off + indent,
+                    y_off + cy,
+                    child_w,
+                    list_depth,
+                    false,
+                    out_lines,
+                    out_decor,
+                    out_table_w,
+                    &mut None,
+                );
+            }
+            // Append `↩` back-link on the last line of the footnote.
+            let back = " ↩".to_owned();
+            let shaped_back = p.text(&back, UiFont::Sans, CAPTION.size + 1.0, 500, None);
+            if let Some(last_line) = out_lines.last_mut() {
+                let bx = last_line
+                    .runs
+                    .last()
+                    .map_or(x_off + indent, |r| r.x + r.shaped.width);
+                last_line.runs.push(LayoutRun {
+                    x: bx,
+                    text: back,
+                    shaped: shaped_back,
+                    color: RunColor::Accent,
+                    underline: false,
+                    strike: false,
+                    code_bg: false,
+                    href: Some(format!("#fnref-{label}")),
+                });
+            }
+            cy.max(line_h)
+        }
+        MdBlockKind::Details { summary, blocks } => {
+            let pad_x = p.s(10.0);
+            let pad_y = p.s(6.0);
+            let radius = p.s(RADIUS_SM);
+            let arrow = if details_open { "▾ " } else { "▸ " };
+            let mut atoms = vec![InlineAtom {
+                text: arrow.to_owned(),
+                font: UiFont::Sans,
+                weight: 700,
+                color: RunColor::Muted,
+                underline: false,
+                strike: false,
+                code_bg: false,
+                href: None,
+                line_break: false,
+            }];
+            flatten_inlines(summary, 600, RunColor::Body, false, false, None, &mut atoms);
+            let (mut sum_lines, sum_h) = wrap_atoms(
+                p,
+                &atoms,
+                BASE_FONT_SIZE,
+                (avail_w - pad_x * 2.0).max(p.s(60.0)),
+            );
+            let header_h = sum_h + pad_y * 2.0;
+            *out_details_h = Some(header_h);
+
+            out_decor.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off,
+                w: avail_w,
+                h: header_h,
+                fill: Some((DecorColor::Surface, 0.75)),
+                border: Some((DecorColor::Border, 0.7)),
+                radius,
+            });
+            offset_lines(&mut sum_lines, x_off + pad_x, y_off + pad_y);
+            out_lines.extend(sum_lines);
+
+            if !details_open {
+                return header_h;
+            }
+            let body_pad = p.s(12.0);
+            let gap = p.s(8.0);
+            let child_w = (avail_w - body_pad * 2.0).max(p.s(80.0));
+            let mut cy = header_h + p.s(8.0);
+            for (i, child) in blocks.iter().enumerate() {
+                if i > 0 {
+                    cy += gap;
+                }
+                cy += layout_block_into(
+                    p,
+                    child,
+                    x_off + body_pad,
+                    y_off + cy,
+                    child_w,
+                    list_depth,
+                    false,
+                    out_lines,
+                    out_decor,
+                    out_table_w,
+                    &mut None,
+                );
+            }
+            let total_h = cy + p.s(6.0);
+            out_decor.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off + header_h,
+                w: avail_w,
+                h: (total_h - header_h).max(0.0),
+                fill: Some((DecorColor::Surface, 0.3)),
+                border: Some((DecorColor::Border, 0.45)),
+                radius,
+            });
+            total_h
+        }
+        MdBlockKind::Html(raw) => {
+            let pad_x = p.s(10.0);
+            let pad_y = p.s(6.0);
+            let font_size = (BASE_FONT_SIZE * 0.85).max(11.0);
+            let line_h = (font_size * 1.4 * p.scale).round().max(12.0);
+            let inner_w = (avail_w - pad_x * 2.0).max(p.s(60.0));
+            let mut cy = pad_y;
+            for raw_line in raw.lines() {
+                let shaped = p.text(raw_line, UiFont::Mono, font_size, 400, Some(inner_w));
+                out_lines.push(LayoutLine {
+                    y: y_off + cy,
+                    height: line_h,
+                    runs: vec![LayoutRun {
+                        x: x_off + pad_x,
+                        text: raw_line.to_owned(),
+                        shaped,
+                        color: RunColor::Muted,
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    }],
+                });
+                cy += line_h;
+            }
+            let total_h = (cy + pad_y).max(line_h + pad_y * 2.0);
+            out_decor.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off,
+                w: avail_w,
+                h: total_h,
+                fill: Some((DecorColor::Surface, 0.4)),
+                border: Some((DecorColor::Border, 0.4)),
+                radius: p.s(RADIUS_SM),
+            });
+            total_h
+        }
+        // Compact placeholders for block kinds expanded in Steps 5–9.
         MdBlockKind::Code { lang, text } => {
             let label = lang.as_deref().unwrap_or("code");
             let preview = format!("[{label}] {}", first_line_preview(text));
-            layout_muted_placeholder(p, &preview, col_w)
+            layout_muted_line(p, x_off, y_off, avail_w, &preview, out_lines)
         }
-        MdBlockKind::Mermaid { .. } => layout_muted_placeholder(p, "[mermaid diagram]", col_w),
+        MdBlockKind::Mermaid { .. } => {
+            layout_muted_line(p, x_off, y_off, avail_w, "[mermaid diagram]", out_lines)
+        }
         MdBlockKind::Image(img) => {
             let label = if img.alt.is_empty() {
                 "[image]".to_owned()
             } else {
                 format!("[image: {}]", img.alt)
             };
-            layout_muted_placeholder(p, &label, col_w)
-        }
-        MdBlockKind::Quote(blocks) => {
-            let text = summarize_blocks(blocks);
-            layout_muted_placeholder(p, &format!("▎ {text}"), col_w)
+            layout_muted_line(p, x_off, y_off, avail_w, &label, out_lines)
         }
         MdBlockKind::Alert { kind, blocks } => {
-            let text = summarize_blocks(blocks);
-            layout_muted_placeholder(p, &format!("[{}] {text}", kind.title()), col_w)
+            let preview = format!("[{}] {}", kind.title(), summarize_blocks(blocks));
+            layout_muted_line(p, x_off, y_off, avail_w, &preview, out_lines)
         }
-        MdBlockKind::List { items, .. } => {
-            let text = items
-                .iter()
-                .map(|i| format!("• {}", summarize_blocks(&i.blocks)))
-                .collect::<Vec<_>>()
-                .join("  ");
-            layout_muted_placeholder(p, &text, col_w)
-        }
-        MdBlockKind::Table { head, rows, .. } => {
-            let label = format!("[table: {} cols × {} rows]", head.len(), rows.len());
-            layout_muted_placeholder(p, &label, col_w)
-        }
-        MdBlockKind::Details { summary, .. } => {
-            layout_muted_placeholder(p, &format!("▸ {}", plain_text(summary)), col_w)
-        }
-        MdBlockKind::FootnoteDef { label, blocks } => {
-            let text = summarize_blocks(blocks);
-            layout_muted_placeholder(p, &format!("[^{label}]: {text}"), col_w)
-        }
-        MdBlockKind::Html(raw) => layout_muted_placeholder(p, first_line_preview(raw), col_w),
     }
 }
 
-fn layout_muted_placeholder(p: &mut Painter<'_>, text: &str, col_w: f32) -> BlockLayout {
+#[allow(clippy::too_many_arguments)]
+fn layout_table(
+    p: &mut Painter<'_>,
+    x_off: f32,
+    y_off: f32,
+    avail_w: f32,
+    align: &[Align],
+    head: &[Vec<Inline>],
+    rows: &[Vec<Vec<Inline>>],
+    out_lines: &mut Vec<LayoutLine>,
+    out_decor: &mut Vec<BlockDecoration>,
+    out_table_w: &mut Option<f32>,
+) -> f32 {
+    let col_count = head.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
+    if col_count == 0 {
+        return 0.0;
+    }
+
+    let cell_pad_x = p.s(10.0);
+    let cell_pad_y = p.s(6.0);
+    let min_col_w = p.s(72.0);
+    let max_col_w = p.s(320.0);
+    let font_size = (BASE_FONT_SIZE - 0.5).max(12.0);
+
+    // Estimate natural width per column.
+    let mut col_widths = vec![min_col_w; col_count];
+    for (ci, cell) in head.iter().enumerate() {
+        let w = measure_inlines_width(p, cell, font_size, 700) + cell_pad_x * 2.0;
+        col_widths[ci] = col_widths[ci].max(w).min(max_col_w);
+    }
+    for row in rows {
+        for (ci, cell) in row.iter().enumerate().take(col_count) {
+            let w = measure_inlines_width(p, cell, font_size, 400) + cell_pad_x * 2.0;
+            col_widths[ci] = col_widths[ci].max(w).min(max_col_w);
+        }
+    }
+
+    let total_w: f32 = col_widths.iter().sum();
+    let table_w = if total_w < avail_w {
+        // Keep natural table width (capped to avail_w) without over-stretching tiny tables.
+        total_w
+    } else {
+        *out_table_w = Some(total_w);
+        total_w
+    };
+
+    let mut cy = 0.0f32;
+    let all_rows = std::iter::once((true, head)).chain(rows.iter().map(|r| (false, r.as_slice())));
+
+    for (row_idx, (is_head, cells)) in all_rows.enumerate() {
+        let mut cell_layouts: Vec<(Vec<LayoutLine>, f32)> = Vec::with_capacity(col_count);
+        let mut row_h = (font_size * LINE_HEIGHT_RATIO * p.scale).round() + cell_pad_y * 2.0;
+        for (ci, &col_w) in col_widths.iter().enumerate().take(col_count) {
+            let cw = (col_w - cell_pad_x * 2.0).max(p.s(32.0));
+            let cell = cells.get(ci).map_or(&[][..], Vec::as_slice);
+            let mut atoms = Vec::new();
+            flatten_inlines(
+                cell,
+                if is_head { 700 } else { 400 },
+                RunColor::Body,
+                false,
+                false,
+                None,
+                &mut atoms,
+            );
+            let (lines, h) = wrap_atoms(p, &atoms, font_size, cw);
+            row_h = row_h.max(h + cell_pad_y * 2.0);
+            cell_layouts.push((lines, cw));
+        }
+
+        if is_head {
+            out_decor.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off + cy,
+                w: table_w,
+                h: row_h,
+                fill: Some((DecorColor::SurfaceElevated, 0.85)),
+                border: None,
+                radius: 0.0,
+            });
+        } else if row_idx % 2 == 0 {
+            out_decor.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off + cy,
+                w: table_w,
+                h: row_h,
+                fill: Some((DecorColor::Surface, 0.35)),
+                border: None,
+                radius: 0.0,
+            });
+        }
+
+        let mut cx = x_off;
+        for (ci, (mut lines, inner_w)) in cell_layouts.into_iter().enumerate() {
+            let col_align = align.get(ci).copied().unwrap_or(Align::None);
+            for line in &mut lines {
+                let line_w = line.runs.last().map_or(0.0, |r| r.x + r.shaped.width);
+                let align_shift = match col_align {
+                    Align::Center => ((inner_w - line_w) * 0.5).max(0.0).floor(),
+                    Align::Right => (inner_w - line_w).max(0.0).floor(),
+                    Align::Left | Align::None => 0.0,
+                };
+                line.y += y_off + cy + cell_pad_y;
+                for run in &mut line.runs {
+                    run.x += cx + cell_pad_x + align_shift;
+                }
+            }
+            out_lines.extend(lines);
+            cx += col_widths[ci];
+        }
+
+        // Row bottom hairline.
+        out_decor.push(BlockDecoration::Rule {
+            x: x_off,
+            y: y_off + cy + row_h,
+            w: table_w,
+            color: DecorColor::Border,
+        });
+        cy += row_h;
+    }
+
+    // Outer table border.
+    out_decor.push(BlockDecoration::Rect {
+        x: x_off,
+        y: y_off,
+        w: table_w,
+        h: cy,
+        fill: None,
+        border: Some((DecorColor::Border, 0.7)),
+        radius: p.s(RADIUS_SM),
+    });
+
+    if out_table_w.is_some() {
+        cy + p.s(6.0)
+    } else {
+        cy
+    }
+}
+
+fn measure_inlines_width(p: &mut Painter<'_>, inlines: &[Inline], size: f32, weight: u16) -> f32 {
+    let text = crate::markdown::parse::plain_text(inlines);
+    if text.is_empty() {
+        return 0.0;
+    }
+    p.text(&text, UiFont::Sans, size, weight, None).width
+}
+
+fn layout_muted_line(
+    p: &mut Painter<'_>,
+    x_off: f32,
+    y_off: f32,
+    avail_w: f32,
+    text: &str,
+    out_lines: &mut Vec<LayoutLine>,
+) -> f32 {
     let atoms = vec![InlineAtom {
         text: text.to_owned(),
         font: UiFont::Sans,
@@ -471,11 +1344,18 @@ fn layout_muted_placeholder(p: &mut Painter<'_>, text: &str, col_w: f32) -> Bloc
         href: None,
         line_break: false,
     }];
-    let (lines, height) = wrap_atoms(p, &atoms, CAPTION.size + 1.0, col_w);
-    BlockLayout {
-        height,
-        lines,
-        bottom_rule_y: None,
+    let (mut lines, h) = wrap_atoms(p, &atoms, CAPTION.size + 1.0, avail_w);
+    offset_lines(&mut lines, x_off, y_off);
+    out_lines.extend(lines);
+    h
+}
+
+fn offset_lines(lines: &mut [LayoutLine], dx: f32, dy: f32) {
+    for line in lines {
+        line.y += dy;
+        for run in &mut line.runs {
+            run.x += dx;
+        }
     }
 }
 
@@ -488,7 +1368,7 @@ fn summarize_blocks(blocks: &[MdBlock]) -> String {
     for b in blocks {
         match &b.kind {
             MdBlockKind::Paragraph(inlines) | MdBlockKind::Heading { inlines, .. } => {
-                parts.push(plain_text(inlines));
+                parts.push(crate::markdown::parse::plain_text(inlines));
             }
             _ => {}
         }
@@ -526,7 +1406,6 @@ fn flatten_inlines(
                 flatten_inlines(children, 700, color, underline, strike, href, out);
             }
             Inline::Emphasis(children) => {
-                // Uses slightly muted/accented medium weight until italic font styling is added.
                 let em_weight = if weight >= 700 { 700 } else { 500 };
                 flatten_inlines(children, em_weight, color, underline, strike, href, out);
             }
@@ -616,8 +1495,6 @@ fn flatten_inlines(
     }
 }
 
-/// Splits text into word tokens preserving trailing whitespace so line wraps
-/// happen naturally at word boundaries.
 fn split_wrappable(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let mut start = 0;
@@ -684,7 +1561,6 @@ fn wrap_atoms(
             });
             cur_x = 0.0;
             cur_y += line_h;
-            // Drop leading whitespace after a soft wrap.
             if atom.text.trim().is_empty() {
                 continue;
             }
@@ -697,6 +1573,7 @@ fn wrap_atoms(
         };
         cur_runs.push(LayoutRun {
             x: draw_x,
+            text: atom.text.clone(),
             shaped,
             color: atom.color,
             underline: atom.underline,
@@ -719,12 +1596,25 @@ fn wrap_atoms(
     (lines, cur_y)
 }
 
+fn resolve_decor_color(p: &Painter<'_>, color: DecorColor, alpha: f32) -> [f32; 4] {
+    let t = p.tokens();
+    let rgb = match color {
+        DecorColor::Border => t.border,
+        DecorColor::Surface => t.surface,
+        DecorColor::SurfaceElevated => t.surface_elevated,
+        DecorColor::Accent => t.accent,
+        DecorColor::QuoteBar => t.border,
+    };
+    rgba(rgb, alpha)
+}
+
 fn paint_block(
     p: &mut Painter<'_>,
     layout: &BlockLayout,
-    col_x: f32,
+    block_idx: usize,
+    origin_x: f32,
     block_y: f32,
-    col_w: f32,
+    selection: Option<(MdPos, MdPos)>,
     clip: Rect,
 ) {
     let tokens = *p.tokens();
@@ -733,13 +1623,94 @@ fn paint_block(
     let code_pad_y = p.s(1.0);
     let radius = p.s(RADIUS_SM);
 
-    for line in &layout.lines {
+    // 1. Paint block decorations (backgrounds, borders, rules, bullets, checkboxes).
+    for decor in &layout.decorations {
+        match *decor {
+            BlockDecoration::Rect {
+                x,
+                y,
+                w,
+                h,
+                fill,
+                border,
+                radius: r,
+            } => {
+                let rect = Rect::new(origin_x + x, block_y + y, w, h);
+                if rect.bottom() < clip.y || rect.y > clip.bottom() {
+                    continue;
+                }
+                let fill_c = fill.map_or([0.0; 4], |(c, a)| resolve_decor_color(p, c, a));
+                let border_c = border.map(|(c, a)| resolve_decor_color(p, c, a));
+                p.rect(rect, fill_c, border_c, r, clip);
+            }
+            BlockDecoration::Rule { x, y, w, color } => {
+                let ry = (block_y + y).round();
+                if ry < clip.y || ry > clip.bottom() {
+                    continue;
+                }
+                p.rect(
+                    Rect::new(origin_x + x, ry, w, hairline),
+                    resolve_decor_color(p, color, 0.8),
+                    None,
+                    0.0,
+                    clip,
+                );
+            }
+            BlockDecoration::Bullet { x, y, size, filled } => {
+                let rect = Rect::new(origin_x + x, block_y + y, size, size);
+                if rect.bottom() < clip.y || rect.y > clip.bottom() {
+                    continue;
+                }
+                if filled {
+                    p.rect(rect, rgba(tokens.text_muted, 0.9), None, size * 0.5, clip);
+                } else {
+                    p.rect(
+                        rect,
+                        [0.0; 4],
+                        Some(rgba(tokens.text_muted, 0.9)),
+                        size * 0.5,
+                        clip,
+                    );
+                }
+            }
+            BlockDecoration::Checkbox {
+                x,
+                y,
+                size,
+                checked,
+            } => {
+                let rect = Rect::new(origin_x + x, block_y + y, size, size);
+                if rect.bottom() < clip.y || rect.y > clip.bottom() {
+                    continue;
+                }
+                let r = p.s(3.0).max(2.0);
+                if checked {
+                    p.rect(rect, rgba(tokens.accent, 0.9), None, r, clip);
+                    let check = p.text("✓", UiFont::Sans, 10.0, 700, None);
+                    let cx = rect.x + ((rect.w - check.width) * 0.5).floor();
+                    let cy = rect.y + ((rect.h - check.height) * 0.5).floor();
+                    p.emit(&check, cx, cy, rgba(p.theme.background, 1.0), clip);
+                } else {
+                    p.rect(
+                        rect,
+                        rgba(tokens.surface, 0.6),
+                        Some(rgba(tokens.border, 0.95)),
+                        r,
+                        clip,
+                    );
+                }
+            }
+        }
+    }
+
+    // 2. Paint text lines, selection highlights, inline code pills, and underlines.
+    for (line_idx, line) in layout.lines.iter().enumerate() {
         let ly = block_y + line.y;
         if ly + line.height < clip.y || ly > clip.bottom() {
             continue;
         }
-        for run in &line.runs {
-            let rx = col_x + run.x;
+        for (run_idx, run) in line.runs.iter().enumerate() {
+            let rx = origin_x + run.x;
             let ty = ly + ((line.height - run.shaped.height) * 0.5).floor();
             if run.code_bg {
                 let bg = Rect::new(
@@ -756,6 +1727,20 @@ fn paint_block(
                     clip,
                 );
             }
+
+            if let Some((start, end)) = selection
+                && let Some((sx, sw)) =
+                    run_selection_span(block_idx, line_idx, run_idx, run, start, end)
+            {
+                p.rect(
+                    Rect::new(rx + sx, ly, sw, line.height),
+                    rgba(tokens.accent, 0.28),
+                    None,
+                    0.0,
+                    clip,
+                );
+            }
+
             let fg = p.theme.foreground;
             let color = match run.color {
                 RunColor::Body => rgba(fg, 1.0),
@@ -786,17 +1771,41 @@ fn paint_block(
             }
         }
     }
+}
 
-    if let Some(rule_y) = layout.bottom_rule_y {
-        let ry = (block_y + rule_y).round();
-        p.rect(
-            Rect::new(col_x, ry, col_w, hairline),
-            rgba(tokens.border, 0.8),
-            None,
-            0.0,
-            clip,
-        );
+/// Returns `(offset_x, width)` of the selected portion of `run`, if any.
+fn run_selection_span(
+    block: usize,
+    line: usize,
+    run_idx: usize,
+    run: &LayoutRun,
+    start: MdPos,
+    end: MdPos,
+) -> Option<(f32, f32)> {
+    let count = run.text.chars().count();
+    let r_start = MdPos {
+        block,
+        line,
+        run: run_idx,
+        char_idx: 0,
+    };
+    let r_end = MdPos {
+        block,
+        line,
+        run: run_idx,
+        char_idx: count,
+    };
+    if end <= r_start || start >= r_end || count == 0 || run.shaped.width <= 0.0 {
+        return None;
     }
+    let c0 = if start > r_start { start.char_idx } else { 0 };
+    let c1 = if end < r_end { end.char_idx } else { count };
+    if c0 >= c1 {
+        return None;
+    }
+    let x0 = run.shaped.width * (c0 as f32 / count as f32);
+    let x1 = run.shaped.width * (c1 as f32 / count as f32);
+    Some((x0, (x1 - x0).max(2.0)))
 }
 
 #[cfg(test)]
@@ -824,14 +1833,12 @@ mod tests {
             body: Rect::new(0.0, 0.0, 800.0, 400.0),
             ..Default::default()
         };
-        // Simulate a pending line scroll before doc arrives.
         preview.scroll_to_source_line(4, 1.0);
         assert_eq!(preview.pending_scroll_line, Some(4));
         preview.set_doc(doc.clone(), 1.0);
         assert_eq!(preview.pending_scroll_line, None);
         assert!(preview.scroll_y > 0.0);
 
-        // Simulate recorded block spans and verify top_source_line.
         preview.block_spans = vec![(20.0, 60.0), (72.0, 100.0), (112.0, 150.0), (162.0, 190.0)];
         preview.scroll_y = 115.0;
         assert_eq!(preview.top_source_line(), doc.blocks[2].source_lines.0);
@@ -848,5 +1855,120 @@ mod tests {
         assert_eq!(preview.scroll_y, 0.0);
         preview.scroll_by(9999.0);
         assert_eq!(preview.scroll_y, 700.0);
+    }
+
+    #[test]
+    fn details_click_toggles_open_state_and_invalidates_layout() {
+        let mut preview = MarkdownPreview {
+            active: true,
+            body: Rect::new(0.0, 0.0, 800.0, 400.0),
+            col_x: 24.0,
+            col_w_px: 700,
+            block_spans: vec![(20.0, 60.0)],
+            ..Default::default()
+        };
+        preview.layout_cache.insert(
+            (0, 700),
+            BlockLayout {
+                height: 40.0,
+                lines: Vec::new(),
+                decorations: Vec::new(),
+                table_scroll_width: None,
+                details_header_h: Some(32.0),
+            },
+        );
+        assert!(preview.try_toggle_details_at([100.0, 35.0]));
+        assert!(preview.open_details.contains(&0));
+        assert!(!preview.layout_cache.contains_key(&(0, 700)));
+    }
+
+    #[test]
+    fn selected_text_extracts_plain_text_across_runs_and_blocks() {
+        let dummy = |w: f32| ShapedText {
+            width: w,
+            height: 16.0,
+            glyphs: Vec::new(),
+            truncated: false,
+        };
+        let mut preview = MarkdownPreview {
+            col_w_px: 700,
+            ..Default::default()
+        };
+        preview.layout_cache.insert(
+            (0, 700),
+            BlockLayout {
+                height: 20.0,
+                lines: vec![LayoutLine {
+                    y: 0.0,
+                    height: 20.0,
+                    runs: vec![
+                        LayoutRun {
+                            x: 0.0,
+                            text: "Hello ".to_owned(),
+                            shaped: dummy(40.0),
+                            color: RunColor::Body,
+                            underline: false,
+                            strike: false,
+                            code_bg: false,
+                            href: None,
+                        },
+                        LayoutRun {
+                            x: 40.0,
+                            text: "world".to_owned(),
+                            shaped: dummy(40.0),
+                            color: RunColor::Body,
+                            underline: false,
+                            strike: false,
+                            code_bg: false,
+                            href: None,
+                        },
+                    ],
+                }],
+                decorations: Vec::new(),
+                table_scroll_width: None,
+                details_header_h: None,
+            },
+        );
+        preview.layout_cache.insert(
+            (1, 700),
+            BlockLayout {
+                height: 20.0,
+                lines: vec![LayoutLine {
+                    y: 0.0,
+                    height: 20.0,
+                    runs: vec![LayoutRun {
+                        x: 0.0,
+                        text: "Second block".to_owned(),
+                        shaped: dummy(80.0),
+                        color: RunColor::Body,
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    }],
+                }],
+                decorations: Vec::new(),
+                table_scroll_width: None,
+                details_header_h: None,
+            },
+        );
+        preview.selection = Some((
+            MdPos {
+                block: 0,
+                line: 0,
+                run: 0,
+                char_idx: 2,
+            },
+            MdPos {
+                block: 1,
+                line: 0,
+                run: 0,
+                char_idx: 6,
+            },
+        ));
+        assert_eq!(
+            preview.selected_text().as_deref(),
+            Some("llo world\n\nSecond")
+        );
     }
 }
