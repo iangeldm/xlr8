@@ -13,6 +13,7 @@ use winit::event_loop::ActiveEventLoop;
 use super::{App, Prompt};
 use crate::bench::{self, PerfMetrics};
 use crate::editor::CompletionProvider;
+use crate::media::{DecodedImage, ImageId};
 use crate::ui::sidebar::SidebarSection;
 use crate::ui::state::WidgetId;
 
@@ -39,6 +40,12 @@ const TAB_CACHED_ITERS: u32 = 20;
 const MENU_SETTLE: Duration = Duration::from_millis(1500);
 /// Upper bound waiting for the frame with the menu.
 const MENU_TIMEOUT: Duration = Duration::from_secs(2);
+/// Dimensions of each synthetic RGBA texture in the VRAM budget probe (4 MiB).
+const VRAM_PROBE_SIDE: u32 = 1024;
+/// Textures uploaded in batch 1 (160 MiB) and batch 2 (120 MiB): 280 MiB total
+/// exceeds the 256 MiB `VRAM_BUDGET`, exercising eviction of hidden textures.
+const VRAM_PROBE_BATCH_1: usize = 40;
+const VRAM_PROBE_BATCH_2: usize = 30;
 
 /// Where `context_menu_open` right-clicks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +85,10 @@ enum Phase {
     MenuSetup(MenuSurface),
     /// Waiting for the frame that shows its menu.
     MenuWait(MenuSurface),
+    /// Uploading synthetic RGBA textures across frames to verify `VRAM_BUDGET`
+    /// eviction and clean release (SPEC 23/25).
+    VramProbeBatch1,
+    VramProbeBatch2,
     /// Everything measured: write the report.
     Finish,
     Done,
@@ -93,6 +104,7 @@ pub struct PerfRun {
     tab_dir: Option<PathBuf>,
     tab_started: Option<Instant>,
     clicked: Option<Instant>,
+    vram_ids: Vec<ImageId>,
     pub report: PerfMetrics,
 }
 
@@ -107,6 +119,7 @@ impl PerfRun {
             tab_dir: None,
             tab_started: None,
             clicked: None,
+            vram_ids: Vec::new(),
             report: PerfMetrics::default(),
         }
     }
@@ -128,7 +141,7 @@ impl PerfRun {
                 self.clicked = None;
             }
             None => {
-                self.phase = Phase::Finish;
+                self.phase = Phase::VramProbeBatch1;
                 self.deadline = Some(now);
             }
         }
@@ -196,6 +209,8 @@ impl App {
             | Phase::TabUncached
             | Phase::MenuSetup(_)
             | Phase::MenuWait(_)
+            | Phase::VramProbeBatch1
+            | Phase::VramProbeBatch2
             | Phase::Finish
             | Phase::Done => {}
         }
@@ -304,6 +319,8 @@ impl App {
                     run.after_menu(surface, now);
                 }
             }
+            Phase::VramProbeBatch1 => self.perf_vram_batch_1(now),
+            Phase::VramProbeBatch2 => self.perf_vram_batch_2(now),
             Phase::Finish => {
                 let vram = self
                     .renderer
@@ -466,6 +483,84 @@ impl App {
             run.deadline = Some(now + MENU_TIMEOUT);
         }
         self.mouse_input(ElementState::Pressed, MouseButton::Right, event_loop);
+    }
+
+    /// Uploads batch 1 (160 MiB) of synthetic textures and presents one frame
+    /// so `Budget::frame` advances before batch 2 triggers eviction.
+    fn perf_vram_batch_1(&mut self, now: Instant) {
+        let image = DecodedImage {
+            width: VRAM_PROBE_SIDE,
+            height: VRAM_PROBE_SIDE,
+            pixels: vec![0x80; (VRAM_PROBE_SIDE as usize) * (VRAM_PROBE_SIDE as usize) * 4].into(),
+        };
+        let mut ids = Vec::with_capacity(VRAM_PROBE_BATCH_1 + VRAM_PROBE_BATCH_2);
+        if let Some(renderer) = self.renderer.as_mut() {
+            for _ in 0..VRAM_PROBE_BATCH_1 {
+                let id = ImageId::next();
+                if renderer.upload_image(id, &image) {
+                    ids.push(id);
+                }
+            }
+        }
+        let peak = self
+            .renderer
+            .as_ref()
+            .map_or(0, crate::renderer::Renderer::image_bytes);
+        if let Some(run) = self.perf_run() {
+            run.vram_ids.extend(ids);
+            run.report.image_vram_peak_bytes = run.report.image_vram_peak_bytes.max(peak);
+            run.phase = Phase::VramProbeBatch2;
+            run.deadline = Some(now + Duration::from_millis(50));
+        }
+        self.schedule_redraw();
+    }
+
+    /// Uploads batch 2 (120 MiB; 280 MiB total > 256 MiB budget), records the
+    /// capped peak `Renderer::image_bytes()`, then frees every probe texture.
+    fn perf_vram_batch_2(&mut self, now: Instant) {
+        let image = DecodedImage {
+            width: VRAM_PROBE_SIDE,
+            height: VRAM_PROBE_SIDE,
+            pixels: vec![0x40; (VRAM_PROBE_SIDE as usize) * (VRAM_PROBE_SIDE as usize) * 4].into(),
+        };
+        let mut ids = Vec::with_capacity(VRAM_PROBE_BATCH_2);
+        if let Some(renderer) = self.renderer.as_mut() {
+            for _ in 0..VRAM_PROBE_BATCH_2 {
+                let id = ImageId::next();
+                if renderer.upload_image(id, &image) {
+                    ids.push(id);
+                }
+            }
+        }
+        let peak = self
+            .renderer
+            .as_ref()
+            .map_or(0, crate::renderer::Renderer::image_bytes);
+        let all_ids = if let Some(run) = self.perf_run() {
+            run.vram_ids.extend(ids);
+            run.report.image_vram_peak_bytes = run.report.image_vram_peak_bytes.max(peak);
+            std::mem::take(&mut run.vram_ids)
+        } else {
+            Vec::new()
+        };
+        if let Some(renderer) = self.renderer.as_mut() {
+            for id in all_ids {
+                renderer.free_image(id);
+            }
+        }
+        let after = self
+            .renderer
+            .as_ref()
+            .map_or(0, crate::renderer::Renderer::image_bytes);
+        log::info!(
+            "bench perf: image_vram peak={:.2} MiB (budget {:.0} MiB), after_free={after} B",
+            peak as f64 / (1024.0 * 1024.0),
+            crate::renderer::VRAM_BUDGET as f64 / (1024.0 * 1024.0),
+        );
+        if let Some(run) = self.perf_run() {
+            run.phase = Phase::Finish;
+            run.deadline = Some(now);
+        }
     }
 
     /// Called from `UserEvent::SuggestCacheUpdated { path }` after the app's

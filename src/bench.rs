@@ -358,6 +358,9 @@ pub struct PerfMetrics {
     /// Worst right-click to `present` of the menu, over Files, Changes and
     /// the editor's text (SPEC 22; 0 if none could be measured).
     pub context_menu_open_ms: f64,
+    /// Peak video memory occupied by uploaded image textures during the VRAM
+    /// budget probe (SPEC 23/25, capped at 256 MiB).
+    pub image_vram_peak_bytes: u64,
     /// Video memory occupied by uploaded image textures at the end of the run (SPEC 23/24).
     pub image_vram_bytes: u64,
 }
@@ -969,6 +972,8 @@ mod tests {
         let perf_json = serde_json::to_string(&PerfMetrics::default()).expect("perf json");
         assert!(perf_json.contains("\"idle_10_tabs_rss_bytes\":0"));
         assert!(perf_json.contains("\"idle_10_tabs_private_bytes\":0"));
+        assert!(perf_json.contains("\"image_vram_peak_bytes\":0"));
+        assert!(perf_json.contains("\"image_vram_bytes\":0"));
         assert!(current_binary_bytes() > 0);
         let m = sample_process_metrics();
         assert!(m.rss_bytes > 0);

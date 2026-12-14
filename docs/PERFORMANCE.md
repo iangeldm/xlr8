@@ -168,6 +168,9 @@ regular files) in the temp folder:
 | `idle_redraws` | Frames presented during the 5 s idle window. | `0` |
 | `tab_uncached_ms` | First `Tab` on an uncached 500-entry directory until completion resolves. | < 50 ms (1 press) |
 | `tab_cached_us` | Mean cached `Tab` query latency over 20 iterations. | — |
+| `context_menu_open_ms` | Worst right-click to `present()` over Files, Changes and editor (SPEC 22). | — |
+| `image_vram_peak_bytes` | Peak `Renderer::image_bytes()` during the 280 MiB synthetic texture probe (SPEC 23/25). | ≤ 256 MiB |
+| `image_vram_bytes` | Residual `Renderer::image_bytes()` after freeing probe textures. | `0` |
 
 ```powershell
 .\target\release\xlr8.exe --bench perf
@@ -725,4 +728,48 @@ SPEC 23 and after it, run alternately. Medians.
 
 The binary carries the image, SVG and PDF decoders, `dav1d` and unwind tables
 (`panic = "unwind"`). Nothing of it is initialized until a media file opens.
+
+## Results for SPEC 25 (`v1.2.0` baseline vs. `v1.3.0`, Windows)
+
+Measured on `2026-12-14` on the reference machine (NVIDIA GeForce RTX 4050
+Laptop GPU, Vulkan, Mailbox, `release` profile with `lto = true`,
+`codegen-units = 1`, `strip = true`, `panic = "unwind"`). The **Before
+(`v1.2.0`)** column is `v1.2.0` with only the `--bench perf` VRAM budget probe
+added (Step 1 of SPEC 25).
+
+### `--bench perf` (startup, 1-tab & 10-tab idle, Tab latency, VRAM budget)
+
+| Metric | Before (`v1.2.0`) | After (`v1.3.0`) | Target |
+| ------ | ----------------- | ---------------- | ------ |
+| `binary_bytes` | `38,465,536` B (`36.68 MiB`) | *(pending Step 9)* | < Before |
+| `first_frame_ms` | `1,593.27 ms` | *(pending Step 9)* | No regression |
+| `startup_pty_resizes` | `1` | *(pending Step 9)* | `≤ 1` |
+| `idle_rss_bytes` (1 tab) | `250,626,048` B (`239.02 MiB`) | *(pending Step 9)* | < Before |
+| `idle_private_bytes` (1 tab) | `251,961,344` B (`240.29 MiB`) | *(pending Step 9)* | < Before |
+| `idle_10_tabs_rss_bytes` (10 tabs) | `255,275,008` B (`243.45 MiB`) | *(pending Step 9)* | < Before |
+| `idle_10_tabs_private_bytes` (10 tabs) | `272,891,904` B (`260.25 MiB`) | *(pending Step 9)* | < Before |
+| `idle_threads` | `29` | *(pending Step 9)* | < Before |
+| `idle_cpu_ms` (`idle_cpu_pct`) | `62.50 ms` (`1.250 %`) | *(pending Step 9)* | `≤ 0.1 %` (default) |
+| `idle_redraws` | `2` | *(pending Step 9)* | `0` (default) |
+| `tab_uncached_ms` | `1.81 ms` | *(pending Step 9)* | `< 50 ms` |
+| `tab_cached_us` | `58.7 µs` | *(pending Step 9)* | — |
+| `context_menu_open_ms` | `3.67 ms` | *(pending Step 9)* | No regression |
+| `image_vram_peak_bytes` | `268,435,456` B (`256.00 MiB`) | *(pending Step 9)* | `≤ 256 MiB` |
+| `image_vram_bytes` (after free) | `0` B | *(pending Step 9)* | `0` |
+
+### Existing benchmarks (no-regression baseline)
+
+| Benchmark | Metric | Before (`v1.2.0`) | After (`v1.3.0`) | Target |
+| --------- | ------ | ----------------- | ---------------- | ------ |
+| `--bench` | `mb_per_s` / `seconds` | `0.744 MB/s` (`134.44 s`) | *(pending Step 9)* | ≤ 5 % regression |
+| `--bench` | `frame_mean_ms` / `frame_p99_ms` | `0.92 ms` / `1.45 ms` | *(pending Step 9)* | `p99 < 8 ms` |
+| `--bench` | `first_frame_ms` | `1,274.56 ms` | *(pending Step 9)* | ≤ 5 % regression |
+| `--bench typing` | `key_to_present_editor_ms_mean` / `p99` | `2.50 ms` / `5.09 ms` | *(pending Step 9)* | ≤ 5 % regression |
+| `--bench typing` | `key_to_present_classic_ms_mean` / `p99` | `3.60 ms` / `14.48 ms` | *(pending Step 9)* | ≤ 5 % regression |
+| `--bench files` | `tree_first_rows_ms` | `32.05 ms` | *(pending Step 9)* | `< 100 ms` |
+| `--bench files` | `index_50k_ms` | `1,207.76 ms` | *(pending Step 9)* | — |
+| `--bench files` | `ui_frame_p99_during_index_ms` | `5.08 ms` | *(pending Step 9)* | `< 8 ms` |
+| `--bench files` | `open_10k_lines_ms` | `10.61 ms` | *(pending Step 9)* | `< 150 ms` |
+| `--bench files` | `scroll_frame_p99_ms` | `2.57 ms` | *(pending Step 9)* | `< 8 ms` |
+| `--bench files` | `diff_large_ms` | `138.89 ms` | *(pending Step 9)* | `< 300 ms` |
 
