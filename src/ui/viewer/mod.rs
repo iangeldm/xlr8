@@ -1606,7 +1606,7 @@ pub fn render_viewer(
                     }
                 } else if view.showing_markdown() {
                     if let Some(md) = view.markdown.as_mut() {
-                        markdown::render(&mut p, md, ui, hits, body);
+                        markdown::render(&mut p, md, &params.code, ui, hits, body);
                     }
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {

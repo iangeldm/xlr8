@@ -8,9 +8,13 @@
 use std::collections::{BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use crate::markdown::{Align, Inline, MdBlock, MdBlockKind, MdDocument};
+use crate::config::code_theme::ResolvedCodeTheme;
+use crate::files::highlight::{StyledSpan, SyntaxColor};
+use crate::markdown::{AlertKind, Align, Inline, MdBlock, MdBlockKind, MdDocument};
 use crate::ui::design::{BODY, CAPTION, RADIUS_SM, SPACE};
+use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState};
 use crate::ui::text::{ShapedText, UiFont};
@@ -69,6 +73,13 @@ pub struct MarkdownPreview {
     /// Cached `(y_top, y_bottom)` of each top-level block from the last frame
     /// (in document-space physical pixels).
     block_spans: Vec<(f32, f32)>,
+    /// Syntax highlights for fenced code blocks keyed by `snippet_key(lang, text)`.
+    /// `None` means a request is in flight on `highlight-worker`.
+    pub code_highlights: HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
+    /// Newly discovered code snippets queued for `highlight-worker` during render.
+    pub pending_snippets: Vec<(u64, String, Arc<str>)>,
+    /// Recently copied code block `(block_idx, copied_at)` for brief «Copied» feedback.
+    pub copied_code: Option<(usize, Instant)>,
 }
 
 impl MarkdownPreview {
@@ -392,6 +403,47 @@ impl MarkdownPreview {
         (!out.is_empty()).then_some(out)
     }
 
+    /// Stores highlighted lines for a fenced code snippet and invalidates any
+    /// cached block layout that used that snippet. Returns `true` if updated.
+    pub fn set_snippet_highlight(&mut self, key: u64, lines: Vec<Vec<StyledSpan>>) -> bool {
+        if !self.code_highlights.contains_key(&key) {
+            return false;
+        }
+        self.code_highlights.insert(key, Some(lines));
+        self.layout_cache
+            .retain(|_, layout| layout.code_snippet_key != Some(key));
+        true
+    }
+
+    /// Drains newly queued fenced code snippets to send to `highlight-worker`.
+    pub fn take_pending_snippets(&mut self) -> Vec<(u64, String, Arc<str>)> {
+        std::mem::take(&mut self.pending_snippets)
+    }
+
+    /// If `pos` clicks a code block's «Copy» button, records brief feedback
+    /// and returns the code text to copy.
+    pub fn try_copy_code_at(&mut self, pos: [f32; 2]) -> Option<String> {
+        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
+            return None;
+        }
+        let doc_y = pos[1] - self.body.y + self.scroll_y;
+        let idx = self.block_at_doc_y(doc_y)?;
+        let layout = self.layout_cache.get(&(idx, self.col_w_px))?;
+        let (btn_rel, text) = layout.code_copy.as_ref()?;
+        let block_top = self.block_spans[idx].0;
+        let screen_btn = Rect::new(
+            self.col_x + btn_rel.x,
+            self.body.y + block_top - self.scroll_y + btn_rel.y,
+            btn_rel.w,
+            btn_rel.h,
+        );
+        if screen_btn.contains(pos[0], pos[1]) {
+            self.copied_code = Some((idx, Instant::now()));
+            return Some(text.to_string());
+        }
+        None
+    }
+
     fn block_at_doc_y(&self, doc_y: f32) -> Option<usize> {
         for (idx, &(top, bottom)) in self.block_spans.iter().enumerate() {
             if doc_y >= top && doc_y <= bottom {
@@ -441,15 +493,18 @@ pub fn find_block_for_line(blocks: &[MdBlock], line: u32) -> usize {
     blocks.len() - 1
 }
 
-/// Color role for block decorations resolved from the app theme at paint time.
+/// Color role for block decorations resolved from the app or code theme at paint time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecorColor {
     Border,
     Surface,
     SurfaceElevated,
-    #[allow(dead_code)]
     Accent,
+    Success,
+    Warning,
+    Error,
     QuoteBar,
+    CodeBg,
 }
 
 /// Geometric decoration positioned relative to `(col_x, block_y)`.
@@ -494,6 +549,10 @@ pub struct BlockLayout {
     pub table_scroll_width: Option<f32>,
     /// Set for `<details>` blocks: height of the clickable `<summary>` bar.
     pub details_header_h: Option<f32>,
+    /// Set for fenced code blocks: snippet hash waiting on `highlight-worker`.
+    pub code_snippet_key: Option<u64>,
+    /// Set for fenced code blocks: relative rect of the «Copy» button and text to copy.
+    pub code_copy: Option<(Rect, Arc<str>)>,
 }
 
 /// One wrapped visual line inside a [`BlockLayout`].
@@ -506,14 +565,17 @@ pub struct LayoutLine {
     pub runs: Vec<LayoutRun>,
 }
 
-/// Color role of a text run, resolved from the app theme at paint time.
+/// Color role of a text run, resolved from the app or code theme at paint time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RunColor {
     Body,
     Muted,
-    #[allow(dead_code)]
     Accent,
+    Success,
+    Warning,
+    Error,
     Code,
+    Syntax(SyntaxColor),
 }
 
 /// One shaped inline fragment positioned inside a [`LayoutLine`].
@@ -564,11 +626,20 @@ fn theme_fingerprint(p: &Painter<'_>) -> u64 {
     hasher.finish()
 }
 
+/// Stable hash key for a fenced code snippet (`lang` + `text`).
+pub fn snippet_key(lang: Option<&str>, text: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    lang.unwrap_or("").to_ascii_lowercase().hash(&mut hasher);
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// Renders the Markdown preview into `body` with virtualized per-block layout.
 pub(crate) fn render(
     p: &mut Painter<'_>,
     preview: &mut MarkdownPreview,
-    _ui: &UiState,
+    code_theme: &ResolvedCodeTheme,
+    ui: &UiState,
     _hits: &mut Vec<HitRegion>,
     body: Rect,
 ) {
@@ -626,6 +697,13 @@ pub(crate) fn render(
     preview.block_spans.clear();
     preview.block_spans.reserve(doc.blocks.len());
 
+    let copied_block = preview
+        .copied_code
+        .and_then(|(idx, at)| (at.elapsed() < Duration::from_millis(1500)).then_some(idx));
+    if copied_block.is_none() {
+        preview.copied_code = None;
+    }
+
     let mut y = pad_y;
     for (idx, block) in doc.blocks.iter().enumerate() {
         let est_h = preview
@@ -636,10 +714,18 @@ pub(crate) fn render(
 
         let height = if near_viewport {
             let is_open = preview.open_details.contains(&idx);
-            let layout = preview
-                .layout_cache
-                .entry((idx, col_w_px))
-                .or_insert_with(|| layout_block(p, block, col_w, is_open));
+            if !preview.layout_cache.contains_key(&(idx, col_w_px)) {
+                let built = layout_block(
+                    p,
+                    block,
+                    col_w,
+                    is_open,
+                    &mut preview.code_highlights,
+                    &mut preview.pending_snippets,
+                );
+                preview.layout_cache.insert((idx, col_w_px), built);
+            }
+            let layout = &preview.layout_cache[&(idx, col_w_px)];
             let h = layout.height;
             if (y + h) >= view_top && y <= view_bottom {
                 let screen_y = body.y + y - preview.scroll_y;
@@ -649,13 +735,20 @@ pub(crate) fn render(
                 } else {
                     body
                 };
+                let block_rect = Rect::new(col_x, screen_y, col_w, h);
+                let block_hovered = ui
+                    .cursor_pos
+                    .is_some_and(|[mx, my]| block_rect.contains(mx, my));
                 paint_block(
                     p,
                     layout,
                     idx,
                     col_x - scroll_x,
                     screen_y,
+                    code_theme,
                     norm_sel,
+                    block_hovered,
+                    copied_block == Some(idx),
                     block_clip,
                 );
                 // Subtle horizontal scrollbar indicator under wide scrolled tables.
@@ -757,35 +850,44 @@ fn heading_font_size(level: u8) -> f32 {
     }
 }
 
+struct LayoutCtx<'a> {
+    lines: Vec<LayoutLine>,
+    decorations: Vec<BlockDecoration>,
+    table_scroll_width: Option<f32>,
+    details_header_h: Option<f32>,
+    code_snippet_key: Option<u64>,
+    code_copy: Option<(Rect, Arc<str>)>,
+    code_highlights: &'a mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
+    pending_snippets: &'a mut Vec<(u64, String, Arc<str>)>,
+}
+
 fn layout_block(
     p: &mut Painter<'_>,
     block: &MdBlock,
     col_w: f32,
     details_open: bool,
+    code_highlights: &mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
+    pending_snippets: &mut Vec<(u64, String, Arc<str>)>,
 ) -> BlockLayout {
-    let mut lines = Vec::new();
-    let mut decorations = Vec::new();
-    let mut table_scroll_width = None;
-    let mut details_header_h = None;
-    let height = layout_block_into(
-        p,
-        block,
-        0.0,
-        0.0,
-        col_w,
-        0,
-        details_open,
-        &mut lines,
-        &mut decorations,
-        &mut table_scroll_width,
-        &mut details_header_h,
-    );
+    let mut ctx = LayoutCtx {
+        lines: Vec::new(),
+        decorations: Vec::new(),
+        table_scroll_width: None,
+        details_header_h: None,
+        code_snippet_key: None,
+        code_copy: None,
+        code_highlights,
+        pending_snippets,
+    };
+    let height = layout_block_into(p, block, 0.0, 0.0, col_w, 0, details_open, &mut ctx);
     BlockLayout {
         height,
-        lines,
-        decorations,
-        table_scroll_width,
-        details_header_h,
+        lines: ctx.lines,
+        decorations: ctx.decorations,
+        table_scroll_width: ctx.table_scroll_width,
+        details_header_h: ctx.details_header_h,
+        code_snippet_key: ctx.code_snippet_key,
+        code_copy: ctx.code_copy,
     }
 }
 
@@ -798,10 +900,7 @@ fn layout_block_into(
     avail_w: f32,
     list_depth: usize,
     details_open: bool,
-    out_lines: &mut Vec<LayoutLine>,
-    out_decor: &mut Vec<BlockDecoration>,
-    out_table_w: &mut Option<f32>,
-    out_details_h: &mut Option<f32>,
+    ctx: &mut LayoutCtx<'_>,
 ) -> f32 {
     match &block.kind {
         MdBlockKind::Heading { level, inlines, .. } => {
@@ -811,10 +910,10 @@ fn layout_block_into(
             flatten_inlines(inlines, 700, RunColor::Body, false, false, None, &mut atoms);
             let (mut lines, text_h) = wrap_atoms(p, &atoms, size, avail_w);
             offset_lines(&mut lines, x_off, y_off + top_pad);
-            out_lines.extend(lines);
+            ctx.lines.extend(lines);
             if *level <= 2 {
                 let rule_y = y_off + top_pad + text_h + p.s(6.0);
-                out_decor.push(BlockDecoration::Rule {
+                ctx.decorations.push(BlockDecoration::Rule {
                     x: x_off,
                     y: rule_y,
                     w: avail_w,
@@ -830,11 +929,11 @@ fn layout_block_into(
             flatten_inlines(inlines, 400, RunColor::Body, false, false, None, &mut atoms);
             let (mut lines, h) = wrap_atoms(p, &atoms, BASE_FONT_SIZE, avail_w);
             offset_lines(&mut lines, x_off, y_off);
-            out_lines.extend(lines);
+            ctx.lines.extend(lines);
             h
         }
         MdBlockKind::Rule => {
-            out_decor.push(BlockDecoration::Rule {
+            ctx.decorations.push(BlockDecoration::Rule {
                 x: x_off,
                 y: y_off + p.s(8.0),
                 w: avail_w,
@@ -853,7 +952,7 @@ fn layout_block_into(
                 if i > 0 {
                     cy += gap;
                 }
-                let start_len = out_lines.len();
+                let start_len = ctx.lines.len();
                 let ch = layout_block_into(
                     p,
                     child,
@@ -862,13 +961,9 @@ fn layout_block_into(
                     child_w,
                     list_depth,
                     false,
-                    out_lines,
-                    out_decor,
-                    out_table_w,
-                    &mut None,
+                    ctx,
                 );
-                // Slightly soften prose color inside blockquotes.
-                for line in &mut out_lines[start_len..] {
+                for line in &mut ctx.lines[start_len..] {
                     for run in &mut line.runs {
                         if run.color == RunColor::Body {
                             run.color = RunColor::Muted;
@@ -878,7 +973,7 @@ fn layout_block_into(
                 cy += ch;
             }
             let total_h = (cy + pad_v).max(p.s(20.0));
-            out_decor.push(BlockDecoration::Rect {
+            ctx.decorations.push(BlockDecoration::Rect {
                 x: x_off,
                 y: y_off,
                 w: bar_w,
@@ -887,6 +982,212 @@ fn layout_block_into(
                 border: None,
                 radius: bar_w * 0.5,
             });
+            total_h
+        }
+        MdBlockKind::Alert { kind, blocks } => {
+            let (accent_decor, accent_run, icon) = match kind {
+                AlertKind::Note => (DecorColor::Accent, RunColor::Accent, Icon::Info),
+                AlertKind::Tip => (DecorColor::Success, RunColor::Success, Icon::Success),
+                AlertKind::Important => (DecorColor::Accent, RunColor::Accent, Icon::AlertCircle),
+                AlertKind::Warning => (DecorColor::Warning, RunColor::Warning, Icon::Warning),
+                AlertKind::Caution => (DecorColor::Error, RunColor::Error, Icon::Error),
+            };
+            let bar_w = p.s(3.5).max(3.0);
+            let pad_x = p.s(14.0);
+            let pad_y = p.s(10.0);
+            let child_w = (avail_w - pad_x * 2.0 - bar_w).max(p.s(80.0));
+            let line_h = (BASE_FONT_SIZE * LINE_HEIGHT_RATIO * p.scale)
+                .round()
+                .max(14.0);
+
+            // Header row: Lucide icon + bold alert title.
+            let icon_str = icon.codepoint().to_string();
+            let shaped_icon = p.text(&icon_str, UiFont::Icon, BASE_FONT_SIZE, 400, None);
+            let title_str = kind.title().to_owned();
+            let shaped_title = p.text(&title_str, UiFont::Sans, BASE_FONT_SIZE, 700, None);
+            let icon_x = x_off + bar_w + pad_x;
+            let title_x = icon_x + shaped_icon.width + p.s(6.0);
+            ctx.lines.push(LayoutLine {
+                y: y_off + pad_y,
+                height: line_h,
+                runs: vec![
+                    LayoutRun {
+                        x: icon_x,
+                        text: String::new(),
+                        shaped: shaped_icon,
+                        color: accent_run,
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    },
+                    LayoutRun {
+                        x: title_x,
+                        text: title_str,
+                        shaped: shaped_title,
+                        color: accent_run,
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    },
+                ],
+            });
+
+            let mut cy = pad_y + line_h + p.s(6.0);
+            let gap = p.s(6.0);
+            for (i, child) in blocks.iter().enumerate() {
+                if i > 0 {
+                    cy += gap;
+                }
+                cy += layout_block_into(
+                    p,
+                    child,
+                    x_off + bar_w + pad_x,
+                    y_off + cy,
+                    child_w,
+                    list_depth,
+                    false,
+                    ctx,
+                );
+            }
+            let total_h = (cy + pad_y).max(line_h + pad_y * 2.0);
+            let radius = p.s(RADIUS_SM);
+            ctx.decorations.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off,
+                w: avail_w,
+                h: total_h,
+                fill: Some((accent_decor, 0.09)),
+                border: Some((accent_decor, 0.30)),
+                radius,
+            });
+            ctx.decorations.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off,
+                w: bar_w,
+                h: total_h,
+                fill: Some((accent_decor, 0.95)),
+                border: None,
+                radius: bar_w * 0.5,
+            });
+            total_h
+        }
+        MdBlockKind::Code { lang, text } => {
+            let key = snippet_key(lang.as_deref(), text);
+            ctx.code_snippet_key = Some(key);
+            let highlighted = match ctx.code_highlights.get(&key) {
+                Some(Some(lines)) => Some(lines.clone()),
+                Some(None) => None,
+                None => {
+                    if let Some(l) = lang.as_ref().filter(|s| !s.is_empty()) {
+                        ctx.code_highlights.insert(key, None);
+                        ctx.pending_snippets
+                            .push((key, l.clone(), Arc::clone(text)));
+                    }
+                    None
+                }
+            };
+
+            let pad_x = p.s(12.0);
+            let pad_y = p.s(10.0);
+            let header_h = p.s(26.0);
+            let font_size = (BASE_FONT_SIZE - 1.5).max(11.5);
+            let line_h = (font_size * 1.48 * p.scale).round().max(14.0);
+            let radius = p.s(RADIUS_SM);
+
+            // Header bar with language label on the left and hover «Copy» button on the right.
+            let label = lang.as_deref().unwrap_or("text");
+            let shaped_lang = p.text(label, UiFont::Mono, CAPTION.size, 500, None);
+            ctx.lines.push(LayoutLine {
+                y: y_off,
+                height: header_h,
+                runs: vec![LayoutRun {
+                    x: x_off + pad_x,
+                    text: label.to_owned(),
+                    shaped: shaped_lang,
+                    color: RunColor::Muted,
+                    underline: false,
+                    strike: false,
+                    code_bg: false,
+                    href: None,
+                }],
+            });
+
+            let btn_w = p.s(54.0);
+            let btn_h = p.s(20.0);
+            let btn_rect = Rect::new(
+                x_off + avail_w - btn_w - p.s(6.0),
+                y_off + ((header_h - btn_h) * 0.5).floor(),
+                btn_w,
+                btn_h,
+            );
+            ctx.code_copy = Some((btn_rect, Arc::clone(text)));
+
+            ctx.decorations.push(BlockDecoration::Rule {
+                x: x_off,
+                y: y_off + header_h,
+                w: avail_w,
+                color: DecorColor::Border,
+            });
+
+            let mut cy = header_h + pad_y;
+            let mut max_line_w = 0.0f32;
+            let code_lines: Vec<&str> = if text.is_empty() {
+                vec![""]
+            } else {
+                text.lines().collect()
+            };
+            for (li, raw_line) in code_lines.iter().enumerate() {
+                let spans = highlighted
+                    .as_ref()
+                    .and_then(|v| v.get(li))
+                    .map_or(&[][..], Vec::as_slice);
+                let mut runs = Vec::new();
+                let mut cx = x_off + pad_x;
+                for (seg, color, bold) in slice_highlighted_line(raw_line, spans) {
+                    if seg.is_empty() {
+                        continue;
+                    }
+                    let weight = if bold { 700 } else { 400 };
+                    let shaped = p.text(seg, UiFont::Mono, font_size, weight, None);
+                    let w = shaped.width;
+                    runs.push(LayoutRun {
+                        x: cx,
+                        text: seg.to_owned(),
+                        shaped,
+                        color: RunColor::Syntax(color),
+                        underline: false,
+                        strike: false,
+                        code_bg: false,
+                        href: None,
+                    });
+                    cx += w;
+                }
+                max_line_w = max_line_w.max((cx - x_off) + pad_x);
+                ctx.lines.push(LayoutLine {
+                    y: y_off + cy,
+                    height: line_h,
+                    runs,
+                });
+                cy += line_h;
+            }
+            let total_h = cy + pad_y;
+            if max_line_w > avail_w + 1.0 {
+                ctx.table_scroll_width = Some(max_line_w);
+            }
+            ctx.decorations.insert(
+                0,
+                BlockDecoration::Rect {
+                    x: x_off,
+                    y: y_off,
+                    w: avail_w.max(max_line_w),
+                    h: total_h,
+                    fill: Some((DecorColor::CodeBg, 1.0)),
+                    border: Some((DecorColor::Border, 0.7)),
+                    radius,
+                },
+            );
             total_h
         }
         MdBlockKind::List { ordered, items } => {
@@ -904,7 +1205,7 @@ fn layout_block_into(
                 let marker_y = y_off + cy;
                 if let Some(checked) = item.task {
                     let sz = p.s(13.0).max(10.0);
-                    out_decor.push(BlockDecoration::Checkbox {
+                    ctx.decorations.push(BlockDecoration::Checkbox {
                         x: x_off + p.s(4.0),
                         y: marker_y + ((line_h - sz) * 0.5).floor(),
                         size: sz,
@@ -914,7 +1215,7 @@ fn layout_block_into(
                     let num = format!("{}.", start + i as u64);
                     let shaped = p.text(&num, UiFont::Sans, BASE_FONT_SIZE, 500, None);
                     let mx = (x_off + indent - p.s(6.0) - shaped.width).max(x_off);
-                    out_lines.push(LayoutLine {
+                    ctx.lines.push(LayoutLine {
                         y: marker_y,
                         height: line_h,
                         runs: vec![LayoutRun {
@@ -930,7 +1231,7 @@ fn layout_block_into(
                     });
                 } else {
                     let sz = p.s(5.0).max(4.0);
-                    out_decor.push(BlockDecoration::Bullet {
+                    ctx.decorations.push(BlockDecoration::Bullet {
                         x: x_off + p.s(8.0),
                         y: marker_y + ((line_h - sz) * 0.5).floor(),
                         size: sz,
@@ -951,10 +1252,7 @@ fn layout_block_into(
                         child_w,
                         list_depth + 1,
                         false,
-                        out_lines,
-                        out_decor,
-                        out_table_w,
-                        &mut None,
+                        ctx,
                     );
                     item_h += ch;
                 }
@@ -970,13 +1268,13 @@ fn layout_block_into(
             align,
             head,
             rows,
-            out_lines,
-            out_decor,
-            out_table_w,
+            &mut ctx.lines,
+            &mut ctx.decorations,
+            &mut ctx.table_scroll_width,
         ),
         MdBlockKind::FootnoteDef { label, blocks } => {
             let mut cy = p.s(6.0);
-            out_decor.push(BlockDecoration::Rule {
+            ctx.decorations.push(BlockDecoration::Rule {
                 x: x_off,
                 y: y_off,
                 w: (avail_w * 0.35).min(p.s(180.0)),
@@ -988,7 +1286,7 @@ fn layout_block_into(
             let line_h = ((CAPTION.size + 1.0) * LINE_HEIGHT_RATIO * p.scale)
                 .round()
                 .max(12.0);
-            out_lines.push(LayoutLine {
+            ctx.lines.push(LayoutLine {
                 y: y_off + cy,
                 height: line_h,
                 runs: vec![LayoutRun {
@@ -1015,16 +1313,12 @@ fn layout_block_into(
                     child_w,
                     list_depth,
                     false,
-                    out_lines,
-                    out_decor,
-                    out_table_w,
-                    &mut None,
+                    ctx,
                 );
             }
-            // Append `↩` back-link on the last line of the footnote.
             let back = " ↩".to_owned();
             let shaped_back = p.text(&back, UiFont::Sans, CAPTION.size + 1.0, 500, None);
-            if let Some(last_line) = out_lines.last_mut() {
+            if let Some(last_line) = ctx.lines.last_mut() {
                 let bx = last_line
                     .runs
                     .last()
@@ -1066,9 +1360,9 @@ fn layout_block_into(
                 (avail_w - pad_x * 2.0).max(p.s(60.0)),
             );
             let header_h = sum_h + pad_y * 2.0;
-            *out_details_h = Some(header_h);
+            ctx.details_header_h = Some(header_h);
 
-            out_decor.push(BlockDecoration::Rect {
+            ctx.decorations.push(BlockDecoration::Rect {
                 x: x_off,
                 y: y_off,
                 w: avail_w,
@@ -1078,7 +1372,7 @@ fn layout_block_into(
                 radius,
             });
             offset_lines(&mut sum_lines, x_off + pad_x, y_off + pad_y);
-            out_lines.extend(sum_lines);
+            ctx.lines.extend(sum_lines);
 
             if !details_open {
                 return header_h;
@@ -1099,14 +1393,11 @@ fn layout_block_into(
                     child_w,
                     list_depth,
                     false,
-                    out_lines,
-                    out_decor,
-                    out_table_w,
-                    &mut None,
+                    ctx,
                 );
             }
             let total_h = cy + p.s(6.0);
-            out_decor.push(BlockDecoration::Rect {
+            ctx.decorations.push(BlockDecoration::Rect {
                 x: x_off,
                 y: y_off + header_h,
                 w: avail_w,
@@ -1126,7 +1417,7 @@ fn layout_block_into(
             let mut cy = pad_y;
             for raw_line in raw.lines() {
                 let shaped = p.text(raw_line, UiFont::Mono, font_size, 400, Some(inner_w));
-                out_lines.push(LayoutLine {
+                ctx.lines.push(LayoutLine {
                     y: y_off + cy,
                     height: line_h,
                     runs: vec![LayoutRun {
@@ -1143,7 +1434,7 @@ fn layout_block_into(
                 cy += line_h;
             }
             let total_h = (cy + pad_y).max(line_h + pad_y * 2.0);
-            out_decor.push(BlockDecoration::Rect {
+            ctx.decorations.push(BlockDecoration::Rect {
                 x: x_off,
                 y: y_off,
                 w: avail_w,
@@ -1154,28 +1445,50 @@ fn layout_block_into(
             });
             total_h
         }
-        // Compact placeholders for block kinds expanded in Steps 5–9.
-        MdBlockKind::Code { lang, text } => {
-            let label = lang.as_deref().unwrap_or("code");
-            let preview = format!("[{label}] {}", first_line_preview(text));
-            layout_muted_line(p, x_off, y_off, avail_w, &preview, out_lines)
-        }
-        MdBlockKind::Mermaid { .. } => {
-            layout_muted_line(p, x_off, y_off, avail_w, "[mermaid diagram]", out_lines)
-        }
+        // Compact placeholders for block kinds expanded in Steps 7–9.
+        MdBlockKind::Mermaid { .. } => layout_muted_line(
+            p,
+            x_off,
+            y_off,
+            avail_w,
+            "[mermaid diagram]",
+            &mut ctx.lines,
+        ),
         MdBlockKind::Image(img) => {
             let label = if img.alt.is_empty() {
                 "[image]".to_owned()
             } else {
                 format!("[image: {}]", img.alt)
             };
-            layout_muted_line(p, x_off, y_off, avail_w, &label, out_lines)
-        }
-        MdBlockKind::Alert { kind, blocks } => {
-            let preview = format!("[{}] {}", kind.title(), summarize_blocks(blocks));
-            layout_muted_line(p, x_off, y_off, avail_w, &preview, out_lines)
+            layout_muted_line(p, x_off, y_off, avail_w, &label, &mut ctx.lines)
         }
     }
+}
+
+/// Splits a code line into `(slice, SyntaxColor, bold)` segments from sorted
+/// [`StyledSpan`]s, filling gaps with `SyntaxColor::Plain`.
+fn slice_highlighted_line<'a>(
+    line: &'a str,
+    spans: &[StyledSpan],
+) -> Vec<(&'a str, SyntaxColor, bool)> {
+    let mut out = Vec::new();
+    let len = line.len();
+    let mut pos = 0usize;
+    for span in spans {
+        let s = (span.byte_start as usize).min(len);
+        let e = (span.byte_end as usize).min(len);
+        if s > pos && line.is_char_boundary(pos) && line.is_char_boundary(s) {
+            out.push((&line[pos..s], SyntaxColor::Plain, false));
+        }
+        if e > s && line.is_char_boundary(s) && line.is_char_boundary(e) {
+            out.push((&line[s..e], span.color, span.bold));
+            pos = e;
+        }
+    }
+    if pos < len && line.is_char_boundary(pos) {
+        out.push((&line[pos..], SyntaxColor::Plain, false));
+    }
+    out
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1357,23 +1670,6 @@ fn offset_lines(lines: &mut [LayoutLine], dx: f32, dy: f32) {
             run.x += dx;
         }
     }
-}
-
-fn first_line_preview(text: &str) -> &str {
-    text.lines().next().unwrap_or("").trim()
-}
-
-fn summarize_blocks(blocks: &[MdBlock]) -> String {
-    let mut parts = Vec::new();
-    for b in blocks {
-        match &b.kind {
-            MdBlockKind::Paragraph(inlines) | MdBlockKind::Heading { inlines, .. } => {
-                parts.push(crate::markdown::parse::plain_text(inlines));
-            }
-            _ => {}
-        }
-    }
-    parts.join(" ")
 }
 
 fn flatten_inlines(
@@ -1596,25 +1892,57 @@ fn wrap_atoms(
     (lines, cur_y)
 }
 
-fn resolve_decor_color(p: &Painter<'_>, color: DecorColor, alpha: f32) -> [f32; 4] {
+fn resolve_decor_color(
+    p: &Painter<'_>,
+    code_theme: &ResolvedCodeTheme,
+    color: DecorColor,
+    alpha: f32,
+) -> [f32; 4] {
     let t = p.tokens();
     let rgb = match color {
         DecorColor::Border => t.border,
         DecorColor::Surface => t.surface,
         DecorColor::SurfaceElevated => t.surface_elevated,
         DecorColor::Accent => t.accent,
+        DecorColor::Success => t.success,
+        DecorColor::Warning => t.warning,
+        DecorColor::Error => t.error,
         DecorColor::QuoteBar => t.border,
+        DecorColor::CodeBg => code_theme.colors.background,
     };
     rgba(rgb, alpha)
 }
 
+fn syntax_rgb(code_theme: &ResolvedCodeTheme, color: SyntaxColor) -> crate::config::theme::Rgb {
+    let syntax = &code_theme.colors.syntax;
+    match color {
+        SyntaxColor::Comment => syntax.comment,
+        SyntaxColor::String => syntax.string,
+        SyntaxColor::Number => syntax.number,
+        SyntaxColor::Keyword => syntax.keyword,
+        SyntaxColor::Function => syntax.function,
+        SyntaxColor::Type => syntax.r#type,
+        SyntaxColor::Parameter => syntax.parameter,
+        SyntaxColor::Tag => syntax.tag,
+        SyntaxColor::Property => syntax.property,
+        SyntaxColor::Operator => syntax.operator,
+        SyntaxColor::Punctuation => syntax.punctuation,
+        SyntaxColor::Heading => syntax.heading,
+        SyntaxColor::Plain => code_theme.colors.foreground,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn paint_block(
     p: &mut Painter<'_>,
     layout: &BlockLayout,
     block_idx: usize,
     origin_x: f32,
     block_y: f32,
+    code_theme: &ResolvedCodeTheme,
     selection: Option<(MdPos, MdPos)>,
+    block_hovered: bool,
+    copied: bool,
     clip: Rect,
 ) {
     let tokens = *p.tokens();
@@ -1639,8 +1967,9 @@ fn paint_block(
                 if rect.bottom() < clip.y || rect.y > clip.bottom() {
                     continue;
                 }
-                let fill_c = fill.map_or([0.0; 4], |(c, a)| resolve_decor_color(p, c, a));
-                let border_c = border.map(|(c, a)| resolve_decor_color(p, c, a));
+                let fill_c =
+                    fill.map_or([0.0; 4], |(c, a)| resolve_decor_color(p, code_theme, c, a));
+                let border_c = border.map(|(c, a)| resolve_decor_color(p, code_theme, c, a));
                 p.rect(rect, fill_c, border_c, r, clip);
             }
             BlockDecoration::Rule { x, y, w, color } => {
@@ -1650,7 +1979,7 @@ fn paint_block(
                 }
                 p.rect(
                     Rect::new(origin_x + x, ry, w, hairline),
-                    resolve_decor_color(p, color, 0.8),
+                    resolve_decor_color(p, code_theme, color, 0.8),
                     None,
                     0.0,
                     clip,
@@ -1746,7 +2075,11 @@ fn paint_block(
                 RunColor::Body => rgba(fg, 1.0),
                 RunColor::Muted => rgba(tokens.text_muted, 1.0),
                 RunColor::Accent => rgba(tokens.accent, 1.0),
+                RunColor::Success => rgba(tokens.success, 1.0),
+                RunColor::Warning => rgba(tokens.warning, 1.0),
+                RunColor::Error => rgba(tokens.error, 1.0),
                 RunColor::Code => rgba(fg, 0.95),
+                RunColor::Syntax(sc) => rgba(syntax_rgb(code_theme, sc), 1.0),
             };
             p.emit(&run.shaped, rx, ty, color, clip);
             if run.underline {
@@ -1769,6 +2102,36 @@ fn paint_block(
                     clip,
                 );
             }
+        }
+    }
+
+    // 3. Hover-visible «Copy» button on fenced code blocks.
+    if (block_hovered || copied)
+        && let Some((btn_rel, _)) = &layout.code_copy
+    {
+        let btn = Rect::new(
+            origin_x + btn_rel.x,
+            block_y + btn_rel.y,
+            btn_rel.w,
+            btn_rel.h,
+        );
+        if btn.bottom() >= clip.y && btn.y <= clip.bottom() {
+            let (label, fg_c) = if copied {
+                ("Copied", rgba(tokens.success, 1.0))
+            } else {
+                ("Copy", rgba(tokens.text_muted, 1.0))
+            };
+            p.rect(
+                btn,
+                rgba(tokens.surface_elevated, 0.95),
+                Some(rgba(tokens.border, 0.8)),
+                p.s(RADIUS_SM),
+                clip,
+            );
+            let shaped = p.text(label, UiFont::Sans, CAPTION.size, 500, None);
+            let tx = btn.x + ((btn.w - shaped.width) * 0.5).floor();
+            let ty = btn.y + ((btn.h - shaped.height) * 0.5).floor();
+            p.emit(&shaped, tx, ty, fg_c, clip);
         }
     }
 }
@@ -1875,6 +2238,8 @@ mod tests {
                 decorations: Vec::new(),
                 table_scroll_width: None,
                 details_header_h: Some(32.0),
+                code_snippet_key: None,
+                code_copy: None,
             },
         );
         assert!(preview.try_toggle_details_at([100.0, 35.0]));
@@ -1927,6 +2292,8 @@ mod tests {
                 decorations: Vec::new(),
                 table_scroll_width: None,
                 details_header_h: None,
+                code_snippet_key: None,
+                code_copy: None,
             },
         );
         preview.layout_cache.insert(
@@ -1950,6 +2317,8 @@ mod tests {
                 decorations: Vec::new(),
                 table_scroll_width: None,
                 details_header_h: None,
+                code_snippet_key: None,
+                code_copy: None,
             },
         );
         preview.selection = Some((
@@ -1970,5 +2339,47 @@ mod tests {
             preview.selected_text().as_deref(),
             Some("llo world\n\nSecond")
         );
+    }
+
+    #[test]
+    fn code_copy_and_snippet_highlight_invalidation() {
+        let key = snippet_key(Some("rust"), "fn main() {}");
+        let mut preview = MarkdownPreview {
+            active: true,
+            body: Rect::new(0.0, 0.0, 800.0, 400.0),
+            col_x: 24.0,
+            col_w_px: 700,
+            block_spans: vec![(20.0, 100.0)],
+            ..Default::default()
+        };
+        preview.code_highlights.insert(key, None);
+        preview.layout_cache.insert(
+            (0, 700),
+            BlockLayout {
+                height: 80.0,
+                lines: Vec::new(),
+                decorations: Vec::new(),
+                table_scroll_width: None,
+                details_header_h: None,
+                code_snippet_key: Some(key),
+                code_copy: Some((Rect::new(640.0, 4.0, 54.0, 20.0), Arc::from("fn main() {}"))),
+            },
+        );
+        // Click inside the «Copy» button.
+        let copied = preview.try_copy_code_at([24.0 + 650.0, 20.0 + 10.0]);
+        assert_eq!(copied.as_deref(), Some("fn main() {}"));
+
+        // Arriving highlight invalidates that block's layout.
+        let spans = crate::files::highlight::highlight_snippet("rust", "fn main() {}");
+        assert!(!spans.is_empty() && !spans[0].is_empty());
+        assert!(preview.set_snippet_highlight(key, spans));
+        assert!(!preview.layout_cache.contains_key(&(0, 700)));
+
+        // Astro grammar from SPEC 22 also highlights snippets.
+        let astro = crate::files::highlight::highlight_snippet(
+            "astro",
+            "---\nconst x = 1;\n---\n<h1>Hi</h1>",
+        );
+        assert!(astro.iter().any(|l| !l.is_empty()));
     }
 }

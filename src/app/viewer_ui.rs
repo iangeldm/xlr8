@@ -3558,6 +3558,54 @@ impl App {
         true
     }
 
+    /// Receives a highlighted fenced code snippet from `highlight-worker` (SPEC 24).
+    pub(super) fn on_snippet_highlighted(&mut self, key: u64, lines: Vec<Vec<StyledSpan>>) {
+        let mut updated = false;
+        for tab in self.tabs.tabs_mut() {
+            let Some(ed) = tab.view.editor_mut() else {
+                continue;
+            };
+            for view in &mut ed.tabs {
+                if let Some(md) = view.markdown.as_mut()
+                    && md.set_snippet_highlight(key, lines.clone())
+                {
+                    updated = true;
+                }
+            }
+        }
+        if updated {
+            self.schedule_redraw();
+        }
+    }
+
+    /// Dispatches any background work queued by visible Markdown previews
+    /// during the frame (fenced code highlights, and in later steps images
+    /// and Mermaid diagrams).
+    pub(super) fn dispatch_markdown_requests(&mut self) {
+        let mut snippets = Vec::new();
+        for tab in self.tabs.tabs_mut() {
+            let Some(ed) = tab.view.editor_mut() else {
+                continue;
+            };
+            for view in &mut ed.tabs {
+                if view.showing_markdown()
+                    && let Some(md) = view.markdown.as_mut()
+                {
+                    snippets.extend(md.take_pending_snippets());
+                }
+            }
+        }
+        if !snippets.is_empty() {
+            let proxy = &self.proxy;
+            let worker = self
+                .highlight_worker
+                .get_or_insert_with(|| HighlightWorker::spawn(proxy.clone()));
+            for (key, lang, text) in snippets {
+                worker.request(HighlightRequest::Snippet { key, lang, text });
+            }
+        }
+    }
+
     /// Receives a parsed Markdown document from `markdown-worker` (SPEC 24).
     pub(super) fn on_markdown_parsed(
         &mut self,
@@ -3629,24 +3677,32 @@ impl App {
         true
     }
 
-    /// Left mouse press inside the Markdown preview: toggles `<details>` or
-    /// starts a text selection.
+    /// Left mouse press inside the Markdown preview: copies a code block,
+    /// toggles `<details>`, or starts a text selection.
     fn markdown_press(&mut self, pos: [f32; 2]) {
         let mut dragging = false;
+        let mut copied_code: Option<String> = None;
         if let Some(view) = self.active_file_view_mut()
             && let Some(md) = view.markdown.as_mut()
         {
-            if md.try_toggle_details_at(pos) {
+            if let Some(code) = md.try_copy_code_at(pos) {
+                copied_code = Some(code);
+            } else if md.try_toggle_details_at(pos) {
                 self.viewer_dragging = false;
                 self.schedule_redraw();
                 return;
-            }
-            if let Some(at) = md.pos_at(pos) {
+            } else if let Some(at) = md.pos_at(pos) {
                 md.selection = Some((at, at));
                 dragging = true;
             } else {
                 md.selection = None;
             }
+        }
+        if let Some(code) = copied_code {
+            self.clipboard.store(ClipboardKind::Clipboard, code);
+            self.viewer_dragging = false;
+            self.schedule_redraw();
+            return;
         }
         self.viewer_dragging = dragging;
         if !matches!(self.prompt, Prompt::None) {

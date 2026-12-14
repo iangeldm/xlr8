@@ -7500,6 +7500,9 @@ impl ApplicationHandler<UserEvent> for App {
             } => self.on_media_opened(doc, details, content),
             UserEvent::MediaFailed { doc, error } => self.on_media_failed(doc, error),
             UserEvent::MarkdownParsed { doc, document } => self.on_markdown_parsed(doc, document),
+            UserEvent::SnippetHighlighted { key, lines } => {
+                self.on_snippet_highlighted(key, lines);
+            }
             UserEvent::CopiedImage {
                 width,
                 height,
@@ -10034,6 +10037,7 @@ impl App {
                 if self.solo.is_none() {
                     self.after_present(event_loop);
                 }
+                self.dispatch_markdown_requests();
                 if hover_moved {
                     // The layout moved under a still pointer: draw the hover
                     // where it is now.

@@ -314,6 +314,11 @@ pub enum UserEvent {
         doc: crate::files::document::DocId,
         document: std::sync::Arc<crate::markdown::MdDocument>,
     },
+    /// `highlight-worker` highlighted a fenced code block for Markdown preview (SPEC 24).
+    SnippetHighlighted {
+        key: u64,
+        lines: Vec<Vec<crate::files::highlight::StyledSpan>>,
+    },
 }
 
 impl fmt::Debug for UserEvent {
@@ -667,6 +672,11 @@ impl fmt::Debug for UserEvent {
                 .field("doc", doc)
                 .field("version", &document.version)
                 .field("blocks", &document.blocks.len())
+                .finish(),
+            Self::SnippetHighlighted { key, lines } => f
+                .debug_struct("SnippetHighlighted")
+                .field("key", key)
+                .field("lines", &lines.len())
                 .finish(),
         }
     }

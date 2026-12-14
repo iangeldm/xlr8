@@ -97,6 +97,37 @@ pub enum HighlightRequest {
     Close {
         doc: DocId,
     },
+    /// Highlights a fenced code block for the Markdown preview (SPEC 24).
+    Snippet {
+        key: u64,
+        lang: String,
+        text: Arc<str>,
+    },
+}
+
+/// Highlights a fenced code snippet off the UI thread using the bundled
+/// `two-face` + SPEC 22 grammars.
+pub fn highlight_snippet(lang: &str, text: &str) -> Vec<Vec<StyledSpan>> {
+    const MAX_SNIPPET_LINES: usize = 2_000;
+    let set = syntax_set();
+    let token = lang.trim();
+    if token.is_empty() {
+        return Vec::new();
+    }
+    let first_line = text.lines().next().unwrap_or("");
+    let fake_path = PathBuf::from(format!("snippet.{token}"));
+    let syntax = set
+        .find_syntax_by_token(token)
+        .filter(|s| s.name != set.find_syntax_plain_text().name)
+        .or_else(|| detect(set, &fake_path, first_line));
+    let Some(syntax) = syntax else {
+        return Vec::new();
+    };
+    let mut state = Checkpoint::new(syntax);
+    text.lines()
+        .take(MAX_SNIPPET_LINES)
+        .map(|line| state.line(line, set))
+        .collect()
 }
 
 /// `two-face`'s grammars plus xlr8's own (`assets/syntaxes/`), linked and
@@ -516,6 +547,12 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
             }
             HighlightRequest::Close { doc } => {
                 docs.remove(&doc);
+            }
+            HighlightRequest::Snippet { key, lang, text } => {
+                let lines = highlight_snippet(&lang, &text);
+                if !send(UserEvent::SnippetHighlighted { key, lines }) {
+                    break;
+                }
             }
             HighlightRequest::Range { doc, first, last } => {
                 // A newer range or update of the same document replaces this one.
