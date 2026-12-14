@@ -7495,6 +7495,7 @@ impl ApplicationHandler<UserEvent> for App {
                 content,
             } => self.on_media_opened(doc, details, content),
             UserEvent::MediaFailed { doc, error } => self.on_media_failed(doc, error),
+            UserEvent::MarkdownParsed { .. } => {}
             UserEvent::CopiedImage {
                 width,
                 height,

@@ -74,6 +74,8 @@ resvg = { version = "0.50", default-features = false, features = ["text", "syste
 flate2 = "1"
 kamadak-exif = "0.6"
 hayro = "0.10"
+# Markdown GFM parser for preview (SPEC 24): pure Rust, MIT, MSRV 1.71.
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Same version winit already pulls in; MapVirtualKeyW for win32-input-mode,

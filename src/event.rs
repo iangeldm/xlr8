@@ -309,6 +309,11 @@ pub enum UserEvent {
         doc: crate::files::document::DocId,
         error: String,
     },
+    /// `markdown-worker` finished parsing a Markdown document (SPEC 24).
+    MarkdownParsed {
+        doc: crate::files::document::DocId,
+        document: std::sync::Arc<crate::markdown::MdDocument>,
+    },
 }
 
 impl fmt::Debug for UserEvent {
@@ -657,6 +662,12 @@ impl fmt::Debug for UserEvent {
                 .field("result", result)
                 .finish(),
             Self::AppUsageUpdated(usage) => f.debug_tuple("AppUsageUpdated").field(usage).finish(),
+            Self::MarkdownParsed { doc, document } => f
+                .debug_struct("MarkdownParsed")
+                .field("doc", doc)
+                .field("version", &document.version)
+                .field("blocks", &document.blocks.len())
+                .finish(),
         }
     }
 }
