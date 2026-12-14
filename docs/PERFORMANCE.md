@@ -707,3 +707,22 @@ memory and 100 MB `cmd /c type` throughput probes in every installed terminal):
 - **Throughput:** Both terminals are bound by Windows ConPTY (`type > NUL` takes ~10.5 s); `xlr8` stays at `1.25×` of Windows Terminal (within the `1.5×` target) while keeping `frame_p99_ms` at `1.77 ms`.
 - **Idle memory:** `xlr8`'s base footprint includes the Vulkan/wgpu swapchain and driver allocations (~239 MiB RSS), while scaling very efficiently with additional tabs (+3–4 MiB RSS / ~2.2 MiB private per extra tab up to 10 tabs).
 - **Unavailable terminals:** Alacritty and WezTerm are not installed on the reference machine and are explicitly marked `N/A`; running `.\scripts\bench-compare.ps1` on a machine with them installed populates their rows automatically.
+
+## SPEC 23 (images and PDF, v1.2.0)
+
+Windows 11, RTX 4050 Laptop, Vulkan, Mailbox; release builds of the commit before
+SPEC 23 and after it, run alternately. Medians.
+
+| Metric | Before | After |
+| --- | --- | --- |
+| `first_frame_ms` (`--bench perf`, 3 runs) | 1,350 ms | 1,331 ms |
+| `idle_rss_bytes` (1 tab) | 250.6 MB | 251.5 MB |
+| `idle_10_tabs_rss_bytes` | 254.9 MB | 255.8 MB |
+| `idle_threads` | 31 | 31 |
+| Key to present, editor mean / p99 (`--bench typing`, 2 runs) | 5.52 / 7.6 ms | 5.54 / 7.7 ms |
+| 100 MB dump (`--bench`, 2 runs) | 136.6–137.6 s, p99 1.50–1.55 ms | 137.0–137.7 s, p99 1.53–1.54 ms |
+| Release binary | 16.8 MB | 33.6 MB |
+
+The binary carries the image, SVG and PDF decoders, `dav1d` and unwind tables
+(`panic = "unwind"`). Nothing of it is initialized until a media file opens.
+

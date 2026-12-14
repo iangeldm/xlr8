@@ -9,10 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [1.2.0] - 2026-12-13
 
-A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-de-codigo-y-lenguajes.md)).
+A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-de-codigo-y-lenguajes.md)), and images and PDF in the file window ([SPEC 23](specs/23-visor-de-imagenes-y-pdf.md)).
 
 ### Added
 
+- **Image viewer:** PNG, JPG, GIF, WebP, BMP, ICO and AVIF open as tabs of the file window instead of «Binary file», with zoom, drag, EXIF orientation, a transparency checkerboard and animated GIF/WebP.
+- **SVG** shown as an image at any zoom, with `viewer_toggle_preview` (`Ctrl+Shift+V`) to edit its code.
+- **PDF viewer:** continuous pages, thumbnails, page navigation, text selection, copy and search.
+- **Details panel** (`Ctrl+Shift+I`) with file, image, EXIF, SVG and PDF data, each value copyable.
+- **Copy image**, Copy path, Reveal and Open with system viewer from the right click; media tabs reload when their file changes.
+- Actions `viewer_toggle_preview`, `viewer_toggle_details`, `viewer_zoom_fit` and `viewer_zoom_actual`.
 - **Code themes:** `One`, `GitHub`, `Tokyo Night` and `Catppuccin`, each with a dark and a light variant, for the editor and every diff; `xlr8` (default) keeps the app theme's colors. Your own in `code-themes/*.json`, hot reloaded, with `code-theme.schema.json`. Chosen in **Settings › Themes › Code theme**.
 - **Editor font size and line height** (`code_editor.font_size`, `code_editor.line_height`).
 - **Indentation guides, matching bracket boxes and code folding** (`code_editor.indent_guides`, `bracket_matching`, `folding`), with the `editor_fold`, `editor_unfold`, `editor_fold_all` and `editor_unfold_all` actions.
@@ -21,6 +27,9 @@ A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-d
 
 ### Changed
 
+- **The minimum Rust version is 1.92** (was 1.85, which no longer built).
+- Building from source needs `meson`, `ninja`, `nasm` and `pkg-config` for AVIF, unless the `avif` feature is off.
+- A panic on the thread that reads media files no longer ends the process; any other still does. Release builds unwind instead of aborting.
 - The editor uses a font 2 px smaller than the terminal's with 1.5 line height, more room around line numbers and a subtler current line.
 - `Ctrl+/` uses `{/* */}` in MDX and the style of the zone in Astro.
 
@@ -31,6 +40,7 @@ A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-d
 
 ### Performance
 
+- Media is decoded off the UI thread; its thread, pipeline and textures do not exist until the first file is opened. The release binary grows from 16.8 MB to 33.6 MB on Windows.
 - xlr8's grammars are linked and dumped by `build.rs`, so the first highlighted file loads them in about 40 ms.
 
 ## [1.1.0] - 2026-12-10

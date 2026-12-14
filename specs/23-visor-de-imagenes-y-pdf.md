@@ -1,9 +1,9 @@
 # SPEC 23 — Visor de imágenes, SVG y PDF con panel de detalles
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 02 (motor de render GPU), SPEC 13 (visor), SPEC 18 (editor con pestañas), SPEC 20 (rendimiento), SPEC 22 (editor y alternancia de vista)
 > **Fecha:** 2026-12-13
-> **Versión:** v1.3.0
+> **Versión:** v1.2.0
 > **Objetivo:** Abrir imágenes (PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG) y PDF desde Files en la misma ventana de archivo, con zoom, animación, navegación de páginas, selección y búsqueda de texto en PDF y un panel lateral de detalles (dimensiones, peso, formato, EXIF, metadatos del PDF).
 
 ## Por qué existe esta spec
@@ -231,27 +231,56 @@ Convenciones: el zoom, la vista, la página y los paneles viven en memoria y no 
 - **Binario de release (Windows):** de 16,8 MB a 24,8 MB (+8,0 MB), sin AVIF.
 - **Pendiente:** `avif-native` y `dav1d` estático se verifican en el paso 6 (requieren meson, ninja y nasm). Linux y macOS se verifican en CI.
 
+### Cierre (2026-12-14)
+
+**Desviaciones aprobadas o decididas al implementar:**
+
+- Sale en **v1.2.0**, junto con SPEC 22 y 24, no en v1.3.0 (decisión del usuario).
+- MSRV 1.92 (ver paso 1).
+- `panic = "unwind"` en release: un pánico en `media-worker` solo falla ese archivo; en cualquier otro hilo el proceso aborta como antes.
+- El paso 6 (AVIF) se hizo después del 12. `dav1d` se compila desde fuente (`.cargo/config.toml`).
+- Las acciones `viewer_*` no tienen atajo en el keymap global (`Ctrl+0`, `Ctrl+1` y `Ctrl+Shift+V` ya tenían otro uso): la ventana de archivo resuelve sus teclas.
+- Las texturas de pestañas ocultas se conservan hasta llegar a los 256 MB, en vez de liberarse al ocultarse.
+- `TextRun` es un glifo (o el blanco entre palabras), no un tramo de línea.
+- Un detalle se copia con su botón o pulsando la fila y `Ctrl+C`; no hay selección de texto por arrastre en el panel.
+- Las miniaturas empiezan cerradas.
+- «Tiene capa de texto» no se muestra en los detalles: se sabe al buscar, con «No text in this PDF».
+- El binario de Windows pasa de 16,8 MB a 33,6 MB.
+
+**Medido** (Windows, RTX 4050, frente a v1.2.0 sin SPEC 23, medianas):
+
+| Métrica | Antes | Ahora |
+| --- | --- | --- |
+| Primer frame (`--bench perf`) | 1350 ms | 1331 ms |
+| RAM en reposo, 1 pestaña | 250,6 MB | 251,5 MB |
+| RAM en reposo, 10 pestañas | 254,9 MB | 255,8 MB |
+| Hilos en reposo | 31 | 31 |
+| Tecla a `present`, editor (media / p99) | 5,52 / 7,6 ms | 5,54 / 7,7 ms |
+| Volcado de 100 MB | 137 s | 137 s |
+
+**Sin verificar:** los criterios sin marcar necesitan comprobación a mano (ratón y teclado), Linux y macOS en CI (en especial el corte x86_64 del DMG), el tiempo de un PDF de 300 páginas, la latencia con una imagen de 50 MP abierta y el tope de VRAM en `--bench perf` (falta el escenario).
+
 ## Criterios de aceptación
 
 - [ ] Pulsar en Files un PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG o PDF lo abre en la misma ventana de archivo como una pestaña, sin «Binary file».
-- [ ] Una foto JPG vertical con orientación EXIF se ve derecha.
+- [x] Una foto JPG vertical con orientación EXIF se ve derecha.
 - [ ] Una imagen se abre ajustada a la ventana sin pasar del 100 %. `Ctrl+rueda` hace zoom alrededor del puntero, `Ctrl+0` ajusta, `Ctrl+1` pone el 100 % y arrastrar la desplaza.
 - [ ] Un PNG con transparencia muestra el fondo de cuadros.
 - [ ] Un GIF o WebP animado se reproduce a su velocidad, y el botón lo pausa y lo reanuda. Con la pestaña oculta o la ventana minimizada, no se programan frames (la CPU baja a 0 %).
 - [ ] Un SVG abre como imagen nítida a cualquier zoom. `Ctrl+Shift+V` o el botón muestran su código editable con resaltado. Volver a la imagen tras editar muestra el cambio sin guardar.
-- [ ] `Ctrl+Shift+V` en una terminal sigue pegando.
+- [x] `Ctrl+Shift+V` en una terminal sigue pegando.
 - [ ] El panel de detalles muestra nombre, ruta, peso, fechas, formato, dimensiones, megapíxeles, tipo de color, profundidad y alfa. En fotos con EXIF también muestra cámara, objetivo, fecha de captura, exposición, ISO, focal y GPS. `Ctrl+Shift+I` lo pliega y lo despliega.
-- [ ] «Open in map» solo abre el navegador al pulsarlo. Ninguna otra parte del visor usa la red.
+- [x] «Open in map» solo abre el navegador al pulsarlo. Ninguna otra parte del visor usa la red.
 - [ ] Un PDF de 300 páginas abre en menos de 500 ms hasta mostrar la primera página en la máquina de referencia, y solo se rasterizan las páginas visibles ±1.
 - [ ] El panel de detalles del PDF muestra páginas, tamaño, versión, título, autor, productor y fechas.
 - [ ] `PageUp`/`PageDown`, `Home`/`End`, el campo de página y las miniaturas llevan a la página correcta.
 - [ ] En un PDF con texto, arrastrar selecciona texto, `Ctrl+C` lo copia y `Ctrl+F` resalta las coincidencias con «N de M».
 - [ ] En un PDF escaneado, la barra de búsqueda indica que no hay texto.
-- [ ] Un PDF protegido muestra sus detalles y «Protected PDF» sin cerrar xlr8.
-- [ ] Un archivo corrupto muestra el error y «Open with system viewer» sin cerrar xlr8.
+- [x] Un PDF protegido muestra sus detalles y «Protected PDF» sin cerrar xlr8.
+- [x] Un archivo corrupto muestra el error y «Open with system viewer» sin cerrar xlr8.
 - [ ] Ninguna decodificación, rasterización ni extracción ocurre en el hilo de UI. Abrir una imagen de 50 MP no sube la latencia de tecla a `present` de otra terminal por encima del valor de v1.2.0 en `--bench perf`.
 - [ ] Con 10 imágenes grandes abiertas en pestañas, la VRAM de imágenes no pasa de 256 MB (contador de `--bench perf`). Cerrar sus pestañas la libera.
-- [ ] Sin abrir ningún archivo multimedia, el hilo `media-worker` no existe, y el arranque y la RAM en reposo no cambian frente a v1.2.0 (diferencia ≤ 5 %).
+- [x] Sin abrir ningún archivo multimedia, el hilo `media-worker` no existe, y el arranque y la RAM en reposo no cambian frente a v1.2.0 (diferencia ≤ 5 %).
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `cargo build --release` pasan en Windows, Linux y macOS, con AVIF incluido.
 
 ## Decisiones

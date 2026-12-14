@@ -29,8 +29,8 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 20 | Optimización de rendimiento, consumo de RAM/VRAM/CPU, arranque, tamaño del binario y autocompletado `Tab` instantáneo (`--bench perf`) | v0.21.0 | Implementado |
 | 21 | Release 1.0 multiplataforma: auditoría de rendimiento, binarios, documentación | v1.0.0 | Implementado |
 | 22 | Editor fluido: temas de código, fuente e interlineado propios, guías, corchetes, plegado, Astro/MDX/Prisma, iconos y menús contextuales instantáneos | v1.2.0 | Implementado |
-| 23 | Visor de imágenes, SVG y PDF con panel de detalles | v1.3.0 | Aprobado |
-| 24 | Vista previa de Markdown con `Ctrl+Shift+V` | v1.4.0 | Aprobado |
+| 23 | Visor de imágenes, SVG y PDF con panel de detalles | v1.2.0 | Implementado |
+| 24 | Vista previa de Markdown con `Ctrl+Shift+V` | v1.2.0 | Aprobado |
 
 ## Fixes pendientes (patch)
 
@@ -119,7 +119,8 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | `TERM_PROGRAM` y otras variables de identificación de la terminal | Fuera de SPEC 05. |
 | Integración por `ssh` en hosts remotos | Fuera de SPEC 05; hoy `OSC 7` de hosts remotos se ignora. |
 | Opciones en `config.json` para ocultar barra superior o barra de estado | Fuera de SPEC 06. |
-| Primitiva de imágenes RGBA pequeñas en el toolkit de UI | Fuera de SPEC 06; se añadirá cuando una spec la requiera. |
+| Mipmaps para imágenes muy reducidas | SPEC 23 filtra en lineal sin mipmaps; una foto grande ajustada puede verse dentada. |
+| Contador de VRAM de imágenes en `--bench perf` | SPEC 23 pide medir los 256 MB ahí; `Renderer::image_bytes` existe, falta el escenario. |
 | Autocompletado asistido por IA | Opcional; nunca por defecto. |
 | Flags por subcomando (`git commit --amend`), workspaces de Cargo, `justfile` y otros gestores de tareas | Fuera de SPEC 09. |
 | Filtros de `Ctrl+R` por proyecto o directorio; editar o borrar entradas sueltas del historial | Fuera de SPEC 09. |

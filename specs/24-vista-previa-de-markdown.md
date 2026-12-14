@@ -3,7 +3,7 @@
 > **Estado:** Aprobado
 > **Depende de:** SPEC 03 (enlaces), SPEC 14 (navegador integrado), SPEC 18 (editor con pestañas), SPEC 22 (temas de código y gramáticas), SPEC 23 (primitiva de imágenes, `media-worker`, `resvg` y `viewer_toggle_preview`)
 > **Fecha:** 2026-12-13
-> **Versión:** v1.4.0
+> **Versión:** v1.2.0
 > **Objetivo:** Alternar con `Ctrl+Shift+V` cualquier pestaña Markdown entre su código y una vista previa GFM con el tema del usuario, con bloques de código resaltados, alertas de GitHub, imágenes locales y remotas y diagramas Mermaid, sin coste cuando la vista previa no está visible.
 
 ## Por qué existe esta spec

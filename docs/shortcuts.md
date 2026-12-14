@@ -115,6 +115,21 @@ Inside the panel (fixed keys):
 | `editor_unfold` | `Ctrl+Shift+]` | `Cmd+Option+]` | Unfold the folded block at the cursor |
 | `editor_fold_all` | — | — | Fold every block (palette) |
 | `editor_unfold_all` | — | — | Unfold every block (palette) |
+| `viewer_toggle_preview` | — | — | SVG: image or code (also `Ctrl+Shift+V` / `Cmd+Shift+V` inside a file view; in a terminal those keys still paste) |
+| `viewer_toggle_details` | — | — | Images and PDF: the details panel (also `Ctrl+Shift+I` / `Cmd+Shift+I` there) |
+| `viewer_zoom_fit` | — | — | Images and PDF: fit (also `Ctrl+0` / `Cmd+0` there) |
+| `viewer_zoom_actual` | — | — | Images and PDF: 100 % (also `Ctrl+1` / `Cmd+1` there) |
+
+With an image or a PDF focused:
+
+| Key (Windows / Linux) | macOS | What it does |
+| --- | --- | --- |
+| `Ctrl+wheel`, `Ctrl+=` / `Ctrl+-` | `Cmd+wheel`, `Cmd+=` / `Cmd+-` | Zoom (the font size does not change) |
+| `Ctrl+0` / `Ctrl+1` | `Cmd+0` / `Cmd+1` | Fit / 100 % |
+| Arrows | same | Move the image or scroll the pages |
+| `PageUp` / `PageDown`, `Home` / `End` | same | PDF: previous / next, first / last page |
+| `Ctrl+C` | `Cmd+C` | Copy the selected PDF text, or the selected detail |
+| `Ctrl+F` | `Cmd+F` | Search the PDF text |
 
 Inside the code editor and diff view these keys work directly when focused:
 
