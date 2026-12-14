@@ -7457,6 +7457,12 @@ impl ApplicationHandler<UserEvent> for App {
             } => self.on_file_saved(request, path, version, mtime, error),
             UserEvent::SearchDone { request, matches } => self.on_search_done(request, matches),
             UserEvent::DiffReady { request, result } => self.on_diff_ready(request, result),
+            // Nothing asks for media yet (SPEC 23 step 4).
+            UserEvent::MediaOpened { .. }
+            | UserEvent::SvgRasterized { .. }
+            | UserEvent::PdfPageRendered { .. }
+            | UserEvent::PdfTextReady { .. }
+            | UserEvent::MediaFailed { .. } => log::debug!("media event without a viewer"),
             UserEvent::IndexProgress {
                 generation,
                 paths,

@@ -269,12 +269,71 @@ pub enum UserEvent {
     },
     /// The `app-usage` sampler thread produced a new CPU / GPU / RAM snapshot.
     AppUsageUpdated(crate::usage::AppUsage),
+    /// `media-worker` opened a media file (SPEC 23).
+    #[allow(dead_code)] // Sent from SPEC 23 step 4 on.
+    MediaOpened {
+        doc: crate::files::document::DocId,
+        details: Box<crate::media::details::MediaDetails>,
+        content: crate::media::MediaContent,
+    },
+    /// `media-worker` rasterized an SVG at the size it is shown (SPEC 23).
+    #[allow(dead_code)] // Sent from SPEC 23 step 7 on.
+    SvgRasterized {
+        doc: crate::files::document::DocId,
+        request: u64,
+        image: crate::media::DecodedImage,
+    },
+    /// `media-worker` rendered a PDF page or its thumbnail (SPEC 23).
+    #[allow(dead_code)] // Sent from SPEC 23 step 9 on.
+    PdfPageRendered {
+        doc: crate::files::document::DocId,
+        request: u64,
+        page: u32,
+        thumbnail: bool,
+        image: crate::media::DecodedImage,
+    },
+    /// `media-worker` extracted the text of a PDF page (SPEC 23).
+    #[allow(dead_code)] // Sent from SPEC 23 step 11 on.
+    PdfTextReady {
+        doc: crate::files::document::DocId,
+        page: u32,
+        runs: std::sync::Arc<[crate::media::TextRun]>,
+    },
+    /// `media-worker` could not do a request of `doc` (SPEC 23).
+    MediaFailed {
+        doc: crate::files::document::DocId,
+        error: String,
+    },
 }
 
 impl fmt::Debug for UserEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PtyOutput(id) => f.debug_tuple("PtyOutput").field(id).finish(),
+            Self::MediaOpened { doc, .. } => f
+                .debug_struct("MediaOpened")
+                .field("doc", doc)
+                .finish_non_exhaustive(),
+            Self::SvgRasterized { doc, request, .. } => f
+                .debug_struct("SvgRasterized")
+                .field("doc", doc)
+                .field("request", request)
+                .finish_non_exhaustive(),
+            Self::PdfPageRendered { doc, page, .. } => f
+                .debug_struct("PdfPageRendered")
+                .field("doc", doc)
+                .field("page", page)
+                .finish_non_exhaustive(),
+            Self::PdfTextReady { doc, page, .. } => f
+                .debug_struct("PdfTextReady")
+                .field("doc", doc)
+                .field("page", page)
+                .finish_non_exhaustive(),
+            Self::MediaFailed { doc, error } => f
+                .debug_struct("MediaFailed")
+                .field("doc", doc)
+                .field("error", error)
+                .finish(),
             Self::PtyExited(id) => f.debug_tuple("PtyExited").field(id).finish(),
             Self::CommandLogChanged(id) => f.debug_tuple("CommandLogChanged").field(id).finish(),
             Self::BenchDone => f.write_str("BenchDone"),
