@@ -216,6 +216,7 @@ pub struct App {
     media_worker: Option<crate::media::worker::MediaWorker>,
     markdown_worker: Option<crate::markdown::worker::MarkdownWorker>,
     md_fetcher: Option<crate::markdown::fetch::RemoteImageFetcher>,
+    mermaid_worker: Option<crate::markdown::mermaid::MermaidWorker>,
     /// The details panel of images and PDF: closed until asked for, then
     /// open for every one, until closed again. Not saved.
     media_details: bool,
@@ -807,6 +808,7 @@ impl App {
             media_worker: None,
             markdown_worker: None,
             md_fetcher: None,
+            mermaid_worker: None,
             media_details: false,
             media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
@@ -7507,6 +7509,9 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::MarkdownImageReady { key, result } => {
                 self.on_markdown_image_ready(key, result);
+            }
+            UserEvent::MermaidRendered { hash, result } => {
+                self.on_mermaid_rendered(hash, result);
             }
             UserEvent::CopiedImage {
                 width,

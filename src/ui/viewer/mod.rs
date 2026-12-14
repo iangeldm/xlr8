@@ -1614,7 +1614,7 @@ pub fn render_viewer(
                             md,
                             base_dir,
                             &params.code,
-                            params.markdown.remote_images,
+                            params.markdown,
                             ui,
                             hits,
                             body,

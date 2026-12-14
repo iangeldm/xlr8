@@ -76,6 +76,8 @@ kamadak-exif = "0.6"
 hayro = "0.10"
 # Markdown GFM parser for preview (SPEC 24): pure Rust, MIT, MSRV 1.71.
 pulldown-cmark = { version = "0.13", default-features = false }
+# Pure-Rust Mermaid -> SVG renderer for Markdown preview (SPEC 24, Step 1, MIT).
+mermaid-svg = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 # Same version winit already pulls in; MapVirtualKeyW for win32-input-mode,

@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::config::MarkdownConfig;
 use crate::config::code_theme::ResolvedCodeTheme;
 use crate::files::highlight::{StyledSpan, SyntaxColor};
+use crate::markdown::mermaid::{MermaidThemeColors, diagram_hash};
 use crate::markdown::{
     AlertKind, Align, ImageKey, ImageRef, ImageSrc, Inline, MdBlock, MdBlockKind, MdDocument,
 };
@@ -59,6 +61,22 @@ pub enum ImageSlot {
     },
     /// Failed to load or decode.
     #[allow(dead_code)]
+    Failed(String),
+}
+
+/// Lifecycle state of a Mermaid diagram rendered off the UI thread.
+#[derive(Debug, Clone)]
+pub enum DiagramSlot {
+    Pending,
+    Decoded {
+        id: ImageId,
+        image: DecodedImage,
+    },
+    Ready {
+        id: ImageId,
+        width: u32,
+        height: u32,
+    },
     Failed(String),
 }
 
@@ -110,6 +128,12 @@ pub struct MarkdownPreview {
     pub pending_local_images: Vec<(ImageKey, PathBuf, u32)>,
     /// Newly discovered remote images queued for `md-fetch` during render.
     pub pending_remote_images: Vec<(ImageKey, String, u32)>,
+    /// Rendered/pending Mermaid diagrams keyed by `diagram_hash(source, theme)`.
+    pub diagrams: HashMap<u64, DiagramSlot>,
+    /// Newly discovered Mermaid diagrams queued for `mermaid-worker` during render.
+    pub pending_diagrams: Vec<(u64, Arc<str>, MermaidThemeColors, u32)>,
+    /// Mermaid block indices toggled by the user to display source code.
+    pub mermaid_show_code: BTreeSet<usize>,
 }
 
 impl MarkdownPreview {
@@ -462,15 +486,74 @@ impl MarkdownPreview {
         std::mem::take(&mut self.pending_remote_images)
     }
 
+    /// Drains newly queued Mermaid diagrams to send to `mermaid-worker`.
+    pub fn take_pending_diagrams(&mut self) -> Vec<(u64, Arc<str>, MermaidThemeColors, u32)> {
+        std::mem::take(&mut self.pending_diagrams)
+    }
+
+    /// Receives a rendered Mermaid diagram from `mermaid-worker` and invalidates
+    /// affected block layouts. Returns `true` if this preview referenced `hash`.
+    pub fn set_diagram_ready(&mut self, hash: u64, result: Result<DecodedImage, String>) -> bool {
+        if !self.diagrams.contains_key(&hash) {
+            return false;
+        }
+        let slot = match result {
+            Ok(image) => DiagramSlot::Decoded {
+                id: ImageId::next(),
+                image,
+            },
+            Err(err) => DiagramSlot::Failed(err),
+        };
+        self.diagrams.insert(hash, slot);
+        self.layout_cache
+            .retain(|_, layout| layout.mermaid_hash != Some(hash));
+        true
+    }
+
+    /// If `pos` clicks a Mermaid block's «Code» / «Diagram» toggle button,
+    /// switches its mode and invalidates that block's layout.
+    pub fn try_toggle_mermaid_at(&mut self, pos: [f32; 2]) -> bool {
+        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
+            return false;
+        }
+        let doc_y = pos[1] - self.body.y + self.scroll_y;
+        let Some(idx) = self.block_at_doc_y(doc_y) else {
+            return false;
+        };
+        let Some(layout) = self.layout_cache.get(&(idx, self.col_w_px)) else {
+            return false;
+        };
+        let Some((btn_rel, _)) = layout.mermaid_toggle else {
+            return false;
+        };
+        let block_top = self.block_spans[idx].0;
+        let screen_btn = Rect::new(
+            self.col_x + btn_rel.x,
+            self.body.y + block_top - self.scroll_y + btn_rel.y,
+            btn_rel.w,
+            btn_rel.h,
+        );
+        if screen_btn.contains(pos[0], pos[1]) {
+            if !self.mermaid_show_code.remove(&idx) {
+                self.mermaid_show_code.insert(idx);
+            }
+            self.layout_cache.remove(&(idx, self.col_w_px));
+            return true;
+        }
+        false
+    }
+
     /// All GPU texture ids currently owned by this preview (for cleanup on close).
     pub fn image_ids(&self) -> Vec<ImageId> {
-        self.images
-            .values()
-            .filter_map(|slot| match *slot {
-                ImageSlot::Decoded { id, .. } | ImageSlot::Ready { id, .. } => Some(id),
-                ImageSlot::Pending | ImageSlot::Failed(_) => None,
-            })
-            .collect()
+        let img_ids = self.images.values().filter_map(|slot| match *slot {
+            ImageSlot::Decoded { id, .. } | ImageSlot::Ready { id, .. } => Some(id),
+            ImageSlot::Pending | ImageSlot::Failed(_) => None,
+        });
+        let diag_ids = self.diagrams.values().filter_map(|slot| match *slot {
+            DiagramSlot::Decoded { id, .. } | DiagramSlot::Ready { id, .. } => Some(id),
+            DiagramSlot::Pending | DiagramSlot::Failed(_) => None,
+        });
+        img_ids.chain(diag_ids).collect()
     }
 
     /// Receives a decoded local or remote image, compensates `scroll_y` when
@@ -814,6 +897,13 @@ pub enum BlockDecoration {
         w: f32,
         h: f32,
     },
+    Diagram {
+        hash: u64,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+    },
 }
 
 /// Cached layout for a single top-level block at a specific column width.
@@ -832,6 +922,10 @@ pub struct BlockLayout {
     pub code_copy: Option<(Rect, Arc<str>)>,
     /// Resolved image keys referenced by this block (for layout invalidation).
     pub image_keys: Vec<ImageKey>,
+    /// Set for Mermaid blocks: hash of `(source, theme)` waiting on `mermaid-worker`.
+    pub mermaid_hash: Option<u64>,
+    /// Set for Mermaid blocks: `(button_rect, showing_code)` for «Code» / «Diagram» toggle.
+    pub mermaid_toggle: Option<(Rect, bool)>,
 }
 
 /// One wrapped visual line inside a [`BlockLayout`].
@@ -892,7 +986,7 @@ fn hash_rgb(rgb: crate::config::theme::Rgb, h: &mut impl Hasher) {
     (rgb.0, rgb.1, rgb.2).hash(h);
 }
 
-fn theme_fingerprint(p: &Painter<'_>, remote_images: bool) -> u64 {
+fn theme_fingerprint(p: &Painter<'_>, config: MarkdownConfig) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let t = p.tokens();
     hash_rgb(p.theme.foreground, &mut hasher);
@@ -902,7 +996,8 @@ fn theme_fingerprint(p: &Painter<'_>, remote_images: bool) -> u64 {
     hash_rgb(t.border, &mut hasher);
     hash_rgb(t.surface, &mut hasher);
     p.scale.to_bits().hash(&mut hasher);
-    remote_images.hash(&mut hasher);
+    config.remote_images.hash(&mut hasher);
+    config.mermaid.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -921,7 +1016,7 @@ pub(crate) fn render(
     preview: &mut MarkdownPreview,
     base_dir: Option<&Path>,
     code_theme: &ResolvedCodeTheme,
-    remote_images_enabled: bool,
+    config: MarkdownConfig,
     ui: &UiState,
     _hits: &mut Vec<HitRegion>,
     body: Rect,
@@ -931,7 +1026,7 @@ pub(crate) fn render(
     let bg = p.theme.background;
     p.rect(body, rgba(bg, 1.0), None, 0.0, body);
 
-    let fp = theme_fingerprint(p, remote_images_enabled);
+    let fp = theme_fingerprint(p, config);
     if preview.layout_theme_key != fp {
         preview.layout_cache.clear();
         preview.layout_theme_key = fp;
@@ -987,6 +1082,8 @@ pub(crate) fn render(
         preview.copied_code = None;
     }
 
+    let mermaid_colors = MermaidThemeColors::from_theme(p.theme, &tokens);
+
     let mut y = pad_y;
     for (idx, block) in doc.blocks.iter().enumerate() {
         let est_h = preview
@@ -997,19 +1094,24 @@ pub(crate) fn render(
 
         let height = if near_viewport {
             let is_open = preview.open_details.contains(&idx);
+            let show_mermaid_code = preview.mermaid_show_code.contains(&idx);
             if !preview.layout_cache.contains_key(&(idx, col_w_px)) {
                 let built = layout_block(
                     p,
                     block,
                     col_w,
                     is_open,
+                    show_mermaid_code,
                     base_dir,
-                    remote_images_enabled,
+                    config,
+                    &mermaid_colors,
                     &mut preview.code_highlights,
                     &mut preview.pending_snippets,
                     &mut preview.images,
                     &mut preview.pending_local_images,
                     &mut preview.pending_remote_images,
+                    &mut preview.diagrams,
+                    &mut preview.pending_diagrams,
                 );
                 preview.layout_cache.insert((idx, col_w_px), built);
             }
@@ -1035,6 +1137,7 @@ pub(crate) fn render(
                     screen_y,
                     code_theme,
                     &mut preview.images,
+                    &mut preview.diagrams,
                     norm_sel,
                     block_hovered,
                     copied_block == Some(idx),
@@ -1147,13 +1250,20 @@ struct LayoutCtx<'a> {
     code_snippet_key: Option<u64>,
     code_copy: Option<(Rect, Arc<str>)>,
     image_keys: Vec<ImageKey>,
+    mermaid_hash: Option<u64>,
+    mermaid_toggle: Option<(Rect, bool)>,
     base_dir: Option<&'a Path>,
     remote_images_enabled: bool,
+    mermaid_enabled: bool,
+    mermaid_show_code: bool,
+    mermaid_colors: &'a MermaidThemeColors,
     code_highlights: &'a mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
     pending_snippets: &'a mut Vec<(u64, String, Arc<str>)>,
     images: &'a mut HashMap<ImageKey, ImageSlot>,
     pending_local_images: &'a mut Vec<(ImageKey, PathBuf, u32)>,
     pending_remote_images: &'a mut Vec<(ImageKey, String, u32)>,
+    diagrams: &'a mut HashMap<u64, DiagramSlot>,
+    pending_diagrams: &'a mut Vec<(u64, Arc<str>, MermaidThemeColors, u32)>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1162,13 +1272,17 @@ fn layout_block(
     block: &MdBlock,
     col_w: f32,
     details_open: bool,
+    mermaid_show_code: bool,
     base_dir: Option<&Path>,
-    remote_images_enabled: bool,
+    config: MarkdownConfig,
+    mermaid_colors: &MermaidThemeColors,
     code_highlights: &mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
     pending_snippets: &mut Vec<(u64, String, Arc<str>)>,
     images: &mut HashMap<ImageKey, ImageSlot>,
     pending_local_images: &mut Vec<(ImageKey, PathBuf, u32)>,
     pending_remote_images: &mut Vec<(ImageKey, String, u32)>,
+    diagrams: &mut HashMap<u64, DiagramSlot>,
+    pending_diagrams: &mut Vec<(u64, Arc<str>, MermaidThemeColors, u32)>,
 ) -> BlockLayout {
     let mut ctx = LayoutCtx {
         lines: Vec::new(),
@@ -1178,13 +1292,20 @@ fn layout_block(
         code_snippet_key: None,
         code_copy: None,
         image_keys: Vec::new(),
+        mermaid_hash: None,
+        mermaid_toggle: None,
         base_dir,
-        remote_images_enabled,
+        remote_images_enabled: config.remote_images,
+        mermaid_enabled: config.mermaid,
+        mermaid_show_code,
+        mermaid_colors,
         code_highlights,
         pending_snippets,
         images,
         pending_local_images,
         pending_remote_images,
+        diagrams,
+        pending_diagrams,
     };
     let height = layout_block_into(p, block, 0.0, 0.0, col_w, 0, details_open, &mut ctx);
     BlockLayout {
@@ -1196,6 +1317,8 @@ fn layout_block(
         code_snippet_key: ctx.code_snippet_key,
         code_copy: ctx.code_copy,
         image_keys: ctx.image_keys,
+        mermaid_hash: ctx.mermaid_hash,
+        mermaid_toggle: ctx.mermaid_toggle,
     }
 }
 
@@ -1753,17 +1876,224 @@ fn layout_block_into(
             });
             total_h
         }
-        // Compact placeholders for block kinds expanded in Steps 7–9.
-        MdBlockKind::Mermaid { .. } => layout_muted_line(
+        MdBlockKind::Mermaid { source } => {
+            layout_mermaid_block(p, source, x_off, y_off, avail_w, ctx)
+        }
+        MdBlockKind::Image(img) => layout_image_block(p, img, x_off, y_off, avail_w, ctx),
+    }
+}
+
+fn layout_mermaid_block(
+    p: &mut Painter<'_>,
+    source: &Arc<str>,
+    x_off: f32,
+    y_off: f32,
+    avail_w: f32,
+    ctx: &mut LayoutCtx<'_>,
+) -> f32 {
+    if !ctx.mermaid_enabled || ctx.mermaid_show_code {
+        let code_block = MdBlock {
+            kind: MdBlockKind::Code {
+                lang: Some("mermaid".to_owned()),
+                text: Arc::clone(source),
+            },
+            source_lines: (0, 0),
+        };
+        let h = layout_block_into(p, &code_block, x_off, y_off, avail_w, 0, false, ctx);
+        if ctx.mermaid_enabled {
+            let header_h = p.s(26.0);
+            let btn_w = p.s(64.0);
+            let btn_h = p.s(20.0);
+            let btn_rect = Rect::new(
+                x_off + avail_w - btn_w - p.s(66.0),
+                y_off + ((header_h - btn_h) * 0.5).floor(),
+                btn_w,
+                btn_h,
+            );
+            ctx.mermaid_toggle = Some((btn_rect, true));
+        }
+        return h;
+    }
+
+    let hash = diagram_hash(source, ctx.mermaid_colors);
+    ctx.mermaid_hash = Some(hash);
+
+    if let std::collections::hash_map::Entry::Vacant(e) = ctx.diagrams.entry(hash) {
+        let max_side = (avail_w.max(640.0) * 2.0).round() as u32;
+        e.insert(DiagramSlot::Pending);
+        ctx.pending_diagrams.push((
+            hash,
+            Arc::clone(source),
+            ctx.mermaid_colors.clone(),
+            max_side,
+        ));
+    }
+
+    match ctx.diagrams.get(&hash).cloned() {
+        Some(DiagramSlot::Failed(err)) => {
+            let code_block = MdBlock {
+                kind: MdBlockKind::Code {
+                    lang: Some("mermaid".to_owned()),
+                    text: Arc::clone(source),
+                },
+                source_lines: (0, 0),
+            };
+            let code_h = layout_block_into(p, &code_block, x_off, y_off, avail_w, 0, false, ctx);
+            let err_msg = format!("Mermaid: {err}");
+            let err_h = layout_muted_line(
+                p,
+                x_off + p.s(4.0),
+                y_off + code_h + p.s(4.0),
+                avail_w - p.s(8.0),
+                &err_msg,
+                &mut ctx.lines,
+            );
+            code_h + p.s(4.0) + err_h
+        }
+        Some(DiagramSlot::Decoded { image, .. }) => layout_mermaid_ready(
             p,
+            hash,
+            image.width,
+            image.height,
             x_off,
             y_off,
             avail_w,
-            "[mermaid diagram]",
-            &mut ctx.lines,
+            ctx,
         ),
-        MdBlockKind::Image(img) => layout_image_block(p, img, x_off, y_off, avail_w, ctx),
+        Some(DiagramSlot::Ready { width, height, .. }) => {
+            layout_mermaid_ready(p, hash, width, height, x_off, y_off, avail_w, ctx)
+        }
+        Some(DiagramSlot::Pending) | None => {
+            let header_h = p.s(26.0);
+            let pad_x = p.s(12.0);
+            let pad_y = p.s(10.0);
+            let radius = p.s(RADIUS_SM);
+            let shaped_lbl = p.text("mermaid", UiFont::Mono, CAPTION.size, 500, None);
+            ctx.lines.push(LayoutLine {
+                y: y_off,
+                height: header_h,
+                runs: vec![LayoutRun {
+                    x: x_off + pad_x,
+                    text: "mermaid".to_owned(),
+                    shaped: shaped_lbl,
+                    color: RunColor::Muted,
+                    underline: false,
+                    strike: false,
+                    code_bg: false,
+                    href: None,
+                }],
+            });
+            let btn_w = p.s(48.0);
+            let btn_h = p.s(20.0);
+            ctx.mermaid_toggle = Some((
+                Rect::new(
+                    x_off + avail_w - btn_w - p.s(6.0),
+                    y_off + ((header_h - btn_h) * 0.5).floor(),
+                    btn_w,
+                    btn_h,
+                ),
+                false,
+            ));
+            let msg_h = layout_muted_line(
+                p,
+                x_off + pad_x,
+                y_off + header_h + pad_y,
+                avail_w - pad_x * 2.0,
+                "Rendering Mermaid diagram…",
+                &mut ctx.lines,
+            );
+            let total_h = header_h + msg_h + pad_y * 2.0;
+            ctx.decorations.push(BlockDecoration::Rect {
+                x: x_off,
+                y: y_off,
+                w: avail_w,
+                h: total_h,
+                fill: Some((DecorColor::Surface, 0.45)),
+                border: Some((DecorColor::Border, 0.7)),
+                radius,
+            });
+            total_h
+        }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn layout_mermaid_ready(
+    p: &mut Painter<'_>,
+    hash: u64,
+    natural_w: u32,
+    natural_h: u32,
+    x_off: f32,
+    y_off: f32,
+    avail_w: f32,
+    ctx: &mut LayoutCtx<'_>,
+) -> f32 {
+    let header_h = p.s(26.0);
+    let pad_x = p.s(12.0);
+    let pad_y = p.s(12.0);
+    let radius = p.s(RADIUS_SM);
+    let inner_w = (avail_w - pad_x * 2.0).max(64.0);
+
+    let mut w = ((natural_w.max(1) as f32) * 0.5 * p.scale).round();
+    let mut h = ((natural_h.max(1) as f32) * 0.5 * p.scale).round();
+    if w > inner_w {
+        let ratio = inner_w / w;
+        w = inner_w.floor();
+        h = (h * ratio).round().max(1.0);
+    }
+
+    let shaped_lbl = p.text("mermaid", UiFont::Mono, CAPTION.size, 500, None);
+    ctx.lines.push(LayoutLine {
+        y: y_off,
+        height: header_h,
+        runs: vec![LayoutRun {
+            x: x_off + pad_x,
+            text: "mermaid".to_owned(),
+            shaped: shaped_lbl,
+            color: RunColor::Muted,
+            underline: false,
+            strike: false,
+            code_bg: false,
+            href: None,
+        }],
+    });
+    let btn_w = p.s(48.0);
+    let btn_h = p.s(20.0);
+    ctx.mermaid_toggle = Some((
+        Rect::new(
+            x_off + avail_w - btn_w - p.s(6.0),
+            y_off + ((header_h - btn_h) * 0.5).floor(),
+            btn_w,
+            btn_h,
+        ),
+        false,
+    ));
+
+    let total_h = header_h + h + pad_y * 2.0;
+    ctx.decorations.push(BlockDecoration::Rect {
+        x: x_off,
+        y: y_off,
+        w: avail_w,
+        h: total_h,
+        fill: Some((DecorColor::Surface, 0.35)),
+        border: Some((DecorColor::Border, 0.7)),
+        radius,
+    });
+    ctx.decorations.push(BlockDecoration::Rule {
+        x: x_off,
+        y: y_off + header_h,
+        w: avail_w,
+        color: DecorColor::Border,
+    });
+    let dx = x_off + pad_x + ((inner_w - w) * 0.5).max(0.0).floor();
+    ctx.decorations.push(BlockDecoration::Diagram {
+        hash,
+        x: dx,
+        y: y_off + header_h + pad_y,
+        w,
+        h,
+    });
+    total_h
 }
 
 /// Resolves an [`ImageSrc`] against the Markdown file's directory into a stable [`ImageKey`].
@@ -2503,6 +2833,7 @@ fn paint_block(
     block_y: f32,
     code_theme: &ResolvedCodeTheme,
     images: &mut HashMap<ImageKey, ImageSlot>,
+    diagrams: &mut HashMap<u64, DiagramSlot>,
     selection: Option<(MdPos, MdPos)>,
     block_hovered: bool,
     copied: bool,
@@ -2632,6 +2963,47 @@ fn paint_block(
                     );
                 }
             }
+            &BlockDecoration::Diagram { hash, x, y, w, h } => {
+                let rect = Rect::new(origin_x + x, block_y + y, w, h);
+                if rect.bottom() < clip.y || rect.y > clip.bottom() {
+                    continue;
+                }
+                let id = match diagrams.get_mut(&hash) {
+                    Some(slot @ DiagramSlot::Decoded { .. }) => {
+                        let old = std::mem::replace(slot, DiagramSlot::Pending);
+                        if let DiagramSlot::Decoded { id, image } = old {
+                            let (iw, ih) = (image.width, image.height);
+                            if p.renderer.upload_image(id, &image) {
+                                *slot = DiagramSlot::Ready {
+                                    id,
+                                    width: iw,
+                                    height: ih,
+                                };
+                                Some(id)
+                            } else {
+                                *slot = DiagramSlot::Failed(
+                                    "Diagram exceeds GPU texture limit".to_owned(),
+                                );
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    Some(DiagramSlot::Ready { id, .. }) => Some(*id),
+                    _ => None,
+                };
+                if let Some(id) = id {
+                    p.out.push_image(
+                        id,
+                        [rect.x.round(), rect.y.round()],
+                        [rect.w.round(), rect.h.round()],
+                        clip.clip_array(),
+                        false,
+                        [0.0, 0.0],
+                    );
+                }
+            }
         }
     }
 
@@ -2735,6 +3107,30 @@ fn paint_block(
             let tx = btn.x + ((btn.w - shaped.width) * 0.5).floor();
             let ty = btn.y + ((btn.h - shaped.height) * 0.5).floor();
             p.emit(&shaped, tx, ty, fg_c, clip);
+        }
+    }
+
+    // 4. «Code» / «Diagram» toggle button on Mermaid blocks.
+    if let Some((btn_rel, showing_code)) = layout.mermaid_toggle {
+        let btn = Rect::new(
+            origin_x + btn_rel.x,
+            block_y + btn_rel.y,
+            btn_rel.w,
+            btn_rel.h,
+        );
+        if btn.bottom() >= clip.y && btn.y <= clip.bottom() {
+            let label = if showing_code { "Diagram" } else { "Code" };
+            p.rect(
+                btn,
+                rgba(tokens.surface_elevated, 0.95),
+                Some(rgba(tokens.border, 0.8)),
+                p.s(RADIUS_SM),
+                clip,
+            );
+            let shaped = p.text(label, UiFont::Sans, CAPTION.size, 500, None);
+            let tx = btn.x + ((btn.w - shaped.width) * 0.5).floor();
+            let ty = btn.y + ((btn.h - shaped.height) * 0.5).floor();
+            p.emit(&shaped, tx, ty, rgba(tokens.text_muted, 1.0), clip);
         }
     }
 }
@@ -2844,6 +3240,8 @@ mod tests {
                 code_snippet_key: None,
                 code_copy: None,
                 image_keys: Vec::new(),
+                mermaid_hash: None,
+                mermaid_toggle: None,
             },
         );
         assert!(preview.try_toggle_details_at([100.0, 35.0]));
@@ -2899,6 +3297,8 @@ mod tests {
                 code_snippet_key: None,
                 code_copy: None,
                 image_keys: Vec::new(),
+                mermaid_hash: None,
+                mermaid_toggle: None,
             },
         );
         preview.layout_cache.insert(
@@ -2925,6 +3325,8 @@ mod tests {
                 code_snippet_key: None,
                 code_copy: None,
                 image_keys: Vec::new(),
+                mermaid_hash: None,
+                mermaid_toggle: None,
             },
         );
         preview.selection = Some((
@@ -2970,6 +3372,8 @@ mod tests {
                 code_snippet_key: Some(key),
                 code_copy: Some((Rect::new(640.0, 4.0, 54.0, 20.0), Arc::from("fn main() {}"))),
                 image_keys: Vec::new(),
+                mermaid_hash: None,
+                mermaid_toggle: None,
             },
         );
         // Click inside the «Copy» button.
@@ -3082,6 +3486,8 @@ mod tests {
                 code_snippet_key: None,
                 code_copy: None,
                 image_keys: vec![key.clone()],
+                mermaid_hash: None,
+                mermaid_toggle: None,
             },
         );
         let decoded = DecodedImage {

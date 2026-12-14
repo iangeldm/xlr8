@@ -3617,13 +3617,38 @@ impl App {
         }
     }
 
+    /// Receives a rendered Mermaid diagram for any Markdown preview (SPEC 24).
+    pub(super) fn on_mermaid_rendered(
+        &mut self,
+        hash: u64,
+        result: Result<crate::media::DecodedImage, String>,
+    ) {
+        let mut updated = false;
+        for tab in self.tabs.tabs_mut() {
+            let Some(ed) = tab.view.editor_mut() else {
+                continue;
+            };
+            for view in &mut ed.tabs {
+                if let Some(md) = view.markdown.as_mut()
+                    && md.set_diagram_ready(hash, result.clone())
+                {
+                    updated = true;
+                }
+            }
+        }
+        if updated {
+            self.schedule_redraw();
+        }
+    }
+
     /// Dispatches any background work queued by visible Markdown previews
     /// during the frame (fenced code highlights, local images, remote images,
-    /// and in Step 9 Mermaid diagrams).
+    /// and Mermaid diagrams).
     pub(super) fn dispatch_markdown_requests(&mut self) {
         let mut snippets = Vec::new();
         let mut local_images = Vec::new();
         let mut remote_images = Vec::new();
+        let mut diagrams = Vec::new();
         for tab in self.tabs.tabs_mut() {
             let Some(ed) = tab.view.editor_mut() else {
                 continue;
@@ -3635,6 +3660,7 @@ impl App {
                     snippets.extend(md.take_pending_snippets());
                     local_images.extend(md.take_pending_local_images());
                     remote_images.extend(md.take_pending_remote_images());
+                    diagrams.extend(md.take_pending_diagrams());
                 }
             }
         }
@@ -3677,6 +3703,21 @@ impl App {
             }
             for (key, img) in cached_hits {
                 self.on_markdown_image_ready(key, Ok(img));
+            }
+        }
+        if !diagrams.is_empty() && self.settings.config.markdown.mermaid {
+            let proxy = &self.proxy;
+            let worker = self.mermaid_worker.get_or_insert_with(|| {
+                crate::markdown::mermaid::MermaidWorker::spawn(proxy.clone())
+            });
+            let mut cached_hits = Vec::new();
+            for (hash, source, colors, req_max) in diagrams {
+                if let Some(hit) = worker.render_or_cached(hash, source, colors, req_max) {
+                    cached_hits.push((hash, hit));
+                }
+            }
+            for (hash, img) in cached_hits {
+                self.on_mermaid_rendered(hash, Ok(img));
             }
         }
     }
@@ -3763,7 +3804,7 @@ impl App {
         {
             if let Some(code) = md.try_copy_code_at(pos) {
                 copied_code = Some(code);
-            } else if md.try_toggle_details_at(pos) {
+            } else if md.try_toggle_mermaid_at(pos) || md.try_toggle_details_at(pos) {
                 self.viewer_dragging = false;
                 self.schedule_redraw();
                 return;

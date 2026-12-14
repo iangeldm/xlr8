@@ -324,6 +324,11 @@ pub enum UserEvent {
         key: crate::markdown::ImageKey,
         result: Result<crate::media::DecodedImage, String>,
     },
+    /// `mermaid-worker` finished rendering a Mermaid diagram for Markdown preview (SPEC 24).
+    MermaidRendered {
+        hash: u64,
+        result: Result<crate::media::DecodedImage, String>,
+    },
 }
 
 impl fmt::Debug for UserEvent {
@@ -686,6 +691,11 @@ impl fmt::Debug for UserEvent {
             Self::MarkdownImageReady { key, result } => f
                 .debug_struct("MarkdownImageReady")
                 .field("key", key)
+                .field("ok", &result.is_ok())
+                .finish(),
+            Self::MermaidRendered { hash, result } => f
+                .debug_struct("MermaidRendered")
+                .field("hash", hash)
                 .field("ok", &result.is_ok())
                 .finish(),
         }
