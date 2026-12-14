@@ -215,6 +215,7 @@ pub struct App {
     /// Spawned when the first media file opens (SPEC 23).
     media_worker: Option<crate::media::worker::MediaWorker>,
     markdown_worker: Option<crate::markdown::worker::MarkdownWorker>,
+    md_fetcher: Option<crate::markdown::fetch::RemoteImageFetcher>,
     /// The details panel of images and PDF: closed until asked for, then
     /// open for every one, until closed again. Not saved.
     media_details: bool,
@@ -805,6 +806,7 @@ impl App {
             viewer_request: 0,
             media_worker: None,
             markdown_worker: None,
+            md_fetcher: None,
             media_details: false,
             media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
@@ -8283,6 +8285,7 @@ impl App {
                                 indent_guides: self.settings.config.code_editor.indent_guides,
                                 bracket_matching: self.settings.config.code_editor.bracket_matching,
                                 code: self.code_colors,
+                                markdown: self.settings.config.markdown,
                             };
                             crate::ui::viewer::render_viewer(
                                 view,
@@ -9090,6 +9093,7 @@ impl App {
                                         .code_editor
                                         .bracket_matching,
                                     code: self.code_colors,
+                                    markdown: self.settings.config.markdown,
                                 };
                                 crate::ui::viewer::render_viewer(
                                     &mut tab.view,

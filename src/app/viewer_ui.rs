@@ -3618,11 +3618,12 @@ impl App {
     }
 
     /// Dispatches any background work queued by visible Markdown previews
-    /// during the frame (fenced code highlights, local images, and in later
-    /// steps remote images and Mermaid diagrams).
+    /// during the frame (fenced code highlights, local images, remote images,
+    /// and in Step 9 Mermaid diagrams).
     pub(super) fn dispatch_markdown_requests(&mut self) {
         let mut snippets = Vec::new();
         let mut local_images = Vec::new();
+        let mut remote_images = Vec::new();
         for tab in self.tabs.tabs_mut() {
             let Some(ed) = tab.view.editor_mut() else {
                 continue;
@@ -3633,6 +3634,7 @@ impl App {
                 {
                     snippets.extend(md.take_pending_snippets());
                     local_images.extend(md.take_pending_local_images());
+                    remote_images.extend(md.take_pending_remote_images());
                 }
             }
         }
@@ -3660,6 +3662,21 @@ impl App {
                     path,
                     max_side: req_max,
                 });
+            }
+        }
+        if !remote_images.is_empty() && self.settings.config.markdown.remote_images {
+            let proxy = &self.proxy;
+            let fetcher = self.md_fetcher.get_or_insert_with(|| {
+                crate::markdown::fetch::RemoteImageFetcher::spawn(proxy.clone())
+            });
+            let mut cached_hits = Vec::new();
+            for (key, url, req_max) in remote_images {
+                if let Some(hit) = fetcher.fetch_or_cached(url, req_max) {
+                    cached_hits.push((key, hit));
+                }
+            }
+            for (key, img) in cached_hits {
+                self.on_markdown_image_ready(key, Ok(img));
             }
         }
     }

@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+pub mod fetch;
 pub mod parse;
 pub mod worker;
 

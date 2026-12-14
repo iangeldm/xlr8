@@ -1364,6 +1364,8 @@ pub struct ViewerParams<'a> {
     pub bracket_matching: bool,
     /// Colors of the code theme (SPEC 22).
     pub code: ResolvedCodeTheme,
+    /// Markdown preview settings (SPEC 24).
+    pub markdown: crate::config::MarkdownConfig,
 }
 
 /// The mosaic window a viewer fills.
@@ -1607,7 +1609,16 @@ pub fn render_viewer(
                 } else if view.showing_markdown() {
                     let base_dir = view.path.parent();
                     if let Some(md) = view.markdown.as_mut() {
-                        markdown::render(&mut p, md, base_dir, &params.code, ui, hits, body);
+                        markdown::render(
+                            &mut p,
+                            md,
+                            base_dir,
+                            &params.code,
+                            params.markdown.remote_images,
+                            ui,
+                            hits,
+                            body,
+                        );
                     }
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {

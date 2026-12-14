@@ -108,6 +108,8 @@ pub struct MarkdownPreview {
     pub images: HashMap<ImageKey, ImageSlot>,
     /// Newly discovered local images queued for `media-worker` during render.
     pub pending_local_images: Vec<(ImageKey, PathBuf, u32)>,
+    /// Newly discovered remote images queued for `md-fetch` during render.
+    pub pending_remote_images: Vec<(ImageKey, String, u32)>,
 }
 
 impl MarkdownPreview {
@@ -453,6 +455,11 @@ impl MarkdownPreview {
     /// Drains newly queued local images to send to `media-worker`.
     pub fn take_pending_local_images(&mut self) -> Vec<(ImageKey, PathBuf, u32)> {
         std::mem::take(&mut self.pending_local_images)
+    }
+
+    /// Drains newly queued remote images to send to `md-fetch`.
+    pub fn take_pending_remote_images(&mut self) -> Vec<(ImageKey, String, u32)> {
+        std::mem::take(&mut self.pending_remote_images)
     }
 
     /// All GPU texture ids currently owned by this preview (for cleanup on close).
@@ -885,7 +892,7 @@ fn hash_rgb(rgb: crate::config::theme::Rgb, h: &mut impl Hasher) {
     (rgb.0, rgb.1, rgb.2).hash(h);
 }
 
-fn theme_fingerprint(p: &Painter<'_>) -> u64 {
+fn theme_fingerprint(p: &Painter<'_>, remote_images: bool) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     let t = p.tokens();
     hash_rgb(p.theme.foreground, &mut hasher);
@@ -895,6 +902,7 @@ fn theme_fingerprint(p: &Painter<'_>) -> u64 {
     hash_rgb(t.border, &mut hasher);
     hash_rgb(t.surface, &mut hasher);
     p.scale.to_bits().hash(&mut hasher);
+    remote_images.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -907,11 +915,13 @@ pub fn snippet_key(lang: Option<&str>, text: &str) -> u64 {
 }
 
 /// Renders the Markdown preview into `body` with virtualized per-block layout.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn render(
     p: &mut Painter<'_>,
     preview: &mut MarkdownPreview,
     base_dir: Option<&Path>,
     code_theme: &ResolvedCodeTheme,
+    remote_images_enabled: bool,
     ui: &UiState,
     _hits: &mut Vec<HitRegion>,
     body: Rect,
@@ -921,7 +931,7 @@ pub(crate) fn render(
     let bg = p.theme.background;
     p.rect(body, rgba(bg, 1.0), None, 0.0, body);
 
-    let fp = theme_fingerprint(p);
+    let fp = theme_fingerprint(p, remote_images_enabled);
     if preview.layout_theme_key != fp {
         preview.layout_cache.clear();
         preview.layout_theme_key = fp;
@@ -994,10 +1004,12 @@ pub(crate) fn render(
                     col_w,
                     is_open,
                     base_dir,
+                    remote_images_enabled,
                     &mut preview.code_highlights,
                     &mut preview.pending_snippets,
                     &mut preview.images,
                     &mut preview.pending_local_images,
+                    &mut preview.pending_remote_images,
                 );
                 preview.layout_cache.insert((idx, col_w_px), built);
             }
@@ -1136,10 +1148,12 @@ struct LayoutCtx<'a> {
     code_copy: Option<(Rect, Arc<str>)>,
     image_keys: Vec<ImageKey>,
     base_dir: Option<&'a Path>,
+    remote_images_enabled: bool,
     code_highlights: &'a mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
     pending_snippets: &'a mut Vec<(u64, String, Arc<str>)>,
     images: &'a mut HashMap<ImageKey, ImageSlot>,
     pending_local_images: &'a mut Vec<(ImageKey, PathBuf, u32)>,
+    pending_remote_images: &'a mut Vec<(ImageKey, String, u32)>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1149,10 +1163,12 @@ fn layout_block(
     col_w: f32,
     details_open: bool,
     base_dir: Option<&Path>,
+    remote_images_enabled: bool,
     code_highlights: &mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
     pending_snippets: &mut Vec<(u64, String, Arc<str>)>,
     images: &mut HashMap<ImageKey, ImageSlot>,
     pending_local_images: &mut Vec<(ImageKey, PathBuf, u32)>,
+    pending_remote_images: &mut Vec<(ImageKey, String, u32)>,
 ) -> BlockLayout {
     let mut ctx = LayoutCtx {
         lines: Vec::new(),
@@ -1163,10 +1179,12 @@ fn layout_block(
         code_copy: None,
         image_keys: Vec::new(),
         base_dir,
+        remote_images_enabled,
         code_highlights,
         pending_snippets,
         images,
         pending_local_images,
+        pending_remote_images,
     };
     let height = layout_block_into(p, block, 0.0, 0.0, col_w, 0, details_open, &mut ctx);
     BlockLayout {
@@ -1808,15 +1826,49 @@ fn layout_image_block(
     ctx: &mut LayoutCtx<'_>,
 ) -> f32 {
     let key = resolve_image_key(&img.src, ctx.base_dir);
+    // When `markdown.remote_images` is false, remote images render as clickable
+    // links with their alt text and make zero network requests (SPEC 24).
+    if let ImageKey::Remote(url) = &key
+        && !ctx.remote_images_enabled
+    {
+        let label = if img.alt.is_empty() {
+            url.clone()
+        } else {
+            img.alt.clone()
+        };
+        let atoms = vec![InlineAtom {
+            text: label,
+            font: UiFont::Sans,
+            weight: 400,
+            color: RunColor::Accent,
+            underline: true,
+            strike: false,
+            code_bg: false,
+            href: Some(url.clone()),
+            line_break: false,
+        }];
+        let (mut lines, h) = wrap_atoms(p, &atoms, BASE_FONT_SIZE, avail_w);
+        offset_lines(&mut lines, x_off, y_off);
+        ctx.lines.extend(lines);
+        return h;
+    }
+
     ctx.image_keys.push(key.clone());
 
-    if !ctx.images.contains_key(&key)
-        && let ImageKey::Local(path) = &key
-    {
+    if !ctx.images.contains_key(&key) {
         let max_side = (avail_w.max(512.0) * 2.0).round() as u32;
-        ctx.images.insert(key.clone(), ImageSlot::Pending);
-        ctx.pending_local_images
-            .push((key.clone(), path.clone(), max_side));
+        match &key {
+            ImageKey::Local(path) => {
+                ctx.images.insert(key.clone(), ImageSlot::Pending);
+                ctx.pending_local_images
+                    .push((key.clone(), path.clone(), max_side));
+            }
+            ImageKey::Remote(url) => {
+                ctx.images.insert(key.clone(), ImageSlot::Pending);
+                ctx.pending_remote_images
+                    .push((key.clone(), url.clone(), max_side));
+            }
+        }
     }
 
     match ctx.images.get(&key).cloned() {

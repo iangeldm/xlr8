@@ -65,6 +65,7 @@ const CONFIG_KEYS: &[&str] = &[
     "browser",
     "notifications",
     "source_control",
+    "markdown",
     "keybindings",
 ];
 
@@ -153,6 +154,8 @@ pub struct Config {
     pub notifications: NotificationsConfig,
     /// Source Control panel and AI commit messages (SPEC 17).
     pub source_control: SourceControlConfig,
+    /// Markdown preview settings (SPEC 24).
+    pub markdown: MarkdownConfig,
     /// Shortcut overrides: action → combination (`"ctrl+shift+c"`), `null`
     /// disables it. `windows`, `linux` and `macos` override the general map on
     /// their OS.
@@ -188,6 +191,7 @@ impl Default for Config {
             browser: BrowserConfig::default(),
             notifications: NotificationsConfig::default(),
             source_control: SourceControlConfig::default(),
+            markdown: MarkdownConfig::default(),
             keybindings: KeybindingsConfig::default(),
         }
     }
@@ -655,6 +659,28 @@ impl Default for CodeEditorConfig {
             word_completions: true,
             linters: BTreeMap::new(),
             formatters: BTreeMap::new(),
+        }
+    }
+}
+
+/// Markdown preview settings (SPEC 24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct MarkdownConfig {
+    /// Load remote `http(s)` images when they scroll near the viewport.
+    /// When `false`, remote images render as links and no network requests are made.
+    pub remote_images: bool,
+    /// Render `mermaid` fenced blocks as diagrams in pure Rust.
+    pub mermaid: bool,
+}
+
+impl Default for MarkdownConfig {
+    fn default() -> Self {
+        Self {
+            remote_images: true,
+            mermaid: true,
         }
     }
 }
@@ -1576,6 +1602,11 @@ pub fn parse_config(
         None => d.source_control.clone(),
     };
 
+    let markdown = match r.section(root, "markdown", "") {
+        Some(obj) => r.markdown(obj, &d.markdown),
+        None => d.markdown,
+    };
+
     let profiles = match root.get("profiles") {
         Some(value) => r.profiles(value),
         None => d.profiles.clone(),
@@ -1617,6 +1648,7 @@ pub fn parse_config(
         browser,
         notifications,
         source_control,
+        markdown,
         keybindings,
     })
 }
@@ -2064,6 +2096,15 @@ impl Reader<'_> {
             ),
         );
         default
+    }
+
+    fn markdown(&mut self, obj: &Map<String, Value>, d: &MarkdownConfig) -> MarkdownConfig {
+        let p = "markdown";
+        self.unknown_keys(obj, p, &["remote_images", "mermaid"]);
+        MarkdownConfig {
+            remote_images: self.boolean(obj, "remote_images", p, d.remote_images),
+            mermaid: self.boolean(obj, "mermaid", p, d.mermaid),
+        }
     }
 
     fn source_control(
