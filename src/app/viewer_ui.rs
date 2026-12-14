@@ -814,6 +814,7 @@ impl App {
             ViewerAction::Maximize | ViewerAction::Detach => {}
             ViewerAction::PlayPause => self.media_play_pause(),
             ViewerAction::PageField => self.media_page_field(),
+            ViewerAction::Thumbnails => self.media_thumbnails(),
             ViewerAction::ToggleDetails => {
                 self.media_toggle_details();
             }

@@ -243,6 +243,8 @@ pub enum WidgetId {
     DetailRow(u16),
     DetailCopy(u16),
     DetailMap(u16),
+    /// A page of the PDF thumbnail column (its index).
+    PdfThumb(u32),
     /// A mode of the diff view's selector (SPEC 13).
     DiffModeSelect(crate::files::diff::DiffMode),
     /// A folded row of the diff view (its display row).

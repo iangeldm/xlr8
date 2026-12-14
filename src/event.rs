@@ -288,7 +288,6 @@ pub enum UserEvent {
         doc: crate::files::document::DocId,
         request: u64,
         page: u32,
-        #[allow(dead_code)] // The thumbnail column, SPEC 23 step 10.
         thumbnail: bool,
         image: crate::media::DecodedImage,
     },

@@ -66,11 +66,24 @@ impl App {
         self.schedule_redraw();
     }
 
-    pub(super) fn on_pdf_page(&mut self, doc: DocId, request: u64, page: u32, image: DecodedImage) {
+    pub(super) fn on_pdf_page(
+        &mut self,
+        doc: DocId,
+        request: u64,
+        page: u32,
+        thumbnail: bool,
+        image: DecodedImage,
+    ) {
         let Some(shown) = self
             .media_of(doc)
             .and_then(|m| m.pdf.as_mut())
-            .and_then(|pdf| pdf.pages.get_mut(&page))
+            .and_then(|pdf| {
+                if thumbnail {
+                    pdf.strip.pages.get_mut(&page)
+                } else {
+                    pdf.pages.get_mut(&page)
+                }
+            })
         else {
             return;
         };
@@ -121,6 +134,16 @@ impl App {
                         page,
                         scale: pdf.scale,
                         thumbnail: false,
+                    }
+                }));
+                let thumbnails = pdf.want_thumbnails(now).into_iter();
+                requests.extend(thumbnails.map(|(page, request, scale)| {
+                    MediaRequest::RenderPdfPage {
+                        doc: media.doc,
+                        request,
+                        page,
+                        scale,
+                        thumbnail: true,
                     }
                 }));
                 continue;
@@ -299,6 +322,7 @@ impl App {
             // A reload keeps the place.
             let mut view = PdfView::new(page_sizes);
             if let Some(old) = media.pdf.take() {
+                view.strip.open = old.strip.open;
                 (view.scroll, view.scroll_x, view.scale) = (old.scroll, old.scroll_x, old.scale);
             }
             media.pdf = Some(view);
@@ -471,6 +495,19 @@ impl App {
         let Some(media) = self.active_media_mut() else {
             return false;
         };
+        if let Some(pdf) = &mut media.pdf
+            && pdf.strip.open
+            && pdf.strip.rect.contains(x, y)
+        {
+            let dy = match delta {
+                MouseScrollDelta::LineDelta(_, dy) => dy * NOTCH,
+                MouseScrollDelta::PixelDelta(p) => p.y as f32,
+            };
+            let sizes = Arc::clone(&pdf.sizes);
+            pdf.strip.scroll_by(&sizes, -dy);
+            self.schedule_redraw();
+            return true;
+        }
         if !media.body.contains(x, y) {
             return false;
         }
@@ -573,6 +610,23 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// A click on a thumbnail.
+    pub(super) fn media_go_to(&mut self, page: u32) {
+        if let Some(media) = self.active_media_mut() {
+            let body = media.body;
+            if let Some(pdf) = &mut media.pdf {
+                pdf.go_to(page as usize, body);
+            }
+        }
+        self.schedule_redraw();
+    }
+
+    pub(super) fn media_thumbnails(&mut self) {
+        if let Some(pdf) = self.active_media_mut().and_then(|m| m.pdf.as_mut()) {
+            pdf.strip.open = !pdf.strip.open;
+        }
     }
 
     /// Opens or closes the page number field.

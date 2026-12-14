@@ -4803,6 +4803,7 @@ impl App {
                             id @ (WidgetId::DetailRow(_)
                             | WidgetId::DetailCopy(_)
                             | WidgetId::DetailMap(_)) => self.media_detail(id),
+                            WidgetId::PdfThumb(page) => self.media_go_to(page),
                             WidgetId::ProblemsFilter(filter) => {
                                 self.editor_set_problems_filter(filter);
                             }
@@ -7498,8 +7499,8 @@ impl ApplicationHandler<UserEvent> for App {
                 request,
                 page,
                 image,
-                ..
-            } => self.on_pdf_page(doc, request, page, image),
+                thumbnail,
+            } => self.on_pdf_page(doc, request, page, thumbnail, image),
             // Text of a PDF: SPEC 23 step 11.
             UserEvent::PdfTextReady { .. } => log::debug!("media event without a viewer"),
             UserEvent::IndexProgress {

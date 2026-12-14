@@ -23,6 +23,8 @@ const POINT: f32 = 96.0 / 72.0;
 const GAP: f32 = 12.0;
 /// Pages drawing at once: a fast scroll asks only for what it stops on.
 const IN_FLIGHT: usize = 2;
+/// Width of the thumbnail column, in logical pixels.
+const STRIP_WIDTH: f32 = 128.0;
 
 /// One page and its texture.
 #[derive(Debug)]
@@ -52,6 +54,108 @@ impl Page {
     }
 }
 
+/// The thumbnail column. Its pages exist, and are drawn, only while open.
+#[derive(Debug, Default)]
+pub struct Strip {
+    pub open: bool,
+    pub rect: Rect,
+    pub scroll: f32,
+    pub pages: HashMap<u32, Page>,
+    /// Width of a thumbnail and space between them, as painted.
+    width: f32,
+    gap: f32,
+    /// The page last scrolled to.
+    followed: Option<u32>,
+}
+
+impl Strip {
+    fn height(&self, sizes: &[(f32, f32)], index: usize) -> f32 {
+        sizes
+            .get(index)
+            .map_or(0.0, |s| (self.width * s.1 / s.0.max(1.0)).round())
+    }
+
+    /// Where thumbnail `index` starts, its number under each one.
+    fn top(&self, sizes: &[(f32, f32)], index: usize) -> f32 {
+        (0..index.min(sizes.len()))
+            .map(|i| self.height(sizes, i) + self.gap * 2.0)
+            .sum::<f32>()
+            + self.gap
+    }
+
+    fn visible(&self, sizes: &[(f32, f32)]) -> Range<usize> {
+        let mut top = self.gap;
+        let mut first = sizes.len();
+        let mut end = sizes.len();
+        for i in 0..sizes.len() {
+            let height = self.height(sizes, i);
+            if first == sizes.len() && top + height > self.scroll {
+                first = i;
+            }
+            if top >= self.scroll + self.rect.h {
+                end = i;
+                break;
+            }
+            top += height + self.gap * 2.0;
+        }
+        first..end.max(first)
+    }
+
+    fn clamp(&mut self, sizes: &[(f32, f32)]) {
+        let height = self.top(sizes, sizes.len());
+        self.scroll = self.scroll.clamp(0.0, (height - self.rect.h).max(0.0));
+    }
+
+    /// Brings `page` into the column when the reader moved to another one.
+    fn follow(&mut self, sizes: &[(f32, f32)], page: u32) {
+        if self.followed.replace(page) == Some(page) {
+            return;
+        }
+        let index = page as usize;
+        let top = self.top(sizes, index);
+        let bottom = top + self.height(sizes, index) + self.gap * 2.0;
+        if top - self.gap < self.scroll {
+            self.scroll = top - self.gap;
+        } else if bottom > self.scroll + self.rect.h {
+            self.scroll = bottom - self.rect.h;
+        }
+        self.clamp(sizes);
+    }
+
+    pub fn scroll_by(&mut self, sizes: &[(f32, f32)], dy: f32) {
+        self.scroll += dy;
+        self.clamp(sizes);
+    }
+
+    /// Like [`PdfView::want`], for the thumbnails on screen: `(page,
+    /// request, pixels per point)`.
+    fn want(&mut self, sizes: &[(f32, f32)], now: Instant) -> Vec<(u32, u64, f32)> {
+        if !self.open || self.width <= 0.0 {
+            self.pages.clear();
+            return Vec::new();
+        }
+        let visible = self.visible(sizes);
+        self.pages
+            .retain(|&page, _| visible.contains(&(page as usize)));
+        let mut in_flight = self.pages.values().filter(|p| p.waiting).count();
+        let mut asked = Vec::new();
+        for i in visible {
+            let index = u32::try_from(i).unwrap_or(u32::MAX);
+            let scale = self.width / sizes[i].0.max(1.0);
+            let page = self.pages.entry(index).or_insert_with(Page::new);
+            if page.failed || page.waiting || in_flight >= IN_FLIGHT {
+                continue;
+            }
+            if let (Some(request), _) = page.drawing.want(0, scale, now) {
+                page.waiting = true;
+                in_flight += 1;
+                asked.push((index, request, scale));
+            }
+        }
+        asked
+    }
+}
+
 /// The scrolling state of one document.
 #[derive(Debug)]
 pub struct PdfView {
@@ -59,6 +163,7 @@ pub struct PdfView {
     pub sizes: Arc<[(f32, f32)]>,
     /// The visible pages and their neighbors.
     pub pages: HashMap<u32, Page>,
+    pub strip: Strip,
     pub scroll: f32,
     pub scroll_x: f32,
     /// The page number being typed.
@@ -74,6 +179,7 @@ impl PdfView {
         Self {
             sizes,
             pages: HashMap::new(),
+            strip: Strip::default(),
             scroll: 0.0,
             scroll_x: 0.0,
             field: None,
@@ -190,6 +296,11 @@ impl PdfView {
         }
     }
 
+    /// The thumbnails to draw: `(page, request, pixels per point)`.
+    pub fn want_thumbnails(&mut self, now: Instant) -> Vec<(u32, u64, f32)> {
+        self.strip.want(&self.sizes, now)
+    }
+
     /// Keeps a page for each wanted index and drops the others (their
     /// textures are freed). Returns what to draw, visible pages first:
     /// `(page, request)`; and when to look again.
@@ -250,14 +361,22 @@ pub fn render(
 ) {
     let t = *p.tokens();
     let bar_h = p.s(22.0).min(area.h);
-    let body = Rect::new(area.x, area.y, area.w, area.h - bar_h);
-    view.body = body;
+    let mut body = Rect::new(area.x, area.y, area.w, area.h - bar_h);
     let zoom = view.zoom;
     let dpi = p.scale;
     let Some(pdf) = &mut view.pdf else {
         return;
     };
+    pdf.strip.rect = Rect::default();
+    if pdf.strip.open {
+        let width = p.s(STRIP_WIDTH).min(body.w * 0.3).floor();
+        pdf.strip.rect = Rect::new(body.x, body.y, width, body.h);
+        body.x += width;
+        body.w -= width;
+    }
+    view.body = body;
     pdf.layout(body, zoom, dpi);
+    render_strip(p, pdf, hits, body);
     for i in pdf.wanted(body) {
         let Ok(index) = u32::try_from(i) else {
             continue;
@@ -322,6 +441,16 @@ pub fn render(
     let label = p.styled(&format!("{percent:.0}%"), CAPTION, None);
     let x = bar.right() - label.width - p.s(SPACE[4]);
     p.emit_centered_y(&label, x, bar.y, bar.h, rgba(t.text_muted, 1.0), bar);
+    super::compact_text(
+        p,
+        ui,
+        hits,
+        bar.x + p.s(72.0),
+        bar,
+        "Thumbnails",
+        pdf.strip.open,
+        WidgetId::ViewerAction(ViewerAction::Thumbnails),
+    );
     let total = pdf.sizes.len();
     let page = match &pdf.field {
         Some(typed) => format!("Page {typed}▏ of {total}"),
@@ -337,6 +466,83 @@ pub fn render(
         pdf.field.is_some(),
         WidgetId::ViewerAction(ViewerAction::PageField),
     );
+}
+
+fn render_strip(p: &mut Painter, pdf: &mut PdfView, hits: &mut Vec<HitRegion>, body: Rect) {
+    let t = *p.tokens();
+    let area = pdf.strip.rect;
+    if !pdf.strip.open || area.w <= 0.0 {
+        return;
+    }
+    p.rect(area, rgba(t.surface, 1.0), None, 0.0, area);
+    let pad = p.s(SPACE[4]);
+    pdf.strip.width = (area.w - pad * 2.0).max(1.0);
+    pdf.strip.gap = p.s(SPACE[4]).max(p.s(12.0));
+    let current = pdf.current(body);
+    let sizes = Arc::clone(&pdf.sizes);
+    let strip = &mut pdf.strip;
+    strip.follow(&sizes, current);
+    strip.clamp(&sizes);
+    for i in strip.visible(&sizes) {
+        let index = u32::try_from(i).unwrap_or(u32::MAX);
+        let rect = Rect::new(
+            area.x + pad,
+            area.y + strip.top(&sizes, i) - strip.scroll,
+            strip.width,
+            strip.height(&sizes, i),
+        );
+        let gap = strip.gap;
+        if index == current {
+            let frame = p.s(2.0);
+            let around = Rect::new(
+                rect.x - frame,
+                rect.y - frame,
+                rect.w + frame * 2.0,
+                rect.h + frame * 2.0,
+            );
+            p.rect(around, rgba(t.accent, 1.0), None, frame, area);
+        }
+        let mut drawn = false;
+        if let Some(page) = strip.pages.get_mut(&index) {
+            if let Some(image) = page.pending.take() {
+                page.ready = p.renderer.upload_image(page.image, &image);
+            }
+            if page.ready && !p.renderer.has_image(page.image) {
+                page.ready = false;
+                page.drawing.reset();
+            }
+            if page.ready {
+                p.out.push_image(
+                    page.image,
+                    [rect.x, rect.y],
+                    [rect.w, rect.h],
+                    area.clip_array(),
+                    false,
+                    [0.0; 2],
+                );
+                drawn = true;
+            }
+        }
+        if !drawn {
+            p.rect(rect, rgba(t.surface_elevated, 1.0), None, 0.0, area);
+        }
+        let number = p.styled(&(i + 1).to_string(), CAPTION, None);
+        let x = rect.x + ((rect.w - number.width) * 0.5).floor();
+        p.emit(
+            &number,
+            x,
+            rect.bottom() + p.s(2.0),
+            rgba(t.text_muted, 1.0),
+            area,
+        );
+        hits.push(HitRegion {
+            id: WidgetId::PdfThumb(index),
+            rect: Rect::new(rect.x, rect.y, rect.w, rect.h + gap).intersect(area),
+            cursor: CursorIcon::Pointer,
+            tooltip: None,
+            enabled: true,
+        });
+    }
 }
 
 #[cfg(test)]
@@ -380,6 +586,28 @@ mod tests {
         pdf.go_to(0, body);
         pdf.want(body, now);
         assert!(pdf.pages.keys().all(|&p| p < 3));
+    }
+
+    #[test]
+    fn thumbnails_are_drawn_only_while_the_column_is_open() {
+        let (mut pdf, body) = view();
+        let now = Instant::now();
+        pdf.strip.width = 100.0;
+        pdf.strip.gap = 10.0;
+        pdf.strip.rect = Rect::new(0.0, 0.0, 120.0, 500.0);
+        assert!(pdf.want_thumbnails(now).is_empty());
+        pdf.strip.open = true;
+        // 200 px each and 20 between: three are on screen, two draw at once.
+        assert_eq!(pdf.strip.visible(&pdf.sizes), 0..3);
+        let asked = pdf.want_thumbnails(now);
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0], (0, 1, 1.0));
+        pdf.go_to(6, body);
+        let sizes = Arc::clone(&pdf.sizes);
+        pdf.strip.follow(&sizes, 6);
+        assert!(pdf.strip.visible(&sizes).contains(&6));
+        pdf.strip.open = false;
+        assert!(pdf.want_thumbnails(now).is_empty() && pdf.strip.pages.is_empty());
     }
 
     #[test]

@@ -306,7 +306,10 @@ impl MediaView {
 
     /// Every texture it may have.
     pub fn textures(&self) -> impl Iterator<Item = ImageId> {
-        let pages = self.pdf.iter().flat_map(|pdf| pdf.pages.values());
+        let pages = self
+            .pdf
+            .iter()
+            .flat_map(|pdf| pdf.pages.values().chain(pdf.strip.pages.values()));
         std::iter::once(self.image).chain(pages.map(|page| page.image))
     }
 

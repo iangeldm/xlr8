@@ -261,6 +261,8 @@ pub enum ViewerAction {
     ToggleDetails,
     /// The page number field of a PDF (SPEC 23).
     PageField,
+    /// Opens or closes the thumbnail column of a PDF (SPEC 23).
+    Thumbnails,
 }
 
 /// The viewer's search: a literal query over the whole document, run in
