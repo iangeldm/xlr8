@@ -178,6 +178,10 @@ fn dispatcher_loop<F>(
     let mut queued: VecDeque<(String, u32)> = VecDeque::new();
     let mut in_flight: HashSet<String> = HashSet::new();
     let mut active = 0usize;
+    let agent = Arc::new(ureq::AgentBuilder::new().timeout(timeout).build());
+    let (work_tx, work_rx) = mpsc::channel::<(String, u32)>();
+    let work_rx = Arc::new(Mutex::new(work_rx));
+    let mut workers_spawned = 0usize;
 
     while let Ok(msg) = rx.recv() {
         match msg {
@@ -208,25 +212,43 @@ fn dispatcher_loop<F>(
                 });
                 continue;
             }
-            active += 1;
-            let done_tx = tx.clone();
-            let cache_ref = Arc::clone(&cache);
-            let emit_ref = Arc::clone(&emit);
-            let _ = thread::Builder::new()
-                .name("md-fetch-dl".to_owned())
-                .spawn(move || {
-                    let result = download_and_decode(&url, max_side, timeout, max_bytes);
-                    if let Ok(ref img) = result
-                        && let Ok(mut guard) = cache_ref.lock()
-                    {
-                        guard.insert(url.clone(), img.clone());
-                    }
-                    emit_ref(UserEvent::MarkdownImageReady {
-                        key: ImageKey::Remote(url.clone()),
-                        result,
+            if workers_spawned < MAX_CONCURRENT && active >= workers_spawned {
+                workers_spawned += 1;
+                let rx_shared = Arc::clone(&work_rx);
+                let done_tx = tx.clone();
+                let cache_ref = Arc::clone(&cache);
+                let emit_ref = Arc::clone(&emit);
+                let agent_ref = Arc::clone(&agent);
+                let _ = thread::Builder::new()
+                    .name(format!("md-fetch-{workers_spawned}"))
+                    .spawn(move || {
+                        loop {
+                            let job = {
+                                let Ok(guard) = rx_shared.lock() else {
+                                    break;
+                                };
+                                guard.recv()
+                            };
+                            let Ok((url, max_side)) = job else {
+                                break;
+                            };
+                            let result =
+                                download_and_decode_with(&agent_ref, &url, max_side, max_bytes);
+                            if let Ok(ref img) = result
+                                && let Ok(mut guard) = cache_ref.lock()
+                            {
+                                guard.insert(url.clone(), img.clone());
+                            }
+                            emit_ref(UserEvent::MarkdownImageReady {
+                                key: ImageKey::Remote(url.clone()),
+                                result,
+                            });
+                            let _ = done_tx.send(FetchMsg::Done { url });
+                        }
                     });
-                    let _ = done_tx.send(FetchMsg::Done { url });
-                });
+            }
+            active += 1;
+            let _ = work_tx.send((url, max_side));
         }
     }
 }
@@ -239,10 +261,19 @@ pub fn download_and_decode(
     timeout: Duration,
     max_bytes: usize,
 ) -> Result<DecodedImage, String> {
+    let agent = ureq::AgentBuilder::new().timeout(timeout).build();
+    download_and_decode_with(&agent, url, max_side, max_bytes)
+}
+
+fn download_and_decode_with(
+    agent: &ureq::Agent,
+    url: &str,
+    max_side: u32,
+    max_bytes: usize,
+) -> Result<DecodedImage, String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("Unsupported URL scheme".to_owned());
     }
-    let agent = ureq::AgentBuilder::new().timeout(timeout).build();
     let resp = agent
         .get(url)
         .set("User-Agent", "xlr8-markdown-preview")
@@ -301,7 +332,14 @@ fn sniff_svg(bytes: &[u8]) -> bool {
 fn decode_raster_bytes(bytes: &[u8], max_side: u32) -> Result<DecodedImage, String> {
     let dyn_img = image::load_from_memory(bytes).map_err(|e| format!("Decode error: {e}"))?;
     let mut rgba = dyn_img.to_rgba8();
-    // Premultiply alpha to match the renderer's texture pipeline (SPEC 23).
+    let (w, h) = rgba.dimensions();
+    if w > max_side || h > max_side {
+        let scale = (max_side as f32 / w.max(h) as f32).min(1.0);
+        let nw = ((w as f32 * scale).round() as u32).max(1);
+        let nh = ((h as f32 * scale).round() as u32).max(1);
+        rgba = imageops::resize(&rgba, nw, nh, FilterType::Triangle);
+    }
+    // Premultiply alpha after downscaling to match the renderer's pipeline.
     for pixel in rgba.pixels_mut() {
         let a = u16::from(pixel[3]);
         if a < 255 {
@@ -309,13 +347,6 @@ fn decode_raster_bytes(bytes: &[u8], max_side: u32) -> Result<DecodedImage, Stri
                 *ch = ((u16::from(*ch) * a + 127) / 255) as u8;
             }
         }
-    }
-    let (w, h) = rgba.dimensions();
-    if w > max_side || h > max_side {
-        let scale = (max_side as f32 / w.max(h) as f32).min(1.0);
-        let nw = ((w as f32 * scale).round() as u32).max(1);
-        let nh = ((h as f32 * scale).round() as u32).max(1);
-        rgba = imageops::resize(&rgba, nw, nh, FilterType::Triangle);
     }
     let (w, h) = rgba.dimensions();
     Ok(DecodedImage {

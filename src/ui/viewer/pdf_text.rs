@@ -163,9 +163,13 @@ impl Text {
         (!text.is_empty()).then_some(text)
     }
 
-    /// Every match of `needle` in the pages received, in order:
-    /// `(page, first run, last run)`.
-    pub fn find(&self, needle: &str, case_sensitive: bool) -> Vec<(u32, u32, u32)> {
+    /// Matches of `needle` on a single `page` (O(page) incremental search).
+    pub fn find_on_page(
+        &self,
+        page: u32,
+        needle: &str,
+        case_sensitive: bool,
+    ) -> Vec<(u32, u32, u32)> {
         let needle = if case_sensitive {
             needle.to_owned()
         } else {
@@ -175,23 +179,55 @@ impl Text {
         if needle.is_empty() {
             return matches;
         }
+        let Some(text) = self.page(page) else {
+            return matches;
+        };
+        let (haystack, starts) = text.haystack(case_sensitive);
+        let run = |at: usize| {
+            u32::try_from(starts.partition_point(|&s| s <= at).saturating_sub(1))
+                .unwrap_or(u32::MAX)
+        };
+        for (at, found) in haystack.match_indices(&needle) {
+            matches.push((page, run(at), run(at + found.len() - 1)));
+            if matches.len() >= MAX_MATCHES {
+                break;
+            }
+        }
+        matches
+    }
+
+    /// Merges newly found matches for `page` into `existing` in page order,
+    /// replacing any previous matches for `page` and respecting `MAX_MATCHES`.
+    pub fn merge_page_matches(
+        existing: &mut Vec<(u32, u32, u32)>,
+        page: u32,
+        page_matches: Vec<(u32, u32, u32)>,
+    ) {
+        existing.retain(|m| m.0 != page);
+        if page_matches.is_empty() {
+            return;
+        }
+        let pos = existing.partition_point(|m| m.0 < page);
+        existing.splice(pos..pos, page_matches);
+        existing.truncate(MAX_MATCHES);
+    }
+
+    /// Every match of `needle` in the pages received, in order:
+    /// `(page, first run, last run)`.
+    pub fn find(&self, needle: &str, case_sensitive: bool) -> Vec<(u32, u32, u32)> {
+        if needle.is_empty() {
+            return Vec::new();
+        }
+        let mut matches = Vec::new();
         let mut pages: Vec<u32> = self.pages.keys().copied().collect();
         pages.sort_unstable();
         for page in pages {
-            let Some(text) = self.page(page) else {
-                continue;
-            };
-            let (haystack, starts) = text.haystack(case_sensitive);
-            let run = |at: usize| {
-                u32::try_from(starts.partition_point(|&s| s <= at).saturating_sub(1))
-                    .unwrap_or(u32::MAX)
-            };
-            for (at, found) in haystack.match_indices(&needle) {
-                matches.push((page, run(at), run(at + found.len() - 1)));
-                if matches.len() >= MAX_MATCHES {
-                    return matches;
-                }
+            let remaining = MAX_MATCHES.saturating_sub(matches.len());
+            if remaining == 0 {
+                break;
             }
+            let found = self.find_on_page(page, needle, case_sensitive);
+            matches.extend(found.into_iter().take(remaining));
         }
         matches
     }
@@ -249,6 +285,20 @@ mod tests {
         assert_eq!(t.find("CD e", true), []);
         assert_eq!(t.find("ef", false).len(), 2);
         assert_eq!(t.find("", false), []);
+    }
+
+    #[test]
+    fn incremental_page_search_matches_full_search_in_order() {
+        let mut t = Text::default();
+        let mut incremental = Vec::new();
+        // Receive page 1 before page 0 to verify page-ordered merge.
+        t.received(1, runs());
+        let m1 = t.find_on_page(1, "cd e", false);
+        Text::merge_page_matches(&mut incremental, 1, m1);
+        t.received(0, runs());
+        let m0 = t.find_on_page(0, "cd e", false);
+        Text::merge_page_matches(&mut incremental, 0, m0);
+        assert_eq!(incremental, t.find("cd e", false));
     }
 
     #[test]

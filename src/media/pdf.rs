@@ -24,9 +24,20 @@ use super::{DecodedImage, MediaContent, TextRun};
 /// Larger files are not read into memory.
 const MAX_BYTES: u64 = 512 << 20;
 
+/// An opened PDF document held on `media-worker` until its tab closes.
+pub struct OpenedPdf {
+    pub pdf: Pdf,
+}
+
+impl OpenedPdf {
+    pub fn new(pdf: Pdf) -> Self {
+        Self { pdf }
+    }
+}
+
 /// Reads the document at `path`. Without one to draw (protected, damaged)
 /// the details still come; only a file that cannot be read is an error.
-pub fn open(path: &Path) -> Result<(Option<Pdf>, MediaContent, MediaDetails), String> {
+pub fn open(path: &Path) -> Result<(Option<OpenedPdf>, MediaContent, MediaDetails), String> {
     let file = FileDetails::read(path, "application/pdf").map_err(|err| err.to_string())?;
     let mut details = MediaDetails {
         file,
@@ -78,19 +89,23 @@ pub fn open(path: &Path) -> Result<(Option<Pdf>, MediaContent, MediaDetails), St
     if page_sizes.is_empty() {
         return Ok((None, unavailable("The document has no pages"), details));
     }
-    Ok((Some(pdf), MediaContent::Pdf { page_sizes }, details))
+    Ok((
+        Some(OpenedPdf::new(pdf)),
+        MediaContent::Pdf { page_sizes },
+        details,
+    ))
 }
 
 /// Draws page `index` at `scale` pixels per point, on white, within
-/// `max_side` and `max_bytes`.
+/// `max_side` and `max_bytes`, reusing the document's `RenderCache`.
 pub fn render(
-    pdf: &Pdf,
+    opened: &OpenedPdf,
     index: u32,
     scale: f32,
     max_side: u32,
     max_bytes: u64,
 ) -> Option<DecodedImage> {
-    let page = pdf.pages().get(usize::try_from(index).ok()?)?;
+    let page = opened.pdf.pages().get(usize::try_from(index).ok()?)?;
     let (width, height) = page.render_dimensions();
     let side = |points: f32| ((points * scale).round() as u32).clamp(1, u32::from(u16::MAX));
     let (w, h) = fitted(side(width), side(height), max_side, max_bytes);
@@ -105,17 +120,23 @@ pub fn render(
             bg_color: hayro::vello_cpu::color::palette::css::WHITE,
         },
     );
+    let width = u32::from(pixmap.width());
+    let height = u32::from(pixmap.height());
     Some(DecodedImage {
-        width: u32::from(pixmap.width()),
-        height: u32::from(pixmap.height()),
+        width,
+        height,
         pixels: pixmap.data_as_u8_slice().into(),
     })
 }
 
-/// The text of page `index`, glyph by glyph, with the blanks between words
-/// and lines that PDF leaves out. Rectangles are in points from the top left.
-pub fn text(pdf: &Pdf, index: u32) -> Vec<TextRun> {
-    let Some(page) = usize::try_from(index).ok().and_then(|i| pdf.pages().get(i)) else {
+/// The text of page `index`, compacted into word/span runs with the blanks
+/// between words and lines that PDF leaves out. Rectangles are in points from
+/// the top left.
+pub fn text(opened: &OpenedPdf, index: u32) -> Vec<TextRun> {
+    let Some(page) = usize::try_from(index)
+        .ok()
+        .and_then(|i| opened.pdf.pages().get(i))
+    else {
         return Vec::new();
     };
     let (width, height) = page.render_dimensions();
@@ -142,9 +163,11 @@ struct Collector {
 
 impl Collector {
     fn add(&mut self, text: String, rect: [f32; 4], baseline: f32) {
-        let [x, _, w, h] = rect;
+        let [x, y, w, h] = rect;
+        let mut merged = false;
         if let Some((end, line)) = self.last {
-            let blank = if (baseline - line).abs() > h * 0.5 {
+            let same_line = (baseline - line).abs() <= h * 0.5;
+            let blank = if !same_line {
                 Some("\n")
             } else if x - end > h * 0.2 || end - x > h * 2.0 {
                 Some(" ")
@@ -156,12 +179,31 @@ impl Collector {
             if let Some(blank) = blank.filter(|&b| b == "\n" || !spaced) {
                 self.runs.push(TextRun {
                     text: blank.to_owned(),
-                    rect: [end, rect[1], 0.0, h],
+                    rect: [end, y, 0.0, h],
                 });
+            } else if same_line
+                && blank.is_none()
+                && !spaced
+                && let Some(prev) = self.runs.last_mut()
+                && prev.rect[2] > 0.0
+                && x >= prev.rect[0] - h * 0.25
+            {
+                // Compact contiguous non-whitespace glyphs on the same line
+                // into a single word/span run (SPEC 25).
+                let right = (prev.rect[0] + prev.rect[2]).max(x + w);
+                let bottom = (prev.rect[1] + prev.rect[3]).max(y + h);
+                prev.rect[0] = prev.rect[0].min(x);
+                prev.rect[1] = prev.rect[1].min(y);
+                prev.rect[2] = right - prev.rect[0];
+                prev.rect[3] = bottom - prev.rect[1];
+                prev.text.push_str(&text);
+                merged = true;
             }
         }
         self.last = Some((x + w, baseline));
-        self.runs.push(TextRun { text, rect });
+        if !merged {
+            self.runs.push(TextRun { text, rect });
+        }
     }
 }
 
@@ -308,10 +350,11 @@ mod tests {
         let runs = text(&pdf.unwrap(), 0);
         let all: String = runs.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(all, "Hello xlr8");
-        // 24 pt at (20, 40) from the bottom of a page 100 pt tall.
+        // 24 pt at (20, 40) from the bottom of a page 100 pt tall, compacted by word.
+        assert_eq!(runs[0].text, "Hello");
         let [x, y, w, h] = runs[0].rect;
         assert!((x - 20.0).abs() < 0.5 && (h - 24.0).abs() < 0.5, "{x} {h}");
-        assert!(y > 35.0 && y < 45.0 && w > 10.0 && w < 24.0, "{y} {w}");
+        assert!(y > 35.0 && y < 45.0 && w > 40.0 && w < 80.0, "{y} {w}");
     }
 
     #[test]

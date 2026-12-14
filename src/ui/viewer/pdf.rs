@@ -66,11 +66,30 @@ pub struct Strip {
     /// Width of a thumbnail and space between them, as painted.
     width: f32,
     gap: f32,
+    /// Prefix sums of thumbnail top offsets (`len == sizes.len() + 1`).
+    tops: Vec<f32>,
+    tops_key: (u32, u32, usize),
     /// The page last scrolled to.
     followed: Option<u32>,
 }
 
 impl Strip {
+    fn ensure_tops(&mut self, sizes: &[(f32, f32)]) {
+        let key = (self.width.to_bits(), self.gap.to_bits(), sizes.len());
+        if self.tops_key == key && self.tops.len() == sizes.len() + 1 {
+            return;
+        }
+        self.tops.clear();
+        self.tops.reserve(sizes.len() + 1);
+        let mut y = self.gap;
+        for i in 0..sizes.len() {
+            self.tops.push(y);
+            y += self.height(sizes, i) + self.gap * 2.0;
+        }
+        self.tops.push(y);
+        self.tops_key = key;
+    }
+
     fn height(&self, sizes: &[(f32, f32)], index: usize) -> f32 {
         sizes
             .get(index)
@@ -79,13 +98,38 @@ impl Strip {
 
     /// Where thumbnail `index` starts, its number under each one.
     fn top(&self, sizes: &[(f32, f32)], index: usize) -> f32 {
-        (0..index.min(sizes.len()))
+        let clamped = index.min(sizes.len());
+        if self.tops.len() == sizes.len() + 1
+            && self.tops_key == (self.width.to_bits(), self.gap.to_bits(), sizes.len())
+        {
+            return self.tops[clamped];
+        }
+        (0..clamped)
             .map(|i| self.height(sizes, i) + self.gap * 2.0)
             .sum::<f32>()
             + self.gap
     }
 
     fn visible(&self, sizes: &[(f32, f32)]) -> Range<usize> {
+        if sizes.is_empty() {
+            return 0..0;
+        }
+        if self.tops.len() == sizes.len() + 1
+            && self.tops_key == (self.width.to_bits(), self.gap.to_bits(), sizes.len())
+        {
+            let mut first = self
+                .tops
+                .partition_point(|&t| t <= self.scroll)
+                .saturating_sub(1)
+                .min(sizes.len());
+            while first < sizes.len() && self.tops[first] + self.height(sizes, first) <= self.scroll
+            {
+                first += 1;
+            }
+            let bottom = self.scroll + self.rect.h;
+            let end = self.tops[first..sizes.len()].partition_point(|&t| t < bottom) + first;
+            return first..end.max(first);
+        }
         let mut top = self.gap;
         let mut first = sizes.len();
         let mut end = sizes.len();
@@ -104,6 +148,7 @@ impl Strip {
     }
 
     fn clamp(&mut self, sizes: &[(f32, f32)]) {
+        self.ensure_tops(sizes);
         let height = self.top(sizes, sizes.len());
         self.scroll = self.scroll.clamp(0.0, (height - self.rect.h).max(0.0));
     }
@@ -177,11 +222,16 @@ pub struct PdfView {
     pub scale: f32,
     /// The window's scale factor, as of the last paint.
     dpi: f32,
+    /// Precomputed prefix sums of page top offsets (`len == sizes.len() + 1`).
+    tops: Vec<f32>,
+    /// Widest page width in points.
+    widest_pt: f32,
 }
 
 impl PdfView {
     pub fn new(sizes: Arc<[(f32, f32)]>) -> Self {
-        Self {
+        let widest_pt = sizes.iter().map(|s| s.0).fold(1.0, f32::max);
+        let mut view = Self {
             sizes,
             pages: HashMap::new(),
             strip: Strip::default(),
@@ -192,11 +242,26 @@ impl PdfView {
             field: None,
             scale: 1.0,
             dpi: 1.0,
+            tops: Vec::new(),
+            widest_pt,
+        };
+        view.rebuild_tops();
+        view
+    }
+
+    fn rebuild_tops(&mut self) {
+        self.tops.clear();
+        self.tops.reserve(self.sizes.len() + 1);
+        let mut y = GAP;
+        for i in 0..self.sizes.len() {
+            self.tops.push(y);
+            y += self.page_height(i) + GAP;
         }
+        self.tops.push(y);
     }
 
     fn widest(&self) -> f32 {
-        self.sizes.iter().map(|s| s.0).fold(1.0, f32::max)
+        self.widest_pt
     }
 
     /// Lays out for `body` at `zoom`: keeps the same spot in view when the
@@ -210,6 +275,7 @@ impl PdfView {
         if scale != self.scale {
             let spot = self.spot(self.scroll);
             self.scale = scale;
+            self.rebuild_tops();
             self.scroll = self.offset_of(spot);
         }
         self.clamp(body);
@@ -221,25 +287,23 @@ impl PdfView {
             .map_or(0.0, |s| (s.1 * self.scale).round())
     }
 
-    /// Where page `index` starts.
+    /// Where page `index` starts (O(1) via cached prefix sums).
     pub fn top(&self, index: usize) -> f32 {
-        (0..index.min(self.sizes.len()))
-            .map(|i| self.page_height(i) + GAP)
-            .sum::<f32>()
-            + GAP
+        self.tops[index.min(self.sizes.len())]
     }
 
-    /// The page under `offset` and how far into it, as a fraction.
+    /// The page under `offset` and how far into it, as a fraction (O(log N)).
     fn spot(&self, offset: f32) -> (usize, f32) {
-        let mut top = GAP;
-        for i in 0..self.sizes.len() {
-            let height = self.page_height(i);
-            if offset < top + height + GAP || i + 1 == self.sizes.len() {
-                return (i, (offset - top) / height.max(1.0));
-            }
-            top += height + GAP;
+        if self.sizes.is_empty() {
+            return (0, 0.0);
         }
-        (0, 0.0)
+        // Page `i` spans `[tops[i], tops[i + 1])`.
+        let i = self.tops[1..=self.sizes.len()]
+            .partition_point(|&next_top| next_top <= offset)
+            .min(self.sizes.len() - 1);
+        let top = self.tops[i];
+        let height = self.page_height(i);
+        (i, (offset - top) / height.max(1.0))
     }
 
     fn offset_of(&self, (page, fraction): (usize, f32)) -> f32 {

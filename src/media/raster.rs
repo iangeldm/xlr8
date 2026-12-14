@@ -139,14 +139,41 @@ fn color_name(color: ExtendedColorType) -> String {
     }
 }
 
+/// Decodes only the first frame of the image at `path` (never decoding all
+/// frames of an animated GIF/WebP), scaled to fit `max_side` and `max_bytes`.
+pub fn load_first_frame(
+    path: &Path,
+    max_side: u32,
+    max_bytes: u64,
+) -> Result<DecodedImage, String> {
+    let text = |err: image::ImageError| err.to_string();
+    let mut reader = ImageReader::open(path)
+        .and_then(ImageReader::with_guessed_format)
+        .map_err(|err| err.to_string())?;
+    let mut limits = Limits::no_limits();
+    limits.max_alloc = Some(MAX_ALLOC);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(text)?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > MAX_PIXELS {
+        return Err(format!("Too large to decode: {width} × {height} px"));
+    }
+    let orientation = decoder.orientation().ok();
+    let mut decoded = DynamicImage::from_decoder(decoder).map_err(text)?;
+    if let Some(orientation) = orientation {
+        decoded.apply_orientation(orientation);
+    }
+    Ok(frame(decoded.into_rgba8(), max_side, max_bytes))
+}
+
 /// The pixels of one frame as the renderer takes them.
 fn frame(mut pixels: RgbaImage, max_side: u32, max_bytes: u64) -> DecodedImage {
-    premultiply(&mut pixels);
     let (width, height) = pixels.dimensions();
     let (w, h) = fitted(width, height, max_side, max_bytes);
     if (w, h) != (width, height) {
         pixels = imageops::resize(&pixels, w, h, FilterType::Triangle);
     }
+    premultiply(&mut pixels);
     DecodedImage {
         width: w,
         height: h,

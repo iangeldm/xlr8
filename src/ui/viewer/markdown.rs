@@ -5,7 +5,7 @@
 //! viewport plus a one-screen margin are laid out; distant blocks use a fast
 //! height estimate until scrolled near.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -141,9 +141,32 @@ pub struct MarkdownPreview {
 }
 
 impl MarkdownPreview {
-    /// Replaces the parsed document and drops stale cached layouts.
-    pub fn set_doc(&mut self, document: Arc<MdDocument>, scale: f32) {
+    /// Replaces the parsed document, drops stale cached layouts, and prunes
+    /// GPU textures no longer referenced by `document`. Returns the [`ImageId`]s
+    /// the caller must free on the renderer.
+    pub fn set_doc(&mut self, document: Arc<MdDocument>, scale: f32) -> Vec<ImageId> {
         self.doc_version = document.version;
+        let has_mermaid = doc_has_mermaid(&document.blocks);
+        let mut referenced_remote = HashSet::new();
+        collect_doc_remote_urls(&document.blocks, &mut referenced_remote);
+        let mut freed = Vec::new();
+        self.images.retain(|key, slot| {
+            let keep = match key {
+                ImageKey::Remote(url) => referenced_remote.contains(url.as_str()),
+                ImageKey::Local(_) => doc_has_any_image(&document.blocks),
+            };
+            if !keep && let ImageSlot::Decoded { id, .. } | ImageSlot::Ready { id, .. } = slot {
+                freed.push(*id);
+            }
+            keep
+        });
+        if !has_mermaid {
+            for (_, slot) in self.diagrams.drain() {
+                if let DiagramSlot::Decoded { id, .. } | DiagramSlot::Ready { id, .. } = slot {
+                    freed.push(id);
+                }
+            }
+        }
         self.doc = Some(document);
         self.layout_cache.clear();
         self.block_spans.clear();
@@ -153,6 +176,24 @@ impl MarkdownPreview {
         } else if let Some(line) = self.pending_scroll_line.take() {
             self.scroll_to_source_line(line, scale);
         }
+        freed
+    }
+
+    /// Releases layout, syntax-highlight, image and diagram caches (e.g. when
+    /// toggling from Preview back to Code) and returns all GPU [`ImageId`]s
+    /// that must be freed on the renderer.
+    pub fn release_caches(&mut self) -> Vec<ImageId> {
+        let freed = self.image_ids();
+        self.layout_cache.clear();
+        self.block_spans.clear();
+        self.code_highlights.clear();
+        self.images.clear();
+        self.diagrams.clear();
+        self.pending_snippets.clear();
+        self.pending_local_images.clear();
+        self.pending_remote_images.clear();
+        self.pending_diagrams.clear();
+        freed
     }
 
     /// Maximum valid `scroll_y` in physical pixels.
@@ -1203,6 +1244,9 @@ pub(crate) fn render(
     let mermaid_colors = MermaidThemeColors::from_theme(p.theme, &tokens);
 
     let mut y = pad_y;
+    let mut first_near = usize::MAX;
+    let mut last_near = 0usize;
+    let mut evicted_blocks: Vec<usize> = Vec::new();
     for (idx, block) in doc.blocks.iter().enumerate() {
         let est_h = preview
             .layout_cache
@@ -1211,6 +1255,8 @@ pub(crate) fn render(
         let near_viewport = (y + est_h) >= margin_top && y <= margin_bottom;
 
         let height = if near_viewport {
+            first_near = first_near.min(idx);
+            last_near = last_near.max(idx);
             let is_open = preview.open_details.contains(&idx);
             let show_mermaid_code = preview.mermaid_show_code.contains(&idx);
             if !preview.layout_cache.contains_key(&(idx, col_w_px)) {
@@ -1247,7 +1293,7 @@ pub(crate) fn render(
                 let block_hovered = ui
                     .cursor_pos
                     .is_some_and(|[mx, my]| block_rect.contains(mx, my));
-                paint_block(
+                if paint_block(
                     p,
                     layout,
                     idx,
@@ -1260,7 +1306,9 @@ pub(crate) fn render(
                     block_hovered,
                     copied_block == Some(idx),
                     block_clip,
-                );
+                ) {
+                    evicted_blocks.push(idx);
+                }
                 // Subtle horizontal scrollbar indicator under wide scrolled tables.
                 if let Some(table_w) = layout.table_scroll_width
                     && table_w > col_w + 1.0
@@ -1291,6 +1339,20 @@ pub(crate) fn render(
 
     preview.total_height = (y - gap + pad_y).max(0.0);
     preview.scroll_y = preview.scroll_y.clamp(0.0, preview.max_scroll());
+    // Bound layout_cache to the active column width and a window around the
+    // visible blocks so long documents do not grow heap usage unboundedly.
+    if first_near != usize::MAX {
+        let lo = first_near.saturating_sub(32);
+        let hi = last_near.saturating_add(32);
+        preview
+            .layout_cache
+            .retain(|&(b, w), _| w == col_w_px && b >= lo && b <= hi);
+    } else {
+        preview.layout_cache.retain(|&(_, w), _| w == col_w_px);
+    }
+    for idx in evicted_blocks {
+        preview.layout_cache.remove(&(idx, col_w_px));
+    }
 }
 
 /// Fast height estimate for off-screen blocks that have not been laid out yet.
@@ -2928,7 +2990,8 @@ fn paint_block(
     block_hovered: bool,
     copied: bool,
     clip: Rect,
-) {
+) -> bool {
+    let mut evicted = false;
     let tokens = *p.tokens();
     let hairline = p.hairline();
     let code_pad_x = p.s(3.0);
@@ -3039,7 +3102,15 @@ fn paint_block(
                             None
                         }
                     }
-                    Some(ImageSlot::Ready { id, .. }) => Some(*id),
+                    Some(ImageSlot::Ready { id, .. }) => {
+                        if p.renderer.has_image(*id) {
+                            Some(*id)
+                        } else {
+                            images.remove(key);
+                            evicted = true;
+                            None
+                        }
+                    }
                     _ => None,
                 };
                 if let Some(id) = id {
@@ -3080,7 +3151,15 @@ fn paint_block(
                             None
                         }
                     }
-                    Some(DiagramSlot::Ready { id, .. }) => Some(*id),
+                    Some(DiagramSlot::Ready { id, .. }) => {
+                        if p.renderer.has_image(*id) {
+                            Some(*id)
+                        } else {
+                            diagrams.remove(&hash);
+                            evicted = true;
+                            None
+                        }
+                    }
                     _ => None,
                 };
                 if let Some(id) = id {
@@ -3221,6 +3300,108 @@ fn paint_block(
             let tx = btn.x + ((btn.w - shaped.width) * 0.5).floor();
             let ty = btn.y + ((btn.h - shaped.height) * 0.5).floor();
             p.emit(&shaped, tx, ty, rgba(tokens.text_muted, 1.0), clip);
+        }
+    }
+    evicted
+}
+
+fn doc_has_mermaid(blocks: &[MdBlock]) -> bool {
+    blocks.iter().any(|b| match &b.kind {
+        MdBlockKind::Mermaid { .. } => true,
+        MdBlockKind::Quote(inner)
+        | MdBlockKind::Alert { blocks: inner, .. }
+        | MdBlockKind::Details { blocks: inner, .. }
+        | MdBlockKind::FootnoteDef { blocks: inner, .. } => doc_has_mermaid(inner),
+        MdBlockKind::List { items, .. } => items.iter().any(|i| doc_has_mermaid(&i.blocks)),
+        _ => false,
+    })
+}
+
+fn doc_has_any_image(blocks: &[MdBlock]) -> bool {
+    blocks.iter().any(|b| match &b.kind {
+        MdBlockKind::Image(_) => true,
+        MdBlockKind::Heading { inlines, .. } | MdBlockKind::Paragraph(inlines) => {
+            inlines_have_image(inlines)
+        }
+        MdBlockKind::Quote(inner)
+        | MdBlockKind::Alert { blocks: inner, .. }
+        | MdBlockKind::FootnoteDef { blocks: inner, .. } => doc_has_any_image(inner),
+        MdBlockKind::Details { summary, blocks } => {
+            inlines_have_image(summary) || doc_has_any_image(blocks)
+        }
+        MdBlockKind::List { items, .. } => items.iter().any(|i| doc_has_any_image(&i.blocks)),
+        MdBlockKind::Table { head, rows, .. } => {
+            head.iter().any(|c| inlines_have_image(c))
+                || rows.iter().any(|r| r.iter().any(|c| inlines_have_image(c)))
+        }
+        _ => false,
+    })
+}
+
+fn inlines_have_image(inlines: &[Inline]) -> bool {
+    inlines.iter().any(|i| match i {
+        Inline::Image(_) => true,
+        Inline::Strong(c)
+        | Inline::Emphasis(c)
+        | Inline::Strike(c)
+        | Inline::Link { children: c, .. } => inlines_have_image(c),
+        _ => false,
+    })
+}
+
+fn collect_doc_remote_urls(blocks: &[MdBlock], out: &mut HashSet<String>) {
+    for b in blocks {
+        match &b.kind {
+            MdBlockKind::Image(img) => {
+                if let ImageSrc::Remote(url) = &img.src {
+                    out.insert(url.clone());
+                }
+            }
+            MdBlockKind::Heading { inlines, .. } | MdBlockKind::Paragraph(inlines) => {
+                collect_inline_remote_urls(inlines, out);
+            }
+            MdBlockKind::Quote(inner)
+            | MdBlockKind::Alert { blocks: inner, .. }
+            | MdBlockKind::FootnoteDef { blocks: inner, .. } => {
+                collect_doc_remote_urls(inner, out);
+            }
+            MdBlockKind::Details { summary, blocks } => {
+                collect_inline_remote_urls(summary, out);
+                collect_doc_remote_urls(blocks, out);
+            }
+            MdBlockKind::List { items, .. } => {
+                for item in items {
+                    collect_doc_remote_urls(&item.blocks, out);
+                }
+            }
+            MdBlockKind::Table { head, rows, .. } => {
+                for cell in head {
+                    collect_inline_remote_urls(cell, out);
+                }
+                for row in rows {
+                    for cell in row {
+                        collect_inline_remote_urls(cell, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_inline_remote_urls(inlines: &[Inline], out: &mut HashSet<String>) {
+    for i in inlines {
+        match i {
+            Inline::Image(img) => {
+                if let ImageSrc::Remote(url) = &img.src {
+                    out.insert(url.clone());
+                }
+            }
+            Inline::Strong(c)
+            | Inline::Emphasis(c)
+            | Inline::Strike(c)
+            | Inline::Link { children: c, .. } => collect_inline_remote_urls(c, out),
+            _ => {}
         }
     }
 }
@@ -3850,5 +4031,52 @@ mod tests {
         assert_eq!(preview.selected_text().as_deref(), Some("world"));
         preview.selection = preview.line_or_block_bounds_at(at_world);
         assert_eq!(preview.selected_text().as_deref(), Some("hello world"));
+    }
+
+    #[test]
+    fn set_doc_prunes_orphaned_textures_and_release_caches_frees_all() {
+        let mut preview = MarkdownPreview::default();
+        let img1 = ImageId::next();
+        let img2 = ImageId::next();
+        let diag1 = ImageId::next();
+        preview.images.insert(
+            ImageKey::Remote("https://example.com/keep.png".into()),
+            ImageSlot::Ready {
+                id: img1,
+                width: 10,
+                height: 10,
+            },
+        );
+        preview.images.insert(
+            ImageKey::Remote("https://example.com/drop.png".into()),
+            ImageSlot::Ready {
+                id: img2,
+                width: 10,
+                height: 10,
+            },
+        );
+        preview.diagrams.insert(
+            42,
+            DiagramSlot::Ready {
+                id: diag1,
+                width: 20,
+                height: 20,
+            },
+        );
+        let doc = Arc::new(parse_markdown(
+            "![keep](https://example.com/keep.png)\n",
+            2,
+            false,
+        ));
+        let orphaned = preview.set_doc(doc, 1.0);
+        assert!(orphaned.contains(&img2));
+        assert!(orphaned.contains(&diag1));
+        assert!(!orphaned.contains(&img1));
+
+        let remaining = preview.release_caches();
+        assert_eq!(remaining, vec![img1]);
+        assert!(preview.images.is_empty());
+        assert!(preview.diagrams.is_empty());
+        assert!(preview.layout_cache.is_empty());
     }
 }

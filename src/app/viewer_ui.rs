@@ -1875,6 +1875,22 @@ impl App {
             became_empty = ed.tabs.is_empty();
         }
         if let Some(mut view) = removed {
+            if let Some(md) = view.markdown.as_mut() {
+                let ids = md.release_caches();
+                if let Some(renderer) = &mut self.renderer {
+                    for id in ids {
+                        renderer.free_image(id);
+                    }
+                }
+            }
+            if let Some(doc_id) = view.doc_id {
+                if let Some(mw) = &self.markdown_worker {
+                    mw.cancel(doc_id);
+                }
+                if let Some(lw) = &self.lint_worker {
+                    lw.send(LintRequest::CancelDoc { doc: doc_id });
+                }
+            }
             self.forget_file_highlight(&mut view);
         }
         self.ui_state.anims.remove(AnimKey::ViewerScroll(pane_id.0));
@@ -3618,6 +3634,7 @@ impl App {
         let scale = self.effective_ui_scale();
         let mut parse_job: Option<(u64, u64, std::sync::Arc<str>, bool)> = None;
         let mut cancel_doc: Option<u64> = None;
+        let mut freed_images = Vec::new();
         {
             let Some(view) = self.active_file_view_mut() else {
                 return false;
@@ -3630,13 +3647,15 @@ impl App {
             view.completion = None;
 
             if view.showing_markdown() {
-                // Preview -> Code: land cursor and scroll on the top visible block's line.
+                // Preview -> Code: land cursor and scroll on the top visible block's line,
+                // and release preview layout caches and GPU textures.
                 let target_line = view
                     .markdown
                     .as_ref()
                     .map_or(0, |md| md.top_source_line() as usize);
                 if let Some(md) = view.markdown.as_mut() {
                     md.active = false;
+                    freed_images = md.release_caches();
                 }
                 let max_line = view.line_count().saturating_sub(1);
                 let line = target_line.min(max_line);
@@ -3680,6 +3699,13 @@ impl App {
             }
         }
 
+        if !freed_images.is_empty()
+            && let Some(renderer) = &mut self.renderer
+        {
+            for id in freed_images {
+                renderer.free_image(id);
+            }
+        }
         if let Some(doc_id) = cancel_doc
             && let Some(mw) = &self.markdown_worker
         {
@@ -3868,9 +3894,17 @@ impl App {
                 if document.version < current_version {
                     continue;
                 }
+                let mut orphaned = Vec::new();
                 if let Some(md) = view.markdown.as_mut() {
-                    md.set_doc(document.clone(), scale);
+                    orphaned = md.set_doc(document.clone(), scale);
                     updated = true;
+                }
+                if !orphaned.is_empty()
+                    && let Some(renderer) = &mut self.renderer
+                {
+                    for id in orphaned {
+                        renderer.free_image(id);
+                    }
                 }
             }
         }

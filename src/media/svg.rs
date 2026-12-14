@@ -1,6 +1,6 @@
 //! SVG (SPEC 23): rasterized on `media-worker` at the size it is shown.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{self, fontdb};
@@ -8,11 +8,16 @@ use resvg::usvg::{self, fontdb};
 use super::DecodedImage;
 use super::raster::fitted;
 
-/// The fonts of the system, loaded once: it takes a while.
+static SYSTEM_FONTS: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
+
+/// The fonts of the system, loaded at most once per process and shared across
+/// SVG viewing, remote SVG badges, and Mermaid diagrams.
 pub fn system_fonts() -> Arc<fontdb::Database> {
-    let mut fonts = fontdb::Database::new();
-    fonts.load_system_fonts();
-    Arc::new(fonts)
+    Arc::clone(SYSTEM_FONTS.get_or_init(|| {
+        let mut fonts = fontdb::Database::new();
+        fonts.load_system_fonts();
+        Arc::new(fonts)
+    }))
 }
 
 /// Draws `source` at `scale` pixels per unit, within `max_side` and

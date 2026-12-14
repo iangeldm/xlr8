@@ -246,13 +246,7 @@ impl MediaWorker {
                     MediaRequest::Copy { doc, source } => {
                         let image = match source {
                             CopySource::File(path) => {
-                                match raster::load(&path, u32::MAX, u64::MAX, cancelled) {
-                                    Ok((MediaContent::Still(image), _)) => Some(image),
-                                    Ok((MediaContent::Animated(animation), _)) => {
-                                        animation.frames.into_iter().next()
-                                    }
-                                    _ => None,
-                                }
+                                raster::load_first_frame(&path, u32::MAX, u64::MAX).ok()
                             }
                             CopySource::Frame(image) => Some(image),
                             CopySource::Svg { source, scale } => {
@@ -302,16 +296,7 @@ impl MediaWorker {
                                 Err(err) => Err(err.to_string()),
                             }
                         } else {
-                            match raster::load(&path, cap, VRAM_BUDGET, cancelled) {
-                                Ok((MediaContent::Still(img), _)) => Ok(img),
-                                Ok((MediaContent::Animated(anim), _)) => anim
-                                    .frames
-                                    .into_iter()
-                                    .next()
-                                    .ok_or_else(|| "Empty animation".to_owned()),
-                                Ok(_) => Err("Unsupported image format".to_owned()),
-                                Err(err) => Err(err),
-                            }
+                            raster::load_first_frame(&path, cap, VRAM_BUDGET)
                         };
                         emit(UserEvent::MarkdownImageReady { key, result });
                     }

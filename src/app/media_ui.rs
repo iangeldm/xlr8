@@ -113,9 +113,45 @@ impl App {
             .active_media_mut()
             .is_some_and(|m| m.doc == doc && m.pdf.is_some())
         {
-            self.pdf_search(false);
+            self.pdf_search_page(page);
         }
         self.schedule_redraw();
+    }
+
+    /// Incremental O(page) search when a newly extracted PDF page arrives.
+    fn pdf_search_page(&mut self, page: u32) {
+        let Some(view) = self.active_tab_mut().and_then(|t| t.view.file_mut()) else {
+            return;
+        };
+        let ViewContent::Media(media) = &mut view.content else {
+            return;
+        };
+        let Some(pdf) = &mut media.pdf else {
+            return;
+        };
+        let Some(search) = &mut view.search else {
+            return;
+        };
+        let total = pdf.sizes.len();
+        search.partial = !search.query.is_empty() && !pdf.text.complete(total);
+        search.note = pdf.text.empty(total).then_some("No text in this PDF");
+        if search.query.is_empty() {
+            return;
+        }
+        let before = search.current.and_then(|c| search.matches.get(c).copied());
+        let page_matches = pdf
+            .text
+            .find_on_page(page, &search.query, search.case_sensitive);
+        crate::ui::viewer::pdf_text::Text::merge_page_matches(
+            &mut search.matches,
+            page,
+            page_matches,
+        );
+        if let Some(at) = before.and_then(|b| search.matches.iter().position(|&m| m == b)) {
+            search.current = Some(at);
+        } else if search.current.is_none() && !search.matches.is_empty() {
+            search.current = Some(0);
+        }
     }
 
     /// Searches the text read so far; `false` without a PDF focused. A new
