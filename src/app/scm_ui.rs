@@ -12,7 +12,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
-use super::files_ui::{FileMenu, FileMenuAction};
+use super::files_ui::{FileMenu, FileMenuAction, MenuReturnFocus};
 use super::{App, Prompt};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::config::SmartCommit;
@@ -290,7 +290,7 @@ impl App {
     }
 
     /// The message box of the panel's repo.
-    fn scm_draft_mut(&mut self) -> Option<&mut crate::ui::scm::message::MessageBox> {
+    pub(super) fn scm_draft_mut(&mut self) -> Option<&mut crate::ui::scm::message::MessageBox> {
         let root = self.changes.as_ref()?.repo_root.clone();
         Some(self.sidebar.scm.drafts.entry(root).or_default())
     }
@@ -560,7 +560,7 @@ impl App {
             relative,
             is_dir: true,
             change: None,
-            from_tree: false,
+            return_focus: MenuReturnFocus::None,
             line: None,
             editors: Vec::new(),
             tab: None,
@@ -568,14 +568,96 @@ impl App {
         });
     }
 
-    /// A press in the message box: the keyboard and the cursor go there.
+    /// A press in the message box: supports Shift+click, double-click word,
+    /// triple-click line, and drag selection.
     pub(super) fn scm_message_press(&mut self, pos: [f32; 2]) {
         let extend = Mods::from_winit(&self.modifiers).shift();
+        let now = Instant::now();
+        let clicks = if extend {
+            1
+        } else {
+            match self.scm_message_last_click {
+                Some((prev_at, prev_pos, count))
+                    if now.saturating_duration_since(prev_at)
+                        <= std::time::Duration::from_millis(400)
+                        && (pos[0] - prev_pos[0]).hypot(pos[1] - prev_pos[1]) <= 6.0 =>
+                {
+                    if count >= 3 { 1 } else { count + 1 }
+                }
+                _ => 1,
+            }
+        };
+        self.scm_message_last_click = Some((now, pos, clicks));
         self.prompt = Prompt::ScmMessage;
         if let Some(draft) = self.scm_draft_mut() {
-            draft.pointer(pos[0], pos[1], extend);
+            match clicks {
+                2 => draft.select_word_at(pos[0], pos[1]),
+                3 => draft.select_line_at_pos(pos[0], pos[1]),
+                _ => draft.pointer(pos[0], pos[1], extend),
+            }
+        }
+        self.scm_message_dragging = clicks == 1;
+        self.schedule_redraw();
+    }
+
+    /// Dragging the pointer while selecting text in the commit message box.
+    pub(super) fn scm_message_drag(&mut self, pos: [f32; 2]) {
+        if let Some(draft) = self.scm_draft_mut() {
+            draft.pointer_drag(pos[0], pos[1]);
         }
         self.schedule_redraw();
+    }
+
+    /// Right-click (or `ContextMenu` / `Shift+F10`) on the commit message box:
+    /// preserves the current selection and returns focus to `Prompt::ScmMessage`.
+    pub(super) fn open_scm_message_menu(&mut self, anchor: Rect) {
+        let (has_sel, has_text, can_undo, can_redo) =
+            self.scm_draft_mut()
+                .map_or((false, false, false, false), |d| {
+                    (
+                        d.has_selection(),
+                        !d.text().is_empty(),
+                        d.can_undo(),
+                        d.can_redo(),
+                    )
+                });
+        let (cut_h, copy_h, paste_h, all_h, undo_h, redo_h) = if cfg!(target_os = "macos") {
+            ("Cmd+X", "Cmd+C", "Cmd+V", "Cmd+A", "Cmd+Z", "Cmd+Shift+Z")
+        } else {
+            ("Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A", "Ctrl+Z", "Ctrl+Y")
+        };
+        let items = vec![
+            MenuItem::new("Cut", None, FileMenuAction::ScmMessageCut)
+                .shortcut(cut_h)
+                .enabled(has_sel),
+            MenuItem::new("Copy", Some(Icon::Copy), FileMenuAction::ScmMessageCopy)
+                .shortcut(copy_h)
+                .enabled(has_sel),
+            MenuItem::new("Paste", None, FileMenuAction::ScmMessagePaste).shortcut(paste_h),
+            MenuItem::new("Select All", None, FileMenuAction::ScmMessageSelectAll)
+                .shortcut(all_h)
+                .enabled(has_text)
+                .group(),
+            MenuItem::new("Undo", None, FileMenuAction::ScmMessageUndo)
+                .shortcut(undo_h)
+                .enabled(can_undo)
+                .group(),
+            MenuItem::new("Redo", None, FileMenuAction::ScmMessageRedo)
+                .shortcut(redo_h)
+                .enabled(can_redo),
+        ];
+        self.show_context_menu(FileMenu {
+            menu: ContextMenu::new(items, anchor),
+            path: PathBuf::new(),
+            relative: String::new(),
+            is_dir: false,
+            change: None,
+            return_focus: MenuReturnFocus::ScmMessage,
+            line: None,
+            editors: Vec::new(),
+            tab: None,
+            link: None,
+        });
     }
 
     /// Keys while the message box has the keyboard.
@@ -589,6 +671,7 @@ impl App {
             self.prompt = Prompt::None;
             return;
         };
+        let anchor = Rect::new(draft.text_rect.x, draft.text_rect.y, 0.0, 0.0);
         match draft.key(&event.logical_key, text.as_deref(), mods) {
             BoxKey::Redraw => {}
             BoxKey::Commit => self.scm_commit(false),
@@ -596,6 +679,10 @@ impl App {
             BoxKey::Paste => self
                 .clipboard
                 .load(ClipboardKind::Clipboard, PasteTarget::ScmMessage),
+            BoxKey::ContextMenu => {
+                self.open_scm_message_menu(anchor);
+                return;
+            }
             BoxKey::Leave => self.prompt = Prompt::None,
         }
         self.schedule_redraw();
@@ -2346,7 +2433,7 @@ impl App {
             relative: key.path,
             is_dir: false,
             change: Some((index, staged)),
-            from_tree: false,
+            return_focus: MenuReturnFocus::None,
             line: None,
             editors,
             tab: None,
@@ -2394,7 +2481,7 @@ impl App {
             relative: key.path,
             is_dir: false,
             change: Some((index, staged)),
-            from_tree: false,
+            return_focus: MenuReturnFocus::None,
             line: None,
             editors,
             tab: None,

@@ -259,4 +259,39 @@ mod tests {
         assert_eq!(menu.action_at(2), Some(3));
         assert!(menu.items[1].separator);
     }
+
+    #[test]
+    fn disabled_items_are_skipped_by_navigation_and_cannot_activate() {
+        let mut menu = ContextMenu::new(
+            vec![
+                MenuItem::new("Cut", None, 1).enabled(false),
+                MenuItem::new("Copy", None, 2).enabled(false),
+                MenuItem::new("Paste", None, 3),
+                MenuItem::new("Undo", None, 4).enabled(false),
+                MenuItem::new("Select All", None, 5),
+            ],
+            Rect::default(),
+        );
+        // Initial selection skips disabled leading items.
+        assert_eq!(menu.selected, 2);
+        assert_eq!(menu.selected_action(), Some(3));
+        assert_eq!(menu.action_at(0), None);
+        assert_eq!(menu.action_at(1), None);
+
+        // Moving forward skips Undo (disabled) and lands on Select All.
+        menu.move_by(1);
+        assert_eq!(menu.selected_action(), Some(5));
+
+        // Moving forward wraps past Cut and Copy back to Paste.
+        menu.move_by(1);
+        assert_eq!(menu.selected_action(), Some(3));
+
+        // Moving backward wraps to Select All.
+        menu.move_by(-1);
+        assert_eq!(menu.selected_action(), Some(5));
+
+        // Direct select on a disabled item is ignored.
+        menu.select(0);
+        assert_eq!(menu.selected_action(), Some(5));
+    }
 }

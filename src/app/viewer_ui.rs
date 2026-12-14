@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime};
 use winit::event::{ElementState, KeyEvent, MouseScrollDelta};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
-use super::files_ui::{EditorRequest, FileMenu, FileMenuAction};
+use super::files_ui::{EditorRequest, FileMenu, FileMenuAction, MenuReturnFocus};
 use super::{App, Prompt};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
@@ -920,7 +920,7 @@ impl App {
                 relative,
                 is_dir: false,
                 change: None,
-                from_tree: false,
+                return_focus: MenuReturnFocus::None,
                 line: None,
                 editors: Vec::new(),
                 tab: None,
@@ -955,7 +955,7 @@ impl App {
             relative,
             is_dir: false,
             change: None,
-            from_tree: false,
+            return_focus: MenuReturnFocus::None,
             line: Some(line),
             editors,
             tab: None,

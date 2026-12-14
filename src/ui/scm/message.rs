@@ -49,6 +49,8 @@ pub enum BoxKey {
     Commit,
     Copy(String),
     Paste,
+    /// `ContextMenu` key or `Shift+F10`: open the commit box context menu.
+    ContextMenu,
     /// `Esc` (or `Tab`): the box gives the keyboard back.
     Leave,
 }
@@ -128,14 +130,72 @@ impl MessageBox {
 
     /// A click (`extend`: with `Shift`) at `(x, y)` places the cursor.
     pub fn pointer(&mut self, x: f32, y: f32, extend: bool) {
+        let Some(byte) = self.byte_at(x, y) else {
+            return;
+        };
+        self.set_cursor_byte(byte, extend);
+        self.follow = true;
+    }
+
+    /// Dragging the pointer extends the selection and auto-scrolls vertically
+    /// when `y` leaves `text_rect`.
+    pub fn pointer_drag(&mut self, x: f32, y: f32) {
         if self.line_h <= 0.0 || self.rows.is_empty() {
             return;
         }
+        if y < self.text_rect.y {
+            self.scroll_by(-1);
+        } else if y > self.text_rect.bottom() {
+            self.scroll_by(1);
+        }
+        let clamped_y = y.clamp(
+            self.text_rect.y,
+            (self.text_rect.bottom() - 1.0).max(self.text_rect.y),
+        );
+        if let Some(byte) = self.byte_at(x, clamped_y) {
+            self.set_cursor_byte(byte, true);
+        }
+    }
+
+    /// Double-click at `(x, y)` selects the word under the pointer.
+    pub fn select_word_at(&mut self, x: f32, y: f32) {
+        let Some(byte) = self.byte_at(x, y) else {
+            return;
+        };
+        let (line, col) = self.editor.byte_to_line_col(byte);
+        self.editor.select_word_at_line_col(line, col);
+        self.follow = true;
+    }
+
+    /// Triple-click at `(x, y)` selects the logical line under the pointer.
+    pub fn select_line_at_pos(&mut self, x: f32, y: f32) {
+        let Some(byte) = self.byte_at(x, y) else {
+            return;
+        };
+        let (line, _) = self.editor.byte_to_line_col(byte);
+        self.editor.select_line_at(line);
+        self.follow = true;
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.editor.has_selection()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.editor.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.editor.can_redo()
+    }
+
+    fn byte_at(&self, x: f32, y: f32) -> Option<usize> {
+        if self.line_h <= 0.0 || self.rows.is_empty() {
+            return None;
+        }
         let row = ((y - self.text_rect.y) / self.line_h).floor().max(0.0) as usize;
         let row = (self.scroll_row + row).min(self.rows.len() - 1);
-        let byte = self.rows[row].byte_at_x(x - self.text_rect.x);
-        self.set_cursor_byte(byte, extend);
-        self.follow = true;
+        Some(self.rows[row].byte_at_x(x - self.text_rect.x))
     }
 
     fn set_cursor_byte(&mut self, byte: usize, extend: bool) {
@@ -214,6 +274,12 @@ impl MessageBox {
         }
         let mut typed = false;
         match key {
+            Key::Named(NamedKey::ContextMenu) => return BoxKey::ContextMenu,
+            Key::Named(NamedKey::F10)
+                if shift && !mods.ctrl() && !mods.alt() && !mods.super_key() =>
+            {
+                return BoxKey::ContextMenu;
+            }
             Key::Named(NamedKey::Escape | NamedKey::Tab) => return BoxKey::Leave,
             Key::Named(NamedKey::Enter) => {
                 ed.insert_newline();
@@ -654,5 +720,56 @@ mod tests {
         assert!(mb.scroll_by(-100));
         assert_eq!(mb.scroll_row, 0);
         assert!(!mb.scroll_by(-1));
+    }
+
+    #[test]
+    fn pointer_drag_autoscrolls_and_double_triple_click_select() {
+        let mut mb = MessageBox::default();
+        let text = (0..8)
+            .map(|i| format!("hello world_{i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        mb.editor.insert_str(&text);
+        mb.rows = wrap_rows(mb.text(), 40.0, unit);
+        mb.text_rect = Rect::new(0.0, 10.0, 40.0, 30.0);
+        mb.line_h = 10.0;
+
+        // Double-click selects the word under pointer ("world_0").
+        mb.select_word_at(8.0, 15.0);
+        assert_eq!(mb.editor.copy().as_deref(), Some("world_0"));
+
+        // Triple-click selects the full line ("hello world_0").
+        mb.select_line_at_pos(2.0, 15.0);
+        assert_eq!(mb.editor.copy().as_deref(), Some("hello world_0"));
+
+        // Click at start and drag below text_rect: auto-scrolls down and extends selection.
+        mb.pointer(0.0, 15.0, false);
+        assert!(!mb.has_selection());
+        mb.pointer_drag(10.0, 55.0);
+        assert_eq!(mb.scroll_row, 1);
+        assert!(mb.has_selection());
+
+        // Dragging above text_rect auto-scrolls back up.
+        mb.pointer_drag(0.0, 0.0);
+        assert_eq!(mb.scroll_row, 0);
+
+        // ContextMenu and Shift+F10 request the context menu.
+        assert_eq!(
+            mb.key(&Key::Named(NamedKey::ContextMenu), None, Mods::default()),
+            BoxKey::ContextMenu
+        );
+        assert_eq!(
+            mb.key(
+                &Key::Named(NamedKey::F10),
+                None,
+                Mods {
+                    lshift: true,
+                    ..Mods::default()
+                }
+            ),
+            BoxKey::ContextMenu
+        );
+        assert!(mb.can_undo());
+        assert!(!mb.can_redo());
     }
 }

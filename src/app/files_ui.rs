@@ -97,6 +97,22 @@ pub(super) enum FileMenuAction {
     MarkdownSelectAll,
     MarkdownCopyLink,
     MarkdownShowCode,
+    /// Commit message box context menu actions (SPEC 25).
+    ScmMessageCut,
+    ScmMessageCopy,
+    ScmMessagePaste,
+    ScmMessageSelectAll,
+    ScmMessageUndo,
+    ScmMessageRedo,
+}
+
+/// Where keyboard focus returns after closing a [`FileMenu`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum MenuReturnFocus {
+    #[default]
+    None,
+    FilesTree,
+    ScmMessage,
 }
 
 /// The open context menu of a Files or Changes row.
@@ -109,8 +125,8 @@ pub(super) struct FileMenu {
     pub(super) is_dir: bool,
     /// `(index, staged)` of its change, for «Open diff».
     pub(super) change: Option<(usize, bool)>,
-    /// Opened from the tree with the keyboard: it gets it back.
-    pub(super) from_tree: bool,
+    /// Where keyboard focus returns when the menu closes.
+    pub(super) return_focus: MenuReturnFocus,
     /// 1-based line it was opened on (the viewer's menu).
     pub(super) line: Option<u32>,
     /// Ids of the editors its «Open with» items open.
@@ -992,7 +1008,11 @@ impl App {
             relative,
             is_dir,
             change,
-            from_tree,
+            return_focus: if from_tree {
+                MenuReturnFocus::FilesTree
+            } else {
+                MenuReturnFocus::None
+            },
             line: None,
             editors,
             tab: None,
@@ -1073,7 +1093,7 @@ impl App {
             relative,
             is_dir: true,
             change: None,
-            from_tree: false,
+            return_focus: MenuReturnFocus::None,
             line: None,
             editors,
             tab: None,
@@ -1135,8 +1155,10 @@ impl App {
         let Prompt::ContextMenu(menu) = std::mem::replace(&mut self.prompt, Prompt::None) else {
             return;
         };
-        if menu.from_tree {
-            self.prompt = Prompt::FilesTree;
+        match menu.return_focus {
+            MenuReturnFocus::None => {}
+            MenuReturnFocus::FilesTree => self.prompt = Prompt::FilesTree,
+            MenuReturnFocus::ScmMessage => self.prompt = Prompt::ScmMessage,
         }
         let Some(action) = action else {
             return;
@@ -1209,6 +1231,37 @@ impl App {
             }
             FileMenuAction::MarkdownShowCode => {
                 self.markdown_toggle_preview();
+            }
+            FileMenuAction::ScmMessageCut => {
+                if let Some(text) = self.scm_draft_mut().and_then(|d| d.editor.cut()) {
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                }
+            }
+            FileMenuAction::ScmMessageCopy => {
+                if let Some(text) = self.scm_draft_mut().and_then(|d| d.editor.copy()) {
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                }
+            }
+            FileMenuAction::ScmMessagePaste => {
+                self.clipboard
+                    .load(ClipboardKind::Clipboard, super::PasteTarget::ScmMessage);
+            }
+            FileMenuAction::ScmMessageSelectAll => {
+                if let Some(draft) = self.scm_draft_mut() {
+                    draft.editor.select_all();
+                }
+            }
+            FileMenuAction::ScmMessageUndo => {
+                if let Some(draft) = self.scm_draft_mut() {
+                    draft.editor.undo();
+                    draft.follow = true;
+                }
+            }
+            FileMenuAction::ScmMessageRedo => {
+                if let Some(draft) = self.scm_draft_mut() {
+                    draft.editor.redo();
+                    draft.follow = true;
+                }
             }
             FileMenuAction::CopyImage => self.media_copy_image(menu.line),
             FileMenuAction::OpenWithSystem => self.open_with_system(&menu.path),

@@ -224,6 +224,8 @@ pub struct App {
     media_shown: std::collections::HashMap<crate::media::ImageId, crate::files::document::DocId>,
     /// A selection drag in the viewer is in progress.
     viewer_dragging: bool,
+    scm_message_dragging: bool,
+    scm_message_last_click: Option<(Instant, [f32; 2], u8)>,
     /// `highlight-worker`, started with the first file opened.
     highlight_worker: Option<crate::files::highlight::HighlightWorker>,
     /// `lint-worker`, started lazily on the first lint or format request (SPEC 19).
@@ -813,6 +815,8 @@ impl App {
             media_details: false,
             media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
+            scm_message_dragging: false,
+            scm_message_last_click: None,
             highlight_worker: None,
             lint_worker: None,
             diff_worker: None,
@@ -3807,6 +3811,10 @@ impl App {
             self.viewer_drag([position.x as f32, position.y as f32]);
             return;
         }
+        if self.scm_message_dragging {
+            self.scm_message_drag([position.x as f32, position.y as f32]);
+            return;
+        }
         if self.editor_dragging {
             let px = position.x as f32;
             let py = position.y as f32;
@@ -4232,12 +4240,17 @@ impl App {
             self.schedule_redraw();
         }
         // A press in the commit message box places its cursor and gives it
-        // the keyboard; a press elsewhere takes the keyboard from it.
-        if pressed && button == MouseButton::Left {
+        // the keyboard; a right click opens its context menu preserving selection;
+        // a press elsewhere takes the keyboard from it.
+        if pressed && matches!(button, MouseButton::Left | MouseButton::Right) {
             let on_box = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
                 == Some(WidgetId::ScmMessageBox);
             if on_box {
-                self.scm_message_press(pos);
+                if button == MouseButton::Right {
+                    self.open_scm_message_menu(Rect::new(pos[0], pos[1], 0.0, 0.0));
+                } else {
+                    self.scm_message_press(pos);
+                }
                 return;
             }
         }
@@ -4668,6 +4681,12 @@ impl App {
                     self.viewer_dragging = false;
                     self.ui_state.pressed = None;
                     self.markdown_release(pos);
+                    self.schedule_redraw();
+                    return;
+                }
+                if self.scm_message_dragging {
+                    self.scm_message_dragging = false;
+                    self.ui_state.pressed = None;
                     self.schedule_redraw();
                     return;
                 }

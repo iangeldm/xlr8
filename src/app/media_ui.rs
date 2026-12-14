@@ -12,7 +12,7 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use super::App;
 use super::detach_ui::DetachKind;
-use super::files_ui::{FileMenu, FileMenuAction};
+use super::files_ui::{FileMenu, FileMenuAction, MenuReturnFocus};
 use crate::bindings::Action;
 use crate::clipboard::ClipboardKind;
 use crate::files::document::DocId;
@@ -729,7 +729,7 @@ impl App {
             relative,
             is_dir: false,
             change: None,
-            from_tree: false,
+            return_focus: MenuReturnFocus::None,
             line: page,
             editors: Vec::new(),
             tab: None,

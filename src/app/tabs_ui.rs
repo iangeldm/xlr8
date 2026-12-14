@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use super::App;
-use super::files_ui::{FileMenu, FileMenuAction};
+use super::files_ui::{FileMenu, FileMenuAction, MenuReturnFocus};
 use crate::clipboard::ClipboardKind;
 use crate::event::{TabId, UserEvent};
 use crate::restore::prelude::Prelude;
@@ -220,7 +220,7 @@ impl App {
             path,
             is_dir: true,
             change: None,
-            from_tree: false,
+            return_focus: MenuReturnFocus::None,
             line: None,
             editors: Vec::new(),
             tab: Some(id),
@@ -258,7 +258,7 @@ impl App {
             relative: String::new(),
             is_dir: true,
             change: None,
-            from_tree: false,
+            return_focus: MenuReturnFocus::None,
             line: None,
             editors: Vec::new(),
             tab: Some(id),
