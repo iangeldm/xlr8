@@ -866,21 +866,21 @@ impl App {
                 }
             }
             ViewerAction::ToggleReplace => {
-                if self.active_file_view().is_some_and(FileView::is_editable) {
-                    if let Some(search) = self.active_search_mut() {
-                        search.replace_open = !search.replace_open;
-                        search.focused = true;
-                        search.replace_focused = search.replace_open && !search.query.is_empty();
-                    }
+                if self.active_file_view().is_some_and(FileView::is_editable)
+                    && let Some(search) = self.active_search_mut()
+                {
+                    search.replace_open = !search.replace_open;
+                    search.focused = true;
+                    search.replace_focused = search.replace_open && !search.query.is_empty();
                 }
             }
             ViewerAction::ReplaceField => {
-                if self.active_file_view().is_some_and(FileView::is_editable) {
-                    if let Some(search) = self.active_search_mut() {
-                        search.replace_open = true;
-                        search.focused = true;
-                        search.replace_focused = true;
-                    }
+                if self.active_file_view().is_some_and(FileView::is_editable)
+                    && let Some(search) = self.active_search_mut()
+                {
+                    search.replace_open = true;
+                    search.focused = true;
+                    search.replace_focused = true;
                 }
             }
             ViewerAction::ReplaceOne => self.editor_replace_one(),
@@ -1807,57 +1807,58 @@ impl App {
         }
 
         // Clipboard, select-all, undo, redo.
-        if primary && !mods.alt() {
-            if let Key::Character(c) = &event.logical_key {
-                if !mods.shift() && c.eq_ignore_ascii_case("c") {
-                    self.viewer_copy();
-                    return true;
+        if primary
+            && !mods.alt()
+            && let Key::Character(c) = &event.logical_key
+        {
+            if !mods.shift() && c.eq_ignore_ascii_case("c") {
+                self.viewer_copy();
+                return true;
+            }
+            if !mods.shift() && c.eq_ignore_ascii_case("x") {
+                let cut = self
+                    .active_file_view_mut()
+                    .and_then(|v| v.buffer.as_mut())
+                    .and_then(|b| b.cut_selection());
+                if let Some((text, edited)) = cut {
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                    self.note_active_buffer_edited(edited);
                 }
-                if !mods.shift() && c.eq_ignore_ascii_case("x") {
-                    let cut = self
-                        .active_file_view_mut()
-                        .and_then(|v| v.buffer.as_mut())
-                        .and_then(|b| b.cut_selection());
-                    if let Some((text, edited)) = cut {
-                        self.clipboard.store(ClipboardKind::Clipboard, text);
-                        self.note_active_buffer_edited(edited);
-                    }
-                    return true;
+                return true;
+            }
+            if !mods.shift() && c.eq_ignore_ascii_case("v") {
+                self.clipboard
+                    .load(ClipboardKind::Clipboard, PasteTarget::CodeEditor);
+                return true;
+            }
+            if !mods.shift() && c.eq_ignore_ascii_case("a") {
+                if let Some(view) = self.active_file_view_mut() {
+                    view.select_all();
                 }
-                if !mods.shift() && c.eq_ignore_ascii_case("v") {
-                    self.clipboard
-                        .load(ClipboardKind::Clipboard, PasteTarget::CodeEditor);
-                    return true;
-                }
-                if !mods.shift() && c.eq_ignore_ascii_case("a") {
-                    if let Some(view) = self.active_file_view_mut() {
-                        view.select_all();
-                    }
-                    self.schedule_redraw();
-                    return true;
-                }
-                if !mods.shift() && c.eq_ignore_ascii_case("z") {
-                    if let Some(edited) = self
-                        .active_file_view_mut()
-                        .and_then(|v| v.buffer.as_mut())
-                        .and_then(|b| b.undo())
-                    {
-                        self.note_active_buffer_edited(edited);
-                    }
-                    return true;
-                }
-                if (mods.shift() && c.eq_ignore_ascii_case("z"))
-                    || (!mods.shift() && c.eq_ignore_ascii_case("y"))
+                self.schedule_redraw();
+                return true;
+            }
+            if !mods.shift() && c.eq_ignore_ascii_case("z") {
+                if let Some(edited) = self
+                    .active_file_view_mut()
+                    .and_then(|v| v.buffer.as_mut())
+                    .and_then(|b| b.undo())
                 {
-                    if let Some(edited) = self
-                        .active_file_view_mut()
-                        .and_then(|v| v.buffer.as_mut())
-                        .and_then(|b| b.redo())
-                    {
-                        self.note_active_buffer_edited(edited);
-                    }
-                    return true;
+                    self.note_active_buffer_edited(edited);
                 }
+                return true;
+            }
+            if (mods.shift() && c.eq_ignore_ascii_case("z"))
+                || (!mods.shift() && c.eq_ignore_ascii_case("y"))
+            {
+                if let Some(edited) = self
+                    .active_file_view_mut()
+                    .and_then(|v| v.buffer.as_mut())
+                    .and_then(|b| b.redo())
+                {
+                    self.note_active_buffer_edited(edited);
+                }
+                return true;
             }
         }
 

@@ -214,10 +214,10 @@ pub fn win32_key(input: &KeyInput, scancode: u32) -> Option<Win32Key> {
 pub fn encode(input: &KeyInput) -> Option<Vec<u8>> {
     use winit::platform::scancode::PhysicalKeyExtScancode;
 
-    if let Some(text) = input.text {
-        if text.encode_utf16().nth(1).is_some() {
-            return (input.state != super::KeyState::Release).then(|| text.as_bytes().to_vec());
-        }
+    if let Some(text) = input.text
+        && text.encode_utf16().nth(1).is_some()
+    {
+        return (input.state != super::KeyState::Release).then(|| text.as_bytes().to_vec());
     }
     let scancode = input.physical?.to_scancode()?;
     win32_key(input, scancode).map(|key| encode_win32(&key))

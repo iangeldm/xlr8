@@ -209,10 +209,10 @@ pub fn complete_words(
                         {
                             continue;
                         }
-                    } else if let Some(ref pl) = prefix_lower_unicode {
-                        if !word.to_lowercase().starts_with(pl.as_str()) {
-                            continue;
-                        }
+                    } else if let Some(ref pl) = prefix_lower_unicode
+                        && !word.to_lowercase().starts_with(pl.as_str())
+                    {
+                        continue;
                     }
                 }
                 let exact = prefix.is_empty() || word.starts_with(prefix);

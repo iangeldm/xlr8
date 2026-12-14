@@ -182,10 +182,10 @@ pub fn encode_key(input: &KeyInput, mode: &KeyboardMode) -> Option<Vec<u8>> {
         }
         return encode_xterm(input, mode);
     }
-    if mode.modify_other_keys > 0 {
-        if let Some(bytes) = encode_modify_other_keys_enter(input) {
-            return (input.state != KeyState::Release).then_some(bytes);
-        }
+    if mode.modify_other_keys > 0
+        && let Some(bytes) = encode_modify_other_keys_enter(input)
+    {
+        return (input.state != KeyState::Release).then_some(bytes);
     }
     #[cfg(windows)]
     if mode.win32_input {

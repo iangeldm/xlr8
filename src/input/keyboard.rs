@@ -92,10 +92,12 @@ fn encode_with(input: &KeyInput, mode: &KeyboardMode, alt_is_meta: bool) -> Opti
         }
     };
 
-    if mode.app_keypad && !mods.ctrl() && !mods.alt() {
-        if let Some(fin) = keypad_ss3(input) {
-            return Some(vec![0x1b, b'O', fin]);
-        }
+    if mode.app_keypad
+        && !mods.ctrl()
+        && !mods.alt()
+        && let Some(fin) = keypad_ss3(input)
+    {
+        return Some(vec![0x1b, b'O', fin]);
     }
 
     if let Key::Named(named) = input.key {
@@ -131,17 +133,18 @@ fn encode_with(input: &KeyInput, mode: &KeyboardMode, alt_is_meta: bool) -> Opti
     // AltGr: Windows reports it as Ctrl+Alt. If the key produced printable
     // text (AltGr+2 = '@' on a Spanish layout), that text is what the user
     // typed.
-    if mods.ctrl() && mods.alt() {
-        if let Some(text) = printable(input.text) {
-            return Some(text.as_bytes().to_vec());
-        }
+    if mods.ctrl()
+        && mods.alt()
+        && let Some(text) = printable(input.text)
+    {
+        return Some(text.as_bytes().to_vec());
     }
 
     // Ctrl+<letter or symbol> → C0 control code (Ctrl+C = 0x03).
-    if mods.ctrl() {
-        if let Some(code) = single_char(input.key).and_then(ctrl_code) {
-            return Some(meta(vec![code]));
-        }
+    if mods.ctrl()
+        && let Some(code) = single_char(input.key).and_then(ctrl_code)
+    {
+        return Some(meta(vec![code]));
     }
 
     // Text. With Alt as Meta, fall back to the logical key when the platform

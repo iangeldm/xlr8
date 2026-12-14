@@ -51,13 +51,13 @@ pub fn place(
         .monitor
         .as_ref()
         .and_then(|name| monitors.iter().find(|m| m.name.as_ref() == Some(name)));
-    if let (Some(monitor), Some(position)) = (same, saved.position) {
-        if monitor.contains(position) {
-            return Placement {
-                position: Some(position),
-                size: Some(scaled(saved, monitor)),
-            };
-        }
+    if let (Some(monitor), Some(position)) = (same, saved.position)
+        && monitor.contains(position)
+    {
+        return Placement {
+            position: Some(position),
+            size: Some(scaled(saved, monitor)),
+        };
     }
     let Some(primary) = primary.and_then(|i| monitors.get(i)).or(monitors.first()) else {
         return Placement {

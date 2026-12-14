@@ -27,7 +27,7 @@ and documentation tweaks do not need a full spec.
 
 ### Prerequisites
 
-- **Rust `1.85` or newer** (MSRV is `1.85`, edition `2024`).
+- **Rust `1.92` or newer** (MSRV is `1.92`, edition `2024`).
 - **Windows:** MSVC Build Tools (Visual Studio Build Tools with the C++ desktop
   workload).
 - **macOS:** Xcode Command Line Tools (`xcode-select --install`).
@@ -82,7 +82,7 @@ or session persistence must be verified against the benchmark suite on a
 
 ## Dependencies & Third-Party Licenses
 
-- Keep `Cargo.toml` compatible with MSRV `1.85` and respect documented version
+- Keep `Cargo.toml` compatible with MSRV `1.92` and respect documented version
   pins in `Cargo.toml`.
 - If you add, remove, or update dependencies or bundled assets, regenerate
   `THIRD_PARTY_LICENSES.md`:

@@ -2568,10 +2568,8 @@ impl App {
             self.sync_layout_anims();
         }
         // Keymap and behavior flags are read from `self.settings` directly.
-        if resized {
-            if let Some(size) = self.window.as_ref().map(|window| window.inner_size()) {
-                self.resize_session(size);
-            }
+        if resized && let Some(size) = self.window.as_ref().map(|window| window.inner_size()) {
+            self.resize_session(size);
         }
         log::debug!(
             "config: applied {:?} after the file event",
@@ -3037,51 +3035,49 @@ impl App {
         let base = event.key_without_modifiers();
 
         // Standard editor shortcuts (Ctrl+A/X/V/Z/Y on Win/Linux, Cmd+A/X/V/Z on macOS).
-        if cmd_mod {
-            if let Key::Character(c) = &base {
-                match c.to_ascii_lowercase().as_str() {
-                    "a" => {
-                        if let Some(tab) = self.tabs.active_mut() {
-                            tab.editor.select_all();
-                            self.schedule_redraw();
-                        }
-                        return;
+        if cmd_mod && let Key::Character(c) = &base {
+            match c.to_ascii_lowercase().as_str() {
+                "a" => {
+                    if let Some(tab) = self.tabs.active_mut() {
+                        tab.editor.select_all();
+                        self.schedule_redraw();
                     }
-                    "x" => {
-                        if let Some(text) = self.tabs.active_mut().and_then(|t| t.editor.cut()) {
-                            self.clipboard.store(ClipboardKind::Clipboard, text);
-                            self.schedule_redraw();
-                        }
-                        return;
-                    }
-                    "v" => {
-                        self.clipboard
-                            .load(ClipboardKind::Clipboard, PasteTarget::InputEditor);
-                        return;
-                    }
-                    "z" => {
-                        if let Some(tab) = self.tabs.active_mut() {
-                            let changed = if mods.shift() {
-                                tab.editor.redo()
-                            } else {
-                                tab.editor.undo()
-                            };
-                            if changed {
-                                self.schedule_redraw();
-                            }
-                        }
-                        return;
-                    }
-                    "y" if !is_mac => {
-                        if let Some(tab) = self.tabs.active_mut()
-                            && tab.editor.redo()
-                        {
-                            self.schedule_redraw();
-                        }
-                        return;
-                    }
-                    _ => {}
+                    return;
                 }
+                "x" => {
+                    if let Some(text) = self.tabs.active_mut().and_then(|t| t.editor.cut()) {
+                        self.clipboard.store(ClipboardKind::Clipboard, text);
+                        self.schedule_redraw();
+                    }
+                    return;
+                }
+                "v" => {
+                    self.clipboard
+                        .load(ClipboardKind::Clipboard, PasteTarget::InputEditor);
+                    return;
+                }
+                "z" => {
+                    if let Some(tab) = self.tabs.active_mut() {
+                        let changed = if mods.shift() {
+                            tab.editor.redo()
+                        } else {
+                            tab.editor.undo()
+                        };
+                        if changed {
+                            self.schedule_redraw();
+                        }
+                    }
+                    return;
+                }
+                "y" if !is_mac => {
+                    if let Some(tab) = self.tabs.active_mut()
+                        && tab.editor.redo()
+                    {
+                        self.schedule_redraw();
+                    }
+                    return;
+                }
+                _ => {}
             }
         }
 
@@ -4411,22 +4407,23 @@ impl App {
             return;
         }
         // Middle-click on a tab closes it immediately.
-        if pressed && button == MouseButton::Middle {
-            if let Some(hit) = self.ui_state.hit_test(pos[0], pos[1]) {
-                match hit.id {
-                    WidgetId::Tab(id)
-                    | WidgetId::TabClose(id)
-                    | WidgetId::SidebarTab(id)
-                    | WidgetId::SidebarTabClose(id) => {
-                        self.request_close_tab(id, event_loop);
-                        return;
-                    }
-                    WidgetId::EditorTab(pane, idx) | WidgetId::EditorTabClose(pane, idx) => {
-                        self.editor_tab_close(pane, usize::from(idx));
-                        return;
-                    }
-                    _ => {}
+        if pressed
+            && button == MouseButton::Middle
+            && let Some(hit) = self.ui_state.hit_test(pos[0], pos[1])
+        {
+            match hit.id {
+                WidgetId::Tab(id)
+                | WidgetId::TabClose(id)
+                | WidgetId::SidebarTab(id)
+                | WidgetId::SidebarTabClose(id) => {
+                    self.request_close_tab(id, event_loop);
+                    return;
                 }
+                WidgetId::EditorTab(pane, idx) | WidgetId::EditorTabClose(pane, idx) => {
+                    self.editor_tab_close(pane, usize::from(idx));
+                    return;
+                }
+                _ => {}
             }
         }
         if pressed && matches!(self.prompt, Prompt::ContextMenu(_)) {
@@ -4950,17 +4947,18 @@ impl App {
         }
         // Ctrl+click (Cmd+click) on a link opens it; the click is not
         // reported to the app and does not select.
-        if pressed && button == MouseButton::Left {
-            if let Some(link) = &self.hover_link {
-                // Local servers open in the built-in browser (SPEC 14).
-                let uri = link.uri.clone();
-                if self.browser_embedded() && crate::browser::local_port(&uri).is_some() {
-                    self.open_url_in_panel(uri);
-                } else {
-                    open_link(&uri);
-                }
-                return;
+        if pressed
+            && button == MouseButton::Left
+            && let Some(link) = &self.hover_link
+        {
+            // Local servers open in the built-in browser (SPEC 14).
+            let uri = link.uri.clone();
+            if self.browser_embedded() && crate::browser::local_port(&uri).is_some() {
+                self.open_url_in_panel(uri);
+            } else {
+                open_link(&uri);
             }
+            return;
         }
         if pressed {
             self.pointer.pressed = Some(button);
@@ -7642,10 +7640,10 @@ impl ApplicationHandler<UserEvent> for App {
         // config.json page: validate 150 ms after the last edit.
         let mut validate_at = None;
         if let Some(json) = self.settings_ui.as_mut().and_then(|s| s.json.as_mut()) {
-            if let Some((seq, text)) = json.take_validation(now) {
-                if let Some(worker) = &self.settings_worker {
-                    worker.send(SettingsJob::Validate { seq, text });
-                }
+            if let Some((seq, text)) = json.take_validation(now)
+                && let Some(worker) = &self.settings_worker
+            {
+                worker.send(SettingsJob::Validate { seq, text });
             }
             validate_at = json.validate_at;
         }

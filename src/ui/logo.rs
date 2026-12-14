@@ -157,7 +157,7 @@ pub(crate) fn decode_xlb1(data: &[u8], light: bool) -> Option<PackedXlb1> {
         }
         let mut index = Vec::with_capacity(pixels);
         let mut alpha = Vec::with_capacity(pixels);
-        for run in body.chunks_exact(3) {
+        for run in body.as_chunks::<3>().0 {
             let len = usize::from(run[0]);
             if usize::from(run[1]) >= k.max(1) {
                 return None;
@@ -170,7 +170,12 @@ pub(crate) fn decode_xlb1(data: &[u8], light: bool) -> Option<PackedXlb1> {
         }
         return Some(PackedXlb1 {
             side,
-            palette: pal.chunks_exact(3).map(|c| Rgb(c[0], c[1], c[2])).collect(),
+            palette: pal
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|c| Rgb(c[0], c[1], c[2]))
+                .collect(),
             index,
             alpha,
         });

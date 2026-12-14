@@ -69,11 +69,11 @@ fn detect_formatter_with_path(
         let program = resolve_binary("rustfmt", file_dir, project_root, path_dirs)?;
         let cargo_dir = find_ancestor_with_any(file_dir, project_root, &["Cargo.toml"]);
         let mut args = Vec::new();
-        if let Some(ref dir) = cargo_dir {
-            if let Some(edition) = detect_rust_edition(&dir.join("Cargo.toml")) {
-                args.push("--edition".to_string());
-                args.push(edition);
-            }
+        if let Some(ref dir) = cargo_dir
+            && let Some(edition) = detect_rust_edition(&dir.join("Cargo.toml"))
+        {
+            args.push("--edition".to_string());
+            args.push(edition);
         }
         return Some(ResolvedFormatter {
             tool: "rustfmt".to_string(),
@@ -87,23 +87,20 @@ fn detect_formatter_with_path(
     if matches!(
         ext.as_str(),
         "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "json" | "jsonc" | "css"
-    ) {
-        if let Some(marker_dir) =
-            find_ancestor_with_any(file_dir, project_root, &["biome.json", "biome.jsonc"])
-        {
-            if let Some(program) = resolve_binary("biome", file_dir, Some(&marker_dir), path_dirs) {
-                return Some(ResolvedFormatter {
-                    tool: "biome".to_string(),
-                    program,
-                    args: vec![
-                        "format".to_string(),
-                        "--stdin-file-path".to_string(),
-                        file.to_string_lossy().into_owned(),
-                    ],
-                    cwd: marker_dir,
-                });
-            }
-        }
+    ) && let Some(marker_dir) =
+        find_ancestor_with_any(file_dir, project_root, &["biome.json", "biome.jsonc"])
+        && let Some(program) = resolve_binary("biome", file_dir, Some(&marker_dir), path_dirs)
+    {
+        return Some(ResolvedFormatter {
+            tool: "biome".to_string(),
+            program,
+            args: vec![
+                "format".to_string(),
+                "--stdin-file-path".to_string(),
+                file.to_string_lossy().into_owned(),
+            ],
+            cwd: marker_dir,
+        });
     }
 
     // 4. Prettier for web / JSON / YAML / Markdown files.
@@ -127,46 +124,45 @@ fn detect_formatter_with_path(
             | "markdown"
             | "yaml"
             | "yml"
-    ) {
-        if let Some(program) = resolve_binary("prettier", file_dir, project_root, path_dirs) {
-            return Some(ResolvedFormatter {
-                tool: "prettier".to_string(),
-                program,
-                args: vec![
-                    "--stdin-filepath".to_string(),
-                    file.to_string_lossy().into_owned(),
-                ],
-                cwd: root.to_path_buf(),
-            });
-        }
+    ) && let Some(program) = resolve_binary("prettier", file_dir, project_root, path_dirs)
+    {
+        return Some(ResolvedFormatter {
+            tool: "prettier".to_string(),
+            program,
+            args: vec![
+                "--stdin-filepath".to_string(),
+                file.to_string_lossy().into_owned(),
+            ],
+            cwd: root.to_path_buf(),
+        });
     }
 
     // 5. Python: `ruff format --stdin-filename <path>`.
-    if matches!(ext.as_str(), "py" | "pyi") {
-        if let Some(program) = resolve_python_binary("ruff", file_dir, project_root, path_dirs) {
-            return Some(ResolvedFormatter {
-                tool: "ruff".to_string(),
-                program,
-                args: vec![
-                    "format".to_string(),
-                    "--stdin-filename".to_string(),
-                    file.to_string_lossy().into_owned(),
-                ],
-                cwd: root.to_path_buf(),
-            });
-        }
+    if matches!(ext.as_str(), "py" | "pyi")
+        && let Some(program) = resolve_python_binary("ruff", file_dir, project_root, path_dirs)
+    {
+        return Some(ResolvedFormatter {
+            tool: "ruff".to_string(),
+            program,
+            args: vec![
+                "format".to_string(),
+                "--stdin-filename".to_string(),
+                file.to_string_lossy().into_owned(),
+            ],
+            cwd: root.to_path_buf(),
+        });
     }
 
     // 6. Go: `gofmt`.
-    if ext == "go" {
-        if let Some(program) = resolve_binary("gofmt", file_dir, project_root, path_dirs) {
-            return Some(ResolvedFormatter {
-                tool: "gofmt".to_string(),
-                program,
-                args: Vec::new(),
-                cwd: root.to_path_buf(),
-            });
-        }
+    if ext == "go"
+        && let Some(program) = resolve_binary("gofmt", file_dir, project_root, path_dirs)
+    {
+        return Some(ResolvedFormatter {
+            tool: "gofmt".to_string(),
+            program,
+            args: Vec::new(),
+            cwd: root.to_path_buf(),
+        });
     }
 
     None

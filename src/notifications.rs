@@ -92,11 +92,11 @@ impl NotifyWorker {
                 // logged once; the badge and the attention request remain.
                 let mut failed = false;
                 for note in rx {
-                    if let Err(err) = show(&note) {
-                        if !failed {
-                            log::warn!("notifications: cannot show a desktop notification: {err}");
-                            failed = true;
-                        }
+                    if let Err(err) = show(&note)
+                        && !failed
+                    {
+                        log::warn!("notifications: cannot show a desktop notification: {err}");
+                        failed = true;
                     }
                 }
             })?;

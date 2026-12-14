@@ -871,10 +871,12 @@ fn composite(parts: &[Part]) -> Composed {
 fn alpha_mask(content: SwashContent, data: &[u8]) -> Cow<'_, [u8]> {
     match content {
         SwashContent::Mask => Cow::Borrowed(data),
-        SwashContent::Color => Cow::Owned(data.chunks_exact(4).map(|px| px[3]).collect()),
+        SwashContent::Color => Cow::Owned(data.as_chunks::<4>().0.iter().map(|px| px[3]).collect()),
         // RGB coverage: keep the strongest channel.
         SwashContent::SubpixelMask => Cow::Owned(
-            data.chunks_exact(4)
+            data.as_chunks::<4>()
+                .0
+                .iter()
                 .map(|px| px[0].max(px[1]).max(px[2]))
                 .collect(),
         ),

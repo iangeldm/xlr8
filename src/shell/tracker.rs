@@ -80,17 +80,16 @@ pub struct LineTracker<'a, T> {
 impl<'a, T: EventListener> LineTracker<'a, T> {
     pub fn new(term: &'a mut Term<T>, counter: &'a mut LineCounter) -> Self {
         let dims = (term.columns(), term.screen_lines());
-        if let Some((last_dims, last_line)) = counter.last {
-            if last_dims != dims {
-                // `Term::resize` resets the scroll region, and the reflow
-                // moves lines between the screen and the history: the
-                // cursor keeps its absolute line.
-                counter.region = None;
-                if let (Some(before), Some(now)) = (last_line, primary_cursor_line(term)) {
-                    let moved = i64::from(before) - i64::from(now);
-                    counter.lines_to_history =
-                        counter.lines_to_history.saturating_add_signed(moved);
-                }
+        if let Some((last_dims, last_line)) = counter.last
+            && last_dims != dims
+        {
+            // `Term::resize` resets the scroll region, and the reflow
+            // moves lines between the screen and the history: the
+            // cursor keeps its absolute line.
+            counter.region = None;
+            if let (Some(before), Some(now)) = (last_line, primary_cursor_line(term)) {
+                let moved = i64::from(before) - i64::from(now);
+                counter.lines_to_history = counter.lines_to_history.saturating_add_signed(moved);
             }
         }
         Self { term, counter }

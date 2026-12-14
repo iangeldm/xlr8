@@ -62,7 +62,7 @@ En reposo, la CPU se queda en 0 %.
   - La vista elegida se recuerda por pestaña en memoria.
 
 - **Visor de PDF** (`src/ui/viewer/pdf.rs`, `src/media/pdf.rs`):
-  - Render en **Rust puro**. La crate se elige en el paso 1 (candidata: `hayro`) y debe compilar con MSRV 1.85, tener licencia MIT/Apache y no depender de C.
+  - Render en **Rust puro**. La crate se elige en el paso 1 (candidata: `hayro`) y debe compilar con MSRV 1.92, tener licencia MIT/Apache y no depender de C.
   - **Scroll continuo** de páginas, una debajo de otra. Solo se rasterizan las páginas visibles y una más por arriba y por abajo, al tamaño que dicta el zoom. Las demás muestran un rectángulo del tamaño de la página hasta que llegan.
   - **Zoom:** el mismo que en imágenes, con «Fit width» por defecto.
   - **Navegación:** `PageUp`/`PageDown`, `Home`/`End` y un campo «página N de M» en la barra del visor (escribir un número y `Enter` salta a esa página).
@@ -203,7 +203,7 @@ Convenciones: el zoom, la vista, la página y los paneles viven en memoria y no 
 
 ## Plan de implementación
 
-1. **Prueba técnica de dependencias.** Verificar en Windows, Linux y macOS con MSRV 1.85: `image` (con PNG, JPEG, GIF, WebP, BMP e ICO, y `avif-native`), `dav1d` estático, `resvg`/`usvg`, `kamadak-exif` y la crate de PDF en Rust puro (candidata `hayro`), incluida su extracción de texto con posiciones. Anotar en esta spec las versiones elegidas y el aumento del binario de release. Si la crate de PDF no extrae texto con posiciones, registrar la desviación (selección y búsqueda pasan al ROADMAP) antes de seguir.
+1. **Prueba técnica de dependencias.** Verificar en Windows, Linux y macOS con MSRV 1.92: `image` (con PNG, JPEG, GIF, WebP, BMP e ICO, y `avif-native`), `dav1d` estático, `resvg`/`usvg`, `kamadak-exif` y la crate de PDF en Rust puro (candidata `hayro`), incluida su extracción de texto con posiciones. Anotar en esta spec las versiones elegidas y el aumento del binario de release. Si la crate de PDF no extrae texto con posiciones, registrar la desviación (selección y búsqueda pasan al ROADMAP) antes de seguir.
 2. **Primitiva de imágenes.** Crear `src/renderer/image.rs` (pipeline, shader, `ImageId`, subida y liberación, presupuesto de VRAM) y una función de pintado en `src/ui/primitives.rs`. Añadir tests de la contabilidad del presupuesto y una prueba visual con `--bench files`.
 3. **Detección de tipos y `media-worker`.** Crear `src/media/{mod,worker}.rs`, con la detección por *magic bytes* y el worker perezoso con cancelación, y las variantes de `UserEvent`. Tests de la detección con muestras de cada formato en `tests/fixtures/media/`.
 4. **Imágenes ráster estáticas.** Decodificar en el worker (con reducción si excede el límite de textura y orientación EXIF), crear `ViewContent::Media` y abrir el visor desde Files en vez de `OpenError::Binary`. Añadir zoom, arrastre, fondo de cuadros y los estados «Decoding…», error y «>200 MP».
@@ -216,6 +216,20 @@ Convenciones: el zoom, la vista, la página y los paneles viven en memoria y no 
 11. **PDF: selección, copia y búsqueda.** Extraer el texto con posiciones de forma perezosa, con selección por arrastre, `Ctrl+C`, «Copy» en el menú y `Ctrl+F` con resaltado y «N de M». Tests de la búsqueda sobre `TextRun` de prueba.
 12. **Menú contextual, recarga y restauración.** Añadir «Copy image», «Copy path», «Reveal» y «Open with system viewer», la recarga por el watcher y la restauración de las pestañas multimedia al reabrir la sesión.
 13. **Documentación y cierre de release `v1.3.0`.** Actualizar `docs/editor.md`, `docs/shortcuts.md`, `README.md`, `docs/ROADMAP.md` (quitar «Vista de imágenes» de «Después de 1.0»), `CHANGELOG.md` y las licencias de terceros. Subir `Cargo.toml` a `1.3.0`, verificar los criterios y marcar la spec como `Implementado`.
+
+### Resultado del paso 1 (2026-12-13)
+
+**Desviación aprobada:** el MSRV sube de 1.85 a **1.92**. Ninguna versión de `hayro` compila con 1.85, y el propio xlr8 ya no lo hacía (`ignore` 0.4.30). La subida activó 56 avisos de clippy en código existente, corregidos de forma mecánica.
+
+| Crate | Versión | Comprobado |
+| --- | --- | --- |
+| `image` (PNG, JPEG, GIF, WebP, BMP, ICO) | 0.25 | Compila |
+| `resvg` / `usvg` | 0.50 | Compila |
+| `kamadak-exif` | 0.6 | Compila (BSD-2-Clause) |
+| `hayro` (con `hayro-cmap`, `kurbo`) | 0.10 | Renderiza y extrae texto con posiciones |
+
+- **Binario de release (Windows):** de 16,8 MB a 24,8 MB (+8,0 MB), sin AVIF.
+- **Pendiente:** `avif-native` y `dav1d` estático se verifican en el paso 6 (requieren meson, ninja y nasm). Linux y macOS se verifican en CI.
 
 ## Criterios de aceptación
 
@@ -260,7 +274,7 @@ Convenciones: el zoom, la vista, la página y los paneles viven en memoria y no 
 
 | Riesgo | Mitigación |
 | --- | --- |
-| La crate de PDF en Rust puro no compila con MSRV 1.85 o no extrae texto con posiciones | El paso 1 lo verifica antes de cualquier otro código. Las alternativas se anotan y, si ninguna cumple, selección y búsqueda pasan al ROADMAP como desviación aprobada. |
+| La crate de PDF en Rust puro no compila con MSRV 1.92 o no extrae texto con posiciones | El paso 1 lo verifica antes de cualquier otro código. Las alternativas se anotan y, si ninguna cumple, selección y búsqueda pasan al ROADMAP como desviación aprobada. |
 | Algunos PDF se ven peor que en un visor nativo (fuentes raras, transparencias) | «Open with system viewer» siempre está a mano. Los fallos de render de una página no cierran el visor. |
 | `dav1d` complica el build en Windows y macOS (meson, nasm) | Se compila estático en CI en el paso 6 y se documenta en `README.md`. La feature `avif` permite compilar sin AVIF si un entorno no puede. |
 | Las imágenes enormes llenan RAM o VRAM | Límite de 200 MP, reducción al límite de textura, límite de 256 MB por animación y presupuesto global de VRAM. |

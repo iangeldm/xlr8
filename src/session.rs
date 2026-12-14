@@ -925,17 +925,17 @@ fn read_loop(
             }
         };
         #[cfg(windows)]
-        if let Some(on) = win32_scanner.scan(&buf[..n]) {
-            if shared.win32_input.swap(on, Ordering::AcqRel) != on {
-                log::info!(
-                    "ConPTY win32-input-mode {}",
-                    if on {
-                        "enabled (?9001h)"
-                    } else {
-                        "disabled (?9001l)"
-                    }
-                );
-            }
+        if let Some(on) = win32_scanner.scan(&buf[..n])
+            && shared.win32_input.swap(on, Ordering::AcqRel) != on
+        {
+            log::info!(
+                "ConPTY win32-input-mode {}",
+                if on {
+                    "enabled (?9001h)"
+                } else {
+                    "disabled (?9001l)"
+                }
+            );
         }
         if let Some(level) = mok_scanner.scan(&buf[..n]) {
             shared.modify_other_keys.store(level, Ordering::Release);

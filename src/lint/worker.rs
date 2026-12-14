@@ -156,10 +156,10 @@ impl Drop for LintWorker {
 }
 
 fn cancel_entry(map: &Arc<Mutex<HashMap<DocId, Arc<AtomicBool>>>>, doc: DocId) {
-    if let Ok(mut guard) = map.lock() {
-        if let Some(prev) = guard.remove(&doc) {
-            prev.store(true, Ordering::Relaxed);
-        }
+    if let Ok(mut guard) = map.lock()
+        && let Some(prev) = guard.remove(&doc)
+    {
+        prev.store(true, Ordering::Relaxed);
     }
 }
 
@@ -168,10 +168,10 @@ fn register_cancel_flag(
     doc: DocId,
 ) -> Arc<AtomicBool> {
     let flag = Arc::new(AtomicBool::new(false));
-    if let Ok(mut guard) = map.lock() {
-        if let Some(prev) = guard.insert(doc, Arc::clone(&flag)) {
-            prev.store(true, Ordering::Relaxed);
-        }
+    if let Ok(mut guard) = map.lock()
+        && let Some(prev) = guard.insert(doc, Arc::clone(&flag))
+    {
+        prev.store(true, Ordering::Relaxed);
     }
     flag
 }
@@ -181,10 +181,10 @@ fn clear_if_same(
     doc: DocId,
     flag: &Arc<AtomicBool>,
 ) {
-    if let Ok(mut guard) = map.lock() {
-        if guard.get(&doc).is_some_and(|cur| Arc::ptr_eq(cur, flag)) {
-            guard.remove(&doc);
-        }
+    if let Ok(mut guard) = map.lock()
+        && guard.get(&doc).is_some_and(|cur| Arc::ptr_eq(cur, flag))
+    {
+        guard.remove(&doc);
     }
 }
 

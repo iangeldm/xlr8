@@ -101,7 +101,7 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 ### Build from Source
 
-Requires **Rust 1.85+** (MSRV `1.85`, edition `2024`).
+Requires **Rust 1.92+** (MSRV `1.92`, edition `2024`).
 
 On Debian/Ubuntu, install the windowing and WebKitGTK development packages first:
 

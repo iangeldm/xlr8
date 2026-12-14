@@ -375,10 +375,10 @@ impl Store {
                     Err(_) => break,
                 },
             };
-            if let Some(request) = request {
-                if let Some(event) = self.handle(request, Instant::now()) {
-                    on_event(event);
-                }
+            if let Some(request) = request
+                && let Some(event) = self.handle(request, Instant::now())
+            {
+                on_event(event);
             }
             if !self.writer.due(Instant::now()).is_empty() {
                 self.save(false);
@@ -467,19 +467,19 @@ impl Store {
             .session_file
             .with_file_name(model::CORRUPT_FILE_NAME);
         for file in [&self.config.session_file, &corrupt] {
-            if let Err(err) = std::fs::remove_file(file) {
-                if err.kind() != std::io::ErrorKind::NotFound {
-                    log::warn!("session: cannot delete {}: {err}", file.display());
-                }
+            if let Err(err) = std::fs::remove_file(file)
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                log::warn!("session: cannot delete {}: {err}", file.display());
             }
         }
-        if let Err(err) = std::fs::remove_dir_all(&self.config.session_dir) {
-            if err.kind() != std::io::ErrorKind::NotFound {
-                log::warn!(
-                    "session: cannot delete {}: {err}",
-                    self.config.session_dir.display()
-                );
-            }
+        if let Err(err) = std::fs::remove_dir_all(&self.config.session_dir)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            log::warn!(
+                "session: cannot delete {}: {err}",
+                self.config.session_dir.display()
+            );
         }
         for output in self.outputs.values_mut() {
             output.written = None;
@@ -576,10 +576,11 @@ impl Store {
                     .tabs
                     .iter()
                     .any(|t| t.key == key && self.outputs.contains_key(&t.tab));
-            if !alive && model::is_valid_key(key) {
-                if let Err(err) = std::fs::remove_file(entry.path()) {
-                    log::warn!("session: cannot delete {}: {err}", entry.path().display());
-                }
+            if !alive
+                && model::is_valid_key(key)
+                && let Err(err) = std::fs::remove_file(entry.path())
+            {
+                log::warn!("session: cannot delete {}: {err}", entry.path().display());
             }
         }
     }

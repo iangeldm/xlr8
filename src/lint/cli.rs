@@ -78,122 +78,112 @@ fn detect_linter_with_path(
     if matches!(
         ext.as_str(),
         "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "json" | "jsonc" | "css"
-    ) {
-        if let Some(marker_dir) =
-            find_ancestor_with_any(file_dir, project_root, &["biome.json", "biome.jsonc"])
-        {
-            if let Some(program) = resolve_binary("biome", file_dir, Some(&marker_dir), path_dirs) {
-                return Some(ResolvedLinter {
-                    tool: "biome".to_string(),
-                    program,
-                    args: vec![
-                        "lint".to_string(),
-                        "--reporter=json".to_string(),
-                        file.to_string_lossy().into_owned(),
-                    ],
-                    cwd: marker_dir,
-                    format: LinterOutputFormat::Biome,
-                    pattern: None,
-                });
-            }
-        }
+    ) && let Some(marker_dir) =
+        find_ancestor_with_any(file_dir, project_root, &["biome.json", "biome.jsonc"])
+        && let Some(program) = resolve_binary("biome", file_dir, Some(&marker_dir), path_dirs)
+    {
+        return Some(ResolvedLinter {
+            tool: "biome".to_string(),
+            program,
+            args: vec![
+                "lint".to_string(),
+                "--reporter=json".to_string(),
+                file.to_string_lossy().into_owned(),
+            ],
+            cwd: marker_dir,
+            format: LinterOutputFormat::Biome,
+            pattern: None,
+        });
     }
 
     // 3. ESLint (JS/TS when eslint.config.* or .eslintrc* exists and Biome didn't match).
     if matches!(
         ext.as_str(),
         "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts"
-    ) {
-        if let Some(marker_dir) = find_ancestor_with_any(
-            file_dir,
-            project_root,
-            &[
-                "eslint.config.js",
-                "eslint.config.mjs",
-                "eslint.config.cjs",
-                "eslint.config.ts",
-                "eslint.config.mts",
-                "eslint.config.cts",
-                ".eslintrc",
-                ".eslintrc.js",
-                ".eslintrc.cjs",
-                ".eslintrc.json",
-                ".eslintrc.yml",
-                ".eslintrc.yaml",
+    ) && let Some(marker_dir) = find_ancestor_with_any(
+        file_dir,
+        project_root,
+        &[
+            "eslint.config.js",
+            "eslint.config.mjs",
+            "eslint.config.cjs",
+            "eslint.config.ts",
+            "eslint.config.mts",
+            "eslint.config.cts",
+            ".eslintrc",
+            ".eslintrc.js",
+            ".eslintrc.cjs",
+            ".eslintrc.json",
+            ".eslintrc.yml",
+            ".eslintrc.yaml",
+        ],
+    ) && let Some(program) = resolve_binary("eslint", file_dir, Some(&marker_dir), path_dirs)
+    {
+        return Some(ResolvedLinter {
+            tool: "eslint".to_string(),
+            program,
+            args: vec![
+                "--format".to_string(),
+                "json".to_string(),
+                file.to_string_lossy().into_owned(),
             ],
-        ) {
-            if let Some(program) = resolve_binary("eslint", file_dir, Some(&marker_dir), path_dirs)
-            {
-                return Some(ResolvedLinter {
-                    tool: "eslint".to_string(),
-                    program,
-                    args: vec![
-                        "--format".to_string(),
-                        "json".to_string(),
-                        file.to_string_lossy().into_owned(),
-                    ],
-                    cwd: marker_dir,
-                    format: LinterOutputFormat::Eslint,
-                    pattern: None,
-                });
-            }
-        }
+            cwd: marker_dir,
+            format: LinterOutputFormat::Eslint,
+            pattern: None,
+        });
     }
 
     // 4. TypeScript (`tsc`) when tsconfig.json exists.
-    if matches!(ext.as_str(), "ts" | "tsx" | "mts" | "cts") {
-        if let Some(marker_dir) = find_ancestor_with_any(file_dir, project_root, &["tsconfig.json"])
-        {
-            if let Some(program) = resolve_binary("tsc", file_dir, Some(&marker_dir), path_dirs) {
-                return Some(ResolvedLinter {
-                    tool: "tsc".to_string(),
-                    program,
-                    args: vec![
-                        "--noEmit".to_string(),
-                        "--pretty".to_string(),
-                        "false".to_string(),
-                    ],
-                    cwd: marker_dir,
-                    format: LinterOutputFormat::Tsc,
-                    pattern: None,
-                });
-            }
-        }
+    if matches!(ext.as_str(), "ts" | "tsx" | "mts" | "cts")
+        && let Some(marker_dir) = find_ancestor_with_any(file_dir, project_root, &["tsconfig.json"])
+        && let Some(program) = resolve_binary("tsc", file_dir, Some(&marker_dir), path_dirs)
+    {
+        return Some(ResolvedLinter {
+            tool: "tsc".to_string(),
+            program,
+            args: vec![
+                "--noEmit".to_string(),
+                "--pretty".to_string(),
+                "false".to_string(),
+            ],
+            cwd: marker_dir,
+            format: LinterOutputFormat::Tsc,
+            pattern: None,
+        });
     }
 
     // 5. Ruff (Python).
-    if matches!(ext.as_str(), "py" | "pyi") {
-        if let Some(program) = resolve_python_binary("ruff", file_dir, project_root, path_dirs) {
-            return Some(ResolvedLinter {
-                tool: "ruff".to_string(),
-                program,
-                args: vec![
-                    "check".to_string(),
-                    "--output-format".to_string(),
-                    "json".to_string(),
-                    file.to_string_lossy().into_owned(),
-                ],
-                cwd: root.to_path_buf(),
-                format: LinterOutputFormat::Ruff,
-                pattern: None,
-            });
-        }
+    if matches!(ext.as_str(), "py" | "pyi")
+        && let Some(program) = resolve_python_binary("ruff", file_dir, project_root, path_dirs)
+    {
+        return Some(ResolvedLinter {
+            tool: "ruff".to_string(),
+            program,
+            args: vec![
+                "check".to_string(),
+                "--output-format".to_string(),
+                "json".to_string(),
+                file.to_string_lossy().into_owned(),
+            ],
+            cwd: root.to_path_buf(),
+            format: LinterOutputFormat::Ruff,
+            pattern: None,
+        });
     }
 
     // 6. Rust (`cargo check`) when Cargo.toml exists.
-    if ext == "rs" {
-        if let Some(marker_dir) = find_ancestor_with_any(file_dir, project_root, &["Cargo.toml"]) {
-            if let Some(program) = resolve_binary("cargo", file_dir, Some(&marker_dir), path_dirs) {
-                return Some(ResolvedLinter {
-                    tool: "cargo".to_string(),
-                    program,
-                    args: vec!["check".to_string(), "--message-format=json".to_string()],
-                    cwd: marker_dir,
-                    format: LinterOutputFormat::Cargo,
-                    pattern: None,
-                });
-            }
-        }
+    if ext == "rs"
+        && let Some(marker_dir) = find_ancestor_with_any(file_dir, project_root, &["Cargo.toml"])
+        && let Some(program) = resolve_binary("cargo", file_dir, Some(&marker_dir), path_dirs)
+    {
+        return Some(ResolvedLinter {
+            tool: "cargo".to_string(),
+            program,
+            args: vec!["check".to_string(), "--message-format=json".to_string()],
+            cwd: marker_dir,
+            format: LinterOutputFormat::Cargo,
+            pattern: None,
+        });
     }
 
     None
@@ -447,10 +437,9 @@ fn parse_biome(
             .and_then(|l| l.get("path"))
             .and_then(|p| p.get("file"))
             .and_then(|f| f.as_str())
+            && !paths_match(file_str, cwd, target_file)
         {
-            if !paths_match(file_str, cwd, target_file) {
-                continue;
-            }
+            continue;
         }
 
         let severity = match item
@@ -524,10 +513,10 @@ fn parse_eslint(tool: &str, stdout: &str, target_file: &Path, cwd: &Path) -> Vec
 
     let mut out = Vec::new();
     for entry in files {
-        if let Some(fp) = entry.get("filePath").and_then(|v| v.as_str()) {
-            if !paths_match(fp, cwd, target_file) {
-                continue;
-            }
+        if let Some(fp) = entry.get("filePath").and_then(|v| v.as_str())
+            && !paths_match(fp, cwd, target_file)
+        {
+            continue;
         }
         let Some(messages) = entry.get("messages").and_then(|v| v.as_array()) else {
             continue;
@@ -597,10 +586,10 @@ fn parse_ruff(tool: &str, stdout: &str, target_file: &Path, cwd: &Path) -> Vec<D
 
     let mut out = Vec::new();
     for item in items {
-        if let Some(filename) = item.get("filename").and_then(|v| v.as_str()) {
-            if !paths_match(filename, cwd, target_file) {
-                continue;
-            }
+        if let Some(filename) = item.get("filename").and_then(|v| v.as_str())
+            && !paths_match(filename, cwd, target_file)
+        {
+            continue;
         }
         let code = item
             .get("code")

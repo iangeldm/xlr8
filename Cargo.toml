@@ -2,7 +2,7 @@
 name = "xlr8"
 version = "1.2.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.92"
 description = "A blazing fast, GPU-accelerated terminal emulator with tabs and multiple shell profiles."
 license = "MIT"
 readme = "README.md"

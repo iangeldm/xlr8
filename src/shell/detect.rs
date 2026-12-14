@@ -243,7 +243,9 @@ fn run_wsl_list(wsl: &Path) -> Option<Vec<u8>> {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn parse_wsl_list(output: &[u8]) -> Vec<String> {
     let units: Vec<u16> = output
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
     String::from_utf16_lossy(&units)

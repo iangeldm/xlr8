@@ -5,7 +5,7 @@
 //! The lock is an open file: Windows opens it with `share_mode(0)` (no other
 //! handle can open it), Unix takes `flock(LOCK_EX | LOCK_NB)`. Either way the
 //! OS releases it when the process exits, even if it crashes. `File::try_lock`
-//! would do both but needs Rust 1.89 (the MSRV is 1.85).
+//! would do both.
 
 use std::fs::File;
 use std::io;

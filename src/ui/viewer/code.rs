@@ -117,7 +117,7 @@ fn draw_wavy_underline(p: &mut Painter, x0: f32, uy: f32, w: f32, color: [f32; 4
     let mut step = 0usize;
     while x < end {
         let sw = (end - x).min(seg_w);
-        let y_off = if step % 2 == 0 { 0.0 } else { -amp };
+        let y_off = if step.is_multiple_of(2) { 0.0 } else { -amp };
         p.rect(Rect::new(x, uy + y_off, sw, seg_h), color, None, 0.0, clip);
         x += seg_w;
         step += 1;

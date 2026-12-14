@@ -152,7 +152,7 @@ pub fn blink_phase(blinks: bool, last_activity: Instant, now: Instant) -> (bool,
         return (true, None);
     }
     let phase = elapsed.as_nanos() / BLINK_INTERVAL.as_nanos();
-    let visible = phase % 2 == 0;
+    let visible = phase.is_multiple_of(2);
     let next = BLINK_INTERVAL
         .checked_mul(u32::try_from(phase + 1).unwrap_or(u32::MAX))
         .map_or(BLINK_TIMEOUT, |next| next.min(BLINK_TIMEOUT));

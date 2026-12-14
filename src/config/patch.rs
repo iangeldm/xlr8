@@ -179,10 +179,10 @@ fn remove(node: &mut Value, path: &[String]) -> bool {
             map.is_empty()
         }
         [key, rest @ ..] => {
-            if let Some(child) = map.get_mut(key) {
-                if remove(child, rest) {
-                    map.shift_remove(key);
-                }
+            if let Some(child) = map.get_mut(key)
+                && remove(child, rest)
+            {
+                map.shift_remove(key);
             }
             map.is_empty()
         }

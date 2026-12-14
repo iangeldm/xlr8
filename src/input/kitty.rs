@@ -374,55 +374,50 @@ fn encode_with(input: &KeyInput, flags: KittyFlags, alt_is_meta: bool) -> Option
         text: None,
     };
 
-    if all_keys {
-        if let Some(code) = keypad_code(input) {
-            report.key = KittyKey::Unicode(code);
-            return Some(report.write());
-        }
+    if all_keys && let Some(code) = keypad_code(input) {
+        report.key = KittyKey::Unicode(code);
+        return Some(report.write());
     }
 
-    if let Key::Named(named) = input.key {
-        if let Some((key, own_bit)) = functional(*named, input.location) {
-            // A modifier key sets its own bit while pressed and clears it
-            // on release.
-            if release {
-                report.bits &= !own_bit;
-            } else {
-                report.bits |= own_bit;
-            }
-            let bits = report.bits;
-            let modifier_like = own_bit != 0
-                || matches!(
-                    named,
-                    NamedKey::AltGraph
-                        | NamedKey::CapsLock
-                        | NamedKey::NumLock
-                        | NamedKey::ScrollLock
-                );
-            let legacy = if modifier_like {
-                // Modifier and lock keys are only reported with flag 8.
-                !all_keys
-            } else {
-                match key {
-                    // Enter, Tab and Backspace keep their legacy bytes
-                    // without modifiers, so a shell stays usable if an app
-                    // crashes without popping its flags. Their releases are
-                    // only reported with flag 8.
-                    KittyKey::Unicode(9 | 13 | 127) => !all_keys && (bits == 0 || release),
-                    // Esc and keys with no legacy encoding (F13+, media
-                    // keys) are always reported.
-                    KittyKey::Unicode(_) => false,
-                    // Legacy functional keys keep xterm's encoding (which
-                    // honors DECCKM) when unmodified.
-                    KittyKey::Legacy(..) => !all_keys && bits == 0 && !release,
-                }
-            };
-            if legacy {
-                return None;
-            }
-            report.key = key;
-            return Some(report.write());
+    if let Key::Named(named) = input.key
+        && let Some((key, own_bit)) = functional(*named, input.location)
+    {
+        // A modifier key sets its own bit while pressed and clears it
+        // on release.
+        if release {
+            report.bits &= !own_bit;
+        } else {
+            report.bits |= own_bit;
         }
+        let bits = report.bits;
+        let modifier_like = own_bit != 0
+            || matches!(
+                named,
+                NamedKey::AltGraph | NamedKey::CapsLock | NamedKey::NumLock | NamedKey::ScrollLock
+            );
+        let legacy = if modifier_like {
+            // Modifier and lock keys are only reported with flag 8.
+            !all_keys
+        } else {
+            match key {
+                // Enter, Tab and Backspace keep their legacy bytes
+                // without modifiers, so a shell stays usable if an app
+                // crashes without popping its flags. Their releases are
+                // only reported with flag 8.
+                KittyKey::Unicode(9 | 13 | 127) => !all_keys && (bits == 0 || release),
+                // Esc and keys with no legacy encoding (F13+, media
+                // keys) are always reported.
+                KittyKey::Unicode(_) => false,
+                // Legacy functional keys keep xterm's encoding (which
+                // honors DECCKM) when unmodified.
+                KittyKey::Legacy(..) => !all_keys && bits == 0 && !release,
+            }
+        };
+        if legacy {
+            return None;
+        }
+        report.key = key;
+        return Some(report.write());
     }
 
     let associated_text = flags.contains(KittyFlags::ASSOCIATED_TEXT) && !release;

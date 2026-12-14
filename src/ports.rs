@@ -241,10 +241,10 @@ pub fn scan_line(line: &[u8]) -> Vec<(String, u16)> {
     }
     for host in HOSTS {
         for at in memmem::find_iter(line, host) {
-            if let Some((url, port)) = parse_at(line, at, host) {
-                if !found.iter().any(|(_, p)| *p == port) {
-                    found.push((url, port));
-                }
+            if let Some((url, port)) = parse_at(line, at, host)
+                && !found.iter().any(|(_, p)| *p == port)
+            {
+                found.push((url, port));
             }
         }
     }
