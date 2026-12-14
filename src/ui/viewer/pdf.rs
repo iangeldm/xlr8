@@ -15,7 +15,9 @@ use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::widgets::Painter;
 
 use super::ViewerAction;
+use super::ViewerSearch;
 use super::media::{Drawing, MAX_ZOOM, MIN_ZOOM, MediaView, Zoom};
+use super::pdf_text::{Spot, Text};
 
 /// Pixels per point at 100 %, before the window's scale (96 per inch).
 const POINT: f32 = 96.0 / 72.0;
@@ -164,6 +166,9 @@ pub struct PdfView {
     /// The visible pages and their neighbors.
     pub pages: HashMap<u32, Page>,
     pub strip: Strip,
+    pub text: Text,
+    /// A drag is selecting text.
+    pub selecting: bool,
     pub scroll: f32,
     pub scroll_x: f32,
     /// The page number being typed.
@@ -180,6 +185,8 @@ impl PdfView {
             sizes,
             pages: HashMap::new(),
             strip: Strip::default(),
+            text: Text::default(),
+            selecting: false,
             scroll: 0.0,
             scroll_x: 0.0,
             field: None,
@@ -296,6 +303,69 @@ impl PdfView {
         }
     }
 
+    /// Where page `index` is painted in `body`.
+    fn page_rect(&self, index: usize, body: Rect) -> Rect {
+        let w = self
+            .sizes
+            .get(index)
+            .map_or(0.0, |s| (s.0 * self.scale).round());
+        Rect::new(
+            body.x + ((body.w - w) * 0.5).floor() - self.scroll_x,
+            body.y + self.top(index) - self.scroll,
+            w,
+            self.page_height(index),
+        )
+    }
+
+    /// The page under a point of the screen (or the nearest) and the point
+    /// in it, in points.
+    pub fn spot_at(&self, pos: [f32; 2], body: Rect) -> Spot {
+        let (page, _) = self.spot(self.scroll + pos[1] - body.y);
+        let rect = self.page_rect(page, body);
+        let scale = self.scale.max(f32::MIN_POSITIVE);
+        (
+            u32::try_from(page).unwrap_or(0),
+            [(pos[0] - rect.x) / scale, (pos[1] - rect.y) / scale],
+        )
+    }
+
+    /// Brings a match of the search into view.
+    pub fn reveal(&mut self, (page, first, last): (u32, u32, u32), body: Rect) {
+        let rect = self
+            .text
+            .page(page)
+            .map(|t| t.rects(first as usize, last as usize));
+        let Some(rect) = rect.and_then(|r| r.first().copied()) else {
+            return;
+        };
+        let y = self.top(page as usize) + rect[1] * self.scale;
+        if y < self.scroll || y + rect[3] * self.scale > self.scroll + body.h {
+            self.scroll = y - body.h / 3.0;
+            self.clamp(body);
+        }
+    }
+
+    /// The pages whose text a selection or a search still needs.
+    pub fn want_text(&mut self, body: Rect, searching: bool) -> Vec<u32> {
+        let index = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+        let visible = self.visible(body);
+        let selection = self
+            .text
+            .selection
+            .map(|(a, b)| a.0.min(b.0)..=a.0.max(b.0));
+        if !searching && selection.is_none() {
+            return Vec::new();
+        }
+        // What is on screen first, then the rest of what is needed.
+        let all = if searching { 0..self.sizes.len() } else { 0..0 };
+        let needed: Vec<u32> = visible
+            .map(index)
+            .chain(selection.into_iter().flatten())
+            .chain(all.map(index))
+            .collect();
+        self.text.want(needed.into_iter())
+    }
+
     /// The thumbnails to draw: `(page, request, pixels per point)`.
     pub fn want_thumbnails(&mut self, now: Instant) -> Vec<(u32, u64, f32)> {
         self.strip.want(&self.sizes, now)
@@ -355,6 +425,7 @@ pub fn zoom_by(view: &mut MediaView, factor: f32, at: Option<[f32; 2]>) {
 pub fn render(
     p: &mut Painter,
     view: &mut MediaView,
+    search: Option<&ViewerSearch>,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     area: Rect,
@@ -381,14 +452,7 @@ pub fn render(
         let Ok(index) = u32::try_from(i) else {
             continue;
         };
-        let w = (pdf.sizes[i].0 * pdf.scale).round();
-        let h = pdf.page_height(i);
-        let rect = Rect::new(
-            body.x + ((body.w - w) * 0.5).floor() - pdf.scroll_x,
-            body.y + pdf.top(i) - pdf.scroll,
-            w,
-            h,
-        );
+        let rect = pdf.page_rect(i, body);
         let Some(page) = pdf.pages.get_mut(&index) else {
             continue;
         };
@@ -427,10 +491,11 @@ pub fn render(
             }
         }
     }
+    render_marks(p, pdf, search, body);
     hits.push(HitRegion {
         id: WidgetId::ViewerImage,
         rect: body,
-        cursor: CursorIcon::Default,
+        cursor: CursorIcon::Text,
         tooltip: None,
         enabled: true,
     });
@@ -466,6 +531,48 @@ pub fn render(
         pdf.field.is_some(),
         WidgetId::ViewerAction(ViewerAction::PageField),
     );
+}
+
+/// The selection and the matches of the search, over the pages.
+fn render_marks(p: &mut Painter, pdf: &PdfView, search: Option<&ViewerSearch>, body: Rect) {
+    let t = *p.tokens();
+    let selection = rgba(t.accent, 0.3);
+    let found = rgba(t.warning, 0.3);
+    let current = rgba(t.warning, 0.6);
+    for i in pdf.visible(body) {
+        let Ok(index) = u32::try_from(i) else {
+            continue;
+        };
+        let Some(text) = pdf.text.page(index) else {
+            continue;
+        };
+        let page = pdf.page_rect(i, body);
+        let mark = |p: &mut Painter, first: usize, last: usize, color| {
+            for [x, y, w, h] in text.rects(first, last) {
+                let rect = Rect::new(
+                    page.x + x * pdf.scale,
+                    page.y + y * pdf.scale,
+                    w * pdf.scale,
+                    h * pdf.scale,
+                );
+                p.rect(rect, color, None, 0.0, body);
+            }
+        };
+        if let Some(search) = search {
+            let (start, on_page) = search.on_line(index);
+            for (n, m) in on_page.iter().enumerate() {
+                let color = if search.current == Some(start + n) {
+                    current
+                } else {
+                    found
+                };
+                mark(p, m.1 as usize, m.2 as usize, color);
+            }
+        }
+        if let Some((first, last)) = pdf.text.selected(index) {
+            mark(p, first, last, selection);
+        }
+    }
 }
 
 fn render_strip(p: &mut Painter, pdf: &mut PdfView, hits: &mut Vec<HitRegion>, body: Rect) {

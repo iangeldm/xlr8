@@ -15,8 +15,8 @@ use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::widgets::{self, ButtonKind, Painter};
 
-use super::ViewerAction;
 use super::pdf::{self, PdfView};
+use super::{ViewerAction, ViewerSearch};
 
 /// Zoom limits of a chosen factor; fitting a huge image may go below.
 pub const MIN_ZOOM: f32 = 0.1;
@@ -323,6 +323,7 @@ impl MediaView {
 pub fn render(
     p: &mut Painter,
     view: &mut MediaView,
+    search: Option<&ViewerSearch>,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     area: Rect,
@@ -334,7 +335,7 @@ pub fn render(
         return;
     }
     if view.pdf.is_some() {
-        pdf::render(p, view, ui, hits, area);
+        pdf::render(p, view, search, ui, hits, area);
         return;
     }
     let bar_h = p.s(22.0).min(area.h);

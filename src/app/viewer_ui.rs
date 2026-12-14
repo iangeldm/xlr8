@@ -740,6 +740,10 @@ impl App {
 
     /// The menu's «Copy»: the selection, else the line clicked.
     pub(super) fn viewer_copy_or_line(&mut self, line: Option<u32>) {
+        if self.media_active() {
+            self.pdf_copy();
+            return;
+        }
         let Some(view) = self.active_file_view() else {
             return;
         };
@@ -755,6 +759,10 @@ impl App {
     /// Right click on the text: Copy, Copy path:line, Open in <editor> at
     /// line.
     pub(super) fn open_viewer_menu(&mut self, pos: [f32; 2]) {
+        if self.media_active() {
+            self.open_media_menu(pos);
+            return;
+        }
         let top = self.viewer_top(Instant::now());
         let Some(view) = self.active_file_view() else {
             return;
@@ -943,6 +951,11 @@ impl App {
             return true;
         }
         if self.media_active() {
+            // A PDF has the editor's search bar.
+            if self.pdf_active() && self.viewer_search_key(event, mods, primary) {
+                self.schedule_redraw();
+                return true;
+            }
             return self.media_key(event);
         }
         if self.goto_key(event, primary) {
@@ -1201,7 +1214,7 @@ impl App {
 }
 
 impl App {
-    fn active_search_mut(&mut self) -> Option<&mut ViewerSearch> {
+    pub(super) fn active_search_mut(&mut self) -> Option<&mut ViewerSearch> {
         self.active_tab_mut()?.view.search_slot()?.as_mut()
     }
 
@@ -1268,6 +1281,10 @@ impl App {
     /// Searches the active view (the file, or the diff's rows) for its
     /// query again.
     pub(super) fn run_viewer_search(&mut self) {
+        if self.pdf_search(true) {
+            self.schedule_redraw();
+            return;
+        }
         self.viewer_request += 1;
         let request = self.viewer_request;
         let Some(tab) = self.active_tab_mut() else {
@@ -1339,6 +1356,9 @@ impl App {
     /// Scrolls so match `(line, start, end)` shows (a line of the file, or
     /// an inline row of the diff).
     fn reveal_match(&mut self, (line, start, end): (u32, u32, u32)) {
+        if self.pdf_reveal((line, start, end)) {
+            return;
+        }
         let Some(tab) = self.active_tab_mut() else {
             return;
         };

@@ -4464,7 +4464,10 @@ impl App {
         // Right-click on the viewer's text opens its menu.
         if pressed
             && button == MouseButton::Right
-            && self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id) == Some(WidgetId::ViewerText)
+            && matches!(
+                self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id),
+                Some(WidgetId::ViewerText | WidgetId::ViewerImage)
+            )
         {
             self.open_viewer_menu(pos);
             return;
@@ -7501,8 +7504,7 @@ impl ApplicationHandler<UserEvent> for App {
                 image,
                 thumbnail,
             } => self.on_pdf_page(doc, request, page, thumbnail, image),
-            // Text of a PDF: SPEC 23 step 11.
-            UserEvent::PdfTextReady { .. } => log::debug!("media event without a viewer"),
+            UserEvent::PdfTextReady { doc, page, runs } => self.on_pdf_text(doc, page, runs),
             UserEvent::IndexProgress {
                 generation,
                 paths,

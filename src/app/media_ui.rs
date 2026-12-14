@@ -12,14 +12,18 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use super::App;
 use super::detach_ui::DetachKind;
+use super::files_ui::{FileMenu, FileMenuAction};
 use crate::bindings::Action;
 use crate::clipboard::ClipboardKind;
 use crate::files::document::DocId;
 use crate::input::Mods;
 use crate::media::details::MediaDetails;
 use crate::media::worker::{MediaRequest, MediaWorker};
-use crate::media::{DecodedImage, MediaContent, MediaKind};
+use crate::media::{DecodedImage, MediaContent, MediaKind, TextRun};
 use crate::ui::anim::AnimKey;
+use crate::ui::context_menu::{ContextMenu, MenuItem};
+use crate::ui::icons::Icon;
+use crate::ui::layout::Rect;
 use crate::ui::state::WidgetId;
 use crate::ui::viewer::details::{self, Row};
 use crate::ui::viewer::media::{MediaView, Playback, ZOOM_STEP, Zoom};
@@ -99,6 +103,89 @@ impl App {
         self.schedule_redraw();
     }
 
+    pub(super) fn on_pdf_text(&mut self, doc: DocId, page: u32, runs: Arc<[TextRun]>) {
+        let Some(pdf) = self.media_of(doc).and_then(|m| m.pdf.as_mut()) else {
+            return;
+        };
+        pdf.text.received(page, runs);
+        if self
+            .active_media_mut()
+            .is_some_and(|m| m.doc == doc && m.pdf.is_some())
+        {
+            self.pdf_search(false);
+        }
+        self.schedule_redraw();
+    }
+
+    /// Searches the text read so far; `false` without a PDF focused. A new
+    /// query goes to the first match from the page on screen.
+    pub(super) fn pdf_search(&mut self, new_query: bool) -> bool {
+        let Some(view) = self.active_tab_mut().and_then(|t| t.view.file_mut()) else {
+            return false;
+        };
+        let ViewContent::Media(media) = &mut view.content else {
+            return false;
+        };
+        let body = media.body;
+        let Some(pdf) = &mut media.pdf else {
+            return false;
+        };
+        let Some(search) = &mut view.search else {
+            return true;
+        };
+        let total = pdf.sizes.len();
+        let before = search.current.and_then(|c| search.matches.get(c).copied());
+        let matches = pdf.text.find(&search.query, search.case_sensitive);
+        search.partial = !search.query.is_empty() && !pdf.text.complete(total);
+        search.note = pdf.text.empty(total).then_some("No text in this PDF");
+        search.set_matches(matches, pdf.current(body));
+        // More pages arriving do not move the reader.
+        if !new_query
+            && let Some(at) = before.and_then(|b| search.matches.iter().position(|&m| m == b))
+        {
+            search.current = Some(at);
+            return true;
+        }
+        if let Some(found) = search.current.and_then(|c| search.matches.get(c).copied()) {
+            pdf.reveal(found, body);
+        }
+        true
+    }
+
+    /// Shows the match the search stepped to; `false` without a PDF focused.
+    pub(super) fn pdf_reveal(&mut self, found: (u32, u32, u32)) -> bool {
+        let Some(media) = self.active_media_mut() else {
+            return false;
+        };
+        let body = media.body;
+        let Some(pdf) = &mut media.pdf else {
+            return false;
+        };
+        pdf.reveal(found, body);
+        true
+    }
+
+    /// Whether the focused window shows a PDF.
+    pub(super) fn pdf_active(&self) -> bool {
+        self.active_tab()
+            .and_then(|t| t.view.file())
+            .and_then(FileView::media)
+            .is_some_and(|m| m.pdf.is_some())
+    }
+
+    /// Copies the selected text of the focused PDF; `false` with none.
+    pub(super) fn pdf_copy(&mut self) -> bool {
+        let text = self
+            .active_media_mut()
+            .and_then(|m| m.pdf.as_ref())
+            .and_then(|pdf| pdf.text.selected_text());
+        let Some(text) = text else {
+            return false;
+        };
+        self.clipboard.store(ClipboardKind::Clipboard, text);
+        true
+    }
+
     /// Asks for the drawings and PDF pages whose text, zoom or place changed
     /// and returns when the next one is due.
     pub(super) fn media_draw(&mut self, now: Instant) -> Option<Instant> {
@@ -123,6 +210,12 @@ impl App {
                 continue;
             }
             if let Some(pdf) = &mut media.pdf {
+                let searching = view.search.as_ref().is_some_and(|s| !s.query.is_empty());
+                let text = pdf.want_text(media.body, searching).into_iter();
+                requests.extend(text.map(|page| MediaRequest::ExtractPdfText {
+                    doc: media.doc,
+                    page,
+                }));
                 let (pages, due) = pdf.want(media.body, now);
                 if let Some(due) = due {
                     next = Some(next.map_or(due, |n| n.min(due)));
@@ -252,6 +345,10 @@ impl App {
     pub(super) fn media_detail(&mut self, id: WidgetId) {
         match id {
             WidgetId::DetailRow(index) => {
+                // Ctrl+C copies the row now, not the text selected before.
+                if let Some(pdf) = self.active_media_mut().and_then(|m| m.pdf.as_mut()) {
+                    pdf.text.selection = None;
+                }
                 if let Some(panel) = self.details_panel() {
                     panel.selected = Some(index);
                 }
@@ -538,13 +635,24 @@ impl App {
 
     /// A press on the image starts dragging it.
     pub(super) fn media_press(&mut self, pos: [f32; 2]) {
-        if let Some(media) = self.active_media_mut()
-            && media.pdf.is_none()
-        {
-            media.drag = Some(pos);
-            self.viewer_dragging = true;
-            self.schedule_redraw();
+        let extend = Mods::from_winit(&self.modifiers).shift();
+        let Some(media) = self.active_media_mut() else {
+            return;
+        };
+        let body = media.body;
+        if let Some(pdf) = &mut media.pdf {
+            let spot = pdf.spot_at(pos, body);
+            let anchor = pdf.text.selection.filter(|_| extend).map_or(spot, |s| s.0);
+            pdf.text.selection = Some((anchor, spot));
+            pdf.selecting = true;
         }
+        media.drag = Some(pos);
+        self.viewer_dragging = true;
+        // The search field loses the keyboard.
+        if let Some(search) = self.active_search_mut() {
+            search.focused = false;
+        }
+        self.schedule_redraw();
     }
 
     /// `true` when the pointer was dragging an image.
@@ -552,7 +660,19 @@ impl App {
         let Some(media) = self.active_media_mut() else {
             return false;
         };
-        if let Some(last) = media.drag.replace(pos) {
+        let body = media.body;
+        let last = media.drag.replace(pos);
+        if let Some(pdf) = &mut media.pdf {
+            // Past an edge: it scrolls.
+            let past = (pos[1] - body.bottom()).max(0.0) - (body.y - pos[1]).max(0.0);
+            pdf.scroll_by(0.0, past.clamp(-PAN_STEP, PAN_STEP), body);
+            if pdf.selecting {
+                let spot = pdf.spot_at(pos, body);
+                if let Some((_, head)) = &mut pdf.text.selection {
+                    *head = spot;
+                }
+            }
+        } else if let Some(last) = last {
             media.pan_by(pos[0] - last[0], pos[1] - last[1]);
         }
         self.schedule_redraw();
@@ -569,6 +689,33 @@ impl App {
                 && mods.shift()
                 && !mods.alt()
                 && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("v")))
+    }
+
+    /// The context menu of a PDF: copy the selected text.
+    pub(super) fn open_media_menu(&mut self, pos: [f32; 2]) {
+        if !self.pdf_active() {
+            return;
+        }
+        let Some(view) = self.active_tab().and_then(|t| t.view.file()) else {
+            return;
+        };
+        let (path, relative) = (view.path.clone(), view.relative.clone());
+        let items = vec![MenuItem::new(
+            "Copy",
+            Some(Icon::Copy),
+            FileMenuAction::CopyText,
+        )];
+        self.show_context_menu(FileMenu {
+            menu: ContextMenu::new(items, Rect::new(pos[0], pos[1], 0.0, 0.0)),
+            path,
+            relative,
+            is_dir: false,
+            change: None,
+            from_tree: false,
+            line: None,
+            editors: Vec::new(),
+            tab: None,
+        });
     }
 
     /// The page field and the page keys of a PDF.
@@ -683,6 +830,9 @@ impl App {
             return self.media_toggle_details();
         }
         if primary && plain && is("c") {
+            if self.pdf_copy() {
+                return true;
+            }
             let selected = self.details_panel().and_then(|p| p.selected);
             if let Some(row) = selected.and_then(|i| self.detail_row(i)) {
                 let text = format!("{}: {}", row.label, row.value);

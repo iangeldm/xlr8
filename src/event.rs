@@ -292,7 +292,6 @@ pub enum UserEvent {
         image: crate::media::DecodedImage,
     },
     /// `media-worker` extracted the text of a PDF page (SPEC 23).
-    #[allow(dead_code)] // Sent from SPEC 23 step 11 on.
     PdfTextReady {
         doc: crate::files::document::DocId,
         page: u32,

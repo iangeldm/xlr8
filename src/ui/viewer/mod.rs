@@ -12,6 +12,7 @@ pub mod details;
 pub mod diff;
 pub mod media;
 pub mod pdf;
+pub mod pdf_text;
 pub mod problems;
 
 use std::collections::HashMap;
@@ -285,6 +286,10 @@ pub struct ViewerSearch {
     pub done: bool,
     /// Either the Find or Replace field has keyboard focus.
     pub focused: bool,
+    /// Pages of a PDF are still being read: more matches may come.
+    pub partial: bool,
+    /// Why nothing can be found.
+    pub note: Option<&'static str>,
 }
 
 impl ViewerSearch {
@@ -293,13 +298,16 @@ impl ViewerSearch {
         if self.query.is_empty() {
             return String::new();
         }
-        if !self.done {
+        if let Some(note) = self.note {
+            return note.to_owned();
+        }
+        if !self.done || (self.partial && self.matches.is_empty()) {
             return "…".to_owned();
         }
         if self.matches.is_empty() {
             return "No results".to_owned();
         }
-        let more = if self.matches.len() >= document::MAX_MATCHES {
+        let more = if self.partial || self.matches.len() >= document::MAX_MATCHES {
             "+"
         } else {
             ""
@@ -1361,8 +1369,10 @@ struct HeaderInfo<'a> {
     in_memory: bool,
     /// Shows a subtle `Read-only` pill badge next to the path (SPEC 18).
     read_only: bool,
-    /// An image: no text to search or open in an editor (SPEC 23).
+    /// An image or PDF: nothing to open in an editor (SPEC 23).
     media: bool,
+    /// There is text to search.
+    searchable: bool,
     /// An SVG: whether its code shows instead of the image.
     preview: Option<bool>,
     /// An image: whether its details panel is open.
@@ -1462,6 +1472,8 @@ pub fn render_viewer(
                     in_memory: view.git_output.is_some(),
                     read_only: view.read_only && view.git_output.is_none(),
                     media: view.showing_image(),
+                    searchable: !view.showing_image()
+                        || view.media().is_some_and(|m| m.pdf.is_some()),
                     details: view.showing_image().then_some(panel.open),
                     preview: view
                         .media()
@@ -1549,8 +1561,8 @@ pub fn render_viewer(
                         let rows = details::rows(&name, &relative, sent, page);
                         details::render(&mut p, &mut panel, &rows, ui, hits);
                     }
-                    if let Some(shown) = view.media_mut() {
-                        media::render(&mut p, shown, ui, hits, image);
+                    if let ViewContent::Media(shown) = &mut view.content {
+                        media::render(&mut p, shown, view.search.as_ref(), ui, hits, image);
                     }
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {
@@ -1614,6 +1626,7 @@ pub fn render_viewer(
                 in_memory: false,
                 read_only: false,
                 media: false,
+                searchable: true,
                 preview: None,
                 details: None,
             };
@@ -1934,7 +1947,7 @@ fn render_header(
             format!("Open in {}", params.editor_name),
         ));
     }
-    if !info.media {
+    if info.searchable {
         buttons.push((ViewerAction::Search, Icon::Search, find.to_owned()));
     }
     if let Some(open) = info.details {

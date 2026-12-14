@@ -158,6 +158,15 @@ impl MediaWorker {
                             image,
                         });
                     }
+                    MediaRequest::ExtractPdfText { doc, page } => {
+                        if let Some(opened) = documents.get(&doc) {
+                            emit(UserEvent::PdfTextReady {
+                                doc,
+                                page,
+                                runs: pdf::text(opened, page).into(),
+                            });
+                        }
+                    }
                     MediaRequest::Close { doc } => {
                         documents.remove(&doc);
                     }
