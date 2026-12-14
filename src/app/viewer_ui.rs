@@ -813,6 +813,9 @@ impl App {
         match action {
             ViewerAction::Maximize | ViewerAction::Detach => {}
             ViewerAction::PlayPause => self.media_play_pause(),
+            ViewerAction::ToggleDetails => {
+                self.media_toggle_details();
+            }
             ViewerAction::ToggleSource => {
                 self.media_toggle_source();
             }

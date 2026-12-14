@@ -3,15 +3,17 @@
 //! `recv` while there is nothing to do.
 
 use std::collections::HashSet;
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 
 use winit::event_loop::EventLoopProxy;
 
-use super::{MediaKind, RasterFormat, raster, svg};
+use super::details::{self, FileDetails, MediaDetails};
+use super::{MediaContent, MediaKind, RasterFormat, raster, svg};
 use crate::event::UserEvent;
-use crate::files::document::DocId;
+use crate::files::document::{DocId, HARD_CAP};
 use crate::renderer::VRAM_BUDGET;
 
 /// Work for `media-worker`.
@@ -180,6 +182,24 @@ fn run(
             kind: MediaKind::Raster(format),
             ..
         } if format != RasterFormat::Avif => raster::load(&path, max_side, VRAM_BUDGET, cancelled),
+        // Drawn apart, from the text in the editor: here only its details.
+        MediaRequest::Open {
+            path,
+            kind: MediaKind::Svg,
+            ..
+        } => drawing_details(&path).map(|details| (MediaContent::Svg, details)),
+        // Not decoded yet (SPEC 23 step 6): its details still show.
+        MediaRequest::Open { path, .. } => FileDetails::read(&path, "image/avif")
+            .map(|file| {
+                let details = MediaDetails {
+                    exif: details::exif(&path),
+                    file,
+                    ..MediaDetails::default()
+                };
+                let content = MediaContent::Unavailable("AVIF is not supported yet".to_owned());
+                (content, details)
+            })
+            .map_err(|err| err.to_string()),
         _ => Err("Not supported yet".to_owned()),
     };
     emit(match result {
@@ -190,6 +210,26 @@ fn run(
         },
         Err(error) => UserEvent::MediaFailed { doc, error },
     });
+}
+
+fn drawing_details(path: &std::path::Path) -> Result<MediaDetails, String> {
+    let file = FileDetails::read(path, "image/svg+xml").map_err(|err| err.to_string())?;
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(path).and_then(|f| f.take(HARD_CAP).read_to_end(&mut bytes));
+    read.map_err(|err| err.to_string())?;
+    if bytes.starts_with(&[0x1F, 0x8B]) {
+        let mut unpacked = Vec::new();
+        flate2::read::GzDecoder::new(bytes.as_slice())
+            .take(HARD_CAP)
+            .read_to_end(&mut unpacked)
+            .map_err(|err| err.to_string())?;
+        bytes = unpacked;
+    }
+    Ok(MediaDetails {
+        svg: details::svg(&String::from_utf8_lossy(&bytes)),
+        file,
+        ..MediaDetails::default()
+    })
 }
 
 #[cfg(test)]

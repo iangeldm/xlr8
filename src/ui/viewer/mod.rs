@@ -8,6 +8,7 @@
 
 pub mod code;
 pub mod complete;
+pub mod details;
 pub mod diff;
 pub mod media;
 pub mod problems;
@@ -255,6 +256,8 @@ pub enum ViewerAction {
     PlayPause,
     /// Switches an SVG between its image and its code (SPEC 23).
     ToggleSource,
+    /// Folds the details panel of the media viewer (SPEC 23).
+    ToggleDetails,
 }
 
 /// The viewer's search: a literal query over the whole document, run in
@@ -508,6 +511,8 @@ pub struct EditorWindow {
     pub drag_tab: Option<EditorTabDrag>,
     /// Whether the collapsible Problems tray is expanded (in-memory only, SPEC 19).
     pub problems_open: bool,
+    /// Details of the media files of this window (SPEC 23).
+    pub details: details::Panel,
     /// Active filter in the Problems tray (SPEC 19).
     pub problems_filter: problems::ProblemsFilter,
     /// Logical height of the Problems tray in px (clamped on render, SPEC 19).
@@ -531,6 +536,7 @@ impl EditorWindow {
             tab_rects: Vec::new(),
             drag_tab: None,
             problems_open: false,
+            details: details::Panel::default(),
             problems_filter: problems::ProblemsFilter::All,
             problems_height: problems::PROBLEMS_DEFAULT_HEIGHT,
             problems_scroll_y: 0.0,
@@ -1354,6 +1360,8 @@ struct HeaderInfo<'a> {
     media: bool,
     /// An SVG: whether its code shows instead of the image.
     preview: Option<bool>,
+    /// An image: whether its details panel is open.
+    details: Option<bool>,
 }
 
 /// Draws `view` in `params.area`: header, then the code, the diff or an
@@ -1436,6 +1444,8 @@ pub fn render_viewer(
             let problems_resizing = editor.problems_resizing.is_some();
             let mut new_problems_scroll_y = problems_scroll_y;
             let mut new_problems_rect = Rect::default();
+            editor.details.rect = Rect::default();
+            let mut panel = std::mem::take(&mut editor.details);
             if let Some(view) = editor.active_view_mut() {
                 let info = HeaderInfo {
                     path: &view.path,
@@ -1447,6 +1457,7 @@ pub fn render_viewer(
                     in_memory: view.git_output.is_some(),
                     read_only: view.read_only && view.git_output.is_none(),
                     media: view.showing_image(),
+                    details: view.showing_image().then_some(panel.open),
                     preview: view
                         .media()
                         .filter(|m| m.kind == MediaKind::Svg)
@@ -1520,8 +1531,21 @@ pub fn render_viewer(
                 };
                 if let Some(err) = view.error.clone() {
                     render_error(&mut p, ui, hits, body, &err, false);
-                } else if let Some(shown) = view.media_mut().filter(|m| !m.show_source) {
-                    media::render(&mut p, shown, ui, hits, body);
+                } else if view.showing_image() {
+                    let mut image = body;
+                    if panel.open {
+                        let width = p.s(details::WIDTH).min(body.w * 0.45).floor();
+                        image.w -= width;
+                        panel.rect = Rect::new(image.right(), body.y, width, body.h);
+                        let name = view.file_name();
+                        let relative = view.relative.clone();
+                        let sent = view.media().and_then(|m| m.details.as_deref());
+                        let rows = details::rows(&name, &relative, sent);
+                        details::render(&mut p, &mut panel, &rows, ui, hits);
+                    }
+                    if let Some(shown) = view.media_mut() {
+                        media::render(&mut p, shown, ui, hits, image);
+                    }
                 } else {
                     if view.buffer.is_some() || view.doc.is_some() {
                         code::render_code(&mut p, view, params, ui, hits, body);
@@ -1551,6 +1575,7 @@ pub fn render_viewer(
                     }
                 }
             }
+            editor.details = panel;
             editor.problems_scroll_y = new_problems_scroll_y;
             editor.problems_rect = new_problems_rect;
         }
@@ -1584,6 +1609,7 @@ pub fn render_viewer(
                 read_only: false,
                 media: false,
                 preview: None,
+                details: None,
             };
             render_header(&mut p, &info, params, ui, hits, header);
             view.layout = layout;
@@ -1904,6 +1930,19 @@ fn render_header(
     }
     if !info.media {
         buttons.push((ViewerAction::Search, Icon::Search, find.to_owned()));
+    }
+    if let Some(open) = info.details {
+        let keys = if cfg!(target_os = "macos") {
+            "Cmd+Shift+I"
+        } else {
+            "Ctrl+Shift+I"
+        };
+        let what = if open { "Hide details" } else { "Show details" };
+        buttons.push((
+            ViewerAction::ToggleDetails,
+            Icon::Info,
+            format!("{what} ({keys})"),
+        ));
     }
     if let Some(source) = info.preview {
         let keys = if cfg!(target_os = "macos") {

@@ -1253,7 +1253,8 @@ impl App {
                 | Action::EditorTriggerCompletion
                 | Action::ViewerZoomFit
                 | Action::ViewerZoomActual
-                | Action::ViewerTogglePreview => Icon::FileCode,
+                | Action::ViewerTogglePreview
+                | Action::ViewerToggleDetails => Icon::FileCode,
                 Action::OpenChanges
                 | Action::GitCommit
                 | Action::GitCheckout
@@ -4799,6 +4800,9 @@ impl App {
                             WidgetId::FilesHeaderAction(action) => self.files_header_action(action),
                             WidgetId::FilesDocsLink => self.open_shell_integration_docs(),
                             WidgetId::ViewerAction(action) => self.viewer_action(action),
+                            id @ (WidgetId::DetailRow(_)
+                            | WidgetId::DetailCopy(_)
+                            | WidgetId::DetailMap(_)) => self.media_detail(id),
                             WidgetId::ProblemsFilter(filter) => {
                                 self.editor_set_problems_filter(filter);
                             }
@@ -6279,6 +6283,7 @@ impl App {
                 self.media_zoom(crate::ui::viewer::media::Zoom::Factor(1.0))
             }
             Action::ViewerTogglePreview => self.media_toggle_source(),
+            Action::ViewerToggleDetails => self.media_toggle_details(),
             Action::EditorNextProblem => {
                 self.editor_jump_problem(true);
                 true
@@ -7480,7 +7485,7 @@ impl ApplicationHandler<UserEvent> for App {
                 doc,
                 details,
                 content,
-            } => self.on_media_opened(doc, &details, content),
+            } => self.on_media_opened(doc, details, content),
             UserEvent::MediaFailed { doc, error } => self.on_media_failed(doc, error),
             UserEvent::SvgRasterized {
                 doc,

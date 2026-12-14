@@ -13,12 +13,15 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use super::App;
 use super::detach_ui::DetachKind;
 use crate::bindings::Action;
+use crate::clipboard::ClipboardKind;
 use crate::files::document::DocId;
 use crate::input::Mods;
 use crate::media::details::MediaDetails;
 use crate::media::worker::{MediaRequest, MediaWorker};
 use crate::media::{DecodedImage, MediaContent, MediaKind};
 use crate::ui::anim::AnimKey;
+use crate::ui::state::WidgetId;
+use crate::ui::viewer::details::{self, Row};
 use crate::ui::viewer::media::{MediaView, Playback, ZOOM_STEP, Zoom};
 use crate::ui::viewer::{FileView, TabView, ViewContent};
 
@@ -38,9 +41,9 @@ impl App {
             .get_or_insert_with(|| MediaWorker::spawn(proxy.clone(), max_side));
         // A drawing comes from the text already loaded: it is asked for once
         // its size on screen is known (see `media_draw`).
-        if kind != MediaKind::Svg {
-            worker.request(MediaRequest::Open { doc, path, kind });
-        }
+        //
+        // For a drawing this only gives the details.
+        worker.request(MediaRequest::Open { doc, path, kind });
     }
 
     pub(super) fn on_svg_rasterized(
@@ -166,6 +169,56 @@ impl App {
         true
     }
 
+    /// The rows of the panel as painted for the focused image.
+    fn detail_row(&self, index: u16) -> Option<Row> {
+        let view = self.active_tab().and_then(|t| t.view.file())?;
+        let sent = view.media()?.details.as_deref();
+        details::rows(&view.file_name(), &view.relative, sent)
+            .into_iter()
+            .nth(usize::from(index))
+    }
+
+    fn details_panel(&mut self) -> Option<&mut details::Panel> {
+        self.active_tab_mut()
+            .and_then(|t| t.view.editor_mut())
+            .map(|e| &mut e.details)
+    }
+
+    /// A click on a row, its copy button or its map button.
+    pub(super) fn media_detail(&mut self, id: WidgetId) {
+        match id {
+            WidgetId::DetailRow(index) => {
+                if let Some(panel) = self.details_panel() {
+                    panel.selected = Some(index);
+                }
+            }
+            WidgetId::DetailCopy(index) => {
+                if let Some(row) = self.detail_row(index) {
+                    self.clipboard.store(ClipboardKind::Clipboard, row.value);
+                }
+            }
+            // The only place the viewer reaches the network, on request.
+            WidgetId::DetailMap(index) => {
+                if let Some(url) = self.detail_row(index).and_then(|r| r.map) {
+                    super::open_link(&url);
+                }
+            }
+            _ => {}
+        }
+        self.schedule_redraw();
+    }
+
+    pub(super) fn media_toggle_details(&mut self) -> bool {
+        if !self.media_active() {
+            return false;
+        }
+        if let Some(panel) = self.details_panel() {
+            panel.open = !panel.open;
+        }
+        self.schedule_redraw();
+        true
+    }
+
     /// Every media view, of every tab.
     fn media_views(&mut self) -> impl Iterator<Item = (&PathBuf, &mut MediaView)> {
         self.tabs
@@ -192,27 +245,40 @@ impl App {
     pub(super) fn on_media_opened(
         &mut self,
         doc: DocId,
-        details: &MediaDetails,
+        details: Box<MediaDetails>,
         content: MediaContent,
     ) {
         let Some(media) = self.media_of(doc) else {
             return;
         };
+        let size = details.image.as_ref().map(|i| (i.width, i.height));
+        let omitted = details.image.as_ref().is_some_and(|i| i.frames_omitted);
+        media.details = Some(details);
         let (first, playback) = match content {
             MediaContent::Still(image) => (Some(image), None),
             MediaContent::Animated(animation) => {
                 let playback = Playback::new(animation);
                 (playback.frame().cloned(), Some(playback))
             }
-            // SVG and PDF: the next steps of SPEC 23.
-            MediaContent::Svg | MediaContent::Pdf { .. } => (None, None),
+            // Drawn apart, see `media_draw`.
+            MediaContent::Svg => {
+                self.schedule_redraw();
+                return;
+            }
+            MediaContent::Unavailable(error) => {
+                media.error = Some(error);
+                self.schedule_redraw();
+                return;
+            }
+            // PDF: the next steps of SPEC 23.
+            MediaContent::Pdf { .. } => (None, None),
         };
-        match (first, details.image) {
+        match (first, size) {
             (Some(image), Some(size)) => {
-                media.natural = Some((size.width, size.height));
+                media.natural = Some(size);
                 media.pending = Some(image);
                 media.playback = playback;
-                media.frames_omitted = size.frames_omitted;
+                media.frames_omitted = omitted;
                 media.error = None;
             }
             _ => media.error = Some("Not supported yet".to_owned()),
@@ -334,6 +400,16 @@ impl App {
     pub(super) fn media_wheel(&mut self, delta: MouseScrollDelta, x: f32, y: f32) -> bool {
         let mods = Mods::from_winit(&self.modifiers);
         let zooms = primary(mods);
+        if let Some(panel) = self.details_panel()
+            && panel.rect.contains(x, y)
+        {
+            panel.scroll -= match delta {
+                MouseScrollDelta::LineDelta(_, dy) => dy * NOTCH,
+                MouseScrollDelta::PixelDelta(p) => p.y as f32,
+            };
+            self.schedule_redraw();
+            return self.media_active();
+        }
         let Some(media) = self.active_media_mut() else {
             return false;
         };
@@ -415,6 +491,19 @@ impl App {
                 }
             }
             self.schedule_redraw();
+            return true;
+        }
+        let details = bound == Some(Action::ViewerToggleDetails)
+            || (primary && mods.shift() && !mods.alt() && is("i"));
+        if details {
+            return self.media_toggle_details();
+        }
+        if primary && plain && is("c") {
+            let selected = self.details_panel().and_then(|p| p.selected);
+            if let Some(row) = selected.and_then(|i| self.detail_row(i)) {
+                let text = format!("{}: {}", row.label, row.value);
+                self.clipboard.store(ClipboardKind::Clipboard, text);
+            }
             return true;
         }
         let pan = |dx: f32, dy: f32| Some((dx * PAN_STEP, dy * PAN_STEP));

@@ -239,6 +239,10 @@ pub enum WidgetId {
     ViewerText,
     /// An image in the viewer: drags it (SPEC 23).
     ViewerImage,
+    /// A row of the details panel, its copy button and its map button.
+    DetailRow(u16),
+    DetailCopy(u16),
+    DetailMap(u16),
     /// A mode of the diff view's selector (SPEC 13).
     DiffModeSelect(crate::files::diff::DiffMode),
     /// A folded row of the diff view (its display row).

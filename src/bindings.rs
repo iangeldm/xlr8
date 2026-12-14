@@ -135,11 +135,13 @@ pub enum Action {
     /// SVG: image or code; natively Ctrl+Shift+V in a file view, where the
     /// terminal's paste cannot be.
     ViewerTogglePreview,
+    /// The details panel of an image; natively Ctrl+Shift+I there.
+    ViewerToggleDetails,
 }
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 73;
+    pub const COUNT: usize = 74;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -216,6 +218,7 @@ impl Action {
         Action::ViewerZoomFit,
         Action::ViewerZoomActual,
         Action::ViewerTogglePreview,
+        Action::ViewerToggleDetails,
     ];
 
     /// Name in `config.json`.
@@ -294,6 +297,7 @@ impl Action {
             Action::ViewerZoomFit => "viewer_zoom_fit",
             Action::ViewerZoomActual => "viewer_zoom_actual",
             Action::ViewerTogglePreview => "viewer_toggle_preview",
+            Action::ViewerToggleDetails => "viewer_toggle_details",
         }
     }
 
@@ -374,6 +378,7 @@ impl Action {
             Action::ViewerZoomFit => "Viewer: Zoom to Fit",
             Action::ViewerZoomActual => "Viewer: Zoom to 100%",
             Action::ViewerTogglePreview => "Viewer: Toggle Preview",
+            Action::ViewerToggleDetails => "Viewer: Toggle Details",
         }
     }
 
@@ -756,6 +761,7 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         None,
         // SPEC 23: the viewer's own keys (Ctrl+0 is the font zoom's here, and
         // Ctrl+Shift+V the terminal's paste).
+        None,
         None,
         None,
         None,
@@ -1280,8 +1286,8 @@ mod tests {
             // editor_*/files_new_* actions (SPEC 18); nor the six editor
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
-            // viewer_zoom_* actions and viewer_toggle_preview (SPEC 23).
-            let unbound = 29;
+            // viewer_* actions (SPEC 23).
+            let unbound = 30;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

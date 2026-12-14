@@ -10,11 +10,11 @@ use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::imageops::{self, FilterType};
 use image::{
-    AnimationDecoder, DynamicImage, Frames, ImageDecoder, ImageFormat, ImageReader, Limits,
-    RgbaImage,
+    AnimationDecoder, DynamicImage, ExtendedColorType, Frames, ImageDecoder, ImageFormat,
+    ImageReader, Limits, RgbaImage,
 };
 
-use super::details::{FileDetails, ImageDetails, MediaDetails};
+use super::details::{self, FileDetails, ImageDetails, MediaDetails};
 use super::{Animation, DecodedImage, MediaContent};
 
 /// Larger images are not decoded.
@@ -29,72 +29,114 @@ const DEFAULT_DELAY: Duration = Duration::from_millis(100);
 /// `max_side` and take no more than `max_bytes`; the details keep the size of
 /// the file. An animation whose frames are over `max_bytes` gives only the
 /// first one. `cancelled` turns true when nobody waits for it any more.
+/// What cannot be shown still has its details; only a file that cannot be
+/// read is an error.
 pub fn load(
     path: &Path,
     max_side: u32,
     max_bytes: u64,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(MediaContent, MediaDetails), String> {
+    let format = ImageReader::open(path)
+        .and_then(ImageReader::with_guessed_format)
+        .map_err(|err| err.to_string())?
+        .format();
+    let mime = format.map_or("", |f| f.to_mime_type());
+    let mut details = MediaDetails {
+        file: FileDetails::read(path, mime).map_err(|err| err.to_string())?,
+        ..MediaDetails::default()
+    };
+    if matches!(
+        format,
+        Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP | ImageFormat::Avif)
+    ) {
+        details.exif = details::exif(path);
+    }
+    let content = match decode(path, format, max_side, max_bytes, cancelled, &mut details) {
+        Ok(content) => content,
+        Err(error) => MediaContent::Unavailable(error),
+    };
+    Ok((content, details))
+}
+
+fn decode(
+    path: &Path,
+    format: Option<ImageFormat>,
+    max_side: u32,
+    max_bytes: u64,
+    cancelled: &dyn Fn() -> bool,
+    details: &mut MediaDetails,
+) -> Result<MediaContent, String> {
     let text = |err: image::ImageError| err.to_string();
-    let meta = std::fs::metadata(path).map_err(|err| err.to_string())?;
     let mut reader = ImageReader::open(path)
         .and_then(ImageReader::with_guessed_format)
         .map_err(|err| err.to_string())?;
-    let format = reader.format();
     let mut limits = Limits::no_limits();
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().map_err(text)?;
     let (width, height) = decoder.dimensions();
+    let stored = decoder.original_color_type();
+    let channels = u16::from(stored.channel_count()).max(1);
+    let mut image = ImageDetails {
+        width,
+        height,
+        color: color_name(stored),
+        bit_depth: u8::try_from(stored.bits_per_pixel() / channels).unwrap_or(0),
+        alpha: decoder.color_type().has_alpha(),
+        frames: 1,
+        ico_sizes: match format {
+            Some(ImageFormat::Ico) => details::ico_sizes(path),
+            _ => Vec::new(),
+        },
+        icc: decoder.icc_profile().ok().flatten().map(|profile| {
+            details::icc_name(&profile)
+                .unwrap_or_else(|| format!("Embedded ({} bytes)", profile.len()))
+        }),
+        ..ImageDetails::default()
+    };
+    // Known even if the pixels turn out to be damaged.
+    details.image = Some(image.clone());
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
         return Err(format!("Too large to decode: {width} × {height} px"));
     }
     // A broken orientation tag is no reason not to show the picture.
     let orientation = decoder.orientation().ok();
-    let (content, width, height, omitted) = match animation_frames(path, format)? {
+    let content = match animation_frames(path, format)? {
         Some(frames) => {
-            let (animation, omitted) = animate(frames, max_side, max_bytes, cancelled)?;
-            (animation, width, height, omitted)
+            let (content, omitted) = animate(frames, max_side, max_bytes, cancelled)?;
+            image.frames_omitted = omitted;
+            content
         }
         None => {
-            let mut image = DynamicImage::from_decoder(decoder).map_err(text)?;
+            let mut decoded = DynamicImage::from_decoder(decoder).map_err(text)?;
             if let Some(orientation) = orientation {
-                image.apply_orientation(orientation);
+                decoded.apply_orientation(orientation);
             }
-            let pixels = image.into_rgba8();
-            let (width, height) = pixels.dimensions();
-            let still = MediaContent::Still(frame(pixels, max_side, max_bytes));
-            (still, width, height, false)
+            let pixels = decoded.into_rgba8();
+            (image.width, image.height) = pixels.dimensions();
+            MediaContent::Still(frame(pixels, max_side, max_bytes))
         }
     };
-    let (frames, duration) = match &content {
-        MediaContent::Animated(animation) => (
-            u32::try_from(animation.frames.len()).unwrap_or(u32::MAX),
-            animation.delays.iter().sum(),
-        ),
-        _ => (1, Duration::ZERO),
-    };
-    let details = MediaDetails {
-        file: FileDetails {
-            name: path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            path: path.to_path_buf(),
-            size: meta.len(),
-            modified: meta.modified().ok(),
-            created: meta.created().ok(),
-            mime: format.map_or("", |f| f.to_mime_type()),
-        },
-        image: Some(ImageDetails {
-            width,
-            height,
-            frames,
-            duration,
-            frames_omitted: omitted,
-        }),
-    };
-    Ok((content, details))
+    if let MediaContent::Animated(animation) = &content {
+        image.frames = u32::try_from(animation.frames.len()).unwrap_or(u32::MAX);
+        image.duration = animation.delays.iter().sum();
+    }
+    details.image = Some(image);
+    Ok(content)
+}
+
+fn color_name(color: ExtendedColorType) -> String {
+    let name = format!("{color:?}");
+    let letters = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    match letters {
+        "L" => "Grayscale".to_owned(),
+        "La" => "Grayscale with alpha".to_owned(),
+        "Rgb" | "Bgr" => "RGB".to_owned(),
+        "Rgba" | "Bgra" => "RGBA".to_owned(),
+        "Cmyk" => "CMYK".to_owned(),
+        _ => name,
+    }
 }
 
 /// The pixels of one frame as the renderer takes them.
@@ -236,7 +278,7 @@ mod tests {
     }
 
     fn size(details: &MediaDetails) -> (u32, u32) {
-        let image = details.image.unwrap();
+        let image = details.image.as_ref().unwrap();
         (image.width, image.height)
     }
 
@@ -262,7 +304,7 @@ mod tests {
             };
             assert_eq!(animation.frames.len(), 2, "{name}");
             assert_eq!(animation.delays, [Duration::from_millis(100); 2], "{name}");
-            let image = details.image.unwrap();
+            let image = details.image.as_ref().unwrap();
             assert_eq!(image.frames, 2, "{name}");
             assert_eq!(image.duration, Duration::from_millis(200), "{name}");
             assert!(!image.frames_omitted, "{name}");
@@ -277,9 +319,27 @@ mod tests {
         assert!(details.image.unwrap().frames_omitted);
     }
 
+    fn unavailable(name: &str, cancelled: bool) -> MediaDetails {
+        let (content, details) = load(&sample(name), 8192, 1 << 20, &|| cancelled).unwrap();
+        assert!(matches!(content, MediaContent::Unavailable(_)), "{name}");
+        details
+    }
+
     #[test]
     fn a_closed_tab_stops_the_frames() {
-        assert!(load(&sample("sample.gif"), 8192, 1 << 20, &|| true).is_err());
+        unavailable("sample.gif", true);
+    }
+
+    #[test]
+    fn the_details_tell_how_the_file_stores_its_pixels() {
+        let (_, details) = still("sample.png", 8192);
+        let image = details.image.as_ref().unwrap();
+        assert_eq!(
+            (image.color.as_str(), image.bit_depth, image.alpha),
+            ("RGBA", 8, true)
+        );
+        assert_eq!(details.file.mime, "image/png");
+        assert!(details.file.size > 0);
     }
 
     #[test]
@@ -306,9 +366,8 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_file_says_why() {
-        for name in ["sample.svg", "missing.png"] {
-            assert!(load(&sample(name), 8192, 1 << 20, &|| false).is_err());
-        }
+    fn a_damaged_file_keeps_its_details() {
+        assert!(unavailable("sample.svg", false).file.size > 0);
+        assert!(load(&sample("missing.png"), 8192, 1 << 20, &|| false).is_err());
     }
 }

@@ -7,6 +7,7 @@ use winit::window::CursorIcon;
 
 use crate::config::contrast::relative_luminance;
 use crate::files::document::DocId;
+use crate::media::details::MediaDetails;
 use crate::media::{Animation, DecodedImage, ImageId, MediaKind};
 use crate::ui::design::{self, CAPTION, ICON_LG, SPACE};
 use crate::ui::icons::Icon;
@@ -174,6 +175,8 @@ pub struct MediaView {
     pub pending: Option<DecodedImage>,
     pub playback: Option<Playback>,
     pub drawing: Drawing,
+    /// What the panel shows, once `media-worker` sent it.
+    pub details: Option<Box<MediaDetails>>,
     /// An SVG shows its code instead of the image.
     pub show_source: bool,
     /// The animation was too large: only its first frame.
@@ -199,6 +202,7 @@ impl MediaView {
             pending: None,
             playback: None,
             drawing: Drawing::default(),
+            details: None,
             show_source: false,
             frames_omitted: false,
             error: None,

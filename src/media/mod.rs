@@ -166,6 +166,8 @@ pub enum MediaContent {
     Pdf {
         page_sizes: Arc<[(f32, f32)]>,
     },
+    /// Cannot be shown, and why: the details are still known.
+    Unavailable(String),
 }
 
 /// A piece of the text of a PDF page.
