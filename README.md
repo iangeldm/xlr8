@@ -7,7 +7,7 @@
 **accelerate**, shortened. A blazing fast, GPU-accelerated terminal emulator written in Rust.
 
 <p>
-  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/release-v1.0.0-3b82f6?style=flat-square" alt="Release v1.0.0"></a>
+  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/release-v1.2.0-3b82f6?style=flat-square" alt="Release v1.2.0"></a>
   <a href="https://github.com/iangelmanuel/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangelmanuel/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
@@ -69,13 +69,13 @@ Download prebuilt binaries and installers from [**GitHub Releases**](https://git
 
 ### Windows (`x86_64`)
 
-- **MSI Installer (recommended):** download `xlr8-v1.0.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
-- **Portable ZIP:** download `xlr8-v1.0.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
+- **MSI Installer (recommended):** download `xlr8-v1.2.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
+- **Portable ZIP:** download `xlr8-v1.2.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
 
 ### macOS (Apple Silicon & Intel — Universal)
 
-1. Download `xlr8-v1.0.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
-2. Because `v1.0.0` is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
+1. Download `xlr8-v1.2.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
+2. Because `v1.2.0` is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
    ```bash
    xattr -cr /Applications/xlr8.app
    ```
@@ -87,17 +87,17 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./xlr8_1.0.0_amd64.deb
+  sudo apt install ./xlr8_1.2.0_amd64.deb
   ```
 - **AppImage:**
   ```bash
-  chmod +x xlr8-v1.0.0-linux-x86_64.AppImage
-  ./xlr8-v1.0.0-linux-x86_64.AppImage
+  chmod +x xlr8-v1.2.0-linux-x86_64.AppImage
+  ./xlr8-v1.2.0-linux-x86_64.AppImage
   ```
 - **Tarball (`.tar.gz`):**
   ```bash
-  tar -xzf xlr8-v1.0.0-linux-x86_64.tar.gz
-  ./xlr8-v1.0.0-linux-x86_64/xlr8
+  tar -xzf xlr8-v1.2.0-linux-x86_64.tar.gz
+  ./xlr8-v1.2.0-linux-x86_64/xlr8
   ```
 
 ### Build from Source
