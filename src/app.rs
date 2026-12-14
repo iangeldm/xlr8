@@ -2237,7 +2237,7 @@ impl App {
             }
         }
         let frame = self.last_frame.map(|t| now.saturating_duration_since(t));
-        self.bench_files_frame(frame, event_loop);
+        self.bench_files_frame(frame);
         self.bench_perf_frame(now);
         let mode = self.active_input_mode();
         let Some(typing) = self.bench.as_mut().and_then(|r| r.typing.as_mut()) else {
@@ -9954,6 +9954,9 @@ impl App {
                     &mut self.text_cache,
                     &mut self.ui_draw,
                 );
+                if let Some(run) = self.bench.as_ref().and_then(|r| r.files.as_ref()) {
+                    run.draw_image(&mut self.ui_draw, viewport);
+                }
                 if let Err(RenderError::OutOfMemory) = renderer.render(&mut self.ui_draw) {
                     log::error!("GPU out of memory, exiting");
                     event_loop.exit();

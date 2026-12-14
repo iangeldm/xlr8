@@ -6,6 +6,7 @@ mod cursor;
 mod drawing;
 mod fonts;
 mod grid;
+mod image;
 mod overlay;
 mod palette;
 mod text_gamma;
@@ -31,11 +32,13 @@ use self::cursor::CursorState;
 use self::fonts::FontStyle;
 pub use self::fonts::{FontParams, FontSet, RasterStats};
 use self::grid::{BgInstance, DecoInstance, GlyphInstance, GlyphSource, GridInstances};
+use self::image::ImageStore;
 use self::overlay::{BarInstances, Overlay, bar_instances};
 pub use self::overlay::{BarStyle, OverlayBar};
 use self::palette::Palette;
 use crate::bench::FrameStats;
 use crate::config::theme::Theme;
+use crate::media::{DecodedImage, ImageId};
 use crate::ui::primitives::{RectInstance, UiDrawList, UiGlyphInstance};
 
 /// Background pass shader.
@@ -201,6 +204,9 @@ pub struct Renderer {
     /// Growing vertex buffers for the UI pass (rects and glyphs).
     ui_rects: Option<wgpu::Buffer>,
     ui_glyphs: Option<wgpu::Buffer>,
+    ui_images: Option<wgpu::Buffer>,
+    /// Textures of the images shown (SPEC 23).
+    images: ImageStore,
     /// When true (blocks view active), skip the native terminal grid pass so
     /// only projected block rows and UI layers are drawn.
     suppress_native_grid: bool,
@@ -231,6 +237,11 @@ impl Renderer {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("xlr8 device"),
+                required_limits: wgpu::Limits {
+                    // Large images keep more of their pixels (SPEC 23).
+                    max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
+                    ..Default::default()
+                },
                 ..Default::default()
             }))?;
 
@@ -319,6 +330,8 @@ impl Renderer {
             bar: None,
             ui_rects: None,
             ui_glyphs: None,
+            ui_images: None,
+            images: ImageStore::new(format),
             suppress_native_grid: false,
             grid_scroll_dy: 0.0,
             cursor_offset: [0.0; 2],
@@ -1015,6 +1028,38 @@ impl Renderer {
 
     /// Draws one frame, including any UI primitives in `ui` at the end of the
     /// same render pass.
+    /// Creates the texture of `id` (SPEC 23); see [`ImageStore::upload`].
+    pub fn upload_image(&mut self, id: ImageId, image: &DecodedImage) -> bool {
+        self.images.upload(
+            &self.device,
+            &self.queue,
+            &self.pipelines.globals,
+            id,
+            image,
+        )
+    }
+
+    #[allow(dead_code)] // The image viewer, SPEC 23 step 4.
+    pub fn free_image(&mut self, id: ImageId) {
+        self.images.free(id);
+    }
+
+    #[allow(dead_code)] // The image viewer, SPEC 23 step 4.
+    pub fn has_image(&self, id: ImageId) -> bool {
+        self.images.contains(id)
+    }
+
+    /// Longest side an image texture may have, in pixels.
+    #[allow(dead_code)] // The media worker, SPEC 23 step 4.
+    pub fn max_image_side(&self) -> u32 {
+        self.device.limits().max_texture_dimension_2d
+    }
+
+    /// Video memory the image textures take, in bytes.
+    pub fn image_bytes(&self) -> u64 {
+        self.images.bytes()
+    }
+
     pub fn render(&mut self, ui: &mut UiDrawList) -> Result<(), RenderError> {
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,
@@ -1087,6 +1132,18 @@ impl Renderer {
                 "xlr8 ui glyphs",
             );
         }
+        if !ui.images.is_empty() {
+            upload_growing(
+                &self.device,
+                &self.queue,
+                &mut self.ui_images,
+                &ui.images,
+                "xlr8 ui images",
+            );
+        }
+        self.images.frame(&ui.image_ids);
+        // Taken while the layers borrow the list.
+        let image_ids = std::mem::take(&mut ui.image_ids);
         let ui_layers = if ui.is_empty() { &[][..] } else { ui.layers() };
         let globals = globals(
             [self.config.width, self.config.height],
@@ -1257,6 +1314,21 @@ impl Renderer {
                     pass.set_vertex_buffer(0, buf.slice(..));
                     pass.draw(0..4, layer.rects.clone());
                 }
+                if let Some(buf) = &self.ui_images {
+                    for i in layer.images.clone() {
+                        let id = image_ids.get(i as usize);
+                        let Some((pipeline, bind_group)) = id.and_then(|&id| self.images.get(id))
+                        else {
+                            continue;
+                        };
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(0, bind_group, &[]);
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..4, i..i + 1);
+                        active_pipe = None;
+                        active_bg = None;
+                    }
+                }
                 if !layer.glyphs.is_empty()
                     && let Some(buf) = &self.ui_glyphs
                 {
@@ -1292,6 +1364,7 @@ impl Renderer {
                 pass.draw(0..4, slots.clone());
             }
         }
+        ui.image_ids = image_ids;
         self.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
         if let (Some(stats), Some(start)) = (&mut self.stats, self.frame_start.take()) {
@@ -1309,16 +1382,7 @@ impl Pipelines {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let globals_entry = wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        };
+        let globals_entry = globals_entry();
 
         let bg_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("xlr8 bg layout"),
@@ -1412,6 +1476,20 @@ impl Pipelines {
     /// Points the glyph pass at the current atlas texture (after it grew).
     fn rebind_atlas(&mut self, device: &wgpu::Device, atlas: &GlyphAtlas) {
         self.glyph_bind_group = glyph_bind_group(device, &self.glyph_layout, &self.globals, atlas);
+    }
+}
+
+/// Binding 0 of every pass: the uniforms in [`Globals`].
+fn globals_entry() -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding: 0,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
     }
 }
 

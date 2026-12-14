@@ -1,6 +1,7 @@
 //! `xlr8 --bench files` (SPEC 13): drives the real UI through the file
 //! tree, the filter's index, the viewer and a large diff of the synthetic
-//! repository, timing each step with the frames it takes.
+//! repository, timing each step with the frames it takes, and ends showing
+//! a test image to check the image pass by eye (SPEC 23).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +12,9 @@ use winit::event_loop::ActiveEventLoop;
 use super::App;
 use crate::bench::{self, FilesBenchReport, FilesRepo, FrameStats};
 use crate::files::diff::DiffMode;
+use crate::media::{DecodedImage, ImageId};
+use crate::ui::layout::Rect;
+use crate::ui::primitives::UiDrawList;
 use crate::ui::viewer::TabView;
 
 /// Pause before the first step, so the shell's startup settles.
@@ -19,6 +23,10 @@ const SETTLE: Duration = Duration::from_secs(1);
 const TIMEOUT: Duration = Duration::from_secs(180);
 /// Lines scrolled per frame in the scroll step.
 const SCROLL_STEP: f32 = 10.0;
+/// How long the test image stays on screen.
+const IMAGE_SHOWN: Duration = Duration::from_secs(3);
+/// Size of the test image.
+const IMAGE_SIZE: (u32, u32) = (640, 480);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -30,6 +38,7 @@ enum Phase {
     Open,
     Scroll,
     Diff,
+    Image,
     Done,
 }
 
@@ -43,6 +52,8 @@ pub struct FilesRun {
     grammars: Arc<AtomicBool>,
     index_frames: FrameStats,
     scroll_frames: FrameStats,
+    /// The test image, once uploaded.
+    image: Option<ImageId>,
     pub report: FilesBenchReport,
 }
 
@@ -57,8 +68,22 @@ impl FilesRun {
             grammars: Arc::new(AtomicBool::new(false)),
             index_frames: FrameStats::default(),
             scroll_frames: FrameStats::default(),
+            image: None,
             report: FilesBenchReport::default(),
         }
+    }
+
+    /// Draws the test image centered, over everything.
+    pub fn draw_image(&self, ui: &mut UiDrawList, viewport: Rect) {
+        let Some(id) = self.image else {
+            return;
+        };
+        let size = [IMAGE_SIZE.0 as f32, IMAGE_SIZE.1 as f32];
+        let pos = [
+            viewport.x + (viewport.w - size[0]) * 0.5,
+            viewport.y + (viewport.h - size[1]) * 0.5,
+        ];
+        ui.push_image(id, pos, size, [0.0; 4], false);
     }
 
     /// The report with the frame statistics filled in.
@@ -110,6 +135,11 @@ impl App {
                 run.step = Instant::now();
                 self.open_file(file);
             }
+            Phase::Image if now.saturating_duration_since(run.step) >= IMAGE_SHOWN => {
+                run.phase = Phase::Done;
+                self.finish_bench(event_loop);
+                return;
+            }
             Phase::Settle | Phase::Done => return,
             _ => {}
         }
@@ -119,11 +149,7 @@ impl App {
     /// After each `present`: checks whether the step being timed is done
     /// and records the frame. `frame` is the time from `RedrawRequested`
     /// to the end of the `present`.
-    pub(super) fn bench_files_frame(
-        &mut self,
-        frame: Option<Duration>,
-        event_loop: &ActiveEventLoop,
-    ) {
+    pub(super) fn bench_files_frame(&mut self, frame: Option<Duration>) {
         let Some(phase) = self
             .bench
             .as_ref()
@@ -210,14 +236,30 @@ impl App {
                 if !ready {
                     return;
                 }
+                let id = self.upload_test_image();
                 if let Some(run) = self.files_run() {
-                    run.phase = Phase::Done;
+                    run.image = id;
+                    run.phase = Phase::Image;
+                    run.step = Instant::now();
                 }
-                self.finish_bench(event_loop);
             }
-            Phase::Settle | Phase::WaitGrammars | Phase::Done => {}
+            Phase::Settle | Phase::WaitGrammars | Phase::Image | Phase::Done => {}
         }
         self.schedule_redraw();
+    }
+
+    /// Uploads [`test_image`] and logs the video memory it takes.
+    fn upload_test_image(&mut self) -> Option<ImageId> {
+        let renderer = self.renderer.as_mut()?;
+        let id = ImageId::next();
+        if !renderer.upload_image(id, &test_image()) {
+            return None;
+        }
+        log::info!(
+            "bench: showing the test image ({} bytes of video memory)",
+            renderer.image_bytes()
+        );
+        Some(id)
     }
 
     /// `DiffReady` during the diff step: the diff's time is up to here
@@ -228,5 +270,32 @@ impl App {
         {
             run.report.diff_large_ms = bench::ms(run.step.elapsed());
         }
+    }
+}
+
+/// Color bars that fade from opaque at the top to transparent at the bottom,
+/// inside a white frame: shows the channel order, the blending and the edges.
+fn test_image() -> DecodedImage {
+    const BARS: [[u32; 3]; 4] = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
+    let (width, height) = IMAGE_SIZE;
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let edge = x == 0 || y == 0 || x == width - 1 || y == height - 1;
+            let (color, alpha) = if edge {
+                ([255; 3], 255)
+            } else {
+                let bar = BARS[(x * 4 / width) as usize];
+                (bar, 255 - y * 255 / height)
+            };
+            // Premultiplied.
+            pixels.extend(color.map(|c| (c * alpha / 255) as u8));
+            pixels.push(alpha as u8);
+        }
+    }
+    DecodedImage {
+        width,
+        height,
+        pixels: pixels.into(),
     }
 }

@@ -30,6 +30,7 @@ mod input;
 mod links;
 mod lint;
 mod localtime;
+mod media;
 mod notifications;
 mod persist;
 mod pointer;

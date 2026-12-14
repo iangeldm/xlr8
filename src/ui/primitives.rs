@@ -1,9 +1,11 @@
-//! GPU UI primitives: instanced SDF rounded rectangles and free-positioned
-//! glyphs sharing the terminal's glyph atlas.
+//! GPU UI primitives: instanced SDF rounded rectangles, free-positioned
+//! glyphs sharing the terminal's glyph atlas, and textured images.
 
 use std::ops::Range;
 
 use bytemuck::{Pod, Zeroable};
+
+use crate::media::ImageId;
 
 /// One SDF rounded rectangle with optional border, drop shadow, and clip rect.
 /// All coordinates and radii are in physical pixels.
@@ -112,6 +114,40 @@ impl UiGlyphInstance {
     }
 }
 
+/// One textured quad (SPEC 23). Its texture is named apart, in
+/// [`UiDrawList::image_ids`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable, PartialEq)]
+pub struct ImageInstance {
+    /// Top-left corner in physical pixels.
+    pub pos: [f32; 2],
+    /// Width and height in physical pixels.
+    pub size: [f32; 2],
+    /// Clip rectangle `[x, y, w, h]` in physical pixels (`w <= 0` or `h <= 0`
+    /// disables clipping).
+    pub clip: [f32; 4],
+    /// `[alpha, nearest, 0, 0]`: opacity, and `1.0` to sample without
+    /// filtering.
+    pub params: [f32; 4],
+}
+
+impl ImageInstance {
+    pub const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![
+        0 => Float32x2,
+        1 => Float32x2,
+        2 => Float32x4,
+        3 => Float32x4,
+    ];
+
+    pub fn layout() -> wgpu::VertexBufferLayout<'static> {
+        wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Self>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &Self::ATTRIBUTES,
+        }
+    }
+}
+
 /// One z-ordered layer in [`UiDrawList`]: its rects are drawn before its
 /// glyphs, and later layers paint over earlier ones (e.g. chrome → toasts →
 /// tooltips).
@@ -119,6 +155,8 @@ impl UiGlyphInstance {
 pub struct UiLayer {
     pub rects: Range<u32>,
     pub glyphs: Range<u32>,
+    /// An image has a layer of its own (see [`UiDrawList::push_image`]).
+    pub images: Range<u32>,
 }
 
 /// Primitives emitted for one UI frame, uploaded in two flat vertex buffers
@@ -127,9 +165,13 @@ pub struct UiLayer {
 pub struct UiDrawList {
     pub rects: Vec<RectInstance>,
     pub glyphs: Vec<UiGlyphInstance>,
+    pub images: Vec<ImageInstance>,
+    /// The texture of each of `images`, at the same index.
+    pub image_ids: Vec<ImageId>,
     layers: Vec<UiLayer>,
     layer_rect_start: u32,
     layer_glyph_start: u32,
+    layer_image_start: u32,
 }
 
 impl UiDrawList {
@@ -137,9 +179,12 @@ impl UiDrawList {
     pub fn clear(&mut self) {
         self.rects.clear();
         self.glyphs.clear();
+        self.images.clear();
+        self.image_ids.clear();
         self.layers.clear();
         self.layer_rect_start = 0;
         self.layer_glyph_start = 0;
+        self.layer_image_start = 0;
     }
 
     #[allow(dead_code)] // Used by chrome bars, toasts and tooltips.
@@ -153,19 +198,48 @@ impl UiDrawList {
         self.glyphs.push(glyph);
     }
 
+    /// Draws the texture `id` at `pos`, over everything pushed before and
+    /// under everything pushed after. `clip` as in [`RectInstance::clip`];
+    /// `nearest` shows the pixels as squares.
+    pub fn push_image(
+        &mut self,
+        id: ImageId,
+        pos: [f32; 2],
+        size: [f32; 2],
+        clip: [f32; 4],
+        nearest: bool,
+    ) {
+        let rect = snap_rect(RectInstance::solid(pos, size, [0.0; 4]));
+        self.finish_layer();
+        self.images.push(ImageInstance {
+            pos: rect.pos,
+            size: rect.size,
+            clip,
+            params: [1.0, if nearest { 1.0 } else { 0.0 }, 0.0, 0.0],
+        });
+        self.image_ids.push(id);
+        self.finish_layer();
+    }
+
     /// Closes the current z-layer so subsequent rects draw on top of the
     /// glyphs emitted so far.
     #[allow(dead_code)] // Used when separating chrome, toasts and tooltips.
     pub fn finish_layer(&mut self) {
         let rect_end = u32::try_from(self.rects.len()).unwrap_or(u32::MAX);
         let glyph_end = u32::try_from(self.glyphs.len()).unwrap_or(u32::MAX);
-        if rect_end > self.layer_rect_start || glyph_end > self.layer_glyph_start {
+        let image_end = u32::try_from(self.images.len()).unwrap_or(u32::MAX);
+        if rect_end > self.layer_rect_start
+            || glyph_end > self.layer_glyph_start
+            || image_end > self.layer_image_start
+        {
             self.layers.push(UiLayer {
                 rects: self.layer_rect_start..rect_end,
                 glyphs: self.layer_glyph_start..glyph_end,
+                images: self.layer_image_start..image_end,
             });
             self.layer_rect_start = rect_end;
             self.layer_glyph_start = glyph_end;
+            self.layer_image_start = image_end;
         }
     }
 
@@ -183,7 +257,7 @@ impl UiDrawList {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.rects.is_empty() && self.glyphs.is_empty()
+        self.rects.is_empty() && self.glyphs.is_empty() && self.images.is_empty()
     }
 
     /// Closes the current layer and returns where the next primitives
@@ -194,6 +268,7 @@ impl UiDrawList {
             layer: self.layers.len(),
             rects: self.rects.len(),
             glyphs: self.glyphs.len(),
+            images: self.images.len(),
         }
     }
 
@@ -205,6 +280,9 @@ impl UiDrawList {
         }
         for g in &mut self.glyphs[from.glyphs..to.glyphs] {
             fade_glyph(g, alpha, dy);
+        }
+        for i in &mut self.images[from.images..to.images] {
+            fade_image(i, alpha, dy);
         }
     }
 
@@ -219,8 +297,11 @@ impl UiDrawList {
         for g in &mut self.glyphs[from.glyphs..to.glyphs] {
             fade_glyph(g, 0.0, 0.0);
         }
+        for i in &mut self.images[from.images..to.images] {
+            fade_image(i, 0.0, 0.0);
+        }
         self.finish_layer();
-        for (rects, glyphs) in &snapshot.layers {
+        for (rects, glyphs, images) in &snapshot.layers {
             for r in rects {
                 let mut r = *r;
                 fade_rect(&mut r, alpha, dy);
@@ -235,6 +316,13 @@ impl UiDrawList {
                 shift_clip_x(&mut g.clip, dx);
                 self.glyphs.push(g);
             }
+            for &(id, mut i) in images {
+                fade_image(&mut i, alpha, dy);
+                i.pos[0] += dx;
+                shift_clip_x(&mut i.clip, dx);
+                self.images.push(i);
+                self.image_ids.push(id);
+            }
             self.finish_layer();
         }
     }
@@ -247,6 +335,9 @@ impl UiDrawList {
                 (
                     self.rects[l.rects.start as usize..l.rects.end as usize].to_vec(),
                     self.glyphs[l.glyphs.start as usize..l.glyphs.end as usize].to_vec(),
+                    (l.images.start as usize..l.images.end as usize)
+                        .map(|i| (self.image_ids[i], self.images[i]))
+                        .collect(),
                 )
             })
             .collect();
@@ -257,7 +348,7 @@ impl UiDrawList {
     /// after it closed.
     pub fn replay(&mut self, snapshot: &DrawSnapshot, alpha: f32, dy: f32) {
         self.finish_layer();
-        for (rects, glyphs) in &snapshot.layers {
+        for (rects, glyphs, images) in &snapshot.layers {
             for r in rects {
                 let mut r = *r;
                 fade_rect(&mut r, alpha, dy);
@@ -267,6 +358,11 @@ impl UiDrawList {
                 let mut g = *g;
                 fade_glyph(&mut g, alpha, dy);
                 self.glyphs.push(g);
+            }
+            for &(id, mut i) in images {
+                fade_image(&mut i, alpha, dy);
+                self.images.push(i);
+                self.image_ids.push(id);
             }
             self.finish_layer();
         }
@@ -279,19 +375,26 @@ pub struct DrawMark {
     layer: usize,
     rects: usize,
     glyphs: usize,
+    images: usize,
 }
+
+type SnapshotLayer = (
+    Vec<RectInstance>,
+    Vec<UiGlyphInstance>,
+    Vec<(ImageId, ImageInstance)>,
+);
 
 /// Primitives copied out of a [`UiDrawList`], layer by layer.
 #[derive(Debug, Clone, Default)]
 pub struct DrawSnapshot {
-    layers: Vec<(Vec<RectInstance>, Vec<UiGlyphInstance>)>,
+    layers: Vec<SnapshotLayer>,
 }
 
 impl DrawSnapshot {
     pub fn is_empty(&self) -> bool {
         self.layers
             .iter()
-            .all(|(r, g)| r.is_empty() && g.is_empty())
+            .all(|(r, g, i)| r.is_empty() && g.is_empty() && i.is_empty())
     }
 }
 
@@ -319,6 +422,12 @@ fn fade_glyph(g: &mut UiGlyphInstance, alpha: f32, dy: f32) {
     g.color[3] *= alpha;
     g.pos[1] += dy;
     shift_clip(&mut g.clip, dy);
+}
+
+fn fade_image(i: &mut ImageInstance, alpha: f32, dy: f32) {
+    i.params[0] *= alpha;
+    i.pos[1] += dy;
+    shift_clip(&mut i.clip, dy);
 }
 
 /// Aligns `rect` to physical pixels (SPEC 11): its edges round to whole
@@ -494,5 +603,33 @@ mod tests {
         list.clear();
         assert!(list.is_empty());
         assert!(list.layers().is_empty());
+    }
+
+    #[test]
+    fn an_image_paints_between_what_is_around_it() {
+        let mut list = UiDrawList::default();
+        list.push_rect(RectInstance::solid([0.0; 2], [9.0; 2], [1.0; 4]));
+        let from = list.mark();
+        list.push_image(ImageId(7), [1.4, 1.6], [4.0; 2], [0.0; 4], true);
+        list.push_rect(RectInstance::solid([0.0; 2], [2.0; 2], [1.0; 4]));
+        let to = list.mark();
+        assert_eq!(list.images[0].pos, [1.0, 2.0]);
+        assert_eq!(list.images[0].params, [1.0, 1.0, 0.0, 0.0]);
+
+        list.transform(from, to, 0.5, 3.0);
+        assert_eq!(list.images[0].params[0], 0.5);
+        assert_eq!(list.images[0].pos[1], 5.0);
+
+        let snapshot = list.snapshot(from, to);
+        let mut next = UiDrawList::default();
+        next.replay(&snapshot, 0.5, 0.0);
+        assert_eq!(next.image_ids, [ImageId(7)]);
+        assert_eq!(next.images[0].params[0], 0.25);
+
+        let layers = list.layers();
+        assert_eq!(layers.len(), 3);
+        assert_eq!((layers[0].rects.clone(), layers[0].images.len()), (0..1, 0));
+        assert_eq!((layers[1].images.clone(), layers[1].rects.len()), (0..1, 0));
+        assert_eq!(layers[2].rects, 1..2);
     }
 }
