@@ -110,7 +110,7 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
     // Before the size limits: the viewer has its own. SVG and PDF stay as
     // they were until the viewer draws them.
     let kind = MediaKind::detect(path, &bytes);
-    if let Some(kind @ MediaKind::Raster(_)) = kind {
+    if let Some(kind @ (MediaKind::Raster(_) | MediaKind::Pdf)) = kind {
         return Err(OpenError::Media(kind));
     }
     // A drawing shows whatever its size: a large one only loses the

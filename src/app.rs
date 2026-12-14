@@ -7493,10 +7493,15 @@ impl ApplicationHandler<UserEvent> for App {
                 image,
                 size,
             } => self.on_svg_rasterized(doc, request, image, size),
-            // PDF: the next steps of SPEC 23.
-            UserEvent::PdfPageRendered { .. } | UserEvent::PdfTextReady { .. } => {
-                log::debug!("media event without a viewer")
-            }
+            UserEvent::PdfPageRendered {
+                doc,
+                request,
+                page,
+                image,
+                ..
+            } => self.on_pdf_page(doc, request, page, image),
+            // Text of a PDF: SPEC 23 step 11.
+            UserEvent::PdfTextReady { .. } => log::debug!("media event without a viewer"),
             UserEvent::IndexProgress {
                 generation,
                 paths,

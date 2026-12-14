@@ -2,7 +2,7 @@
 //! UI thread. Spawned when the first media file is opened; it blocks in
 //! `recv` while there is nothing to do.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
@@ -11,7 +11,7 @@ use std::thread;
 use winit::event_loop::EventLoopProxy;
 
 use super::details::{self, FileDetails, MediaDetails};
-use super::{MediaContent, MediaKind, RasterFormat, raster, svg};
+use super::{DecodedImage, MediaContent, MediaKind, RasterFormat, pdf, raster, svg};
 use crate::event::UserEvent;
 use crate::files::document::{DocId, HARD_CAP};
 use crate::renderer::VRAM_BUDGET;
@@ -92,6 +92,8 @@ impl MediaWorker {
     pub fn spawn(proxy: EventLoopProxy<UserEvent>, max_side: u32) -> Self {
         // Loaded by the first drawing that needs them.
         let mut fonts = None;
+        // The open documents, until their tab closes.
+        let mut documents = HashMap::new();
         Self::spawn_with(
             move |request, cancelled: &dyn Fn() -> bool, emit: &mut dyn FnMut(UserEvent)| {
                 match request {
@@ -113,6 +115,51 @@ impl MediaWorker {
                                 Err(error) => UserEvent::MediaFailed { doc, error },
                             },
                         );
+                    }
+                    MediaRequest::Open {
+                        doc,
+                        path,
+                        kind: MediaKind::Pdf,
+                    } => emit(match pdf::open(&path) {
+                        Ok((opened, content, details)) => {
+                            if let Some(opened) = opened {
+                                documents.insert(doc, opened);
+                            }
+                            UserEvent::MediaOpened {
+                                doc,
+                                details: Box::new(details),
+                                content,
+                            }
+                        }
+                        Err(error) => UserEvent::MediaFailed { doc, error },
+                    }),
+                    MediaRequest::RenderPdfPage {
+                        doc,
+                        request,
+                        page,
+                        scale,
+                        thumbnail,
+                    } => {
+                        let image = documents.get(&doc).and_then(|opened| {
+                            pdf::render(opened, page, scale, max_side, VRAM_BUDGET / 4)
+                        });
+                        // A page that fails answers with no pixels: the rest
+                        // of the document still shows.
+                        let image = image.unwrap_or_else(|| DecodedImage {
+                            width: 0,
+                            height: 0,
+                            pixels: Arc::from([]),
+                        });
+                        emit(UserEvent::PdfPageRendered {
+                            doc,
+                            request,
+                            page,
+                            thumbnail,
+                            image,
+                        });
+                    }
+                    MediaRequest::Close { doc } => {
+                        documents.remove(&doc);
                     }
                     other => run(other, max_side, cancelled, emit),
                 }
@@ -138,7 +185,9 @@ impl MediaWorker {
             .spawn(move || {
                 while let Ok(request) = rx.recv() {
                     let doc = request.doc();
-                    let cancelled = || gone.contains(doc);
+                    // Closing is how what was kept for it gets dropped.
+                    let closing = matches!(request, MediaRequest::Close { .. });
+                    let cancelled = || !closing && gone.contains(doc);
                     if cancelled() {
                         continue;
                     }
@@ -161,7 +210,8 @@ impl MediaWorker {
     pub fn request(&self, request: MediaRequest) {
         if let MediaRequest::Close { doc } = request {
             self.closed.insert(doc);
-        } else if self.tx.send(request).is_err() {
+        }
+        if self.tx.send(request).is_err() {
             log::warn!("media-worker is not running; request dropped");
         }
     }

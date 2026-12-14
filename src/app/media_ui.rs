@@ -1,7 +1,7 @@
 //! The image viewer's side of `App` (SPEC 23): the work asked of
 //! `media-worker`, its answers, the textures to free and the input.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -23,6 +23,7 @@ use crate::ui::anim::AnimKey;
 use crate::ui::state::WidgetId;
 use crate::ui::viewer::details::{self, Row};
 use crate::ui::viewer::media::{MediaView, Playback, ZOOM_STEP, Zoom};
+use crate::ui::viewer::pdf::{self, PdfView};
 use crate::ui::viewer::{FileView, TabView, ViewContent};
 
 /// Pixels an arrow key moves a zoomed image.
@@ -65,8 +66,28 @@ impl App {
         self.schedule_redraw();
     }
 
-    /// Asks for the drawings whose text or zoom changed and returns when the
-    /// next one is due.
+    pub(super) fn on_pdf_page(&mut self, doc: DocId, request: u64, page: u32, image: DecodedImage) {
+        let Some(shown) = self
+            .media_of(doc)
+            .and_then(|m| m.pdf.as_mut())
+            .and_then(|pdf| pdf.pages.get_mut(&page))
+        else {
+            return;
+        };
+        if shown.drawing.request != request {
+            return;
+        }
+        shown.waiting = false;
+        if image.width == 0 {
+            shown.failed = true;
+        } else {
+            shown.pending = Some(image);
+        }
+        self.schedule_redraw();
+    }
+
+    /// Asks for the drawings and PDF pages whose text, zoom or place changed
+    /// and returns when the next one is due.
     pub(super) fn media_draw(&mut self, now: Instant) -> Option<Instant> {
         self.media_worker.as_ref()?;
         let mut next: Option<Instant> = None;
@@ -85,7 +106,26 @@ impl App {
                 continue;
             };
             // Not painted yet: its size on screen is unknown.
-            if media.kind != MediaKind::Svg || media.show_source || media.body.w <= 0.0 {
+            if media.body.w <= 0.0 {
+                continue;
+            }
+            if let Some(pdf) = &mut media.pdf {
+                let (pages, due) = pdf.want(media.body, now);
+                if let Some(due) = due {
+                    next = Some(next.map_or(due, |n| n.min(due)));
+                }
+                requests.extend(pages.into_iter().map(|(page, request)| {
+                    MediaRequest::RenderPdfPage {
+                        doc: media.doc,
+                        request,
+                        page,
+                        scale: pdf.scale,
+                        thumbnail: false,
+                    }
+                }));
+                continue;
+            }
+            if media.kind != MediaKind::Svg || media.show_source {
                 continue;
             }
             let version = view.buffer.as_ref().map_or(0, |b| b.version);
@@ -173,7 +213,8 @@ impl App {
     fn detail_row(&self, index: u16) -> Option<Row> {
         let view = self.active_tab().and_then(|t| t.view.file())?;
         let sent = view.media()?.details.as_deref();
-        details::rows(&view.file_name(), &view.relative, sent)
+        let page = view.media()?.page_size();
+        details::rows(&view.file_name(), &view.relative, sent, page)
             .into_iter()
             .nth(usize::from(index))
     }
@@ -254,6 +295,19 @@ impl App {
         let size = details.image.as_ref().map(|i| (i.width, i.height));
         let omitted = details.image.as_ref().is_some_and(|i| i.frames_omitted);
         media.details = Some(details);
+        if let MediaContent::Pdf { page_sizes } = content {
+            // A reload keeps the place.
+            let mut view = PdfView::new(page_sizes);
+            if let Some(old) = media.pdf.take() {
+                (view.scroll, view.scroll_x, view.scale) = (old.scroll, old.scroll_x, old.scale);
+            }
+            media.pdf = Some(view);
+            // Not loading any more.
+            media.natural = Some((0, 0));
+            media.error = None;
+            self.schedule_redraw();
+            return;
+        }
         let (first, playback) = match content {
             MediaContent::Still(image) => (Some(image), None),
             MediaContent::Animated(animation) => {
@@ -270,8 +324,8 @@ impl App {
                 self.schedule_redraw();
                 return;
             }
-            // PDF: the next steps of SPEC 23.
-            MediaContent::Pdf { .. } => (None, None),
+            // Handled above.
+            MediaContent::Pdf { .. } => return,
         };
         match (first, size) {
             (Some(image), Some(size)) => {
@@ -357,7 +411,7 @@ impl App {
         let mut shown = HashMap::new();
         let mut again = Vec::new();
         for (path, media) in self.media_views() {
-            shown.insert(media.image, media.doc);
+            shown.extend(media.textures().map(|image| (image, media.doc)));
             if std::mem::take(&mut media.reload) {
                 if media.kind == MediaKind::Svg {
                     media.drawing.reset();
@@ -371,20 +425,24 @@ impl App {
             .and_then(|t| t.view.file())
             .and_then(FileView::media)
             .is_some_and(|m| !m.show_source && m.loading());
-        let gone: Vec<_> = self
-            .media_shown
-            .iter()
-            .filter(|&(image, doc)| shown.get(image) != Some(doc))
-            .map(|(&image, &doc)| (image, doc))
-            .collect();
-        for (image, doc) in gone {
-            // A reload keeps the texture until the new one arrives.
-            if !shown.contains_key(&image)
-                && let Some(renderer) = &mut self.renderer
-            {
-                renderer.free_image(image);
+        // Textures of closed tabs and of pages scrolled away. A reload keeps
+        // its texture until the new one arrives.
+        if let Some(renderer) = &mut self.renderer {
+            for &image in self.media_shown.keys() {
+                if !shown.contains_key(&image) {
+                    renderer.free_image(image);
+                }
             }
-            if let Some(worker) = &self.media_worker {
+        }
+        let open: HashSet<DocId> = shown.values().copied().collect();
+        let closed: HashSet<DocId> = self
+            .media_shown
+            .values()
+            .copied()
+            .filter(|doc| !open.contains(doc))
+            .collect();
+        if let Some(worker) = &self.media_worker {
+            for doc in closed {
                 worker.request(MediaRequest::Close { doc });
             }
         }
@@ -416,12 +474,22 @@ impl App {
         if !media.body.contains(x, y) {
             return false;
         }
+        let pdf = media.pdf.is_some();
         let (dx, dy, notches) = match delta {
             MouseScrollDelta::LineDelta(dx, dy) => (dx * NOTCH, dy * NOTCH, dy),
             MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32, p.y as f32 / NOTCH),
         };
-        if zooms {
+        if zooms && pdf {
+            pdf::zoom_by(media, ZOOM_STEP.powf(notches), Some([x, y]));
+        } else if zooms {
             media.zoom_by(ZOOM_STEP.powf(notches), Some([x, y]));
+        } else if let Some(pdf) = &mut media.pdf {
+            let (dx, dy) = if mods.shift() && dx == 0.0 {
+                (dy, 0.0)
+            } else {
+                (dx, dy)
+            };
+            pdf.scroll_by(-dx, -dy, media.body);
         } else if mods.shift() && dx == 0.0 {
             media.pan_by(dy, 0.0);
         } else {
@@ -433,7 +501,9 @@ impl App {
 
     /// A press on the image starts dragging it.
     pub(super) fn media_press(&mut self, pos: [f32; 2]) {
-        if let Some(media) = self.active_media_mut() {
+        if let Some(media) = self.active_media_mut()
+            && media.pdf.is_none()
+        {
             media.drag = Some(pos);
             self.viewer_dragging = true;
             self.schedule_redraw();
@@ -464,6 +534,57 @@ impl App {
                 && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("v")))
     }
 
+    /// The page field and the page keys of a PDF.
+    fn pdf_key(&mut self, event: &KeyEvent, primary: bool) -> bool {
+        let Some(media) = self.active_media_mut() else {
+            return false;
+        };
+        let body = media.body;
+        let Some(pdf) = &mut media.pdf else {
+            return false;
+        };
+        if let Some(field) = &mut pdf.field {
+            match &event.logical_key {
+                Key::Named(NamedKey::Escape) => pdf.field = None,
+                Key::Named(NamedKey::Enter) => pdf.submit_field(body),
+                Key::Named(NamedKey::Backspace) => {
+                    field.pop();
+                }
+                _ => {
+                    if let Some(digits) = event.text.as_deref()
+                        && !primary
+                    {
+                        field.extend(digits.chars().filter(char::is_ascii_digit).take(6));
+                    }
+                }
+            }
+            return true;
+        }
+        let current = pdf.current(body) as usize;
+        match &event.logical_key {
+            Key::Named(NamedKey::PageUp) => pdf.go_to(current.saturating_sub(1), body),
+            Key::Named(NamedKey::PageDown) => pdf.go_to(current + 1, body),
+            Key::Named(NamedKey::Home) => pdf.go_to(0, body),
+            Key::Named(NamedKey::End) => pdf.go_to(usize::MAX, body),
+            Key::Named(NamedKey::ArrowUp) => pdf.scroll_by(0.0, -PAN_STEP, body),
+            Key::Named(NamedKey::ArrowDown) => pdf.scroll_by(0.0, PAN_STEP, body),
+            Key::Named(NamedKey::ArrowLeft) => pdf.scroll_by(-PAN_STEP, 0.0, body),
+            Key::Named(NamedKey::ArrowRight) => pdf.scroll_by(PAN_STEP, 0.0, body),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Opens or closes the page number field.
+    pub(super) fn media_page_field(&mut self) {
+        if let Some(pdf) = self.active_media_mut().and_then(|m| m.pdf.as_mut()) {
+            pdf.field = match pdf.field {
+                Some(_) => None,
+                None => Some(String::new()),
+            };
+        }
+    }
+
     /// Keys of the image viewer. `false` leaves the key to the keymap.
     pub(super) fn media_key(&mut self, event: &KeyEvent) -> bool {
         let mods = Mods::from_winit(&self.modifiers);
@@ -484,12 +605,21 @@ impl App {
         };
         if let Some(zoom) = zoom {
             if let Some(media) = self.active_media_mut() {
+                let step = if bound == Some(Action::ZoomOut) {
+                    1.0 / ZOOM_STEP
+                } else {
+                    ZOOM_STEP
+                };
                 match zoom {
                     Some(zoom) => media.set_zoom(zoom),
-                    None if bound == Some(Action::ZoomOut) => media.zoom_by(1.0 / ZOOM_STEP, None),
-                    None => media.zoom_by(ZOOM_STEP, None),
+                    None if media.pdf.is_some() => pdf::zoom_by(media, step, None),
+                    None => media.zoom_by(step, None),
                 }
             }
+            self.schedule_redraw();
+            return true;
+        }
+        if self.pdf_key(event, primary) {
             self.schedule_redraw();
             return true;
         }

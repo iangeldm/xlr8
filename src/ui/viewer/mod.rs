@@ -11,6 +11,7 @@ pub mod complete;
 pub mod details;
 pub mod diff;
 pub mod media;
+pub mod pdf;
 pub mod problems;
 
 use std::collections::HashMap;
@@ -258,6 +259,8 @@ pub enum ViewerAction {
     ToggleSource,
     /// Folds the details panel of the media viewer (SPEC 23).
     ToggleDetails,
+    /// The page number field of a PDF (SPEC 23).
+    PageField,
 }
 
 /// The viewer's search: a literal query over the whole document, run in
@@ -1540,7 +1543,8 @@ pub fn render_viewer(
                         let name = view.file_name();
                         let relative = view.relative.clone();
                         let sent = view.media().and_then(|m| m.details.as_deref());
-                        let rows = details::rows(&name, &relative, sent);
+                        let page = view.media().and_then(MediaView::page_size);
+                        let rows = details::rows(&name, &relative, sent, page);
                         details::render(&mut p, &mut panel, &rows, ui, hits);
                     }
                     if let Some(shown) = view.media_mut() {

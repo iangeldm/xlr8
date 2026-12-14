@@ -86,12 +86,30 @@ pub struct SvgDetails {
     pub elements: usize,
 }
 
+/// A PDF document.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PdfDetails {
+    pub pages: usize,
+    pub version: String,
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub subject: Option<String>,
+    pub keywords: Option<String>,
+    pub creator: Option<String>,
+    pub producer: Option<String>,
+    pub created: Option<String>,
+    pub modified: Option<String>,
+    /// Locked with a password: nothing else is known.
+    pub encrypted: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MediaDetails {
     pub file: FileDetails,
     pub image: Option<ImageDetails>,
     pub exif: Option<ExifDetails>,
     pub svg: Option<SvgDetails>,
+    pub pdf: Option<PdfDetails>,
 }
 
 /// The EXIF of the file at `path`, if it has any the panel shows.

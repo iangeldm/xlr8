@@ -51,7 +51,13 @@ impl Default for Panel {
 }
 
 /// The rows about a file, `name` and `relative` known before the details.
-pub fn rows(name: &str, relative: &str, details: Option<&MediaDetails>) -> Vec<Row> {
+/// `page` is the size in points of the PDF page being read.
+pub fn rows(
+    name: &str,
+    relative: &str,
+    details: Option<&MediaDetails>,
+    page: Option<(f32, f32)>,
+) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut add = |section, label, value: String| {
         rows.push(Row {
@@ -127,6 +133,32 @@ pub fn rows(name: &str, relative: &str, details: Option<&MediaDetails>) -> Vec<R
             add("Image", "Color profile", profile.clone());
         }
     }
+    if let Some(pdf) = &details.pdf {
+        if pdf.encrypted {
+            add("PDF", "Encrypted", "Yes, with a password".to_owned());
+        } else {
+            add("PDF", "Pages", group_thousands(pdf.pages));
+            if let Some(size) = page {
+                add("PDF", "Page size", page_size(size));
+            }
+            add("PDF", "Version", pdf.version.clone());
+            for (label, value) in [
+                ("Title", &pdf.title),
+                ("Author", &pdf.author),
+                ("Subject", &pdf.subject),
+                ("Keywords", &pdf.keywords),
+                ("Creator", &pdf.creator),
+                ("Producer", &pdf.producer),
+                ("Created", &pdf.created),
+                ("Modified", &pdf.modified),
+            ] {
+                if let Some(value) = value {
+                    add("PDF", label, value.clone());
+                }
+            }
+            add("PDF", "Encrypted", "No".to_owned());
+        }
+    }
     if let Some(svg) = &details.svg {
         for (label, value) in [
             ("viewBox", &svg.view_box),
@@ -174,6 +206,18 @@ pub fn rows(name: &str, relative: &str, details: Option<&MediaDetails>) -> Vec<R
         }
     }
     rows
+}
+
+/// Points (1/72 inch) as millimeters and inches.
+fn page_size((width, height): (f32, f32)) -> String {
+    let mm = |points: f32| points / 72.0 * 25.4;
+    format!(
+        "{:.0} × {:.0} mm ({:.2} × {:.2} in)",
+        mm(width),
+        mm(height),
+        width / 72.0,
+        height / 72.0
+    )
 }
 
 fn size_text(bytes: u64) -> String {
@@ -359,7 +403,7 @@ mod tests {
 
     #[test]
     fn before_the_worker_answers_only_the_name_is_known() {
-        let rows = rows("a.png", "img/a.png", None);
+        let rows = rows("a.png", "img/a.png", None, None);
         assert_eq!(value(&rows, "Name"), Some("a.png"));
         assert_eq!(value(&rows, "Path"), Some("img/a.png"));
         assert_eq!(value(&rows, "Size"), Some("…"));
@@ -389,8 +433,9 @@ mod tests {
                 ..ExifDetails::default()
             }),
             svg: None,
+            pdf: None,
         };
-        let rows = rows("a.jpg", "a.jpg", Some(&details));
+        let rows = rows("a.jpg", "a.jpg", Some(&details), None);
         assert_eq!(value(&rows, "Format"), Some("JPEG · image/jpeg"));
         assert_eq!(value(&rows, "Dimensions"), Some("4000 × 3000 px"));
         assert_eq!(value(&rows, "Megapixels"), Some("12.0 MP"));
@@ -412,5 +457,6 @@ mod tests {
         assert_eq!(aspect_ratio(1920, 1080).as_deref(), Some("16:9"));
         assert_eq!(aspect_ratio(1000, 667).as_deref(), Some("1.50:1"));
         assert_eq!(aspect_ratio(0, 3), None);
+        assert_eq!(page_size((595.0, 842.0)), "210 × 297 mm (8.26 × 11.69 in)");
     }
 }

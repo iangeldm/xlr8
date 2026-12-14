@@ -284,11 +284,11 @@ pub enum UserEvent {
         size: (u32, u32),
     },
     /// `media-worker` rendered a PDF page or its thumbnail (SPEC 23).
-    #[allow(dead_code)] // Sent from SPEC 23 step 9 on.
     PdfPageRendered {
         doc: crate::files::document::DocId,
         request: u64,
         page: u32,
+        #[allow(dead_code)] // The thumbnail column, SPEC 23 step 10.
         thumbnail: bool,
         image: crate::media::DecodedImage,
     },

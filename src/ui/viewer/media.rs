@@ -16,10 +16,11 @@ use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::widgets::{self, ButtonKind, Painter};
 
 use super::ViewerAction;
+use super::pdf::{self, PdfView};
 
 /// Zoom limits of a chosen factor; fitting a huge image may go below.
-const MIN_ZOOM: f32 = 0.1;
-const MAX_ZOOM: f32 = 32.0;
+pub const MIN_ZOOM: f32 = 0.1;
+pub const MAX_ZOOM: f32 = 32.0;
 /// Factor of one zoom step.
 pub const ZOOM_STEP: f32 = 1.25;
 /// From this factor on, the pixels show as squares.
@@ -31,7 +32,7 @@ const REDRAW_AFTER: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum Zoom {
-    /// The whole image, never over 100 %.
+    /// The whole image, never over 100 %; a PDF, the width of its pages.
     #[default]
     Fit,
     /// Physical pixels per image pixel.
@@ -175,6 +176,8 @@ pub struct MediaView {
     pub pending: Option<DecodedImage>,
     pub playback: Option<Playback>,
     pub drawing: Drawing,
+    /// The pages of a PDF.
+    pub pdf: Option<PdfView>,
     /// What the panel shows, once `media-worker` sent it.
     pub details: Option<Box<MediaDetails>>,
     /// An SVG shows its code instead of the image.
@@ -202,6 +205,7 @@ impl MediaView {
             pending: None,
             playback: None,
             drawing: Drawing::default(),
+            pdf: None,
             details: None,
             show_source: false,
             frames_omitted: false,
@@ -210,6 +214,12 @@ impl MediaView {
             body: Rect::default(),
             drag: None,
         }
+    }
+
+    /// Size in points of the PDF page being read.
+    pub fn page_size(&self) -> Option<(f32, f32)> {
+        let pdf = self.pdf.as_ref()?;
+        pdf.sizes.get(pdf.current(self.body) as usize).copied()
     }
 
     /// Waiting for `media-worker`.
@@ -294,6 +304,12 @@ impl MediaView {
         true
     }
 
+    /// Every texture it may have.
+    pub fn textures(&self) -> impl Iterator<Item = ImageId> {
+        let pages = self.pdf.iter().flat_map(|pdf| pdf.pages.values());
+        std::iter::once(self.image).chain(pages.map(|page| page.image))
+    }
+
     pub fn set_zoom(&mut self, zoom: Zoom) {
         self.zoom = zoom;
         self.pan = [0.0; 2];
@@ -312,6 +328,10 @@ pub fn render(
     if let Some(error) = view.error.clone() {
         view.body = area;
         render_failed(p, ui, hits, area, &error);
+        return;
+    }
+    if view.pdf.is_some() {
+        pdf::render(p, view, ui, hits, area);
         return;
     }
     let bar_h = p.s(22.0).min(area.h);

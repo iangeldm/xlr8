@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod details;
+pub mod pdf;
 pub mod raster;
 pub mod svg;
 pub mod worker;
