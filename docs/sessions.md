@@ -163,6 +163,12 @@ xlr8 draws the toolbar around it:
     of the page are counted in a red (or yellow) badge in the toolbar; its
     tooltip shows the last one and a click opens DevTools.
   - **DevTools** (`F12` in the page, or the bug button).
+  - **HTML Live Preview:** opening **Live Preview** on any `.html`/`.htm` file
+    (via the editor header button, `Ctrl+Shift+V` / `Cmd+Shift+V`, or the Files
+    context menu) serves its folder over `127.0.0.1:<port>` with automatic SSE
+    reload on save or disk changes, while keeping DevTools, the console badge,
+    and Responsive/Mobile/Tablet viewports. Closing the browser panel stops the
+    local server.
   - **Viewport:** Responsive (the whole panel), Mobile (390 × 844) and Tablet
     (820 × 1180), centered in the panel, to check a layout without resizing
     the window.

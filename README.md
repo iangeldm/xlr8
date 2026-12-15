@@ -7,7 +7,7 @@
 **accelerate**, shortened. A blazing fast, GPU-accelerated terminal emulator written in Rust.
 
 <p>
-  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.2.0"><img src="https://img.shields.io/badge/release-v1.2.0-3b82f6?style=flat-square" alt="Release v1.2.0"></a>
+  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.3.0"><img src="https://img.shields.io/badge/release-v1.3.0-3b82f6?style=flat-square" alt="Release v1.3.0"></a>
   <a href="https://github.com/iangelmanuel/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangelmanuel/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
@@ -53,7 +53,7 @@
 - **Mosaic, groups & detachable windows:** tile terminals in rounded windows, organize them into groups, pop any terminal, editor, diff, or tools panel out into its own OS window, and drag it back to dock.
 - **Session persistence & safe close:** automatically restores windows, tabs, groups, open files/diffs, and colored scrollback snapshots off the UI thread; stops running commands gracefully with `Ctrl+C`.
 - **Files explorer & code editor:** `.gitignore`-aware file tree with fuzzy 50k-file search, full CRUD + drag & drop, 65 colored file/folder icons, multi-tab code editor (~200 grammars, including Astro, MDX and Prisma) with light/dark code themes, code folding, indentation guides and bracket matching, Find & Replace, atomic save, instant local validation (JSON/JSONC/TOML/YAML), external CLI linters (`biome`, `eslint`, `tsc`, `ruff`, `cargo check`), Problems tray (`F8` / `Ctrl+Shift+M`), stdin/stdout formatting (`Shift+Alt+F`), and local word completion (`Ctrl+Space`).
-- **Images, PDF and Markdown preview:** PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG and PDF open in the file window, with zoom, animation, an SVG code view, continuous PDF pages with thumbnails, text selection and search, and a details panel with EXIF and PDF metadata. Any `.md`, `.markdown` or `.mdx` tab toggles with `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) into a live GFM preview styled with your app and code themes, GitHub alerts, local/remote images (64 MB LRU cache, toggleable), and pure-Rust Mermaid diagrams.
+- **Images, PDF, Markdown & HTML Live Preview:** PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG and PDF open in the file window, with zoom, animation, an SVG code view, continuous PDF pages with thumbnails, text selection and search, and a details panel with EXIF and PDF metadata. Any `.md`, `.markdown` or `.mdx` tab toggles with `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) into a live GFM preview with glyph-accurate text selection, unified scrollbar, read-only context menu, GitHub alerts, local/remote images, and pure-Rust Mermaid diagrams. Any `.html`/`.htm` file opens in **Live Preview** (`Ctrl+Shift+V` / button / Files menu) via a sandboxed pure-Rust local HTTP server (`127.0.0.1:0`) with automatic SSE reload on save or disk changes.
 - **Source Control (`Ctrl+Shift+X`):** file/hunk staging and discard, commit/amend/undo, branch picker, pull/push/fetch/sync, stashes, conflict handling, tags, remotes, commit graph, GitHub publish via `gh`, and optional AI commit messages via OpenRouter (key stored in OS keyring).
 - **Built-in localhost browser (`Ctrl+Shift+B`):** docked or floating webview that auto-detects local dev servers in your tabs, reloads on restart, and includes DevTools (`F12`), console error badge, and responsive viewports.
 - **Local Stats:** command analytics plus token/cost/task tracking from local Claude Code, Codex CLI, Gemini CLI, and OpenCode logs — nothing leaves your machine.
@@ -69,13 +69,13 @@ Download prebuilt binaries and installers from [**GitHub Releases**](https://git
 
 ### Windows (`x86_64`)
 
-- **MSI Installer (recommended):** download `xlr8-v1.2.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
-- **Portable ZIP:** download `xlr8-v1.2.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
+- **MSI Installer (recommended):** download `xlr8-v1.3.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
+- **Portable ZIP:** download `xlr8-v1.3.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
 
 ### macOS (Apple Silicon & Intel — Universal)
 
-1. Download `xlr8-v1.2.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
-2. Because `v1.2.0` is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
+1. Download `xlr8-v1.3.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
+2. Because `v1.3.0` is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
    ```bash
    xattr -cr /Applications/xlr8.app
    ```
@@ -87,17 +87,17 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./xlr8_1.2.0_amd64.deb
+  sudo apt install ./xlr8_1.3.0_amd64.deb
   ```
 - **AppImage:**
   ```bash
-  chmod +x xlr8-v1.2.0-linux-x86_64.AppImage
-  ./xlr8-v1.2.0-linux-x86_64.AppImage
+  chmod +x xlr8-v1.3.0-linux-x86_64.AppImage
+  ./xlr8-v1.3.0-linux-x86_64.AppImage
   ```
 - **Tarball (`.tar.gz`):**
   ```bash
-  tar -xzf xlr8-v1.2.0-linux-x86_64.tar.gz
-  ./xlr8-v1.2.0-linux-x86_64/xlr8
+  tar -xzf xlr8-v1.3.0-linux-x86_64.tar.gz
+  ./xlr8-v1.3.0-linux-x86_64/xlr8
   ```
 
 ### Build from Source

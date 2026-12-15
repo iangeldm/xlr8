@@ -93,3 +93,7 @@ In any `.md`, `.markdown` or `.mdx` tab, press `Ctrl+Shift+V` (`Cmd+Shift+V` on 
 ## Configuration
 
 All editor options live under `code_editor` and `markdown` in `config.json` (and in **Settings › Files › Code Editor** and **Markdown preview**). See [Configuration](configuration.md#keys) for the full key table.
+
+### HTML Live Preview
+
+Opening an `.html` or `.htm` file shows a **Live Preview** button in the editor header (also available via `Ctrl+Shift+V` / `Cmd+Shift+V` and the Files context menu). xlr8 starts a lightweight pure-Rust local HTTP server on `127.0.0.1:0` sandboxed to that file's parent folder and opens it in the built-in browser panel (or the system browser on Wayland / `browser.embedded: false`). Saving the HTML or any CSS/JS asset in that folder (or editing it on disk) reloads the preview automatically via SSE (`/__xlr8_reload`); closing the browser panel stops the server.

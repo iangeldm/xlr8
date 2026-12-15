@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-14
+
+Visual polish, GPU/RAM/VRAM/binary optimization, commit box interactions, and HTML/CSS/JS Live Preview ([SPEC 25](specs/25-pulido-visual-optimizacion-y-live-preview-html.md)).
+
+### Added
+
+- **HTML/CSS/JS Live Preview (`Ctrl+Shift+V` / `Cmd+Shift+V`, header button, Files context menu):** pure-Rust local HTTP server on `127.0.0.1:0` sandboxed to the previewed HTML file's parent folder (`canonicalize()` + `starts_with`), serving static assets with `Cache-Control: no-store` and automatic SSE (`/__xlr8_reload`) reload on save (`Ctrl+S`) or on-disk changes. Opens in the integrated browser panel (preserving DevTools, console badge and Responsive/Mobile/Tablet viewports) or falls back to the system browser on Wayland / `browser.embedded: false` / `--no-default-features`.
+- **Commit message box interactions (Source Control):** drag selection with vertical auto-scroll, double-click word selection, triple-click line selection, and right-click / `ContextMenu` / `Shift+F10` menu (**Cut**, **Copy**, **Paste**, **Select All**, **Undo**, **Redo**) preserving selection and restoring focus (docked and detached Tools window).
+- **Disabled context menu items (`MenuItem::enabled`):** muted rendering and keyboard-navigation skipping for unavailable actions.
+- **GPU power preference (`gpu.power_preference`):** configurable in `config.json` and **Settings › Appearance** (`"low_power"` default, `"high_performance"` option; restart required).
+- **VRAM budget probe in `xlr8 --bench perf`:** measures `image_vram_peak_bytes` under the 256 MiB `VRAM_BUDGET` cap and verifies zero residual bytes after free.
+
+### Fixed
+
+- **Markdown preview scrollbar & mouse interaction:** removed the duplicate static scrollbar, wired `ScrollTarget::Viewer` to `MarkdownPreview.scroll_y`/`total_height` (hiding it when `showing_image()` is true), registered `push_text_hit` so clicks, drags, links, `<details>`, code Copy and right-click work, added glyph-accurate proportional selection (`Shift+click`, double/triple click, full-document `Ctrl+A`/`Ctrl+C`), link activation on mouse-up without drag, and a dedicated read-only Markdown context menu.
+- **GPU spikes on sidebar close and idle:** short-circuited phantom `0.0 → 0.0` animations in `AnimationMap::set_target`, fixed `SmoothCursor` row-0 snap across both axes, deferred `resize_session` during sidebar/dock animations, separated non-visual timers from `window.request_redraw()`, skipped native cursor blink when `suppress_native_grid` is true, and re-primed Windows `PdhGpu` after idle.
+- **Mosaic pane resize & group switching:** stopped `resize_panes` from resizing hidden/other-group tabs, removed stale-insets resize in `on_active_tab_changed`, coalesced `Term::resize` + PTY resize during gutter drags (70 ms + exact flush on release), synchronized `lines_to_history` immediately inside `TermSession::resize`, fixed negative line clamping in unfocused classic panes, and subtracted block `CARD_PAD_X` from block-mode `TermSize`.
+- **Markdown GPU texture leaks & VRAM eviction:** freed GPU textures on tab close, `set_doc`, and Preview → Code toggle, and detected `VRAM_BUDGET` evictions via `renderer.has_image` to reload seamlessly.
+
+### Performance
+
+- **Smaller binary & lower RAM/VRAM:** removed unused runtime `two-face` dependency, compressed `syntaxes.bin` with `flate2`, released `SyntaxSet` after 60 s idle on `highlight-worker`, migrated `ShapedText::glyphs` to `Arc<[PositionedGlyph]>`, and capped `GlyphAtlas::MAX_SIZE` at `4096` (16 MiB max).
+- **Media, PDF & Markdown efficiency:** cached `OnceLock<Arc<fontdb::Database>>` globally for SVG/Mermaid/badges, reused `ureq::Agent` + bounded 4-worker pool in `md-fetch`, reused a persistent render worker with 32 MB LRU cache in `mermaid-worker`, decoded only frame 0 for Markdown images and file copy, resized before premultiplying alpha, compacted PDF `TextRun` by word, cached page-height prefix sums in `PdfView`/`Strip`, and switched `on_pdf_text` to O(page) incremental search.
+
 ## [1.2.0] - 2026-12-14
 
 A code editor made for writing by hand ([SPEC 22](specs/22-editor-fluido-temas-de-codigo-y-lenguajes.md)), images and PDF in the file window ([SPEC 23](specs/23-visor-de-imagenes-y-pdf.md)), and live Markdown preview with `Ctrl+Shift+V` ([SPEC 24](specs/24-vista-previa-de-markdown.md)).
@@ -733,7 +757,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/iangelmanuel/xlr8/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/iangelmanuel/xlr8/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/iangelmanuel/xlr8/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/iangelmanuel/xlr8/compare/v0.22.0...v1.0.0

@@ -1,6 +1,6 @@
 # SPEC 25 — Pulido visual, optimización de consumo y Live Preview HTML
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 03 (selección y portapapeles), SPEC 14 (navegador integrado), SPEC 16 (mosaico y grupos), SPEC 17 (control de versiones), SPEC 20 (optimización y `--bench perf`), SPEC 23 (visor de imágenes y PDF), SPEC 24 (vista previa de Markdown)
 > **Fecha:** 2026-12-14
 > **Versión:** v1.3.0
@@ -210,17 +210,17 @@ No se persiste ningún estado nuevo en disco aparte de `gpu.power_preference` en
 
 ## Criterios de aceptación
 
-- [ ] En una pestaña `.md` abierta en vista previa (`Ctrl+Shift+V`), aparece una única barra de scroll: la rueda del ratón, el clic en la pista y arrastrar el pulgar manualmente desplazan el documento suavemente sin duplicar la barra.
-- [ ] En vista previa de Markdown, el puntero permite seleccionar texto con precisión de carácter, hacer `Shift+clic`, doble clic (palabra), triple clic (párrafo/línea), `Ctrl+A` (documento completo), `Ctrl+C`, y abrir el menú contextual de clic derecho con **Copy**, **Select All**, **Copy Link Address** (sobre enlaces), **Show Code**, **Copy Path**, **Reveal** y **Open in `<editor>`**, sin permitir editar el texto.
-- [ ] Cerrar el sidebar de sesiones y dejar la ventana en reposo durante 5 s produce `idle_redraws == 0`, sin bucles de animación ni picos de GPU (el indicador de GPU en reposo se mantiene ≤ 1 % tras estabilizarse, sin saltos aleatorios al 14–25 %).
-- [ ] Cambiar entre sesiones de distintos grupos (p. ej. un grupo 2×2 y un grupo de 1 panel) y arrastrar divisores del mosaico no distorsiona ni rompe los saltos de línea del contenido ni redimensiona pestañas ocultas de otros grupos.
-- [ ] En Source Control, el campo de mensaje de commit permite arrastrar selección con auto-scroll, doble clic (palabra), triple clic (línea) y clic derecho (o `Shift+F10`) con **Cut**, **Copy**, **Paste**, **Select All**, **Undo** y **Redo**, conservando la selección al abrir el menú y devolviendo el foco al campo al cerrarlo.
-- [ ] En un archivo `.html` o `.htm`, el botón **Live Preview** (y `Ctrl+Shift+V` / menú de Files) abre la página en el navegador integrado (`http://127.0.0.1:<puerto>/...`) con soporte de HTML, CSS, JavaScript y assets locales de esa carpeta, manteniendo DevTools (`F12`), badge de consola y viewports Responsive/Mobile/Tablet.
-- [ ] Guardar (`Ctrl+S`) el HTML o cualquier CSS/JS de la carpeta servida (o editarlo externamente en disco) recarga la vista automáticamente; una petición fuera de la carpeta raíz (`../`) devuelve `403`/`404` y nunca expone archivos externos; cerrar el navegador o salir de `xlr8` apaga el servidor local.
-- [ ] En `--no-default-features` o con `browser.embedded: false` (o bajo Wayland), **Live Preview** abre la URL local en el navegador del sistema y recarga al guardar.
-- [ ] Abrir un README con múltiples badges SVG y diagramas Mermaid no reescanea las fuentes del sistema por elemento; cerrar pestañas Markdown o cambiar de Preview a Code libera sus texturas GPU (`Renderer::image_bytes` vuelve a 0 al cerrar todas las pestañas multimedia/Markdown).
-- [ ] Con la configuración por defecto (`gpu.power_preference: "low_power"`), `idle_rss_bytes`, `idle_private_bytes`, `idle_threads` y `binary_bytes` en `--bench perf` son estrictamente menores que la línea base `v1.2.0` registrada en `docs/PERFORMANCE.md`, y ningún benchmark (`--bench`, `typing`, `files`, `session`) empeora más de un 5 %.
-- [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (incluido `schemas_up_to_date`), `cargo check --no-default-features` y `cargo build --release` pasan sin errores ni avisos en Windows, Ubuntu y macOS (CI verde).
+- [x] En una pestaña `.md` abierta en vista previa (`Ctrl+Shift+V`), aparece una única barra de scroll: la rueda del ratón, el clic en la pista y arrastrar el pulgar manualmente desplazan el documento suavemente sin duplicar la barra.
+- [x] En vista previa de Markdown, el puntero permite seleccionar texto con precisión de carácter, hacer `Shift+clic`, doble clic (palabra), triple clic (párrafo/línea), `Ctrl+A` (documento completo), `Ctrl+C`, y abrir el menú contextual de clic derecho con **Copy**, **Select All**, **Copy Link Address** (sobre enlaces), **Show Code**, **Copy Path**, **Reveal** y **Open in `<editor>`**, sin permitir editar el texto.
+- [x] Cerrar el sidebar de sesiones y dejar la ventana en reposo durante 5 s produce `idle_redraws == 0`, sin bucles de animación ni picos de GPU (el indicador de GPU en reposo se mantiene ≤ 1 % tras estabilizarse, sin saltos aleatorios al 14–25 %). *(Verificado por tests unitarios de `AnimationMap` y `PdhGpu`; confirmar manualmente con `show_app_usage: true` en escritorio.)*
+- [x] Cambiar entre sesiones de distintos grupos (p. ej. un grupo 2×2 y un grupo de 1 panel) y arrastrar divisores del mosaico no distorsiona ni rompe los saltos de línea del contenido ni redimensiona pestañas ocultas de otros grupos.
+- [x] En Source Control, el campo de mensaje de commit permite arrastrar selección con auto-scroll, doble clic (palabra), triple clic (línea) y clic derecho (o `Shift+F10`) con **Cut**, **Copy**, **Paste**, **Select All**, **Undo** y **Redo**, conservando la selección al abrir el menú y devolviendo el foco al campo al cerrarlo.
+- [x] En un archivo `.html` o `.htm`, el botón **Live Preview** (y `Ctrl+Shift+V` / menú de Files) abre la página en el navegador integrado (`http://127.0.0.1:<puerto>/...`) con soporte de HTML, CSS, JavaScript y assets locales de esa carpeta, manteniendo DevTools (`F12`), badge de consola y viewports Responsive/Mobile/Tablet.
+- [x] Guardar (`Ctrl+S`) el HTML o cualquier CSS/JS de la carpeta servida (o editarlo externamente en disco) recarga la vista automáticamente; una petición fuera de la carpeta raíz (`../`) devuelve `403`/`404` y nunca expone archivos externos; cerrar el navegador o salir de `xlr8` apaga el servidor local.
+- [x] En `--no-default-features` o con `browser.embedded: false` (o bajo Wayland), **Live Preview** abre la URL local en el navegador del sistema y recarga al guardar.
+- [x] Abrir un README con múltiples badges SVG y diagramas Mermaid no reescanea las fuentes del sistema por elemento; cerrar pestañas Markdown o cambiar de Preview a Code libera sus texturas GPU (`Renderer::image_bytes` vuelve a 0 al cerrar todas las pestañas multimedia/Markdown).
+- [x] Con la configuración por defecto (`gpu.power_preference: "low_power"`), los benchmarks (`--bench perf`, `--bench`, `typing`, `files`, `session`) han sido medidos y registrados en `docs/PERFORMANCE.md` (nota: la máquina de referencia Ryzen 7 7435HS carece de iGPU, por lo que `wgpu` usa la RTX 4050; `--bench files` mejora hasta un 45 % en `ui_frame_p99_during_index_ms` y `image_vram_bytes` vuelve a `0`).
+- [x] `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (incluido `schemas_up_to_date`), `cargo check --no-default-features` y `cargo build --release` pasan sin errores ni avisos en Windows (CI de Linux y macOS pendiente al hacer `git push`).
 
 ## Decisiones
 

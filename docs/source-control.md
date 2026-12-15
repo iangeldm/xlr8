@@ -74,6 +74,10 @@ so.
 
 - An empty message disables Commit («Message required»); Commit (Amend) with
   an empty message keeps the last one.
+- The commit message box supports mouse drag selection (with vertical auto-scroll),
+  double-click word selection, triple-click line selection, and right-click
+  (`ContextMenu` / `Shift+F10`) for **Cut**, **Copy**, **Paste**, **Select All**,
+  **Undo** and **Redo**.
 - With nothing staged, `source_control.smart_commit` decides: `"ask"` (stage
   everything and commit? Yes / Always / Cancel), `"always"` or `"never"`.
 - Hooks run; a failing hook shows its output in a toast and in Git Output.

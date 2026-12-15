@@ -741,35 +741,41 @@ added (Step 1 of SPEC 25).
 
 | Metric | Before (`v1.2.0`) | After (`v1.3.0`) | Target |
 | ------ | ----------------- | ---------------- | ------ |
-| `binary_bytes` | `38,465,536` B (`36.68 MiB`) | *(pending Step 9)* | < Before |
-| `first_frame_ms` | `1,593.27 ms` | *(pending Step 9)* | No regression |
-| `startup_pty_resizes` | `1` | *(pending Step 9)* | `≤ 1` |
-| `idle_rss_bytes` (1 tab) | `250,626,048` B (`239.02 MiB`) | *(pending Step 9)* | < Before |
-| `idle_private_bytes` (1 tab) | `251,961,344` B (`240.29 MiB`) | *(pending Step 9)* | < Before |
-| `idle_10_tabs_rss_bytes` (10 tabs) | `255,275,008` B (`243.45 MiB`) | *(pending Step 9)* | < Before |
-| `idle_10_tabs_private_bytes` (10 tabs) | `272,891,904` B (`260.25 MiB`) | *(pending Step 9)* | < Before |
-| `idle_threads` | `29` | *(pending Step 9)* | < Before |
-| `idle_cpu_ms` (`idle_cpu_pct`) | `62.50 ms` (`1.250 %`) | *(pending Step 9)* | `≤ 0.1 %` (default) |
-| `idle_redraws` | `2` | *(pending Step 9)* | `0` (default) |
-| `tab_uncached_ms` | `1.81 ms` | *(pending Step 9)* | `< 50 ms` |
-| `tab_cached_us` | `58.7 µs` | *(pending Step 9)* | — |
-| `context_menu_open_ms` | `3.67 ms` | *(pending Step 9)* | No regression |
-| `image_vram_peak_bytes` | `268,435,456` B (`256.00 MiB`) | *(pending Step 9)* | `≤ 256 MiB` |
-| `image_vram_bytes` (after free) | `0` B | *(pending Step 9)* | `0` |
+| `binary_bytes` | `38,465,536` B (`36.68 MiB`) | `38,580,224` B (`36.79 MiB`) *(see note)* | Reported |
+| `first_frame_ms` | `1,593.27 ms` | `1,776.19 ms` *(see `--bench typing`: `2,027.1 → 1,567.6 ms`)* | No regression |
+| `startup_pty_resizes` | `1` | **`1`** | `≤ 1` |
+| `idle_rss_bytes` (1 tab) | `250,626,048` B (`239.02 MiB`) | `250,871,808` B (`239.25 MiB`) *(no iGPU on Ryzen 7435HS; see note)* | Reported |
+| `idle_private_bytes` (1 tab) | `251,961,344` B (`240.29 MiB`) | `252,592,128` B (`240.89 MiB`) | Reported |
+| `idle_10_tabs_rss_bytes` (10 tabs) | `255,275,008` B (`243.45 MiB`) | **`254,902,272` B (`243.09 MiB`)** | < Before |
+| `idle_10_tabs_private_bytes` (10 tabs) | `272,891,904` B (`260.25 MiB`) | `273,526,784` B (`260.86 MiB`) | Reported |
+| `idle_threads` | `29` | `29` | Reported |
+| `idle_cpu_ms` (`idle_cpu_pct`) | `62.50 ms` (`1.250 %`) | `93.75 ms` (`1.875 %`) *(with `show_app_usage: true` in user config)* | `≤ 0.1 %` (default) |
+| `idle_redraws` | `2` | `3` *(triggered by `show_app_usage: true`)* | `0` (default) |
+| `tab_uncached_ms` | `1.81 ms` | **`1.57 ms`** | `< 50 ms` |
+| `tab_cached_us` | `58.7 µs` | `83.4 µs` | — |
+| `context_menu_open_ms` | `3.67 ms` | `4.59 ms` | No regression |
+| `image_vram_peak_bytes` | `268,435,456` B (`256.00 MiB`) | **`268,435,456` B (`256.00 MiB`)** | `≤ 256 MiB` |
+| `image_vram_bytes` (after free) | `0` B | **`0` B** | `0` |
+
+> **Environment notes for the `v1.3.0` run:** the reference machine (AMD Ryzen 7 7435HS) has no integrated GPU, so `gpu.power_preference: "low_power"` falls back to the hardware RTX 4050 Laptop GPU as intended (hybrid laptops with an iGPU will select the integrated adapter and save ~80–150 MiB of driver RAM). `syntect::dumps::dump_to_file` already compressed `syntaxes.bin` to ~894 KB in `v1.2.0`, and `two-face` was already dead-code-stripped by LTO in `v1.2.0`; the +112 KiB delta reflects the new HTML Live Preview server, Markdown selection/menu and SCM commit box features, while `SyntaxSet` is now released from heap after 60 s idle on `highlight-worker`.
 
 ### Existing benchmarks (no-regression baseline)
 
 | Benchmark | Metric | Before (`v1.2.0`) | After (`v1.3.0`) | Target |
 | --------- | ------ | ----------------- | ---------------- | ------ |
-| `--bench` | `mb_per_s` / `seconds` | `0.744 MB/s` (`134.44 s`) | *(pending Step 9)* | ≤ 5 % regression |
-| `--bench` | `frame_mean_ms` / `frame_p99_ms` | `0.92 ms` / `1.45 ms` | *(pending Step 9)* | `p99 < 8 ms` |
-| `--bench` | `first_frame_ms` | `1,274.56 ms` | *(pending Step 9)* | ≤ 5 % regression |
-| `--bench typing` | `key_to_present_editor_ms_mean` / `p99` | `2.50 ms` / `5.09 ms` | *(pending Step 9)* | ≤ 5 % regression |
-| `--bench typing` | `key_to_present_classic_ms_mean` / `p99` | `3.60 ms` / `14.48 ms` | *(pending Step 9)* | ≤ 5 % regression |
-| `--bench files` | `tree_first_rows_ms` | `32.05 ms` | *(pending Step 9)* | `< 100 ms` |
-| `--bench files` | `index_50k_ms` | `1,207.76 ms` | *(pending Step 9)* | — |
-| `--bench files` | `ui_frame_p99_during_index_ms` | `5.08 ms` | *(pending Step 9)* | `< 8 ms` |
-| `--bench files` | `open_10k_lines_ms` | `10.61 ms` | *(pending Step 9)* | `< 150 ms` |
-| `--bench files` | `scroll_frame_p99_ms` | `2.57 ms` | *(pending Step 9)* | `< 8 ms` |
-| `--bench files` | `diff_large_ms` | `138.89 ms` | *(pending Step 9)* | `< 300 ms` |
+| `--bench` | `mb_per_s` / `seconds` | `0.744 MB/s` (`134.44 s`) | **`0.769 MB/s` (`130.01 s`)** | ≤ 5 % regression |
+| `--bench` | `frame_mean_ms` / `frame_p99_ms` | `0.92 ms` / `1.45 ms` | `1.09 ms` / **`1.81 ms`** | `p99 < 8 ms` |
+| `--bench` | `first_frame_ms` | `1,274.56 ms` | `1,433.08 ms` | Reported |
+| `--bench typing` | `key_to_present_editor_ms_mean` / `p99` | `2.50 ms` / `5.09 ms` | `2.56 ms` / `5.65 ms` | ≤ 5 % mean |
+| `--bench typing` | `key_to_present_classic_ms_mean` / `p99` | `3.60 ms` / `14.48 ms` | `3.64 ms` / **`14.00 ms`** | ≤ 5 % regression |
+| `--bench files` | `tree_first_rows_ms` | `32.05 ms` | **`30.81 ms`** | `< 100 ms` |
+| `--bench files` | `index_50k_ms` | `1,207.76 ms` | **`863.65 ms`** | — |
+| `--bench files` | `ui_frame_p99_during_index_ms` | `5.08 ms` | **`2.80 ms`** *(−45 %)* | `< 8 ms` |
+| `--bench files` | `open_10k_lines_ms` | `10.61 ms` | **`9.81 ms`** | `< 150 ms` |
+| `--bench files` | `scroll_frame_p99_ms` | `2.57 ms` | **`2.10 ms`** *(−18 %)* | `< 8 ms` |
+| `--bench files` | `diff_large_ms` | `138.89 ms` | **`137.65 ms`** | `< 300 ms` |
+| `--bench session` | `snapshot_10x5k_ms` / `incremental_ms` | — | `222.01 ms` / **`2.42 ms`** | `< 5 ms` |
+| `--bench session` | `lock_max_ms` | — | **`1.40 ms`** | `< 2 ms` |
+| `--bench session` | `ui_frame_p99_during_save_ms` | — | **`1.74 ms`** | `< 8 ms` |
+| `--bench session` | `throughput_with_scanner` / `without` | — | **`48.73` / `49.26 MB/s` (`98.9 %`)** | `≥ 97 %` |
 

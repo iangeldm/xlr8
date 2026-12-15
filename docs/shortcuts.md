@@ -115,7 +115,7 @@ Inside the panel (fixed keys):
 | `editor_unfold` | `Ctrl+Shift+]` | `Cmd+Option+]` | Unfold the folded block at the cursor |
 | `editor_fold_all` | — | — | Fold every block (palette) |
 | `editor_unfold_all` | — | — | Unfold every block (palette) |
-| `viewer_toggle_preview` | — | — | SVG and Markdown: toggle preview or code (also `Ctrl+Shift+V` / `Cmd+Shift+V` inside a file view; in a terminal those keys still paste) |
+| `viewer_toggle_preview` | — | — | SVG, Markdown and HTML: toggle preview/code or open HTML Live Preview (also `Ctrl+Shift+V` / `Cmd+Shift+V` inside a file view; in a terminal those keys still paste) |
 | `viewer_toggle_details` | — | — | Images and PDF: the details panel (also `Ctrl+Shift+I` / `Cmd+Shift+I` there) |
 | `viewer_zoom_fit` | — | — | Images and PDF: fit (also `Ctrl+0` / `Cmd+0` there) |
 | `viewer_zoom_actual` | — | — | Images and PDF: 100 % (also `Ctrl+1` / `Cmd+1` there) |
