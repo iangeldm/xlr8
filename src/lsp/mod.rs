@@ -8,5 +8,6 @@ pub mod astro;
 pub mod manager;
 pub mod protocol;
 pub mod registry;
+pub mod sync;
 pub mod transport;
 pub mod utf16;

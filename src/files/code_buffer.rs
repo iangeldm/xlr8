@@ -228,6 +228,8 @@ pub struct CodeBuffer {
     next_version: u64,
     undo: Vec<UndoEntry>,
     redo: Vec<UndoEntry>,
+    /// Queued incremental LSP deltas emitted by buffer mutations (SPEC 26).
+    pending_lsp_deltas: Vec<crate::lsp::protocol::TextDocumentContentChangeEvent>,
 }
 
 impl Default for CodeBuffer {
@@ -253,6 +255,7 @@ impl CodeBuffer {
             next_version: 1,
             undo: Vec::new(),
             redo: Vec::new(),
+            pending_lsp_deltas: Vec::new(),
         }
     }
 
@@ -283,6 +286,7 @@ impl CodeBuffer {
             next_version: 1,
             undo: Vec::new(),
             redo: Vec::new(),
+            pending_lsp_deltas: Vec::new(),
         }
     }
 
@@ -319,6 +323,7 @@ impl CodeBuffer {
             next_version: 1,
             undo: Vec::new(),
             redo: Vec::new(),
+            pending_lsp_deltas: Vec::new(),
         }
     }
 
@@ -776,10 +781,20 @@ impl CodeBuffer {
         let new_version = self.next_version;
         self.next_version += 1;
 
+        let old_total_lines = self.lines.len();
         let old_lines: Vec<String> = self
             .lines
             .splice(start_line..end_line_excl, new_lines.iter().cloned())
             .collect();
+        if old_total_lines <= crate::bench::SPEC26_MAX_LSP_FILE_LINES {
+            self.pending_lsp_deltas
+                .push(crate::lsp::sync::delta_from_line_splice(
+                    start_line,
+                    &old_lines,
+                    old_total_lines,
+                    &new_lines,
+                ));
+        }
         if self.lines.is_empty() {
             self.lines.push(String::new());
         }
@@ -834,9 +849,21 @@ impl CodeBuffer {
     pub fn undo(&mut self) -> Option<usize> {
         let entry = self.undo.pop()?;
         let start = entry.start_line;
+        let old_total_lines = self.lines.len();
         let end = (start + entry.new_lines.len()).min(self.lines.len());
-        self.lines
-            .splice(start..end, entry.old_lines.iter().cloned());
+        let replaced: Vec<String> = self
+            .lines
+            .splice(start..end, entry.old_lines.iter().cloned())
+            .collect();
+        if old_total_lines <= crate::bench::SPEC26_MAX_LSP_FILE_LINES {
+            self.pending_lsp_deltas
+                .push(crate::lsp::sync::delta_from_line_splice(
+                    start,
+                    &replaced,
+                    old_total_lines,
+                    &entry.old_lines,
+                ));
+        }
         if self.lines.is_empty() {
             self.lines.push(String::new());
         }
@@ -853,9 +880,21 @@ impl CodeBuffer {
     pub fn redo(&mut self) -> Option<usize> {
         let entry = self.redo.pop()?;
         let start = entry.start_line;
+        let old_total_lines = self.lines.len();
         let end = (start + entry.old_lines.len()).min(self.lines.len());
-        self.lines
-            .splice(start..end, entry.new_lines.iter().cloned());
+        let replaced: Vec<String> = self
+            .lines
+            .splice(start..end, entry.new_lines.iter().cloned())
+            .collect();
+        if old_total_lines <= crate::bench::SPEC26_MAX_LSP_FILE_LINES {
+            self.pending_lsp_deltas
+                .push(crate::lsp::sync::delta_from_line_splice(
+                    start,
+                    &replaced,
+                    old_total_lines,
+                    &entry.new_lines,
+                ));
+        }
         if self.lines.is_empty() {
             self.lines.push(String::new());
         }
@@ -872,6 +911,12 @@ impl CodeBuffer {
         if let Some(top) = self.undo.last_mut() {
             top.coalescable = false;
         }
+    }
+
+    /// Drains pending incremental LSP document change deltas recorded since the
+    /// last call (SPEC 26).
+    pub fn take_lsp_deltas(&mut self) -> Vec<crate::lsp::protocol::TextDocumentContentChangeEvent> {
+        std::mem::take(&mut self.pending_lsp_deltas)
     }
 
     /// Replaces `[start..end)` with `text` as a single non-coalescing undo step.

@@ -526,6 +526,7 @@ impl App {
     /// shown, and asks git again.
     pub(super) fn on_fs_changed(&mut self, dirs: &[PathBuf]) {
         self.reload_open_files(dirs);
+        self.lsp_notify_watched_dirs_changed(dirs);
         if self
             .live_preview
             .as_ref()

@@ -92,11 +92,55 @@ impl App {
     }
 
     /// Notifies `lsp-manager` that a file tab was closed.
-    #[allow(dead_code)]
     pub(super) fn lsp_notify_did_close(&mut self, path: PathBuf) {
         if let Some(ref mgr) = self.lsp_manager {
             mgr.send(LspCommand::DidClose { path });
         }
+    }
+
+    /// Sends incremental `didChange` deltas (with optional full-text fallback)
+    /// to `lsp-manager` if it is running and the file fits the size budget.
+    pub(super) fn lsp_notify_did_change(
+        &mut self,
+        path: PathBuf,
+        version: u64,
+        changes: Vec<crate::lsp::protocol::TextDocumentContentChangeEvent>,
+        line_count: usize,
+    ) {
+        if changes.is_empty() || line_count > crate::bench::SPEC26_MAX_LSP_FILE_LINES {
+            return;
+        }
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(LspCommand::DidChange {
+                path,
+                version,
+                changes,
+                full_text_fallback: None,
+            });
+        }
+    }
+
+    /// Notifies `lsp-manager` that a file was saved to disk.
+    pub(super) fn lsp_notify_did_save(&mut self, path: PathBuf) {
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(LspCommand::DidSave { path, text: None });
+        }
+    }
+
+    /// Forwards `DirWatcher` directory change notifications as
+    /// `workspace/didChangeWatchedFiles` when at least one LSP server is active.
+    pub(super) fn lsp_notify_watched_dirs_changed(&mut self, dirs: &[PathBuf]) {
+        let Some(ref mgr) = self.lsp_manager else {
+            return;
+        };
+        if self.lsp_statuses.is_empty() || dirs.is_empty() {
+            return;
+        }
+        let events: Vec<(PathBuf, crate::lsp::protocol::FileChangeType)> = dirs
+            .iter()
+            .map(|d| (d.clone(), crate::lsp::protocol::FileChangeType::Changed))
+            .collect();
+        mgr.send(LspCommand::WatchedFilesChanged { events });
     }
 
     /// True when at least one LSP server for `lang` is currently `Ready`.

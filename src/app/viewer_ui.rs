@@ -175,6 +175,7 @@ impl App {
         let changed = view.doc_id != before;
         let research = changed && view.search.as_ref().is_some_and(|s| !s.query.is_empty());
         let mut initial_local_lint: Option<(u64, u64, PathBuf, std::sync::Arc<str>)> = None;
+        let mut initial_lsp_open: Option<(PathBuf, u64, String, usize)> = None;
         if changed {
             view.highlight_due = None;
             view.auto_save_due = None;
@@ -207,6 +208,14 @@ impl App {
                     std::sync::Arc::from("")
                 };
                 view.indent = Some(crate::files::indent::detect(&view.path, &sample, fallback));
+                if view.buffer.is_some() {
+                    initial_lsp_open = Some((
+                        view.path.clone(),
+                        version,
+                        sample.to_string(),
+                        view.prev_line_count,
+                    ));
+                }
             }
             if self.settings.config.code_editor.local_validation
                 && view.git_output.is_none()
@@ -287,6 +296,9 @@ impl App {
                     path,
                     text,
                 });
+        }
+        if let Some((path, version, text, line_count)) = initial_lsp_open {
+            self.lsp_notify_did_open(path, version, text, line_count);
         }
         // The matches of a changed text are found again (only the active
         // view searches).
@@ -1875,6 +1887,7 @@ impl App {
             became_empty = ed.tabs.is_empty();
         }
         if let Some(mut view) = removed {
+            self.lsp_notify_did_close(view.path.clone());
             if let Some(md) = view.markdown.as_mut() {
                 let ids = md.release_caches();
                 if let Some(renderer) = &mut self.renderer {
@@ -2461,11 +2474,21 @@ impl App {
         let auto_save = self.editor_auto_save_delay();
         let local_validation = self.settings.config.code_editor.local_validation;
         let mut rerun_search = false;
+        let mut lsp_delta: Option<(
+            PathBuf,
+            u64,
+            Vec<crate::lsp::protocol::TextDocumentContentChangeEvent>,
+            usize,
+        )> = None;
         if let Some(view) = self.active_file_view_mut()
-            && let Some(buf) = &view.buffer
+            && let Some(buf) = &mut view.buffer
         {
             let version = buf.version;
             let new_count = buf.line_count();
+            let deltas = buf.take_lsp_deltas();
+            if !deltas.is_empty() {
+                lsp_delta = Some((view.path.clone(), version, deltas, new_count));
+            }
             let line_delta = new_count as isize - view.prev_line_count as isize;
             view.prev_line_count = new_count;
             // Folds below the edit move with the added or removed lines.
@@ -2494,6 +2517,9 @@ impl App {
             rerun_search = view.search.as_ref().is_some_and(|s| !s.query.is_empty());
         }
         self.ensure_editor_cursor_visible();
+        if let Some((path, version, deltas, line_count)) = lsp_delta {
+            self.lsp_notify_did_change(path, version, deltas, line_count);
+        }
         if rerun_search {
             self.run_viewer_search();
         }
@@ -2789,6 +2815,7 @@ impl App {
                         }
                     }
                 }
+                self.lsp_notify_did_save(path.clone());
                 if self.settings.config.code_editor.lint_on_save {
                     self.trigger_cli_lint_for_path(&path);
                 }
