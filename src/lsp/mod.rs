@@ -8,6 +8,7 @@ pub mod astro;
 pub mod completion;
 pub mod diagnostics;
 pub mod manager;
+pub mod nav;
 pub mod protocol;
 pub mod registry;
 pub mod sync;

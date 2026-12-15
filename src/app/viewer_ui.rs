@@ -299,7 +299,14 @@ impl App {
                 });
         }
         if let Some((path, version, text, line_count)) = initial_lsp_open {
-            self.lsp_notify_did_open(path, version, text, line_count);
+            self.lsp_notify_did_open(path.clone(), version, text, line_count);
+            if let Some((ref jump_path, jump_line, jump_col)) = self.lsp_pending_jump
+                && *jump_path == path
+            {
+                let (jl, jc) = (jump_line, jump_col);
+                self.lsp_pending_jump = None;
+                self.lsp_jump_to_location(path, jl, jc, false);
+            }
         }
         // The matches of a changed text are found again (only the active
         // view searches).
@@ -2037,6 +2044,34 @@ impl App {
             }
         }
 
+        // Go to Definition (`F12`), Navigate Back (`Alt+←`), Hover (`Ctrl+Shift+I`).
+        if !mods.ctrl()
+            && !mods.alt()
+            && !mods.super_key()
+            && !mods.shift()
+            && matches!(&event.logical_key, Key::Named(NamedKey::F12))
+        {
+            self.lsp_request_definition_at_cursor();
+            return true;
+        }
+        if mods.alt()
+            && !mods.ctrl()
+            && !mods.super_key()
+            && !mods.shift()
+            && matches!(&event.logical_key, Key::Named(NamedKey::ArrowLeft))
+            && self.lsp_navigate_back()
+        {
+            return true;
+        }
+        if primary
+            && mods.shift()
+            && !mods.alt()
+            && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("i"))
+        {
+            self.lsp_request_hover_at_cursor();
+            return true;
+        }
+
         // Comment toggle (`Ctrl+/` / `Cmd+/`, supporting both logical `/` and physical Slash).
         let is_slash = matches!(&event.logical_key, Key::Character(c) if c == "/")
             || matches!(event.physical_key, PhysicalKey::Code(KeyCode::Slash));
@@ -2142,6 +2177,7 @@ impl App {
             Key::Named(NamedKey::Escape) => {
                 if let Some(view) = self.active_file_view_mut() {
                     view.snippet_session = None;
+                    view.lsp_hover = None;
                     if let Some(buf) = view.buffer.as_mut() {
                         buf.anchor = None;
                     }

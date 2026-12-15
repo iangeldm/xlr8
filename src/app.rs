@@ -242,6 +242,10 @@ pub struct App {
     >,
     /// Monotonic counter for LSP interactive requests (completion, hover, def, sig, codeAction).
     lsp_next_request_id: u64,
+    /// In-memory navigation stack for Go-to-Definition (`F12` / `Alt+←`, SPEC 26).
+    lsp_nav_stack: crate::lsp::nav::NavStack,
+    /// Pending cursor jump `(path, line, utf16_col)` once an opened definition file finishes loading.
+    lsp_pending_jump: Option<(PathBuf, usize, u32)>,
     /// `diff-worker`, started with the first diff opened.
     diff_worker: Option<crate::files::diff::DiffWorker>,
     /// The diff layout picked with `Alt+V` or the button, for this run of
@@ -841,6 +845,8 @@ impl App {
             lsp_manager: None,
             lsp_statuses: std::collections::HashMap::new(),
             lsp_next_request_id: 1,
+            lsp_nav_stack: crate::lsp::nav::NavStack::default(),
+            lsp_pending_jump: None,
             diff_worker: None,
             diff_layout_choice: None,
             changes: None,
@@ -1364,6 +1370,7 @@ impl App {
                     FilesCommand::ManageSnippets => Icon::FileCode,
                     FilesCommand::RestartLanguageServer => Icon::RotateCw,
                     FilesCommand::StopAllLanguageServers => Icon::Close,
+                    FilesCommand::GoToDefinition => Icon::FileCode,
                 },
             });
         }
@@ -1479,6 +1486,9 @@ impl App {
             }
             PaletteKind::Files(FilesCommand::StopAllLanguageServers) => {
                 self.lsp_stop_all_servers();
+            }
+            PaletteKind::Files(FilesCommand::GoToDefinition) => {
+                self.lsp_request_definition_at_cursor();
             }
             PaletteKind::OpenPort => {
                 if self.browser_embedded() {

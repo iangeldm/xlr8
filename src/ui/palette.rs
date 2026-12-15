@@ -171,16 +171,19 @@ pub enum FilesCommand {
     RestartLanguageServer,
     /// Stops all running LSP servers (SPEC 26).
     StopAllLanguageServers,
+    /// Jumps to the definition of the symbol under the cursor (`F12`, SPEC 26).
+    GoToDefinition,
 }
 
 impl FilesCommand {
-    pub const ALL: [FilesCommand; 6] = [
+    pub const ALL: [FilesCommand; 7] = [
         FilesCommand::OpenFolderInEditor,
         FilesCommand::RevealCurrentFolder,
         FilesCommand::ToggleDiffLayout,
         FilesCommand::ManageSnippets,
         FilesCommand::RestartLanguageServer,
         FilesCommand::StopAllLanguageServers,
+        FilesCommand::GoToDefinition,
     ];
 
     pub fn title(self) -> &'static str {
@@ -191,6 +194,7 @@ impl FilesCommand {
             FilesCommand::ManageSnippets => "Editor: Manage Snippets",
             FilesCommand::RestartLanguageServer => "Editor: Restart Language Server",
             FilesCommand::StopAllLanguageServers => "Editor: Stop All Language Servers",
+            FilesCommand::GoToDefinition => "Editor: Go to Definition",
         }
     }
 }

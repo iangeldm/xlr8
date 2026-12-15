@@ -196,3 +196,52 @@ pub(super) fn render_completion_popup(
         );
     }
 }
+
+/// Renders the lightweight floating LSP hover tooltip card anchored to
+/// `(hover.line, hover.byte_col)` without blocking scroll (SPEC 26).
+pub(super) fn render_hover_card(
+    p: &mut Painter,
+    view: &FileView,
+    hover: &crate::lsp::nav::HoverState,
+    params: &ViewerParams,
+    body: Rect,
+) {
+    if hover.text.trim().is_empty() || body.w <= 1.0 || body.h <= 1.0 {
+        return;
+    }
+    let tab_size = usize::from(params.tab_size.clamp(1, 8));
+    let line_h = view.layout.line_h.max(1.0);
+    let char_w = view.layout.char_w.max(1.0);
+    let text = view.layout.text;
+
+    let line_str = view.line_str(hover.line);
+    let col = column_of_byte_tab(line_str, hover.byte_col, tab_size);
+    let anchor_x = text.x + col as f32 * char_w - view.scroll_x;
+    let row = view.folds.row_of(hover.line);
+    let anchor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
+
+    let pad = p.s(SPACE[2]);
+    let max_w = p
+        .s(460.0)
+        .min((body.w - p.s(SPACE[3]) * 2.0).max(p.s(140.0)));
+    let shaped = p.styled(&hover.text, CAPTION, Some((max_w - pad * 2.0).max(60.0)));
+    let card_w = (shaped.width + pad * 2.0).clamp(p.s(160.0), max_w);
+    let card_h = (shaped.height + pad * 2.0).min(p.s(200.0));
+    let gap = p.s(3.0);
+
+    let y = if anchor_y - gap - card_h >= body.y {
+        anchor_y - gap - card_h
+    } else if anchor_y + line_h + gap + card_h <= body.bottom() {
+        anchor_y + line_h + gap
+    } else {
+        (body.bottom() - card_h).max(body.y)
+    };
+    let x = anchor_x.clamp(
+        body.x + p.s(SPACE[1]),
+        (body.right() - card_w - p.s(SPACE[1])).max(body.x),
+    );
+    let rect = Rect::new(x.floor(), y.floor(), card_w.ceil(), card_h.ceil());
+    let style = p.design.elevation(Elevation::Overlay);
+    p.floating_surface(rect, &style, p.s(RADIUS_LG), body);
+    p.emit(&shaped, rect.x + pad, rect.y + pad, p.fg(0.95), rect);
+}

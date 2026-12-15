@@ -278,6 +278,115 @@ impl App {
         }
     }
 
+    /// Requests LSP hover information at the current editor cursor (`Ctrl+K Ctrl+I` / pointer hover).
+    pub(super) fn lsp_request_hover_at_cursor(&mut self) {
+        if !self.settings.config.code_editor.lsp.hover {
+            return;
+        }
+        let target = self.active_file_view().and_then(|v| {
+            let buf = v.buffer.as_ref()?;
+            let line = buf.cursor.line;
+            let byte_col = buf.cursor.byte_col;
+            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), byte_col);
+            Some((
+                v.path.clone(),
+                buf.version,
+                crate::lsp::protocol::LspPosition {
+                    line: line as u32,
+                    character: utf16,
+                },
+            ))
+        });
+        let Some((path, doc_version, pos)) = target else {
+            return;
+        };
+        let req_id = self.lsp_alloc_request_id();
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(LspCommand::Hover {
+                path,
+                request_id: req_id,
+                doc_version,
+                pos,
+            });
+        }
+    }
+
+    /// Requests `textDocument/definition` at the current cursor (`F12` / `Ctrl+Click`).
+    pub(super) fn lsp_request_definition_at_cursor(&mut self) {
+        let target = self.active_file_view().and_then(|v| {
+            let buf = v.buffer.as_ref()?;
+            let line = buf.cursor.line;
+            let byte_col = buf.cursor.byte_col;
+            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), byte_col);
+            Some((
+                v.path.clone(),
+                line,
+                byte_col,
+                crate::lsp::protocol::LspPosition {
+                    line: line as u32,
+                    character: utf16,
+                },
+            ))
+        });
+        let Some((path, line, byte_col, pos)) = target else {
+            return;
+        };
+        self.lsp_nav_stack.push(crate::lsp::nav::NavLocation {
+            path: path.clone(),
+            line,
+            byte_col,
+        });
+        let req_id = self.lsp_alloc_request_id();
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(LspCommand::Definition {
+                path,
+                request_id: req_id,
+                pos,
+            });
+        }
+    }
+
+    /// Navigates back to the previous location on the jump stack (`Alt+←`).
+    pub(super) fn lsp_navigate_back(&mut self) -> bool {
+        let Some(prev) = self.lsp_nav_stack.pop() else {
+            return false;
+        };
+        self.lsp_jump_to_location(prev.path, prev.line, prev.byte_col as u32, true);
+        true
+    }
+
+    /// Jumps to `(path, line, col)` — either directly in an open tab or by
+    /// opening `path` and applying the jump when it finishes loading.
+    pub(super) fn lsp_jump_to_location(
+        &mut self,
+        path: PathBuf,
+        line: usize,
+        col: u32,
+        col_is_byte: bool,
+    ) {
+        let same_tab = self.active_file_view().is_some_and(|v| v.path == path);
+        if same_tab {
+            if let Some(view) = self.active_file_view_mut() {
+                if let Some(buf) = view.buffer.as_mut() {
+                    let target_line = line.min(buf.line_count().saturating_sub(1));
+                    let byte_col = if col_is_byte {
+                        (col as usize).min(buf.line(target_line).len())
+                    } else {
+                        crate::lsp::utf16::utf16_to_byte_col(buf.line(target_line), col)
+                    };
+                    buf.cursor = crate::files::code_buffer::CursorPos::new(target_line, byte_col);
+                    buf.anchor = None;
+                    buf.preferred_col = None;
+                }
+                view.go_to_line(line + 1);
+            }
+            self.schedule_redraw();
+            return;
+        }
+        self.lsp_pending_jump = Some((path.clone(), line, col));
+        self.open_file(path);
+    }
+
     /// Handles an incoming [`LspEvent`] from `lsp-manager` on the UI thread.
     pub(super) fn on_lsp_event(&mut self, event: LspEvent) {
         match event {
@@ -435,11 +544,48 @@ impl App {
                     self.schedule_redraw();
                 }
             }
-            LspEvent::Hover { .. }
-            | LspEvent::Definition { .. }
-            | LspEvent::SignatureHelp { .. }
-            | LspEvent::CodeActions { .. } => {
-                // Wired in Steps 8–11.
+            LspEvent::Hover {
+                path,
+                request_id,
+                doc_version,
+                info,
+            } => {
+                if let Some(view) = self.active_file_view_mut()
+                    && view.path == path
+                    && let Some(buf) = view.buffer.as_ref()
+                    && buf.version == doc_version
+                {
+                    view.lsp_hover = info.and_then(|h| {
+                        let formatted = crate::lsp::nav::format_hover_markdown(&h.contents);
+                        if formatted.is_empty() {
+                            None
+                        } else {
+                            Some(crate::lsp::nav::HoverState {
+                                line: buf.cursor.line,
+                                byte_col: buf.cursor.byte_col,
+                                doc_version,
+                                text: formatted,
+                                request_id,
+                            })
+                        }
+                    });
+                    self.schedule_redraw();
+                }
+            }
+            LspEvent::Definition { locations, .. } => {
+                if let Some(first) = locations.first()
+                    && let Some(target_path) = crate::lsp::utf16::file_uri_to_path(&first.uri)
+                {
+                    self.lsp_jump_to_location(
+                        target_path,
+                        first.range.start.line as usize,
+                        first.range.start.character,
+                        false,
+                    );
+                }
+            }
+            LspEvent::SignatureHelp { .. } | LspEvent::CodeActions { .. } => {
+                // Wired in Step 11.
             }
         }
     }

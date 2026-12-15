@@ -832,6 +832,8 @@ pub struct FileView {
     pub lsp_status: Option<String>,
     /// Cached LSP completion list for local filtering while popup stays open (SPEC 26).
     pub lsp_completion: Option<crate::lsp::completion::LspCompletionSession>,
+    /// Active LSP hover tooltip card (SPEC 26).
+    pub lsp_hover: Option<crate::lsp::nav::HoverState>,
     /// Per-tab Markdown preview state (SPEC 24); `None` until preview is toggled.
     pub markdown: Option<markdown::MarkdownPreview>,
     /// Per-tab detected or user-overridden indentation (SPEC 24).
@@ -900,6 +902,7 @@ impl FileView {
             snippet_session: None,
             lsp_status: None,
             lsp_completion: None,
+            lsp_hover: None,
             markdown: None,
             indent: None,
             prev_line_count: 0,
@@ -1709,6 +1712,8 @@ pub fn render_viewer(
                         complete::render_completion_popup(
                             &mut p, view, popup, params, ui, hits, body,
                         );
+                    } else if let Some(hover) = view.lsp_hover.as_ref() {
+                        complete::render_hover_card(&mut p, view, hover, params, body);
                     }
                     if let Some(tray) = problems_tray {
                         new_problems_rect = tray;
