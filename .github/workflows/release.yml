@@ -243,12 +243,21 @@ jobs:
 
           ln -s /Applications dist/dmg-root/Applications
 
-          hdiutil create \
-            -volname "xlr8 ${tag}" \
-            -srcfolder dist/dmg-root \
-            -ov \
-            -format UDZO \
-            "dist/xlr8-${tag}-macos-universal.dmg"
+          for attempt in 1 2 3 4 5; do
+            if hdiutil create \
+              -volname "xlr8 ${tag}" \
+              -srcfolder dist/dmg-root \
+              -ov \
+              -format UDZO \
+              "dist/xlr8-${tag}-macos-universal.dmg"; then
+              break
+            fi
+            if [ "${attempt}" -eq 5 ]; then
+              exit 1
+            fi
+            echo "hdiutil busy (attempt ${attempt}/5), retrying in 5s..."
+            sleep 5
+          done
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4

@@ -106,9 +106,7 @@ impl ProcessGuard {
             // Start in its own process group so `killpg` cleans up the entire tree.
             unsafe {
                 cmd.pre_exec(|| {
-                    unsafe {
-                        libc::setsid();
-                    }
+                    libc::setsid();
                     Ok(())
                 });
             }

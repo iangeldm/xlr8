@@ -100,11 +100,11 @@ pub fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
 /// Cross-platform path equality (case-insensitive & slash-normalized on Windows,
 /// exact on Unix) so LSP `file://` URIs always match open editor tabs.
 pub fn paths_equal(a: &Path, b: &Path) -> bool {
-    if a == b {
-        return true;
-    }
     #[cfg(windows)]
     {
+        if a == b {
+            return true;
+        }
         let norm = |p: &Path| {
             let s = p.to_string_lossy().replace('/', "\\");
             s.strip_prefix(r"\\?\").unwrap_or(&s).to_ascii_lowercase()
@@ -113,17 +113,17 @@ pub fn paths_equal(a: &Path, b: &Path) -> bool {
     }
     #[cfg(not(windows))]
     {
-        false
+        a == b
     }
 }
 
 /// Cross-platform `starts_with` check for matching open files to an LSP root.
 pub fn path_starts_with_root(path: &Path, root: &Path) -> bool {
-    if path.starts_with(root) {
-        return true;
-    }
     #[cfg(windows)]
     {
+        if path.starts_with(root) {
+            return true;
+        }
         let norm = |p: &Path| {
             let s = p.to_string_lossy().replace('/', "\\");
             s.strip_prefix(r"\\?\").unwrap_or(&s).to_ascii_lowercase()
@@ -134,7 +134,7 @@ pub fn path_starts_with_root(path: &Path, root: &Path) -> bool {
     }
     #[cfg(not(windows))]
     {
-        false
+        path.starts_with(root)
     }
 }
 
