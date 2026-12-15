@@ -374,31 +374,56 @@ Se amplía `code_editor` (manteniendo compatibilidad total hacia atrás; todas l
 
 ## Plan de implementación
 
-1. **Prueba técnica y presupuesto de rendimiento.**
-   - Comparar tamaño binario/tiempo de compilación de structs propios vs `lsp-types` (MSRV 1.92) y confirmar structs propios mínimos.
-   - Medir `typescript-language-server` y `astro-ls` en un proyecto pequeño y en uno grande: tiempo hasta `Ready`, latencia de completado, RAM del proceso externo e impacto en la latencia tecla→`present` de xlr8. Anotar los números aquí y en `docs/PERFORMANCE.md` antes de seguir.
-2. **Motor de Snippets y Tabstops (`src/files/snippets.rs`).**
-   - Índice en memoria por lenguaje, parser de tabstops (`$1`, `${1:default}`, `$0`), indentación automática según `EditOptions`, sesión de tabstops (`Tab`/`Shift+Tab`/`Esc`) y aplicación en un solo Undo.
-   - Snippet integrado `!` para HTML5.
-   - Integración en el popup de autocompletado (con soporte de triggers de 1 carácter como `!`).
-   - Esquema en `config.json`, hot-reload, UI en **Settings › Files › Code Editor › Snippets**, importación/exportación de snippets JSON (incluyendo formato VS Code) y verificación de `--export-settings` / `--import-settings`.
-3. **Transporte LSP y utilidades UTF-16 (`src/lsp/{mod,transport,protocol,utf16}.rs`).**
-   - Encuadre `Content-Length`, hilos `reader`/`writer`, cancelación `$/cancelRequest`, *Job Object* en Windows y grupos de procesos en Unix.
-   - Módulo `utf16.rs` con *fast path* ASCII y tests unitarios de emojis, CJK, CRLF y bordes de línea.
-   - Tests de integración con un servidor LSP falso (mock) en Rust.
-4. **Ciclo de vida, detección multilenguaje y soporte Astro (`src/lsp/{manager,registry,astro}.rs`).**
-   - `lsp-manager` perezoso, caché de binarios (proyecto → `PATH`), detección de raíces, resolución automática de `tsdk` para Astro, LRU `max_servers`, apagado por inactividad (`idle_timeout_secs`), reintento controlado y estado en el pie del editor.
-   - Configuración `code_editor.lsp` + esquema JSON + UI en Settings.
-5. **Sincronización incremental, diagnósticos y cooperación con linters.**
-   - Emitir deltas incrementales desde `CodeBuffer` (`didChange` con coalescing ~45 ms), `didOpen`, `didSave`, `didClose` y `workspace/didChangeWatchedFiles`.
-   - `DiagnosticSource::Lsp`, fusión y deduplicación con `LocalSyntax` y `Cli` (omitiendo `tsc`/`cargo check` redundantes cuando el LSP está `Ready`), más soporte de `.astro` en linters CLI de SPEC 19.
-6. **Completado semántico unificado, auto-import y resolución perezosa.**
-   - Mezcla de Snippets + LSP + palabras locales, filtrado/ranking local cuando `isIncomplete: false`, `completionItem/resolve` perezoso, aplicación atómica de `additionalTextEdits` (auto-import en un solo Undo) y completado de rutas/paquetes en `import`.
-7. **Hover, Ir a la definición, Ayuda de firma y Acciones rápidas.**
-   - Hover con retardo de 300 ms y caché por posición; `F12` / `Ctrl+clic` + pila de navegación `Alt+←`; `signatureHelp` compacto; `Ctrl+.` para `codeAction` bajo demanda.
-8. **Benchmarks, documentación y cierre de `v1.4.0`.**
-   - Verificar invariantes con `--bench perf` y `--bench typing` (con y sin LSP activo).
-   - Actualizar `docs/editor.md`, `docs/configuration.md`, `docs/shortcuts.md`, `docs/PERFORMANCE.md`, `README.md`, `CHANGELOG.md` y `schemas/config.schema.json` (`cargo test schemas_up_to_date`).
+> **Regla obligatoria en cada paso:** antes de cerrar cada paso, ejecutar `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `cargo check --no-default-features` (para validar también la compilación sin `browser` ni `avif`).
+
+1. **Línea base, prueba técnica y presupuesto de rendimiento (`docs/PERFORMANCE.md`, `src/bench.rs`):**
+   - Comparar structs LSP propios mínimos vs `lsp-types` (MSRV 1.92, tamaño binario y tiempo de compilación) y confirmar structs propios.
+   - Registrar la línea base de `v1.3.0` (`--bench perf`, `--bench typing`, `--bench files`) y medir `typescript-language-server` y `astro-ls` en un proyecto pequeño y en uno grande: tiempo hasta `Ready`, latencia de completado, RAM del proceso externo e impacto en tecla→`present`.
+2. **Motor de Snippets y Tabstops en memoria (`src/files/snippets.rs`, `src/files/code_buffer.rs`):**
+   - Implementar el índice en memoria por `LanguageId` (< 0.05 ms), parser de tabstops (`$1`, `${1:default}`, `$0`), expansión respetando `EditOptions` (`Spaces`/`Tabs` e indentación de la línea actual) en un único paso de Undo, y sesión interactiva de tabstops (`Tab`/`Shift+Tab`/`Esc`).
+   - Incluir el snippet integrado `!` para HTML5 con la estructura exacta (`${1:Document}` y `$0` dentro de `<body>`).
+   - Añadir tests unitarios de parser, indentación, tabstops, undo atómico y tiempo de evaluación (< 0.1 ms).
+3. **Configuración, UI de Snippets, exportación/importación e integración en el popup (`src/config/`, `src/files/complete.rs`, `src/ui/settings/`, `src/app/`):**
+   - Añadir `code_editor.snippets` en `Config`, regenerar `schemas/config.schema.json` y conectar hot-reload (reconstruyendo el índice solo cuando cambia la config).
+   - Integrar los snippets en el popup de autocompletado con insignia `[Snip]` y soporte de triggers de 1 carácter (como `!`) únicamente en lenguajes donde exista ese prefijo exacto.
+   - Construir la sección **Settings › Files › Code Editor › Snippets** (crear, editar con campo multilínea, duplicar, desactivar/eliminar, restaurar defecto, y botones **Export/Import snippets JSON** compatibles también con formato VS Code) + comando `Editor: Manage Snippets` en la paleta.
+   - Verificar transferencia íntegra en `xlr8 --export-settings` / `--import-settings` y `cargo test schemas_up_to_date`.
+4. **Transporte LSP, protocolo mínimo y conversión UTF-16 (`src/lsp/{mod,protocol,transport,utf16}.rs`):**
+   - Definir structs JSON-RPC 2.0 y los mensajes LSP mínimos con `serde`/`serde_json` (sin `tokio` ni runtime async).
+   - Implementar transporte `stdin`/`stdout` con encuadre `Content-Length`, buffer reutilizable en `reader`, hilos `reader`/`writer`, cancelación `$/cancelRequest`, *Job Object* (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) en Windows y grupos de procesos (`setsid`/`killpg`) en Unix.
+   - Implementar `utf16.rs` con *fast path* ASCII `O(1)` y fallback Unicode seguro a `char_boundary`. Añadir tests unitarios (emojis, CJK, CRLF) y tests de integración con un servidor LSP falso (mock) en Rust.
+5. **Registro multilenguaje, soporte dedicado de Astro y configuración LSP (`src/lsp/{registry,astro}.rs`, `src/config/`, `src/ui/settings/`):**
+   - Implementar la tabla de perfiles integrados (TypeScript/JS, Astro, Rust, Python, Go, HTML, CSS, JSON), detección de raíz (`root_markers`) y resolución de binarios proyecto (`node_modules/.bin`, `.venv`) → `PATH` con caché por `(lenguaje, raíz)`.
+   - Implementar `astro.rs` con detección automática de `initializationOptions.typescript.tsdk` (`node_modules/typescript/lib` + fallback global + override manual).
+   - Añadir `code_editor.lsp` (`enabled`, `idle_timeout_secs`, `max_servers`, `max_file_size_kb`, `hover`, `signature_help`, `suppress_redundant_cli_linters`, `servers`) en `Config`, regenerar `schemas/config.schema.json` y añadir sus controles en **Settings › Files › Code Editor**.
+6. **Gestor de ciclo de vida `lsp-manager` y estado en UI (`src/lsp/manager.rs`, `src/event.rs`, `src/app/`, `src/ui/viewer/`):**
+   - Implementar el hilo único `lsp-manager` creado perezosamente al abrir el primer archivo compatible (0 costo si no se abre ninguno).
+   - Gestionar instancias por `(lenguaje, raíz)`, tope LRU `max_servers` (4), apagado por inactividad (`idle_timeout_secs = 60 s`), reintento único con backoff (pasando a `Failed` si falla de nuevo en < 30 s), aviso discreto único por lenguaje si falta el binario, indicador en el pie del editor y comandos en paleta (`Editor: Restart Language Server`, `Editor: Stop All Language Servers`).
+   - Añadir tests de ciclo de vida, expulsión LRU, apagado por inactividad y 0 procesos huérfanos.
+7. **Sincronización incremental de documentos y watcher de archivos (`src/files/code_buffer.rs`, `src/lsp/sync.rs`, `src/files/watch.rs`, `src/app/`):**
+   - Emitir deltas incrementales (`range`, `text`, `doc_version`) desde las mutaciones de `CodeBuffer` (con fallback a `Full` si el servidor no declara incremental) y aplicar el límite estricto de tamaño (`1 MiB` / `20 000` líneas).
+   - Implementar coalescing de `didChange` (~45 ms) con *flush* inmediato antes de peticiones interactivas, `didOpen`, `didSave`, `didClose` y conexión del `DirWatcher` a `workspace/didChangeWatchedFiles` para que tipos/interfaces creados en otros archivos (TS y Astro) se reflejen en vivo.
+8. **Diagnósticos LSP en vivo e integración/deduplicación con linters de SPEC 19 (`src/lint/`, `src/lsp/diagnostics.rs`, `src/app/`):**
+   - Añadir `DiagnosticSource::Lsp(String)` y procesar `textDocument/publishDiagnostics` (tope 200 por documento) actualizando subrayados, gutter, tooltips y bandeja **Problems** sin guardar.
+   - Implementar `suppress_redundant_cli_linters` (omitir `tsc` y `cargo check` cuando su LSP esté `Ready`), mantener `biome`, `eslint` y `ruff` en paralelo con deduplicación por posición/código, y añadir `.astro` a la detección de linters CLI de SPEC 19.
+9. **Completado semántico unificado, filtrado local, resolución perezosa y auto-import (`src/lsp/completion.rs`, `src/files/complete.rs`, `src/ui/viewer/`, `src/app/`):**
+   - Mezclar **Snippets + LSP + palabras locales** en el popup con insignias de `CompletionKind`, detalle de tipo a la derecha y panel compacto de documentación.
+   - Implementar filtrado y ranking local (< 0.2 ms) cuando `isIncomplete: false`, cancelación de peticiones obsoletas, `completionItem/resolve` perezoso solo para el ítem enfocado/aceptado, completado de rutas/paquetes dentro de `import` y aplicación ordenada y atómica de `additionalTextEdits` (auto-import en un solo paso de Undo).
+10. **Hover, Ir a la definición (`F12`/`Ctrl+clic`) y pila de navegación (`src/lsp/nav.rs`, `src/ui/viewer/`, `src/app/`):**
+    - Implementar Hover con retardo de ~300 ms y caché por posición (más atajo `Ctrl+K Ctrl+I`) renderizando tipo/firma y Markdown básico sin bloquear el scroll.
+    - Implementar `textDocument/definition` con `F12` y `Ctrl+clic` (`Cmd+clic` en macOS), abriendo el archivo destino en una pestaña (en modo solo lectura si pertenece a `node_modules`/stdlib) y manteniendo una pila de saltos con `Alt+←` para regresar.
+11. **Ayuda de firma (`signatureHelp`) y Acciones rápidas bajo demanda (`codeAction`) (`src/lsp/actions.rs`, `src/ui/viewer/`, `src/app/`):**
+    - Implementar `textDocument/signatureHelp` al escribir `(` y `,` mostrando una franja compacta con la firma y el parámetro activo resaltado (cancelable y descartable con `Esc`).
+    - Implementar `textDocument/codeAction` estrictamente bajo demanda con `Ctrl+.` (`Cmd+.` en macOS) para aplicar quick-fixes simples sobre el archivo actual en un único paso de Undo.
+12. **Benchmarks, documentación, actualización del website y cierre de `v1.4.0`:**
+    - **Benchmarks:** compilar en `release`, ejecutar `--bench perf`, `--bench`, `--bench typing` y `--bench files` (con y sin LSP activo), verificar todas las invariantes de rendimiento y registrar los números en `docs/PERFORMANCE.md`.
+    - **Documentación y versión del repo:** actualizar `docs/editor.md`, `docs/configuration.md`, `docs/shortcuts.md`, `docs/ROADMAP.md`, `README.md`, `CHANGELOG.md`, `THIRD_PARTY_LICENSES.md` (si aplica), `schemas/config.schema.json` y subir `Cargo.toml` a `1.4.0`.
+    - **Actualización del website (`website/`):**
+      - Actualizar la versión `v1.4.0`, enlaces de descarga/release, badges y bloques de funcionalidades en la landing (`website/src/`).
+      - Publicar la nueva entrada del blog de lanzamiento `v1.4.0` en inglés y español (`website/src/content/blog/`) respetando el esquema de `website/src/content.config.ts`.
+      - Actualizar la documentación de Starlight en inglés y español (`website/src/content/docs/`): editor de código (LSP multilenguaje, Astro, integración con linters, snippets), configuración (`code_editor.lsp`, `code_editor.snippets`), atajos de teclado y rendimiento.
+      - Verificar el sitio ejecutando `pnpm check`, `pnpm eslint`, `pnpm prettier:check` y `pnpm build` dentro de `website/`.
+    - **Cierre:** validar todos los checks de CI (`cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo check --no-default-features`, `cargo build --release`) y marcar SPEC 26 como `Implementado`.
 
 ---
 
@@ -433,7 +458,8 @@ Se amplía `code_editor` (manteniendo compatibilidad total hacia atrás; todas l
 - [ ] Evaluar candidatos de snippets tarda < 0.1 ms y filtrar resultados locales de LSP tarda < 0.2 ms.
 - [ ] Archivos > 1 MiB o > 20 000 líneas no se envían al LSP y siguen siendo fluidos al desplazarse y editar.
 - [ ] Cerrar el último archivo de un servidor lo termina a los `idle_timeout_secs` (60 s); cerrar xlr8 no deja procesos huérfanos en Windows, Linux ni macOS.
-- [ ] `cargo fmt --check`, `cargo clippy`, `cargo test` (incluyendo `schemas_up_to_date`) y `cargo build --release` pasan en Windows, Linux y macOS.
+- [ ] `cargo fmt --check`, `cargo clippy`, `cargo test` (incluyendo `schemas_up_to_date`), `cargo check --no-default-features` y `cargo build --release` pasan en Windows, Linux y macOS.
+- [ ] El website (`website/`) está actualizado a `v1.4.0` (landing, enlaces de descarga, entrada del blog EN/ES y docs de Starlight EN/ES) y pasa `pnpm check`, `pnpm eslint`, `pnpm prettier:check` y `pnpm build`.
 
 ---
 
