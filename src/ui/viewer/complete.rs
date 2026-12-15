@@ -82,7 +82,7 @@ pub(super) fn render_completion_popup(
     );
     let rect = Rect::new(x.floor(), y.floor(), desired_w.ceil(), popup_h.ceil());
 
-    let style = p.design.elevation(Elevation::Overlay);
+    let style = p.design.elevation(Elevation::Floating);
     p.floating_surface(rect, &style, p.s(RADIUS_LG), body);
 
     // Keep the selected row visible inside the 8-row window.
@@ -145,17 +145,20 @@ pub(super) fn render_completion_popup(
         let word_x = row_rect.x + pad_x;
         let avail_w = (tag_x - p.s(SPACE[2]) - word_x).max(0.0);
         if avail_w > p.s(12.0) {
-            let clip = Rect::new(word_x, rect.y, avail_w, rect.h);
+            let clip = Rect::new(word_x, ry, avail_w, row_h);
             let shaped = p.styled(&cand.word, MONO, None);
             p.emit_centered_y(&shaped, word_x, ry, row_h, fg, clip);
 
             if let Some(ref detail) = cand.detail {
-                let detail_x = word_x + shaped.width + p.s(SPACE[2]);
-                let detail_avail = (tag_x - p.s(SPACE[2]) - detail_x).max(0.0);
-                if detail_avail > p.s(24.0) {
-                    let detail_clip = Rect::new(detail_x, rect.y, detail_avail, rect.h);
-                    let detail_shaped = p.styled(detail, CAPTION, None);
-                    p.emit_centered_y(&detail_shaped, detail_x, ry, row_h, muted, detail_clip);
+                let single_line = collapse_single_line(detail);
+                if !single_line.is_empty() {
+                    let detail_x = word_x + shaped.width + p.s(SPACE[2]);
+                    let detail_avail = (tag_x - p.s(SPACE[2]) - detail_x).max(0.0);
+                    if detail_avail > p.s(24.0) {
+                        let detail_clip = Rect::new(detail_x, ry, detail_avail, row_h);
+                        let detail_shaped = p.styled(&single_line, CAPTION, None);
+                        p.emit_centered_y(&detail_shaped, detail_x, ry, row_h, muted, detail_clip);
+                    }
                 }
             }
         }
@@ -169,14 +172,26 @@ pub(super) fn render_completion_popup(
         });
     }
 
-    // Compact documentation panel below (or beside) the popup for the selected LSP item.
-    if let Some(doc) = popup
-        .candidates
-        .get(popup.selected)
-        .and_then(|c| c.documentation.as_deref())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
+    // Compact documentation / full type panel below (or beside) the popup for the selected LSP item.
+    let doc_text: Option<String> = popup.candidates.get(popup.selected).and_then(|c| {
+        let doc = c
+            .documentation
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let multiline_detail = c
+            .detail
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| s.contains('\n'));
+        match (multiline_detail, doc) {
+            (Some(det), Some(d)) => Some(format!("{det}\n\n{d}")),
+            (Some(det), None) => Some(det.to_owned()),
+            (None, Some(d)) => Some(d.to_owned()),
+            (None, None) => None,
+        }
+    });
+    if let Some(ref doc) = doc_text {
         let preview: String = doc.chars().take(240).collect();
         let doc_w = rect
             .w
@@ -200,6 +215,31 @@ pub(super) fn render_completion_popup(
             doc_rect,
         );
     }
+}
+
+/// Collapses multi-line LSP `detail` signatures into a compact single line so
+/// they never overflow into adjacent completion rows.
+fn collapse_single_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len().min(96));
+    let mut prev_space = true;
+    for ch in s.chars() {
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            out.push(ch);
+            prev_space = false;
+        }
+        if out.len() >= 120 {
+            break;
+        }
+    }
+    if out.ends_with(' ') {
+        out.pop();
+    }
+    out
 }
 
 /// Renders the lightweight floating LSP hover tooltip card anchored to
@@ -246,7 +286,7 @@ pub(super) fn render_hover_card(
         (body.right() - card_w - p.s(SPACE[1])).max(body.x),
     );
     let rect = Rect::new(x.floor(), y.floor(), card_w.ceil(), card_h.ceil());
-    let style = p.design.elevation(Elevation::Overlay);
+    let style = p.design.elevation(Elevation::Floating);
     p.floating_surface(rect, &style, p.s(RADIUS_LG), body);
     p.emit(&shaped, rect.x + pad, rect.y + pad, p.fg(0.95), rect);
 }
@@ -296,7 +336,7 @@ pub(super) fn render_signature_bar(
         (body.right() - bar_w - p.s(SPACE[1])).max(body.x),
     );
     let rect = Rect::new(x.floor(), y.floor(), bar_w.ceil(), bar_h.ceil());
-    let style = p.design.elevation(Elevation::Overlay);
+    let style = p.design.elevation(Elevation::Floating);
     p.floating_surface(rect, &style, p.s(RADIUS_SM), body);
     p.emit(
         &shaped,
@@ -348,7 +388,7 @@ pub(super) fn render_code_actions_popup(
         (body.right() - desired_w - p.s(SPACE[1])).max(body.x),
     );
     let rect = Rect::new(x.floor(), y.floor(), desired_w.ceil(), popup_h.ceil());
-    let style = p.design.elevation(Elevation::Overlay);
+    let style = p.design.elevation(Elevation::Floating);
     p.floating_surface(rect, &style, p.s(RADIUS_LG), body);
 
     for (i, action) in popup.actions.iter().take(visible).enumerate() {

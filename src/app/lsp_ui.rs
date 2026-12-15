@@ -707,6 +707,10 @@ impl App {
                         word_cands,
                         crate::bench::SPEC26_MAX_COMPLETION_ITEMS,
                     );
+                    let had_lsp_items = view
+                        .lsp_completion
+                        .as_ref()
+                        .is_some_and(|s| !s.items.is_empty());
                     view.lsp_completion = Some(crate::lsp::completion::LspCompletionSession {
                         request_id,
                         doc_version,
@@ -718,10 +722,13 @@ impl App {
                     if merged.is_empty() {
                         view.completion = None;
                     } else {
-                        let keep_word = view
-                            .completion
-                            .as_ref()
-                            .and_then(|p| p.selected_word().map(ToOwned::to_owned));
+                        let keep_word = had_lsp_items
+                            .then(|| {
+                                view.completion
+                                    .as_ref()
+                                    .and_then(|p| p.selected_word().map(ToOwned::to_owned))
+                            })
+                            .flatten();
                         let selected = keep_word
                             .and_then(|w| merged.iter().position(|c| c.word == w))
                             .unwrap_or(0);

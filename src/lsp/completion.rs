@@ -61,13 +61,16 @@ pub fn filter_and_rank_local(
     }
 
     scored.sort_by(|&(sa, ia), &(sb, ib)| {
-        sb.cmp(&sa).then_with(|| {
-            let a = &items[ia];
-            let b = &items[ib];
-            let ka = a.sort_text.as_deref().unwrap_or(a.label.as_str());
-            let kb = b.sort_text.as_deref().unwrap_or(b.label.as_str());
-            ka.cmp(kb)
-        })
+        sb.cmp(&sa)
+            .then_with(|| kind_group(items[ia].kind).cmp(&kind_group(items[ib].kind)))
+            .then_with(|| {
+                let a = &items[ia];
+                let b = &items[ib];
+                let ka = a.sort_text.as_deref().unwrap_or(a.label.as_str());
+                let kb = b.sort_text.as_deref().unwrap_or(b.label.as_str());
+                ka.cmp(kb)
+            })
+            .then_with(|| items[ia].label.cmp(&items[ib].label))
     });
     scored.truncate(limit);
 
@@ -75,6 +78,24 @@ pub fn filter_and_rank_local(
         .into_iter()
         .map(|(_, idx)| entry_to_candidate(&items[idx]))
         .collect()
+}
+
+/// Groups LSP completion kinds into predictable sections:
+/// 0: Variables / Properties / Fields, 1: Functions / Methods,
+/// 2: Types / Interfaces / Classes / Modules, 3: Snippets / Files,
+/// 4: Keywords / plain text.
+fn kind_group(kind: super::protocol::CompletionKind) -> u8 {
+    use super::protocol::CompletionKind;
+    match kind {
+        CompletionKind::Variable | CompletionKind::Property | CompletionKind::Field => 0,
+        CompletionKind::Function | CompletionKind::Method => 1,
+        CompletionKind::Interface
+        | CompletionKind::Class
+        | CompletionKind::TypeParameter
+        | CompletionKind::Module => 2,
+        CompletionKind::Snippet | CompletionKind::File => 3,
+        CompletionKind::Keyword | CompletionKind::Text => 4,
+    }
 }
 
 /// Converts a single [`CompletionEntry`] into a popup [`WordCandidate`].
@@ -326,5 +347,43 @@ mod tests {
         assert_eq!(ranked.len(), 1);
         assert_eq!(ranked[0].word, "title");
         assert_eq!(ranked[0].insert_text.as_deref(), Some("title"));
+    }
+
+    #[test]
+    fn groups_completions_variables_then_functions_then_types_then_keywords() {
+        use super::super::protocol::CompletionKind;
+        let mk = |label: &str, kind: CompletionKind| CompletionEntry {
+            label: label.to_owned(),
+            filter_text: None,
+            sort_text: None,
+            kind,
+            detail: None,
+            documentation: None,
+            insert_text: label.to_owned(),
+            is_snippet: false,
+            additional_edits: Vec::new(),
+            resolve_payload: None,
+        };
+        let items = vec![
+            mk("type", CompletionKind::Keyword),
+            mk("Service", CompletionKind::Interface),
+            mk("whatsAppMessage", CompletionKind::Function),
+            mk("SITE", CompletionKind::Variable),
+            mk("FaqItem", CompletionKind::Interface),
+            mk("FAQ_ITEMS", CompletionKind::Variable),
+        ];
+        let ranked = filter_and_rank_local(&items, "", 20);
+        let words: Vec<&str> = ranked.iter().map(|c| c.word.as_str()).collect();
+        assert_eq!(
+            words,
+            vec![
+                "FAQ_ITEMS",
+                "SITE",
+                "whatsAppMessage",
+                "FaqItem",
+                "Service",
+                "type",
+            ]
+        );
     }
 }
