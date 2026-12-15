@@ -874,6 +874,72 @@ impl CodeBuffer {
         }
     }
 
+    /// Replaces `[start..end)` with `text` as a single non-coalescing undo step.
+    #[allow(dead_code)]
+    pub fn replace_range_atomic(&mut self, start: CursorPos, end: CursorPos, text: &str) -> usize {
+        self.break_undo_group();
+        let start = self.clamp_pos(start);
+        let end = self.clamp_pos(end);
+        let (a, b) = if start <= end {
+            (start, end)
+        } else {
+            (end, start)
+        };
+        let line = self.replace_span(a, b, text, false);
+        self.break_undo_group();
+        line
+    }
+
+    /// Expands a snippet template replacing `[start..end)` in a single atomic
+    /// Undo step, selects the first tabstop (or places the cursor at `$0`), and
+    /// returns an [`ActiveSnippetSession`] when additional tabstops remain.
+    #[allow(dead_code)]
+    pub fn expand_snippet(
+        &mut self,
+        start: CursorPos,
+        end: CursorPos,
+        body: &str,
+        options: EditOptions,
+    ) -> Option<super::snippets::ActiveSnippetSession> {
+        let start = self.clamp_pos(start);
+        let end = self.clamp_pos(end);
+        let base_indent: String = self
+            .line(start.line)
+            .chars()
+            .take_while(|c| matches!(c, ' ' | '\t'))
+            .collect();
+        let expanded = super::snippets::expand_snippet_template(body, start, &base_indent, options);
+        self.replace_range_atomic(start, end, &expanded.text);
+
+        if let Some(first) = expanded.stops.first().copied() {
+            self.apply_snippet_stop(first);
+            if expanded.stops.len() > 1 && first.index != 0 {
+                return Some(super::snippets::ActiveSnippetSession {
+                    start,
+                    end: expanded.end,
+                    stops: expanded.stops,
+                    current: 0,
+                });
+            }
+        }
+        None
+    }
+
+    /// Moves cursor (and selection if non-empty) to `stop`.
+    #[allow(dead_code)]
+    pub fn apply_snippet_stop(&mut self, stop: super::snippets::SnippetTabstop) {
+        let start = self.clamp_pos(stop.start);
+        let end = self.clamp_pos(stop.end);
+        if start == end {
+            self.anchor = None;
+            self.cursor = start;
+        } else {
+            self.anchor = Some(start);
+            self.cursor = end;
+        }
+        self.preferred_col = None;
+    }
+
     // -----------------------------------------------------------------------
     // Core text mutations
     // -----------------------------------------------------------------------

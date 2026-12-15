@@ -15,6 +15,7 @@ pub mod highlight;
 pub mod indent;
 pub mod ops;
 pub mod reveal;
+pub mod snippets;
 pub mod tree;
 pub mod watch;
 pub mod worker;
