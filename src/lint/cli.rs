@@ -74,10 +74,20 @@ fn detect_linter_with_path(
 
     let ext = file_ext_lower(file);
 
-    // 2. Biome (JS/TS/JSON/JSONC/CSS when biome.json or biome.jsonc exists).
+    // 2. Biome (JS/TS/Astro/JSON/JSONC/CSS when biome.json or biome.jsonc exists).
     if matches!(
         ext.as_str(),
-        "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "json" | "jsonc" | "css"
+        "js" | "jsx"
+            | "ts"
+            | "tsx"
+            | "mjs"
+            | "cjs"
+            | "mts"
+            | "cts"
+            | "astro"
+            | "json"
+            | "jsonc"
+            | "css"
     ) && let Some(marker_dir) =
         find_ancestor_with_any(file_dir, project_root, &["biome.json", "biome.jsonc"])
         && let Some(program) = resolve_binary("biome", file_dir, Some(&marker_dir), path_dirs)
@@ -96,10 +106,10 @@ fn detect_linter_with_path(
         });
     }
 
-    // 3. ESLint (JS/TS when eslint.config.* or .eslintrc* exists and Biome didn't match).
+    // 3. ESLint (JS/TS/Astro when eslint.config.* or .eslintrc* exists and Biome didn't match).
     if matches!(
         ext.as_str(),
-        "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts"
+        "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "astro"
     ) && let Some(marker_dir) = find_ancestor_with_any(
         file_dir,
         project_root,

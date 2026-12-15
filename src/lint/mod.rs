@@ -71,6 +71,8 @@ pub enum DiagnosticSource {
     LocalSyntax(&'static str),
     /// External CLI linter: `"biome"`, `"eslint"`, `"tsc"`, `"ruff"`, `"cargo"`, or custom name.
     Cli(String),
+    /// Live diagnostic from a language server (e.g. `"ts"`, `"astro"`, `"rust-analyzer"`, SPEC 26).
+    Lsp(String),
 }
 
 impl DiagnosticSource {
@@ -79,6 +81,7 @@ impl DiagnosticSource {
         match self {
             Self::LocalSyntax(name) => name,
             Self::Cli(name) => name.as_str(),
+            Self::Lsp(name) => name.as_str(),
         }
     }
 }

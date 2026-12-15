@@ -804,6 +804,8 @@ pub struct FileView {
     pub local_diagnostics: Vec<crate::lint::Diagnostic>,
     /// External CLI linter diagnostics (`biome`, `eslint`, `tsc`, `ruff`, `cargo`, custom) (SPEC 19).
     pub cli_diagnostics: Vec<crate::lint::Diagnostic>,
+    /// Live LSP server diagnostics (`publishDiagnostics`, capped at 200, SPEC 26).
+    pub lsp_diagnostics: Vec<crate::lint::Diagnostic>,
     /// True once the buffer is edited after the last CLI linter run (renders CLI diagnostics muted).
     pub cli_diagnostics_stale: bool,
     /// Latest CLI linter request id for this tab.
@@ -882,6 +884,7 @@ impl FileView {
             content: ViewContent::Code,
             local_diagnostics: Vec::new(),
             cli_diagnostics: Vec::new(),
+            lsp_diagnostics: Vec::new(),
             cli_diagnostics_stale: false,
             cli_lint_request: 0,
             cli_linting: false,
@@ -900,13 +903,17 @@ impl FileView {
         }
     }
 
-    /// Iterates over all diagnostics (local + CLI) paired with their `is_stale` flag.
+    /// Iterates over all diagnostics (local + LSP + CLI) paired with their `is_stale` flag.
     pub fn all_diagnostics(&self) -> impl Iterator<Item = (&crate::lint::Diagnostic, bool)> {
-        self.local_diagnostics.iter().map(|d| (d, false)).chain(
-            self.cli_diagnostics
-                .iter()
-                .map(|d| (d, self.cli_diagnostics_stale)),
-        )
+        self.local_diagnostics
+            .iter()
+            .map(|d| (d, false))
+            .chain(self.lsp_diagnostics.iter().map(|d| (d, false)))
+            .chain(
+                self.cli_diagnostics
+                    .iter()
+                    .map(|d| (d, self.cli_diagnostics_stale)),
+            )
     }
 
     /// Counts `(errors, warnings)` across local and CLI diagnostics.

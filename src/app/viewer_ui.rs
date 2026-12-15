@@ -185,6 +185,7 @@ impl App {
             view.folds.clear();
             view.local_diagnostics.clear();
             view.cli_diagnostics.clear();
+            view.lsp_diagnostics.clear();
             view.cli_diagnostics_stale = false;
             view.cli_linting = false;
             view.formatting = false;
@@ -3259,6 +3260,16 @@ impl App {
     fn trigger_cli_lint_for_path(&mut self, path: &std::path::Path) {
         let project_root = self.sidebar.files.tree.as_ref().map(|t| t.root.clone());
         let overrides = self.settings.config.code_editor.linters.clone();
+        let suppress = self
+            .settings
+            .config
+            .code_editor
+            .lsp
+            .suppress_redundant_cli_linters;
+        let suppress_tsc =
+            suppress && self.lsp_is_language_ready(crate::lsp::protocol::LspLanguage::TypeScript);
+        let suppress_cargo =
+            suppress && self.lsp_is_language_ready(crate::lsp::protocol::LspLanguage::Rust);
         let mut requests = Vec::new();
         for tab in self.tabs.tabs_mut() {
             if let Some(ed) = tab.view.editor_mut() {
@@ -3277,6 +3288,8 @@ impl App {
                             path: view.path.clone(),
                             project_root: project_root.clone(),
                             overrides: overrides.clone(),
+                            suppress_tsc,
+                            suppress_cargo,
                         });
                     }
                 }
@@ -3435,7 +3448,11 @@ impl App {
                     if view.doc_id == Some(doc) && view.cli_lint_request == request {
                         view.cli_linting = false;
                         if error.is_none() {
-                            view.cli_diagnostics = diagnostics.clone();
+                            view.cli_diagnostics =
+                                crate::lsp::diagnostics::deduplicate_cli_against_lsp(
+                                    diagnostics.clone(),
+                                    &view.lsp_diagnostics,
+                                );
                             view.cli_diagnostics_stale = false;
                         }
                         matched = true;

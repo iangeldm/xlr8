@@ -185,6 +185,7 @@ impl App {
             if let Some(ed) = tab.view.editor_mut() {
                 for view in &mut ed.tabs {
                     view.lsp_status = None;
+                    view.lsp_diagnostics.clear();
                 }
             }
         }
@@ -216,8 +217,38 @@ impl App {
                     format!("LSP ({server_name}) not found — install with: {install_hint}"),
                 );
             }
-            LspEvent::Diagnostics { .. }
-            | LspEvent::Completion { .. }
+            LspEvent::Diagnostics {
+                path,
+                server_name,
+                diagnostics,
+                ..
+            } => {
+                let mut updated = false;
+                for tab in self.tabs.tabs_mut() {
+                    if let Some(ed) = tab.view.editor_mut() {
+                        for view in &mut ed.tabs {
+                            if view.path == path {
+                                let converted = crate::lsp::diagnostics::convert_lsp_diagnostics(
+                                    &diagnostics,
+                                    &server_name,
+                                    |line| view.line_str(line),
+                                );
+                                let cli = std::mem::take(&mut view.cli_diagnostics);
+                                view.cli_diagnostics =
+                                    crate::lsp::diagnostics::deduplicate_cli_against_lsp(
+                                        cli, &converted,
+                                    );
+                                view.lsp_diagnostics = converted;
+                                updated = true;
+                            }
+                        }
+                    }
+                }
+                if updated {
+                    self.schedule_redraw();
+                }
+            }
+            LspEvent::Completion { .. }
             | LspEvent::CompletionResolved { .. }
             | LspEvent::Hover { .. }
             | LspEvent::Definition { .. }

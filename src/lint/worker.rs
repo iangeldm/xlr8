@@ -53,6 +53,8 @@ pub enum LintRequest {
         path: PathBuf,
         project_root: Option<PathBuf>,
         overrides: BTreeMap<String, CustomLinterConfig>,
+        suppress_tsc: bool,
+        suppress_cargo: bool,
     },
     Format {
         request: u64,
@@ -229,6 +231,8 @@ fn worker_loop(
                 path,
                 project_root,
                 overrides,
+                suppress_tsc,
+                suppress_cargo,
             } => {
                 let cancel = register_cancel_flag(&active_cli, doc);
                 let map = Arc::clone(&active_cli);
@@ -242,6 +246,8 @@ fn worker_loop(
                             &path,
                             project_root.as_deref(),
                             &overrides,
+                            suppress_tsc,
+                            suppress_cargo,
                             &cancel,
                             &emit,
                         );
@@ -285,12 +291,15 @@ fn worker_loop(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_cli_job(
     request: u64,
     doc: DocId,
     path: &Path,
     project_root: Option<&Path>,
     overrides: &BTreeMap<String, CustomLinterConfig>,
+    suppress_tsc: bool,
+    suppress_cargo: bool,
     cancel: &AtomicBool,
     emit: &Arc<dyn Fn(UserEvent) + Send + Sync>,
 ) {
@@ -308,6 +317,21 @@ fn run_cli_job(
         });
         return;
     };
+
+    if crate::lsp::diagnostics::should_suppress_cli_tool(
+        &resolved.tool,
+        suppress_tsc,
+        suppress_cargo,
+    ) {
+        emit(UserEvent::CliDiagnosticsReady {
+            request,
+            doc,
+            tool: None,
+            diagnostics: Vec::new(),
+            error: None,
+        });
+        return;
+    }
 
     let output = run_subprocess(
         &resolved.program,
