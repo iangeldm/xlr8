@@ -114,16 +114,17 @@ impl App {
         }
         match run.phase {
             Phase::Settle if now.saturating_duration_since(run.started) >= SETTLE => {
-                // The grammars load meanwhile (the open step excludes them).
+                // The grammars load meanwhile on `highlight-worker` (the open step excludes them).
                 let flag = Arc::clone(&run.grammars);
-                std::thread::spawn(move || {
-                    let _ = crate::files::highlight::syntax_set();
-                    flag.store(true, Ordering::Release);
-                });
                 let root = run.repo.root.clone();
                 run.phase = Phase::Tree;
                 run.step = Instant::now();
                 log::info!("bench: opening Files on {}", root.display());
+                self.highlight_worker
+                    .get_or_insert_with(|| {
+                        crate::files::highlight::HighlightWorker::spawn(self.proxy.clone())
+                    })
+                    .request(crate::files::highlight::HighlightRequest::Warm(flag));
                 if let Some(tab) = self.active_tab_mut() {
                     tab.cwd = Some(root);
                 }

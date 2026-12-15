@@ -59,7 +59,6 @@ syntect = { version = "5.3.0", default-features = false, features = ["parsing", 
 trash = "~5.2.9"
 # Local TOML and YAML syntax validation (SPEC 19): pure Rust, MSRV <= 1.85.
 toml = { version = "0.8", default-features = false, features = ["parse"] }
-two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 # OpenRouter over HTTPS (SPEC 17): blocking, on `ai-worker`; rustls with
 # ring (no OpenSSL, no aws-lc build), no async runtime.
 ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] }
@@ -88,8 +87,9 @@ mermaid-svg = "0.8"
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
-# build.rs links xlr8's grammars into two-face's set and dumps it, so the
-# first highlighted file does not pay for it (SPEC 22).
+# build.rs links xlr8's grammars into two-face's set, compresses with flate2
+# and dumps it, so the first highlighted file does not pay for it (SPEC 22/25).
+flate2 = "1"
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy", "yaml-load", "dump-create"] }
 two-face = { version = "0.5.3", default-features = false, features = ["syntect-fancy"] }
 

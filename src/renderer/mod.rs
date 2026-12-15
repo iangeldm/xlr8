@@ -225,13 +225,20 @@ impl Renderer {
         theme: &Theme,
         font: &FontParams,
         padding: f32,
+        power_preference: crate::config::GpuPowerPreference,
     ) -> Result<Self, Box<dyn Error>> {
         let size = window.inner_size();
         let scale = window.scale_factor() as f32;
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let surface = instance.create_surface(window)?;
+        let wgpu_pref = match power_preference {
+            crate::config::GpuPowerPreference::LowPower => wgpu::PowerPreference::LowPower,
+            crate::config::GpuPowerPreference::HighPerformance => {
+                wgpu::PowerPreference::HighPerformance
+            }
+        };
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
+            power_preference: wgpu_pref,
             force_fallback_adapter: false,
             compatible_surface: Some(&surface),
         }))?;
@@ -650,7 +657,7 @@ impl Renderer {
         // `ShapedText`, every glyph, its baseline and an icon's box land on
         // the pixel grid (SPEC 11).
         let pos = [pos[0].round(), pos[1].round()];
-        for g in &shaped.glyphs {
+        for g in shaped.glyphs.iter() {
             let Some(entry) = self.fonts.ui_glyph(
                 &mut self.atlas,
                 &self.device,

@@ -236,6 +236,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "gpu.power_preference",
+        page: Appearance,
+        label: "GPU power preference",
+        help: "Preferred GPU adapter (`\"low_power\"` or `\"high_performance\"`; restart required).",
+        kind: Choice(&["low_power", "high_performance"]),
+    },
+    FieldDesc {
         path: "window.decorations",
         page: Appearance,
         label: "Title bar",

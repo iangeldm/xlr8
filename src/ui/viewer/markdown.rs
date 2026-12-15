@@ -3662,7 +3662,7 @@ mod tests {
         let dummy = |w: f32| ShapedText {
             width: w,
             height: 16.0,
-            glyphs: Vec::new(),
+            glyphs: Arc::from([]),
             truncated: false,
         };
         let mut preview = MarkdownPreview {
@@ -3929,7 +3929,7 @@ mod tests {
             shaped: ShapedText {
                 width: 60.0,
                 height: 16.0,
-                glyphs,
+                glyphs: glyphs.into(),
                 truncated: false,
             },
             color: RunColor::Body,
@@ -4001,7 +4001,7 @@ mod tests {
                         shaped: ShapedText {
                             width: 110.0,
                             height: 20.0,
-                            glyphs: Vec::new(),
+                            glyphs: Arc::from([]),
                             truncated: false,
                         },
                         color: RunColor::Body,

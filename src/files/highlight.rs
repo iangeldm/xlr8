@@ -30,6 +30,9 @@ pub const CHECKPOINT_EVERY: usize = 256;
 pub const LINE_CACHE: usize = 20_000;
 /// A checkpoint chunk slower than this turns highlighting off.
 pub const CHUNK_BUDGET: Duration = Duration::from_millis(50);
+/// Idle duration after all documents close before releasing `SyntaxSet`
+/// (~40–60 MB heap) on `highlight-worker` (SPEC 25).
+const SYNTAX_IDLE_RELEASE: Duration = Duration::from_secs(60);
 
 /// The budget of a chunk in this build.
 fn chunk_budget() -> Duration {
@@ -103,13 +106,13 @@ pub enum HighlightRequest {
         lang: String,
         text: Arc<str>,
     },
+    /// Preloads `SyntaxSet` on the worker and signals `ready` (used by `--bench files`).
+    Warm(Arc<std::sync::atomic::AtomicBool>),
 }
 
-/// Highlights a fenced code snippet off the UI thread using the bundled
-/// `two-face` + SPEC 22 grammars.
-pub fn highlight_snippet(lang: &str, text: &str) -> Vec<Vec<StyledSpan>> {
+/// Highlights a fenced code snippet off the UI thread using `set`.
+fn highlight_snippet_with(set: &SyntaxSet, lang: &str, text: &str) -> Vec<Vec<StyledSpan>> {
     const MAX_SNIPPET_LINES: usize = 2_000;
-    let set = syntax_set();
     let token = lang.trim();
     if token.is_empty() {
         return Vec::new();
@@ -130,17 +133,25 @@ pub fn highlight_snippet(lang: &str, text: &str) -> Vec<Vec<StyledSpan>> {
         .collect()
 }
 
+#[cfg(test)]
+pub fn highlight_snippet(lang: &str, text: &str) -> Vec<Vec<StyledSpan>> {
+    highlight_snippet_with(syntax_set(), lang, text)
+}
+
 /// `two-face`'s grammars plus xlr8's own (`assets/syntaxes/`), linked and
-/// dumped by `build.rs`.
+/// `flate2`-compressed by `build.rs`.
 fn load_syntaxes() -> SyntaxSet {
     let dump = include_bytes!(concat!(env!("OUT_DIR"), "/syntaxes.bin"));
-    syntect::dumps::from_reader(&dump[..]).unwrap_or_else(|err| {
+    let decoder = std::io::BufReader::new(flate2::read::DeflateDecoder::new(&dump[..]));
+    syntect::dumps::from_reader(decoder).unwrap_or_else(|err| {
         log::error!("highlight: bundled grammars: {err}");
         SyntaxSet::new()
     })
 }
 
-/// The grammars, loaded on first use.
+/// The grammars, loaded on first use (used by unit tests; the live worker
+/// owns its own `SyntaxSet` so it can release it after 60 s idle).
+#[cfg(test)]
 pub fn syntax_set() -> &'static SyntaxSet {
     static SET: OnceLock<SyntaxSet> = OnceLock::new();
     SET.get_or_init(load_syntaxes)
@@ -449,11 +460,24 @@ impl HighlightWorker {
 fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -> bool) {
     let mut docs: HashMap<DocId, DocState> = HashMap::new();
     let mut queue: VecDeque<HighlightRequest> = VecDeque::new();
+    let mut set: Option<SyntaxSet> = None;
     loop {
         if queue.is_empty() {
-            match rx.recv() {
-                Ok(r) => queue.push_back(r),
-                Err(_) => break,
+            if docs.is_empty() && set.is_some() {
+                match rx.recv_timeout(SYNTAX_IDLE_RELEASE) {
+                    Ok(r) => queue.push_back(r),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        log::debug!("highlight: releasing SyntaxSet after 60 s idle");
+                        set = None;
+                        continue;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            } else {
+                match rx.recv() {
+                    Ok(r) => queue.push_back(r),
+                    Err(_) => break,
+                }
             }
         }
         while let Ok(r) = rx.try_recv() {
@@ -469,9 +493,9 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
                 text,
                 line_starts,
             } => {
-                let set = syntax_set();
+                let s = set.get_or_insert_with(load_syntaxes);
                 let first = text.lines().next().unwrap_or("");
-                let syntax = detect(set, &path, first).cloned();
+                let syntax = detect(s, &path, first).cloned();
                 log::debug!(
                     "highlight: {} as {}",
                     path.display(),
@@ -526,7 +550,8 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
                 }
                 if let Some((first, last)) = visible {
                     let ver = state.version;
-                    let event = match state.range(first as usize, last as usize, syntax_set()) {
+                    let s = set.get_or_insert_with(load_syntaxes);
+                    let event = match state.range(first as usize, last as usize, s) {
                         Some(lines) => UserEvent::Highlighted {
                             doc,
                             version: ver,
@@ -548,8 +573,13 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
             HighlightRequest::Close { doc } => {
                 docs.remove(&doc);
             }
+            HighlightRequest::Warm(ready) => {
+                let _ = set.get_or_insert_with(load_syntaxes);
+                ready.store(true, std::sync::atomic::Ordering::Release);
+            }
             HighlightRequest::Snippet { key, lang, text } => {
-                let lines = highlight_snippet(&lang, &text);
+                let s = set.get_or_insert_with(load_syntaxes);
+                let lines = highlight_snippet_with(s, &lang, &text);
                 if !send(UserEvent::SnippetHighlighted { key, lines }) {
                     break;
                 }
@@ -570,7 +600,8 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
                     continue;
                 };
                 let ver = state.version;
-                let event = match state.range(first as usize, last as usize, syntax_set()) {
+                let s = set.get_or_insert_with(load_syntaxes);
+                let event = match state.range(first as usize, last as usize, s) {
                     Some(lines) => UserEvent::Highlighted {
                         doc,
                         version: ver,

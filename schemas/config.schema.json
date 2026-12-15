@@ -309,6 +309,17 @@
         }
       ]
     },
+    "gpu": {
+      "default": {
+        "power_preference": "low_power"
+      },
+      "description": "GPU adapter and rendering preferences (SPEC 25).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/GpuConfig"
+        }
+      ]
+    },
     "keybindings": {
       "default": {},
       "description": "Shortcut overrides: action → combination (`\"ctrl+shift+c\"`), `null` disables it. `windows`, `linux` and `macos` override the general map on their OS.",
@@ -1221,6 +1232,30 @@
         }
       },
       "description": "Markdown preview settings (SPEC 24)."
+    },
+    "GpuConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "power_preference": {
+          "default": "low_power",
+          "description": "Preferred GPU adapter (`\"low_power\"` or `\"high_performance\"`; restart required).",
+          "allOf": [
+            {
+              "$ref": "#/definitions/GpuPowerPreference"
+            }
+          ]
+        }
+      },
+      "description": "GPU adapter and rendering preferences (SPEC 25)."
+    },
+    "GpuPowerPreference": {
+      "type": "string",
+      "enum": [
+        "low_power",
+        "high_performance"
+      ],
+      "description": "GPU adapter power preference (SPEC 25)."
     },
     "KeybindingsConfig": {
       "type": "object",

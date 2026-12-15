@@ -4,6 +4,7 @@
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use cosmic_text::fontdb::{self, Family, Weight};
 use cosmic_text::{Attrs, Buffer, Metrics, Shaping, Wrap};
@@ -53,7 +54,7 @@ pub struct ShapedText {
     pub width: f32,
     #[allow(dead_code)] // Used by UI vertical centering in Steps 5–7.
     pub height: f32,
-    pub glyphs: Vec<PositionedGlyph>,
+    pub glyphs: Arc<[PositionedGlyph]>,
     #[allow(dead_code)] // Used by tests and tooltip truncation checks.
     pub truncated: bool,
 }
@@ -319,7 +320,7 @@ fn shape_line(
             ShapedText {
                 width: 0.0,
                 height: line_height,
-                glyphs: Vec::new(),
+                glyphs: Arc::from([]),
                 truncated: true,
             }
         }
@@ -339,7 +340,7 @@ fn shape_raw(
         return ShapedText {
             width: 0.0,
             height: line_height,
-            glyphs: Vec::new(),
+            glyphs: Arc::from([]),
             truncated: false,
         };
     }
@@ -367,7 +368,7 @@ fn shape_raw(
     ShapedText {
         width,
         height: line_height,
-        glyphs,
+        glyphs: glyphs.into(),
         truncated: false,
     }
 }
@@ -449,7 +450,7 @@ mod tests {
         // 13.75 px: fractional advances and line height (scale 1.25).
         for font in [UiFont::Sans, UiFont::Mono, UiFont::Icon] {
             let shaped = cache.shape(&mut fonts, "Wil fx 01", font, 13.75, 400, None);
-            for g in &shaped.glyphs {
+            for g in shaped.glyphs.iter() {
                 assert_eq!(g.x, g.x.round(), "{font:?}");
                 assert_eq!(g.y, g.y.round(), "{font:?}");
             }

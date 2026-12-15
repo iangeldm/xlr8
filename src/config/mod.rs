@@ -66,6 +66,7 @@ const CONFIG_KEYS: &[&str] = &[
     "notifications",
     "source_control",
     "markdown",
+    "gpu",
     "keybindings",
 ];
 
@@ -156,6 +157,8 @@ pub struct Config {
     pub source_control: SourceControlConfig,
     /// Markdown preview settings (SPEC 24).
     pub markdown: MarkdownConfig,
+    /// GPU adapter and rendering preferences (SPEC 25).
+    pub gpu: GpuConfig,
     /// Shortcut overrides: action → combination (`"ctrl+shift+c"`), `null`
     /// disables it. `windows`, `linux` and `macos` override the general map on
     /// their OS.
@@ -192,6 +195,7 @@ impl Default for Config {
             notifications: NotificationsConfig::default(),
             source_control: SourceControlConfig::default(),
             markdown: MarkdownConfig::default(),
+            gpu: GpuConfig::default(),
             keybindings: KeybindingsConfig::default(),
         }
     }
@@ -661,6 +665,26 @@ impl Default for CodeEditorConfig {
             formatters: BTreeMap::new(),
         }
     }
+}
+
+/// GPU adapter power preference (SPEC 25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum GpuPowerPreference {
+    #[default]
+    LowPower,
+    HighPerformance,
+}
+
+/// GPU adapter and rendering preferences (SPEC 25).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct GpuConfig {
+    /// Preferred GPU adapter (`"low_power"` or `"high_performance"`; restart required).
+    pub power_preference: GpuPowerPreference,
 }
 
 /// Markdown preview settings (SPEC 24).
@@ -1607,6 +1631,11 @@ pub fn parse_config(
         None => d.markdown,
     };
 
+    let gpu = match r.section(root, "gpu", "") {
+        Some(obj) => r.gpu(obj, &d.gpu),
+        None => d.gpu,
+    };
+
     let profiles = match root.get("profiles") {
         Some(value) => r.profiles(value),
         None => d.profiles.clone(),
@@ -1649,6 +1678,7 @@ pub fn parse_config(
         notifications,
         source_control,
         markdown,
+        gpu,
         keybindings,
     })
 }
@@ -2104,6 +2134,23 @@ impl Reader<'_> {
         MarkdownConfig {
             remote_images: self.boolean(obj, "remote_images", p, d.remote_images),
             mermaid: self.boolean(obj, "mermaid", p, d.mermaid),
+        }
+    }
+
+    fn gpu(&mut self, obj: &Map<String, Value>, d: &GpuConfig) -> GpuConfig {
+        let p = "gpu";
+        self.unknown_keys(obj, p, &["power_preference"]);
+        GpuConfig {
+            power_preference: self.choice(
+                obj,
+                "power_preference",
+                p,
+                d.power_preference,
+                &[
+                    ("low_power", GpuPowerPreference::LowPower),
+                    ("high_performance", GpuPowerPreference::HighPerformance),
+                ],
+            ),
         }
     }
 

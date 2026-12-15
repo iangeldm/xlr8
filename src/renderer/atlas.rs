@@ -13,8 +13,8 @@ use super::fonts::{BuiltinKey, ClusterKey, ClusterRef, GlyphKey};
 /// Side of the atlas texture when created.
 pub const INITIAL_SIZE: u32 = 1024;
 
-/// Largest atlas side xlr8 ever asks for.
-const MAX_SIZE: u32 = 8192;
+/// Largest atlas side xlr8 ever asks for (4096×4096 = 16 MiB R8Unorm).
+const MAX_SIZE: u32 = 4096;
 
 /// Empty pixels kept between packed glyphs so sampling never bleeds.
 const GUTTER: i32 = 1;

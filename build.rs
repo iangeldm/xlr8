@@ -1,6 +1,10 @@
 //! Links xlr8's grammars into the syntax set (SPEC 22) and embeds the xlr8
 //! icon and version info in the Windows executable.
 
+use std::io::Write;
+
+use flate2::Compression;
+use flate2::write::DeflateEncoder;
 use syntect::parsing::SyntaxDefinition;
 
 /// xlr8's own grammars: what `two-face` does not ship.
@@ -11,7 +15,7 @@ const GRAMMARS: [&str; 3] = [
 ];
 
 /// `two-face`'s grammars plus [`GRAMMARS`], linked together so ours can
-/// embed theirs, dumped to `OUT_DIR/syntaxes.bin`.
+/// embed theirs, compressed with `flate2` into `OUT_DIR/syntaxes.bin`.
 fn dump_syntaxes() -> Result<(), Box<dyn std::error::Error>> {
     let mut builder = two_face::syntax::extra_newlines().into_builder();
     for path in GRAMMARS {
@@ -19,8 +23,12 @@ fn dump_syntaxes() -> Result<(), Box<dyn std::error::Error>> {
         let text = std::fs::read_to_string(path)?;
         builder.add(SyntaxDefinition::load_from_str(&text, true, None)?);
     }
+    let raw = syntect::dumps::dump_binary(&builder.build());
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?).join("syntaxes.bin");
-    syntect::dumps::dump_to_file(&builder.build(), out)?;
+    let file = std::fs::File::create(out)?;
+    let mut encoder = DeflateEncoder::new(file, Compression::best());
+    encoder.write_all(&raw)?;
+    encoder.finish()?;
     Ok(())
 }
 
