@@ -1,0 +1,1467 @@
+//! Lazy single-threaded LSP lifecycle manager (`lsp-manager`, SPEC 26).
+//!
+//! Zero cost at rest: the thread is only spawned when the user opens a file
+//! matching an enabled LSP server. Manages `(language, root)` instances with
+//! LRU eviction (`max_servers`), idle shutdown (`idle_timeout_secs`), single
+//! crash retry with 30 s cooldown, 45 ms `didChange` coalescing with immediate
+//! flush before interactive requests, and guaranteed process-tree cleanup.
+
+#![allow(dead_code)]
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use winit::event_loop::EventLoopProxy;
+
+use crate::config::LspConfig;
+use crate::event::UserEvent;
+
+use super::protocol::{
+    CodeActionItem, CompletionEntry, FileChangeType, FileEvent, HoverInfo, IncomingMessage,
+    LspDiagnostic, LspLanguage, LspLocation, LspPosition, LspRange, LspTextEdit,
+    ParsedServerCapabilities, PublishDiagnosticsParams, ServerKey, ServerState, SignatureHelpInfo,
+    TextDocumentContentChangeEvent, TextDocumentSyncKind, extract_markup_text,
+    parse_completion_item,
+};
+use super::registry::{BinaryCache, ResolveOutcome, ResolvedServer};
+use super::transport::{LspTransport, TransportEvent};
+use super::utf16::{file_uri_to_path, path_to_file_uri};
+
+/// Coalescing debounce for `textDocument/didChange` notifications.
+const DID_CHANGE_DEBOUNCE: Duration = Duration::from_millis(45);
+/// Minimum window between unexpected crashes before giving up (`Failed`).
+const CRASH_COOLDOWN: Duration = Duration::from_secs(30);
+/// Maximum diagnostics forwarded to the UI per document (SPEC 26 budget).
+const MAX_DIAGNOSTICS_PER_DOC: usize = 200;
+
+/// Commands sent from the UI thread to `lsp-manager`.
+#[derive(Debug)]
+pub enum LspCommand {
+    UpdateConfig(LspConfig),
+    DidOpen {
+        path: PathBuf,
+        version: u64,
+        text: String,
+    },
+    DidChange {
+        path: PathBuf,
+        version: u64,
+        changes: Vec<TextDocumentContentChangeEvent>,
+        full_text_fallback: Option<String>,
+    },
+    DidSave {
+        path: PathBuf,
+        text: Option<String>,
+    },
+    DidClose {
+        path: PathBuf,
+    },
+    WatchedFilesChanged {
+        events: Vec<(PathBuf, FileChangeType)>,
+    },
+    Completion {
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        pos: LspPosition,
+        trigger_char: Option<String>,
+    },
+    CompletionResolve {
+        path: PathBuf,
+        request_id: u64,
+        payload: Value,
+    },
+    Hover {
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        pos: LspPosition,
+    },
+    Definition {
+        path: PathBuf,
+        request_id: u64,
+        pos: LspPosition,
+    },
+    SignatureHelp {
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        pos: LspPosition,
+        trigger_char: Option<String>,
+    },
+    CodeAction {
+        path: PathBuf,
+        request_id: u64,
+        range: LspRange,
+        diagnostics: Vec<Value>,
+    },
+    CancelRequest {
+        path: PathBuf,
+        request_id: u64,
+    },
+    RestartServer {
+        path: PathBuf,
+    },
+    StopAll,
+    Shutdown,
+}
+
+/// Events sent from `lsp-manager` back to the UI thread via `UserEvent::Lsp`.
+#[derive(Debug)]
+pub enum LspEvent {
+    ServerStatus {
+        key: ServerKey,
+        server_name: String,
+        state: ServerState,
+        capabilities: Option<ParsedServerCapabilities>,
+    },
+    MissingBinaryOnce {
+        language: LspLanguage,
+        server_name: String,
+        install_hint: String,
+    },
+    Diagnostics {
+        path: PathBuf,
+        server_name: String,
+        version: Option<u64>,
+        diagnostics: Vec<LspDiagnostic>,
+    },
+    Completion {
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        is_incomplete: bool,
+        items: Vec<CompletionEntry>,
+    },
+    CompletionResolved {
+        path: PathBuf,
+        request_id: u64,
+        entry: CompletionEntry,
+    },
+    Hover {
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        info: Option<HoverInfo>,
+    },
+    Definition {
+        path: PathBuf,
+        request_id: u64,
+        locations: Vec<LspLocation>,
+    },
+    SignatureHelp {
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        info: Option<SignatureHelpInfo>,
+    },
+    CodeActions {
+        path: PathBuf,
+        request_id: u64,
+        actions: Vec<CodeActionItem>,
+    },
+}
+
+/// Internal message routed into the `lsp-manager` loop.
+enum ManagerMsg {
+    Cmd(LspCommand),
+    FromServer {
+        key: ServerKey,
+        event: TransportEvent,
+    },
+}
+
+/// Handle owned by `App` once the first compatible file is opened.
+pub struct LspManager {
+    tx: Sender<ManagerMsg>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LspManager {
+    /// Spawns the `lsp-manager` thread lazily.
+    pub fn spawn(config: LspConfig, proxy: EventLoopProxy<UserEvent>) -> Self {
+        let (tx, rx) = mpsc::channel::<ManagerMsg>();
+        let self_tx = tx.clone();
+        let thread = thread::Builder::new()
+            .name("lsp-manager".to_owned())
+            .spawn(move || {
+                let mut core = ManagerCore::new(config, self_tx, move |ev| {
+                    let _ = proxy.send_event(UserEvent::Lsp(Box::new(ev)));
+                });
+                core.run(rx);
+            })
+            .ok();
+        Self { tx, thread }
+    }
+
+    pub fn send(&self, cmd: LspCommand) {
+        let _ = self.tx.send(ManagerMsg::Cmd(cmd));
+    }
+}
+
+impl Drop for LspManager {
+    fn drop(&mut self) {
+        let _ = self.tx.send(ManagerMsg::Cmd(LspCommand::Shutdown));
+        if let Some(h) = self.thread.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+#[derive(Debug)]
+enum PendingRequestKind {
+    Initialize,
+    Completion { path: PathBuf, doc_version: u64 },
+    CompletionResolve { path: PathBuf },
+    Hover { path: PathBuf, doc_version: u64 },
+    Definition { path: PathBuf },
+    SignatureHelp { path: PathBuf, doc_version: u64 },
+    CodeAction { path: PathBuf },
+}
+
+struct PendingDidChange {
+    version: u64,
+    changes: Vec<TextDocumentContentChangeEvent>,
+    full_text_fallback: Option<String>,
+    due: Instant,
+}
+
+struct OpenDocState {
+    uri: String,
+    language_id: String,
+    version: u64,
+    text: String,
+}
+
+struct ManagedServer {
+    resolved: ResolvedServer,
+    state: ServerState,
+    transport: Option<LspTransport>,
+    capabilities: ParsedServerCapabilities,
+    open_docs: HashMap<PathBuf, OpenDocState>,
+    pending_changes: HashMap<PathBuf, PendingDidChange>,
+    /// Maps JSON-RPC id -> (ui_request_id, kind).
+    pending_requests: HashMap<u64, (u64, PendingRequestKind)>,
+    /// Maps ui_request_id -> JSON-RPC id for `$/cancelRequest`.
+    ui_to_rpc_id: HashMap<u64, u64>,
+    last_used: Instant,
+    idle_since: Option<Instant>,
+    last_crash: Option<Instant>,
+}
+
+struct ManagerCore<F> {
+    config: LspConfig,
+    cache: BinaryCache,
+    servers: HashMap<ServerKey, ManagedServer>,
+    file_to_key: HashMap<PathBuf, ServerKey>,
+    warned_missing: HashSet<LspLanguage>,
+    next_rpc_id: u64,
+    self_tx: Sender<ManagerMsg>,
+    emit: F,
+}
+
+impl<F: Fn(LspEvent)> ManagerCore<F> {
+    fn new(config: LspConfig, self_tx: Sender<ManagerMsg>, emit: F) -> Self {
+        Self {
+            config,
+            cache: BinaryCache::default(),
+            servers: HashMap::new(),
+            file_to_key: HashMap::new(),
+            warned_missing: HashSet::new(),
+            next_rpc_id: 1,
+            self_tx,
+            emit,
+        }
+    }
+
+    fn alloc_rpc_id(&mut self) -> u64 {
+        let id = self.next_rpc_id;
+        self.next_rpc_id = self.next_rpc_id.wrapping_add(1).max(1);
+        id
+    }
+
+    fn run(&mut self, rx: Receiver<ManagerMsg>) {
+        loop {
+            let timeout = self.next_wakeup_timeout();
+            let msg = match timeout {
+                Some(dur) => match rx.recv_timeout(dur) {
+                    Ok(m) => Some(m),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                },
+                None => match rx.recv() {
+                    Ok(m) => Some(m),
+                    Err(_) => break,
+                },
+            };
+
+            if let Some(m) = msg {
+                match m {
+                    ManagerMsg::Cmd(LspCommand::Shutdown) => {
+                        self.stop_all_servers();
+                        break;
+                    }
+                    ManagerMsg::Cmd(cmd) => self.handle_command(cmd),
+                    ManagerMsg::FromServer { key, event } => {
+                        self.handle_transport_event(key, event);
+                    }
+                }
+            }
+
+            let now = Instant::now();
+            self.flush_due_changes(now);
+            self.reap_idle_servers(now);
+        }
+    }
+
+    fn next_wakeup_timeout(&self) -> Option<Duration> {
+        let now = Instant::now();
+        let mut earliest: Option<Duration> = None;
+        let idle_dur = Duration::from_secs(u64::from(self.config.idle_timeout_secs.max(10)));
+
+        for srv in self.servers.values() {
+            for pending in srv.pending_changes.values() {
+                let rem = pending.due.saturating_duration_since(now);
+                earliest = Some(earliest.map_or(rem, |e| e.min(rem)));
+            }
+            if let Some(since) = srv.idle_since {
+                let rem = (since + idle_dur).saturating_duration_since(now);
+                earliest = Some(earliest.map_or(rem, |e| e.min(rem)));
+            }
+        }
+        earliest
+    }
+
+    fn handle_command(&mut self, cmd: LspCommand) {
+        match cmd {
+            LspCommand::UpdateConfig(cfg) => {
+                let was_enabled = self.config.enabled;
+                self.config = cfg;
+                if was_enabled && !self.config.enabled {
+                    self.stop_all_servers();
+                }
+            }
+            LspCommand::DidOpen {
+                path,
+                version,
+                text,
+            } => self.on_did_open(path, version, text),
+            LspCommand::DidChange {
+                path,
+                version,
+                changes,
+                full_text_fallback,
+            } => self.on_did_change(path, version, changes, full_text_fallback),
+            LspCommand::DidSave { path, text } => self.on_did_save(&path, text),
+            LspCommand::DidClose { path } => self.on_did_close(&path),
+            LspCommand::WatchedFilesChanged { events } => self.on_watched_files(events),
+            LspCommand::Completion {
+                path,
+                request_id,
+                doc_version,
+                pos,
+                trigger_char,
+            } => self.on_completion(path, request_id, doc_version, pos, trigger_char),
+            LspCommand::CompletionResolve {
+                path,
+                request_id,
+                payload,
+            } => self.on_completion_resolve(path, request_id, payload),
+            LspCommand::Hover {
+                path,
+                request_id,
+                doc_version,
+                pos,
+            } => self.on_hover(path, request_id, doc_version, pos),
+            LspCommand::Definition {
+                path,
+                request_id,
+                pos,
+            } => self.on_definition(path, request_id, pos),
+            LspCommand::SignatureHelp {
+                path,
+                request_id,
+                doc_version,
+                pos,
+                trigger_char,
+            } => self.on_signature_help(path, request_id, doc_version, pos, trigger_char),
+            LspCommand::CodeAction {
+                path,
+                request_id,
+                range,
+                diagnostics,
+            } => self.on_code_action(path, request_id, range, diagnostics),
+            LspCommand::CancelRequest { path, request_id } => {
+                self.on_cancel_request(&path, request_id);
+            }
+            LspCommand::RestartServer { path } => self.on_restart_server(&path),
+            LspCommand::StopAll => self.stop_all_servers(),
+            LspCommand::Shutdown => self.stop_all_servers(),
+        }
+    }
+
+    fn on_did_open(&mut self, path: PathBuf, version: u64, text: String) {
+        let outcome = self.cache.resolve_for_file(&path, &self.config);
+        match outcome {
+            ResolveOutcome::NotApplicable => {}
+            ResolveOutcome::Missing {
+                key,
+                server_name,
+                install_hint,
+            } => {
+                if self.warned_missing.insert(key.language) {
+                    (self.emit)(LspEvent::MissingBinaryOnce {
+                        language: key.language,
+                        server_name: server_name.clone(),
+                        install_hint: install_hint.clone(),
+                    });
+                }
+                (self.emit)(LspEvent::ServerStatus {
+                    key,
+                    server_name,
+                    state: ServerState::Unavailable { install_hint },
+                    capabilities: None,
+                });
+            }
+            ResolveOutcome::Found(resolved) => {
+                let key = resolved.key.clone();
+                self.file_to_key.insert(path.clone(), key.clone());
+                self.ensure_server_started(resolved);
+
+                let ext = path
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default();
+                let language_id = key.language.lsp_language_id(&ext).to_owned();
+                let uri = path_to_file_uri(&path);
+                let doc = OpenDocState {
+                    uri: uri.clone(),
+                    language_id: language_id.clone(),
+                    version,
+                    text: text.clone(),
+                };
+
+                if let Some(srv) = self.servers.get_mut(&key) {
+                    srv.last_used = Instant::now();
+                    srv.idle_since = None;
+                    srv.open_docs.insert(path, doc);
+                    if srv.state == ServerState::Ready
+                        && let Some(ref tr) = srv.transport
+                    {
+                        tr.send_notification(
+                            "textDocument/didOpen",
+                            Some(json!({
+                                "textDocument": {
+                                    "uri": uri,
+                                    "languageId": language_id,
+                                    "version": version,
+                                    "text": text,
+                                }
+                            })),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn ensure_server_started(&mut self, resolved: ResolvedServer) {
+        let key = resolved.key.clone();
+        if self.servers.contains_key(&key) {
+            return;
+        }
+        // Enforce LRU max_servers cap before spawning a new server.
+        let max_servers = usize::from(self.config.max_servers.max(1));
+        while self.servers.len() >= max_servers {
+            let Some(evict_key) = pick_lru_eviction(&self.servers) else {
+                break;
+            };
+            self.shutdown_server(&evict_key);
+        }
+
+        let rpc_id = self.alloc_rpc_id();
+        let tx = self.self_tx.clone();
+        let cb_key = key.clone();
+        let label = resolved.server_name.clone();
+        let spawn_res = LspTransport::spawn(
+            &label,
+            &resolved.command,
+            &resolved.args,
+            &resolved.key.root,
+            move |event| {
+                let _ = tx.send(ManagerMsg::FromServer {
+                    key: cb_key.clone(),
+                    event,
+                });
+            },
+        );
+
+        match spawn_res {
+            Ok(transport) => {
+                let root_uri = path_to_file_uri(&resolved.key.root);
+                let mut init_params = json!({
+                    "processId": std::process::id(),
+                    "rootUri": root_uri,
+                    "clientInfo": { "name": "xlr8", "version": env!("CARGO_PKG_VERSION") },
+                    "capabilities": {
+                        "textDocument": {
+                            "synchronization": {
+                                "didSave": true,
+                                "dynamicRegistration": false
+                            },
+                            "completion": {
+                                "completionItem": {
+                                    "snippetSupport": true,
+                                    "documentationFormat": ["markdown", "plaintext"],
+                                    "resolveSupport": {
+                                        "properties": ["documentation", "detail", "additionalTextEdits"]
+                                    }
+                                }
+                            },
+                            "hover": {
+                                "contentFormat": ["markdown", "plaintext"]
+                            },
+                            "signatureHelp": {
+                                "signatureInformation": {
+                                    "documentationFormat": ["markdown", "plaintext"]
+                                }
+                            },
+                            "publishDiagnostics": {
+                                "relatedInformation": false
+                            },
+                            "codeAction": {
+                                "codeActionLiteralSupport": {
+                                    "codeActionKind": {
+                                        "valueSet": ["quickfix", "source.organizeImports"]
+                                    }
+                                }
+                            }
+                        },
+                        "workspace": {
+                            "didChangeWatchedFiles": { "dynamicRegistration": false }
+                        }
+                    }
+                });
+                if let Some(ref opts) = resolved.init_options
+                    && let Some(obj) = init_params.as_object_mut()
+                {
+                    obj.insert("initializationOptions".to_owned(), opts.clone());
+                }
+                transport.send_request(rpc_id, "initialize", Some(init_params));
+
+                let mut pending_requests = HashMap::new();
+                pending_requests.insert(rpc_id, (0, PendingRequestKind::Initialize));
+
+                let server_name = resolved.server_name.clone();
+                self.servers.insert(
+                    key.clone(),
+                    ManagedServer {
+                        resolved,
+                        state: ServerState::Starting,
+                        transport: Some(transport),
+                        capabilities: ParsedServerCapabilities::default(),
+                        open_docs: HashMap::new(),
+                        pending_changes: HashMap::new(),
+                        pending_requests,
+                        ui_to_rpc_id: HashMap::new(),
+                        last_used: Instant::now(),
+                        idle_since: None,
+                        last_crash: None,
+                    },
+                );
+                (self.emit)(LspEvent::ServerStatus {
+                    key,
+                    server_name,
+                    state: ServerState::Starting,
+                    capabilities: None,
+                });
+            }
+            Err(err) => {
+                let msg = format!("Failed to spawn {}: {err}", resolved.command);
+                (self.emit)(LspEvent::ServerStatus {
+                    key,
+                    server_name: resolved.server_name,
+                    state: ServerState::Failed(msg),
+                    capabilities: None,
+                });
+            }
+        }
+    }
+
+    fn on_did_change(
+        &mut self,
+        path: PathBuf,
+        version: u64,
+        changes: Vec<TextDocumentContentChangeEvent>,
+        full_text_fallback: Option<String>,
+    ) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        srv.last_used = Instant::now();
+        if let Some(doc) = srv.open_docs.get_mut(&path) {
+            doc.version = version;
+            if let Some(ref full) = full_text_fallback {
+                doc.text = full.clone();
+            }
+        }
+        let due = Instant::now() + DID_CHANGE_DEBOUNCE;
+        srv.pending_changes
+            .entry(path)
+            .and_modify(|p| {
+                p.version = version;
+                p.changes.extend(changes.clone());
+                if full_text_fallback.is_some() {
+                    p.full_text_fallback = full_text_fallback.clone();
+                }
+                p.due = due;
+            })
+            .or_insert(PendingDidChange {
+                version,
+                changes,
+                full_text_fallback,
+                due,
+            });
+    }
+
+    fn flush_doc_changes(&mut self, key: &ServerKey, path: &Path) {
+        let Some(srv) = self.servers.get_mut(key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready {
+            return;
+        }
+        let Some(pending) = srv.pending_changes.remove(path) else {
+            return;
+        };
+        let Some(ref tr) = srv.transport else {
+            return;
+        };
+        let uri = path_to_file_uri(path);
+        let content_changes = match srv.capabilities.sync_kind {
+            TextDocumentSyncKind::None => return,
+            TextDocumentSyncKind::Full => {
+                if let Some(full) = pending.full_text_fallback {
+                    vec![json!({ "text": full })]
+                } else {
+                    return;
+                }
+            }
+            TextDocumentSyncKind::Incremental => pending
+                .changes
+                .into_iter()
+                .filter_map(|c| serde_json::to_value(c).ok())
+                .collect(),
+        };
+        if content_changes.is_empty() {
+            return;
+        }
+        tr.send_notification(
+            "textDocument/didChange",
+            Some(json!({
+                "textDocument": { "uri": uri, "version": pending.version },
+                "contentChanges": content_changes,
+            })),
+        );
+    }
+
+    fn flush_due_changes(&mut self, now: Instant) {
+        let due_pairs: Vec<(ServerKey, PathBuf)> = self
+            .servers
+            .iter()
+            .filter(|(_, s)| s.state == ServerState::Ready)
+            .flat_map(|(k, s)| {
+                s.pending_changes
+                    .iter()
+                    .filter(|(_, p)| p.due <= now)
+                    .map(|(path, _)| (k.clone(), path.clone()))
+            })
+            .collect();
+        for (key, path) in due_pairs {
+            self.flush_doc_changes(&key, &path);
+        }
+    }
+
+    fn on_did_save(&mut self, path: &Path, text: Option<String>) {
+        let Some(key) = self.file_to_key.get(path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, path);
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        srv.last_used = Instant::now();
+        if srv.state == ServerState::Ready
+            && let Some(ref tr) = srv.transport
+        {
+            let mut params = json!({
+                "textDocument": { "uri": path_to_file_uri(path) }
+            });
+            if let Some(t) = text
+                && let Some(obj) = params.as_object_mut()
+            {
+                obj.insert("text".to_owned(), Value::String(t));
+            }
+            tr.send_notification("textDocument/didSave", Some(params));
+        }
+    }
+
+    fn on_did_close(&mut self, path: &Path) {
+        let Some(key) = self.file_to_key.remove(path) else {
+            return;
+        };
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        srv.pending_changes.remove(path);
+        srv.open_docs.remove(path);
+        if srv.state == ServerState::Ready
+            && let Some(ref tr) = srv.transport
+        {
+            tr.send_notification(
+                "textDocument/didClose",
+                Some(json!({
+                    "textDocument": { "uri": path_to_file_uri(path) }
+                })),
+            );
+        }
+        if srv.open_docs.is_empty() {
+            srv.idle_since = Some(Instant::now());
+        }
+    }
+
+    fn on_watched_files(&mut self, events: Vec<(PathBuf, FileChangeType)>) {
+        if events.is_empty() {
+            return;
+        }
+        for (key, srv) in &self.servers {
+            if srv.state != ServerState::Ready {
+                continue;
+            }
+            let Some(ref tr) = srv.transport else {
+                continue;
+            };
+            let changes: Vec<FileEvent> = events
+                .iter()
+                .filter(|(p, _)| p.starts_with(&key.root))
+                .map(|(p, ty)| FileEvent {
+                    uri: path_to_file_uri(p),
+                    change_type: *ty as u8,
+                })
+                .collect();
+            if !changes.is_empty() {
+                tr.send_notification(
+                    "workspace/didChangeWatchedFiles",
+                    Some(json!({ "changes": changes })),
+                );
+            }
+        }
+    }
+
+    fn on_completion(
+        &mut self,
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        pos: LspPosition,
+        trigger_char: Option<String>,
+    ) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, &path);
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready {
+            return;
+        }
+        let Some(ref tr) = srv.transport else {
+            return;
+        };
+        srv.last_used = Instant::now();
+        let context = match trigger_char {
+            Some(ch) => json!({ "triggerKind": 2, "triggerCharacter": ch }),
+            None => json!({ "triggerKind": 1 }),
+        };
+        tr.send_request(
+            rpc_id,
+            "textDocument/completion",
+            Some(json!({
+                "textDocument": { "uri": path_to_file_uri(&path) },
+                "position": pos,
+                "context": context,
+            })),
+        );
+        srv.pending_requests.insert(
+            rpc_id,
+            (
+                request_id,
+                PendingRequestKind::Completion { path, doc_version },
+            ),
+        );
+        srv.ui_to_rpc_id.insert(request_id, rpc_id);
+    }
+
+    fn on_completion_resolve(&mut self, path: PathBuf, request_id: u64, payload: Value) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready || !srv.capabilities.completion_resolve {
+            return;
+        }
+        if let Some(ref tr) = srv.transport {
+            tr.send_request(rpc_id, "completionItem/resolve", Some(payload));
+            srv.pending_requests.insert(
+                rpc_id,
+                (request_id, PendingRequestKind::CompletionResolve { path }),
+            );
+            srv.ui_to_rpc_id.insert(request_id, rpc_id);
+        }
+    }
+
+    fn on_hover(&mut self, path: PathBuf, request_id: u64, doc_version: u64, pos: LspPosition) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, &path);
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready || !srv.capabilities.hover_provider {
+            return;
+        }
+        if let Some(ref tr) = srv.transport {
+            tr.send_request(
+                rpc_id,
+                "textDocument/hover",
+                Some(json!({
+                    "textDocument": { "uri": path_to_file_uri(&path) },
+                    "position": pos,
+                })),
+            );
+            srv.pending_requests.insert(
+                rpc_id,
+                (request_id, PendingRequestKind::Hover { path, doc_version }),
+            );
+            srv.ui_to_rpc_id.insert(request_id, rpc_id);
+        }
+    }
+
+    fn on_definition(&mut self, path: PathBuf, request_id: u64, pos: LspPosition) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, &path);
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready || !srv.capabilities.definition_provider {
+            return;
+        }
+        if let Some(ref tr) = srv.transport {
+            tr.send_request(
+                rpc_id,
+                "textDocument/definition",
+                Some(json!({
+                    "textDocument": { "uri": path_to_file_uri(&path) },
+                    "position": pos,
+                })),
+            );
+            srv.pending_requests.insert(
+                rpc_id,
+                (request_id, PendingRequestKind::Definition { path }),
+            );
+            srv.ui_to_rpc_id.insert(request_id, rpc_id);
+        }
+    }
+
+    fn on_signature_help(
+        &mut self,
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        pos: LspPosition,
+        trigger_char: Option<String>,
+    ) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, &path);
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready {
+            return;
+        }
+        if let Some(ref tr) = srv.transport {
+            let mut params = json!({
+                "textDocument": { "uri": path_to_file_uri(&path) },
+                "position": pos,
+            });
+            if let Some(ch) = trigger_char
+                && let Some(obj) = params.as_object_mut()
+            {
+                obj.insert(
+                    "context".to_owned(),
+                    json!({ "triggerKind": 2, "triggerCharacter": ch, "isRetrigger": false }),
+                );
+            }
+            tr.send_request(rpc_id, "textDocument/signatureHelp", Some(params));
+            srv.pending_requests.insert(
+                rpc_id,
+                (
+                    request_id,
+                    PendingRequestKind::SignatureHelp { path, doc_version },
+                ),
+            );
+            srv.ui_to_rpc_id.insert(request_id, rpc_id);
+        }
+    }
+
+    fn on_code_action(
+        &mut self,
+        path: PathBuf,
+        request_id: u64,
+        range: LspRange,
+        diagnostics: Vec<Value>,
+    ) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, &path);
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready || !srv.capabilities.code_action_provider {
+            return;
+        }
+        if let Some(ref tr) = srv.transport {
+            tr.send_request(
+                rpc_id,
+                "textDocument/codeAction",
+                Some(json!({
+                    "textDocument": { "uri": path_to_file_uri(&path) },
+                    "range": range,
+                    "context": {
+                        "diagnostics": diagnostics,
+                        "only": ["quickfix", "source.organizeImports"]
+                    }
+                })),
+            );
+            srv.pending_requests.insert(
+                rpc_id,
+                (request_id, PendingRequestKind::CodeAction { path }),
+            );
+            srv.ui_to_rpc_id.insert(request_id, rpc_id);
+        }
+    }
+
+    fn on_cancel_request(&mut self, path: &Path, request_id: u64) {
+        let Some(key) = self.file_to_key.get(path) else {
+            return;
+        };
+        let Some(srv) = self.servers.get_mut(key) else {
+            return;
+        };
+        if let Some(rpc_id) = srv.ui_to_rpc_id.remove(&request_id) {
+            srv.pending_requests.remove(&rpc_id);
+            if let Some(ref tr) = srv.transport {
+                tr.cancel_request(rpc_id);
+            }
+        }
+    }
+
+    fn on_restart_server(&mut self, path: &Path) {
+        self.cache.clear();
+        let Some(key) = self.file_to_key.get(path).cloned() else {
+            return;
+        };
+        let docs: Vec<(PathBuf, u64, String)> = self
+            .servers
+            .get(&key)
+            .map(|s| {
+                s.open_docs
+                    .iter()
+                    .map(|(p, d)| (p.clone(), d.version, d.text.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.shutdown_server(&key);
+        for (p, v, t) in docs {
+            self.on_did_open(p, v, t);
+        }
+    }
+
+    fn handle_transport_event(&mut self, key: ServerKey, event: TransportEvent) {
+        match event {
+            TransportEvent::Message(msg) => self.handle_server_message(&key, *msg),
+            TransportEvent::Closed(reason) => self.handle_server_closed(&key, reason),
+        }
+    }
+
+    fn handle_server_message(&mut self, key: &ServerKey, msg: IncomingMessage) {
+        // Server notification (e.g. textDocument/publishDiagnostics).
+        if let Some(ref method) = msg.method
+            && msg.id.is_none()
+        {
+            if method == "textDocument/publishDiagnostics"
+                && let Some(params) = msg.params
+                && let Ok(parsed) = serde_json::from_value::<PublishDiagnosticsParams>(params)
+                && let Some(path) = file_uri_to_path(&parsed.uri)
+            {
+                let server_name = self.servers.get(key).map_or_else(
+                    || key.language.short_label().to_owned(),
+                    |s| s.resolved.server_name.clone(),
+                );
+                let mut diags = parsed.diagnostics;
+                diags.truncate(MAX_DIAGNOSTICS_PER_DOC);
+                (self.emit)(LspEvent::Diagnostics {
+                    path,
+                    server_name,
+                    version: parsed.version.and_then(|v| u64::try_from(v).ok()),
+                    diagnostics: diags,
+                });
+            }
+            return;
+        }
+
+        // Response to one of our requests.
+        let Some(rpc_id) = msg.id.as_ref().and_then(Value::as_u64) else {
+            return;
+        };
+        let Some(srv) = self.servers.get_mut(key) else {
+            return;
+        };
+        let Some((ui_req_id, kind)) = srv.pending_requests.remove(&rpc_id) else {
+            return;
+        };
+        srv.ui_to_rpc_id.remove(&ui_req_id);
+
+        if msg.error.is_some() {
+            return;
+        }
+        let result = msg.result.unwrap_or(Value::Null);
+
+        match kind {
+            PendingRequestKind::Initialize => {
+                let caps = result
+                    .get("capabilities")
+                    .map(ParsedServerCapabilities::from_json)
+                    .unwrap_or_default();
+                srv.capabilities = caps.clone();
+                srv.state = ServerState::Ready;
+                if let Some(ref tr) = srv.transport {
+                    tr.send_notification("initialized", Some(json!({})));
+                    // Replay any documents that were opened while the server was starting.
+                    for doc in srv.open_docs.values() {
+                        tr.send_notification(
+                            "textDocument/didOpen",
+                            Some(json!({
+                                "textDocument": {
+                                    "uri": doc.uri,
+                                    "languageId": doc.language_id,
+                                    "version": doc.version,
+                                    "text": doc.text,
+                                }
+                            })),
+                        );
+                    }
+                }
+                let server_name = srv.resolved.server_name.clone();
+                (self.emit)(LspEvent::ServerStatus {
+                    key: key.clone(),
+                    server_name,
+                    state: ServerState::Ready,
+                    capabilities: Some(caps),
+                });
+            }
+            PendingRequestKind::Completion { path, doc_version } => {
+                let (is_incomplete, items) = parse_completion_response(&result);
+                (self.emit)(LspEvent::Completion {
+                    path,
+                    request_id: ui_req_id,
+                    doc_version,
+                    is_incomplete,
+                    items,
+                });
+            }
+            PendingRequestKind::CompletionResolve { path } => {
+                if let Some(entry) = parse_completion_item(&result) {
+                    (self.emit)(LspEvent::CompletionResolved {
+                        path,
+                        request_id: ui_req_id,
+                        entry,
+                    });
+                }
+            }
+            PendingRequestKind::Hover { path, doc_version } => {
+                let info = parse_hover_response(&result);
+                (self.emit)(LspEvent::Hover {
+                    path,
+                    request_id: ui_req_id,
+                    doc_version,
+                    info,
+                });
+            }
+            PendingRequestKind::Definition { path } => {
+                let locations = parse_definition_response(&result);
+                (self.emit)(LspEvent::Definition {
+                    path,
+                    request_id: ui_req_id,
+                    locations,
+                });
+            }
+            PendingRequestKind::SignatureHelp { path, doc_version } => {
+                let info = parse_signature_help_response(&result);
+                (self.emit)(LspEvent::SignatureHelp {
+                    path,
+                    request_id: ui_req_id,
+                    doc_version,
+                    info,
+                });
+            }
+            PendingRequestKind::CodeAction { path } => {
+                let actions = parse_code_actions_response(&result, &path);
+                (self.emit)(LspEvent::CodeActions {
+                    path,
+                    request_id: ui_req_id,
+                    actions,
+                });
+            }
+        }
+    }
+
+    fn handle_server_closed(&mut self, key: &ServerKey, reason: Option<String>) {
+        let Some(mut srv) = self.servers.remove(key) else {
+            return;
+        };
+        let now = Instant::now();
+        let should_retry = should_retry_crash(srv.last_crash, now) && !srv.open_docs.is_empty();
+        if should_retry {
+            let docs: Vec<(PathBuf, u64, String)> = srv
+                .open_docs
+                .into_iter()
+                .map(|(p, d)| (p, d.version, d.text))
+                .collect();
+            let resolved = srv.resolved;
+            self.ensure_server_started(resolved);
+            if let Some(restarted) = self.servers.get_mut(key) {
+                restarted.last_crash = Some(now);
+            }
+            for (p, v, t) in docs {
+                self.on_did_open(p, v, t);
+            }
+        } else {
+            srv.transport = None;
+            let err_msg =
+                reason.unwrap_or_else(|| "Language server exited unexpectedly".to_owned());
+            (self.emit)(LspEvent::ServerStatus {
+                key: key.clone(),
+                server_name: srv.resolved.server_name,
+                state: ServerState::Failed(err_msg),
+                capabilities: None,
+            });
+        }
+    }
+
+    fn reap_idle_servers(&mut self, now: Instant) {
+        let idle_dur = Duration::from_secs(u64::from(self.config.idle_timeout_secs.max(10)));
+        let expired: Vec<ServerKey> = self
+            .servers
+            .iter()
+            .filter(|(_, s)| {
+                s.open_docs.is_empty()
+                    && s.idle_since
+                        .is_some_and(|since| now.saturating_duration_since(since) >= idle_dur)
+            })
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in expired {
+            self.shutdown_server(&key);
+        }
+    }
+
+    fn shutdown_server(&mut self, key: &ServerKey) {
+        if let Some(mut srv) = self.servers.remove(key)
+            && let Some(tr) = srv.transport.take()
+        {
+            let id = self.alloc_rpc_id();
+            tr.shutdown(id);
+        }
+    }
+
+    fn stop_all_servers(&mut self) {
+        let keys: Vec<ServerKey> = self.servers.keys().cloned().collect();
+        for key in keys {
+            self.shutdown_server(&key);
+        }
+        self.file_to_key.clear();
+    }
+}
+
+/// Selects the best server to evict under the `max_servers` LRU cap: prefers
+/// the least-recently-used server with no open documents, falling back to the
+/// least-recently-used server overall.
+fn pick_lru_eviction(servers: &HashMap<ServerKey, ManagedServer>) -> Option<ServerKey> {
+    servers
+        .iter()
+        .min_by_key(|(_, s)| (!s.open_docs.is_empty(), s.last_used))
+        .map(|(k, _)| k.clone())
+}
+
+/// Returns `true` if a crashed server is eligible for a single automatic retry
+/// (no crash in the last 30 s).
+pub fn should_retry_crash(last_crash: Option<Instant>, now: Instant) -> bool {
+    match last_crash {
+        None => true,
+        Some(prev) => now.saturating_duration_since(prev) >= CRASH_COOLDOWN,
+    }
+}
+
+fn parse_completion_response(val: &Value) -> (bool, Vec<CompletionEntry>) {
+    if let Some(arr) = val.as_array() {
+        let items = arr.iter().filter_map(parse_completion_item).collect();
+        return (false, items);
+    }
+    if let Some(obj) = val.as_object() {
+        let is_incomplete = obj
+            .get("isIncomplete")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let items = obj
+            .get("items")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(parse_completion_item).collect())
+            .unwrap_or_default();
+        return (is_incomplete, items);
+    }
+    (false, Vec::new())
+}
+
+fn parse_hover_response(val: &Value) -> Option<HoverInfo> {
+    let obj = val.as_object()?;
+    let contents = extract_markup_text(obj.get("contents"))?;
+    let range = obj
+        .get("range")
+        .and_then(|r| serde_json::from_value::<LspRange>(r.clone()).ok());
+    Some(HoverInfo { contents, range })
+}
+
+fn parse_definition_response(val: &Value) -> Vec<LspLocation> {
+    if let Ok(loc) = serde_json::from_value::<LspLocation>(val.clone()) {
+        return vec![loc];
+    }
+    if let Some(arr) = val.as_array() {
+        let mut out = Vec::new();
+        for item in arr {
+            if let Ok(loc) = serde_json::from_value::<LspLocation>(item.clone()) {
+                out.push(loc);
+            } else if let (Some(uri), Some(range)) = (
+                item.get("targetUri").and_then(Value::as_str),
+                item.get("targetSelectionRange")
+                    .or_else(|| item.get("targetRange"))
+                    .and_then(|r| serde_json::from_value::<LspRange>(r.clone()).ok()),
+            ) {
+                out.push(LspLocation {
+                    uri: uri.to_owned(),
+                    range,
+                });
+            }
+        }
+        return out;
+    }
+    Vec::new()
+}
+
+fn parse_signature_help_response(val: &Value) -> Option<SignatureHelpInfo> {
+    let obj = val.as_object()?;
+    let sigs = obj.get("signatures")?.as_array()?;
+    let active_sig = obj
+        .get("activeSignature")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let sig = sigs.get(active_sig).or_else(|| sigs.first())?;
+    let label = sig.get("label")?.as_str()?.to_owned();
+    let active_parameter = sig
+        .get("activeParameter")
+        .or_else(|| obj.get("activeParameter"))
+        .and_then(Value::as_u64)
+        .map(|n| n as usize);
+    let parameter_labels = sig
+        .get("parameters")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|p| {
+                    p.get("label")
+                        .and_then(Value::as_str)
+                        .map(ToOwned::to_owned)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(SignatureHelpInfo {
+        label,
+        active_parameter,
+        parameter_labels,
+    })
+}
+
+fn parse_code_actions_response(val: &Value, current_file: &Path) -> Vec<CodeActionItem> {
+    let Some(arr) = val.as_array() else {
+        return Vec::new();
+    };
+    let current_uri = path_to_file_uri(current_file);
+    let mut out = Vec::new();
+    for item in arr {
+        let Some(title) = item.get("title").and_then(Value::as_str) else {
+            continue;
+        };
+        let mut edits: Vec<LspTextEdit> = Vec::new();
+        if let Some(changes) = item
+            .get("edit")
+            .and_then(|e| e.get("changes"))
+            .and_then(Value::as_object)
+        {
+            for (uri, list) in changes {
+                if uri.eq_ignore_ascii_case(&current_uri)
+                    && let Ok(parsed) = serde_json::from_value::<Vec<LspTextEdit>>(list.clone())
+                {
+                    edits.extend(parsed);
+                }
+            }
+        }
+        if !edits.is_empty() {
+            out.push(CodeActionItem {
+                title: title.to_owned(),
+                edits,
+            });
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dummy_server(
+        lang: LspLanguage,
+        root: &str,
+        last_used: Instant,
+        open: bool,
+    ) -> (ServerKey, ManagedServer) {
+        let key = ServerKey {
+            language: lang,
+            root: PathBuf::from(root),
+        };
+        let mut open_docs = HashMap::new();
+        if open {
+            open_docs.insert(
+                PathBuf::from(format!("{root}/a.ts")),
+                OpenDocState {
+                    uri: "file:///a.ts".to_owned(),
+                    language_id: "typescript".to_owned(),
+                    version: 1,
+                    text: String::new(),
+                },
+            );
+        }
+        let srv = ManagedServer {
+            resolved: ResolvedServer {
+                key: key.clone(),
+                server_name: lang.short_label().to_owned(),
+                command: "mock".to_owned(),
+                args: Vec::new(),
+                init_options: None,
+            },
+            state: ServerState::Ready,
+            transport: None,
+            capabilities: ParsedServerCapabilities::default(),
+            open_docs,
+            pending_changes: HashMap::new(),
+            pending_requests: HashMap::new(),
+            ui_to_rpc_id: HashMap::new(),
+            last_used,
+            idle_since: if open { None } else { Some(last_used) },
+            last_crash: None,
+        };
+        (key, srv)
+    }
+
+    #[test]
+    fn lru_eviction_prefers_idle_servers_over_active_ones() {
+        let now = Instant::now();
+        let mut map = HashMap::new();
+        // Active server is older than idle server, yet idle server must be evicted first.
+        let (k_active, s_active) = dummy_server(
+            LspLanguage::TypeScript,
+            "/p1",
+            now - Duration::from_secs(100),
+            true,
+        );
+        let (k_idle_old, s_idle_old) = dummy_server(
+            LspLanguage::Astro,
+            "/p2",
+            now - Duration::from_secs(50),
+            false,
+        );
+        let (k_idle_new, s_idle_new) = dummy_server(
+            LspLanguage::Rust,
+            "/p3",
+            now - Duration::from_secs(10),
+            false,
+        );
+        map.insert(k_active, s_active);
+        map.insert(k_idle_old.clone(), s_idle_old);
+        map.insert(k_idle_new, s_idle_new);
+
+        assert_eq!(pick_lru_eviction(&map), Some(k_idle_old));
+    }
+
+    #[test]
+    fn crash_retry_enforces_30s_cooldown() {
+        let t0 = Instant::now();
+        assert!(should_retry_crash(None, t0));
+        assert!(!should_retry_crash(Some(t0), t0 + Duration::from_secs(5)));
+        assert!(should_retry_crash(Some(t0), t0 + Duration::from_secs(31)));
+    }
+
+    #[test]
+    fn idle_reaping_removes_expired_servers() {
+        let (tx, _rx) = mpsc::channel();
+        let cfg = LspConfig {
+            idle_timeout_secs: 10,
+            ..Default::default()
+        };
+        let mut core = ManagerCore::new(cfg, tx, |_| {});
+        let now = Instant::now();
+        let (k_expired, s_expired) =
+            dummy_server(LspLanguage::Go, "/g", now - Duration::from_secs(20), false);
+        let (k_fresh, s_fresh) =
+            dummy_server(LspLanguage::Rust, "/r", now - Duration::from_secs(2), false);
+        core.servers.insert(k_expired.clone(), s_expired);
+        core.servers.insert(k_fresh.clone(), s_fresh);
+
+        core.reap_idle_servers(now);
+        assert!(!core.servers.contains_key(&k_expired));
+        assert!(core.servers.contains_key(&k_fresh));
+    }
+}

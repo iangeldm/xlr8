@@ -64,7 +64,7 @@ impl App {
         self.active_tab().is_some_and(|t| !t.view.is_terminal())
     }
 
-    fn active_file_view(&self) -> Option<&FileView> {
+    pub(super) fn active_file_view(&self) -> Option<&FileView> {
         self.active_tab().and_then(|t| t.view.file())
     }
 
@@ -3519,6 +3519,11 @@ impl App {
             snippets_on,
             &self.settings.config.code_editor.snippets.by_language,
         );
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(crate::lsp::manager::LspCommand::UpdateConfig(
+                self.settings.config.code_editor.lsp.clone(),
+            ));
+        }
         let mut to_validate = Vec::new();
         for tab in self.tabs.tabs_mut() {
             if let Some(ed) = tab.view.editor_mut() {

@@ -1,0 +1,222 @@
+//! UI-side coordination for the lazy multi-language LSP client (SPEC 26).
+//!
+//! Never blocks the UI thread: only forwards lightweight commands to
+//! `lsp-manager` and applies incoming [`LspEvent`] updates to editor views.
+
+use std::path::{Path, PathBuf};
+
+use crate::lsp::manager::{LspCommand, LspEvent, LspManager};
+use crate::lsp::protocol::{LspLanguage, ServerKey, ServerState};
+use crate::lsp::registry::BUILTIN_PROFILES;
+use crate::ui::toast::ToastKind;
+
+use super::App;
+
+impl App {
+    /// Fast extension-only check (zero disk I/O) for whether `path` could be
+    /// served by any enabled built-in or user-configured LSP server.
+    pub(super) fn lsp_is_file_supported(&self, path: &Path) -> bool {
+        let cfg = &self.settings.config.code_editor.lsp;
+        if !cfg.enabled {
+            return false;
+        }
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return false;
+        };
+        let ext_lower = ext.to_ascii_lowercase();
+        for profile in BUILTIN_PROFILES {
+            if profile.extensions.contains(&ext_lower.as_str()) {
+                return !cfg.servers.get(profile.id).is_some_and(|s| s.disabled);
+            }
+        }
+        cfg.servers.values().any(|s| {
+            !s.disabled
+                && s.command.as_deref().is_some_and(|c| !c.trim().is_empty())
+                && s.extensions
+                    .iter()
+                    .any(|e| e.trim_start_matches('.').eq_ignore_ascii_case(&ext_lower))
+        })
+    }
+
+    /// Lazily starts `lsp-manager` if LSP is enabled; returns `None` when disabled.
+    pub(super) fn lsp_ensure_manager(&mut self) -> Option<&LspManager> {
+        if !self.settings.config.code_editor.lsp.enabled {
+            return None;
+        }
+        if self.lsp_manager.is_none() {
+            let mgr = LspManager::spawn(
+                self.settings.config.code_editor.lsp.clone(),
+                self.proxy.clone(),
+            );
+            self.lsp_manager = Some(mgr);
+        }
+        self.lsp_manager.as_ref()
+    }
+
+    /// Allocates a new monotonic request ID for interactive LSP requests.
+    #[allow(dead_code)]
+    pub(super) fn lsp_alloc_request_id(&mut self) -> u64 {
+        let id = self.lsp_next_request_id;
+        self.lsp_next_request_id = self.lsp_next_request_id.wrapping_add(1).max(1);
+        id
+    }
+
+    /// True if the file is within the configured LSP size/line budget.
+    pub(super) fn lsp_within_size_budget(&self, text: &str, line_count: usize) -> bool {
+        let max_bytes = usize::try_from(self.settings.config.code_editor.lsp.max_file_size_kb)
+            .unwrap_or(1024)
+            .saturating_mul(1024);
+        text.len() <= max_bytes && line_count <= crate::bench::SPEC26_MAX_LSP_FILE_LINES
+    }
+
+    /// Notifies `lsp-manager` that a file was opened (spawning the manager
+    /// lazily only if the file matches an enabled LSP profile and size budget).
+    #[allow(dead_code)]
+    pub(super) fn lsp_notify_did_open(
+        &mut self,
+        path: PathBuf,
+        version: u64,
+        text: String,
+        line_count: usize,
+    ) {
+        if !self.lsp_is_file_supported(&path) || !self.lsp_within_size_budget(&text, line_count) {
+            return;
+        }
+        if let Some(mgr) = self.lsp_ensure_manager() {
+            mgr.send(LspCommand::DidOpen {
+                path,
+                version,
+                text,
+            });
+        }
+    }
+
+    /// Notifies `lsp-manager` that a file tab was closed.
+    #[allow(dead_code)]
+    pub(super) fn lsp_notify_did_close(&mut self, path: PathBuf) {
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(LspCommand::DidClose { path });
+        }
+    }
+
+    /// True when at least one LSP server for `lang` is currently `Ready`.
+    #[allow(dead_code)]
+    pub(super) fn lsp_is_language_ready(&self, lang: LspLanguage) -> bool {
+        self.lsp_statuses
+            .iter()
+            .any(|(k, (_, st))| k.language == lang && *st == ServerState::Ready)
+    }
+
+    /// Palette command: `Editor: Restart Language Server`.
+    pub(super) fn lsp_restart_active_server(&mut self) {
+        let path = self.active_file_view().map(|v| v.path.clone());
+        let Some(path) = path else {
+            self.push_toast(
+                ToastKind::Info,
+                "Open a code file to restart its language server.".to_owned(),
+            );
+            return;
+        };
+        if let Some(mgr) = self.lsp_ensure_manager() {
+            mgr.send(LspCommand::RestartServer { path });
+            self.push_toast(
+                ToastKind::Info,
+                "Restarting language server\u{2026}".to_owned(),
+            );
+        } else {
+            self.push_toast(
+                ToastKind::Info,
+                "Language servers (LSP) are disabled in Settings.".to_owned(),
+            );
+        }
+    }
+
+    /// Palette command: `Editor: Stop All Language Servers`.
+    pub(super) fn lsp_stop_all_servers(&mut self) {
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(LspCommand::StopAll);
+        }
+        self.lsp_statuses.clear();
+        for tab in self.tabs.tabs_mut() {
+            if let Some(ed) = tab.view.editor_mut() {
+                for view in &mut ed.tabs {
+                    view.lsp_status = None;
+                }
+            }
+        }
+        self.push_toast(ToastKind::Info, "Stopped all language servers.".to_owned());
+        self.schedule_redraw();
+    }
+
+    /// Handles an incoming [`LspEvent`] from `lsp-manager` on the UI thread.
+    pub(super) fn on_lsp_event(&mut self, event: LspEvent) {
+        match event {
+            LspEvent::ServerStatus {
+                key,
+                server_name,
+                state,
+                ..
+            } => {
+                self.lsp_statuses
+                    .insert(key.clone(), (server_name.clone(), state.clone()));
+                self.refresh_lsp_footer_labels(&key, &server_name, &state);
+                self.schedule_redraw();
+            }
+            LspEvent::MissingBinaryOnce {
+                server_name,
+                install_hint,
+                ..
+            } => {
+                self.push_toast(
+                    ToastKind::Info,
+                    format!("LSP ({server_name}) not found — install with: {install_hint}"),
+                );
+            }
+            LspEvent::Diagnostics { .. }
+            | LspEvent::Completion { .. }
+            | LspEvent::CompletionResolved { .. }
+            | LspEvent::Hover { .. }
+            | LspEvent::Definition { .. }
+            | LspEvent::SignatureHelp { .. }
+            | LspEvent::CodeActions { .. } => {
+                // Wired in Steps 8–11.
+            }
+        }
+    }
+
+    fn refresh_lsp_footer_labels(
+        &mut self,
+        key: &ServerKey,
+        server_name: &str,
+        state: &ServerState,
+    ) {
+        let label = match state {
+            ServerState::Starting => Some(format!("LSP: {server_name} (starting\u{2026})")),
+            ServerState::Ready => Some(format!("LSP: {server_name}")),
+            ServerState::Unavailable { .. } => Some(format!("LSP: {server_name} (missing)")),
+            ServerState::Failed(_) => Some(format!("LSP: {server_name} (failed)")),
+        };
+        for tab in self.tabs.tabs_mut() {
+            if let Some(ed) = tab.view.editor_mut() {
+                for view in &mut ed.tabs {
+                    if view.path.starts_with(&key.root)
+                        && file_matches_language(&view.path, key.language)
+                    {
+                        view.lsp_status = label.clone();
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn file_matches_language(path: &Path, lang: LspLanguage) -> bool {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if let Some(profile) = BUILTIN_PROFILES.iter().find(|p| p.language == lang) {
+        return profile.extensions.contains(&ext.as_str());
+    }
+    matches!(lang, LspLanguage::Custom(_))
+}

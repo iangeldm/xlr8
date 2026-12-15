@@ -96,6 +96,7 @@ mod detach_ui;
 mod diff_ui;
 mod files_ui;
 mod float_ui;
+mod lsp_ui;
 mod media_ui;
 mod mosaic_ui;
 mod notify_ui;
@@ -232,6 +233,15 @@ pub struct App {
     lint_worker: Option<crate::lint::worker::LintWorker>,
     /// In-memory per-language snippets index, rebuilt only on config reload (SPEC 26).
     snippet_index: crate::files::snippets::SnippetIndex,
+    /// Lazy single-threaded LSP lifecycle manager (`None` until first compatible file, SPEC 26).
+    lsp_manager: Option<crate::lsp::manager::LspManager>,
+    /// Active server states keyed by `(language, root)` (SPEC 26).
+    lsp_statuses: std::collections::HashMap<
+        crate::lsp::protocol::ServerKey,
+        (String, crate::lsp::protocol::ServerState),
+    >,
+    /// Monotonic counter for LSP interactive requests (completion, hover, def, sig, codeAction).
+    lsp_next_request_id: u64,
     /// `diff-worker`, started with the first diff opened.
     diff_worker: Option<crate::files::diff::DiffWorker>,
     /// The diff layout picked with `Alt+V` or the button, for this run of
@@ -828,6 +838,9 @@ impl App {
             highlight_worker: None,
             lint_worker: None,
             snippet_index,
+            lsp_manager: None,
+            lsp_statuses: std::collections::HashMap::new(),
+            lsp_next_request_id: 1,
             diff_worker: None,
             diff_layout_choice: None,
             changes: None,
@@ -1349,6 +1362,8 @@ impl App {
                     FilesCommand::RevealCurrentFolder => Icon::FolderOpen,
                     FilesCommand::ToggleDiffLayout => Icon::GitBranch,
                     FilesCommand::ManageSnippets => Icon::FileCode,
+                    FilesCommand::RestartLanguageServer => Icon::RotateCw,
+                    FilesCommand::StopAllLanguageServers => Icon::Close,
                 },
             });
         }
@@ -1458,6 +1473,12 @@ impl App {
             PaletteKind::Files(FilesCommand::ToggleDiffLayout) => self.toggle_diff_layout(),
             PaletteKind::Files(FilesCommand::ManageSnippets) => {
                 self.open_settings(SettingsPage::Files);
+            }
+            PaletteKind::Files(FilesCommand::RestartLanguageServer) => {
+                self.lsp_restart_active_server();
+            }
+            PaletteKind::Files(FilesCommand::StopAllLanguageServers) => {
+                self.lsp_stop_all_servers();
             }
             PaletteKind::OpenPort => {
                 if self.browser_embedded() {
@@ -7647,6 +7668,7 @@ impl ApplicationHandler<UserEvent> for App {
                 version,
                 diagnostics,
             } => self.on_local_diagnostics_ready(doc, version, diagnostics),
+            UserEvent::Lsp(ev) => self.on_lsp_event(*ev),
             UserEvent::CliDiagnosticsReady {
                 request,
                 doc,

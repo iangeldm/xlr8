@@ -5,6 +5,7 @@
 //! and available language server.
 
 pub mod astro;
+pub mod manager;
 pub mod protocol;
 pub mod registry;
 pub mod transport;

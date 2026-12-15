@@ -826,6 +826,8 @@ pub struct FileView {
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
     /// Active interactive snippet tabstop session (SPEC 26).
     pub snippet_session: Option<crate::files::snippets::ActiveSnippetSession>,
+    /// Compact LSP status badge shown in the editor footer (e.g. `"LSP: ts"`, SPEC 26).
+    pub lsp_status: Option<String>,
     /// Per-tab Markdown preview state (SPEC 24); `None` until preview is toggled.
     pub markdown: Option<markdown::MarkdownPreview>,
     /// Per-tab detected or user-overridden indentation (SPEC 24).
@@ -891,6 +893,7 @@ impl FileView {
             folds: crate::files::fold::Folds::default(),
             completion: None,
             snippet_session: None,
+            lsp_status: None,
             markdown: None,
             indent: None,
             prev_line_count: 0,
@@ -2776,12 +2779,15 @@ fn render_editor_footer(
     let lang = language_label(&view.path);
 
     // Paint right-to-left so narrower panes gracefully drop less critical items first.
-    let items: [(&str, Option<ViewerAction>); 4] = [
+    let mut items: Vec<(&str, Option<ViewerAction>)> = vec![
         (lang, None),
         (encoding, None),
         (line_ending.label(), None),
         (&indent, Some(ViewerAction::CycleIndent)),
     ];
+    if let Some(ref lsp_label) = view.lsp_status {
+        items.push((lsp_label.as_str(), None));
+    }
     let mut right = footer.right() - pad;
     let min_x = left_end + gap;
     for (item, action) in items {

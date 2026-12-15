@@ -167,14 +167,20 @@ pub enum FilesCommand {
     ToggleDiffLayout,
     /// Opens Settings › Files to manage per-language snippets (SPEC 26).
     ManageSnippets,
+    /// Restarts the LSP server for the active file (SPEC 26).
+    RestartLanguageServer,
+    /// Stops all running LSP servers (SPEC 26).
+    StopAllLanguageServers,
 }
 
 impl FilesCommand {
-    pub const ALL: [FilesCommand; 4] = [
+    pub const ALL: [FilesCommand; 6] = [
         FilesCommand::OpenFolderInEditor,
         FilesCommand::RevealCurrentFolder,
         FilesCommand::ToggleDiffLayout,
         FilesCommand::ManageSnippets,
+        FilesCommand::RestartLanguageServer,
+        FilesCommand::StopAllLanguageServers,
     ];
 
     pub fn title(self) -> &'static str {
@@ -183,6 +189,8 @@ impl FilesCommand {
             FilesCommand::RevealCurrentFolder => "Reveal Current Folder",
             FilesCommand::ToggleDiffLayout => "Diff: Toggle Inline/Side by Side",
             FilesCommand::ManageSnippets => "Editor: Manage Snippets",
+            FilesCommand::RestartLanguageServer => "Editor: Restart Language Server",
+            FilesCommand::StopAllLanguageServers => "Editor: Stop All Language Servers",
         }
     }
 }
