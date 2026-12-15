@@ -106,6 +106,16 @@ pub enum SettingsButton {
     AiKeyRemove,
     /// A minimal request with the key and the model.
     AiTest,
+    /// Files › Snippets (SPEC 26): cycle language filter.
+    CycleSnippetLang,
+    /// Files › Snippets (SPEC 26): export snippets JSON.
+    ExportSnippets,
+    /// Files › Snippets (SPEC 26): import xlr8 or VS Code snippets JSON.
+    ImportSnippets,
+    /// Files › Snippets (SPEC 26): restore default snippets (clear user overrides).
+    RestoreDefaultSnippets,
+    /// Files › Snippets (SPEC 26): open config.json editor to edit snippets.
+    OpenSnippetsJson,
 }
 
 /// Destructive buttons waiting for their second click.
@@ -169,6 +179,14 @@ pub enum SettingsAction {
     PreviewTheme(Box<Theme>),
     /// Open a native file dialog.
     Dialog(transfer::DialogKind),
+    /// Export user snippets to a JSON file (SPEC 26).
+    ExportSnippets,
+    /// Import xlr8 or VS Code snippets from a JSON file (SPEC 26).
+    ImportSnippets {
+        default_language: String,
+    },
+    /// Restore built-in snippets by clearing user overrides (SPEC 26).
+    RestoreDefaultSnippets,
     /// Import the inspected bundle.
     ImportBundle(PathBuf),
     OpenConfigFolder,
@@ -306,6 +324,8 @@ pub struct SettingsState {
     pub json: Option<json_page::JsonPage>,
     /// OpenRouter: key status, typed key, model list and picker, test.
     pub ai: ai_page::AiSettings,
+    /// Selected language filter index in Settings › Files › Snippets (SPEC 26).
+    pub snippet_lang_idx: usize,
 }
 
 impl SettingsState {
@@ -344,6 +364,7 @@ impl SettingsState {
             import_preview: None,
             json: None,
             ai: ai_page::AiSettings::default(),
+            snippet_lang_idx: 0,
         }
     }
 

@@ -213,7 +213,11 @@
         "format_on_save": false,
         "word_completions": true,
         "linters": {},
-        "formatters": {}
+        "formatters": {},
+        "snippets": {
+          "enabled": true,
+          "by_language": {}
+        }
       },
       "description": "Built-in code editor and Files panel preferences (SPEC 18).",
       "allOf": [
@@ -900,6 +904,18 @@
           },
           "description": "Custom stdin/stdout formatter overrides keyed by file extension or language name.",
           "default": {}
+        },
+        "snippets": {
+          "default": {
+            "enabled": true,
+            "by_language": {}
+          },
+          "description": "Per-language code snippets configuration (SPEC 26).",
+          "allOf": [
+            {
+              "$ref": "#/definitions/SnippetsConfig"
+            }
+          ]
         }
       },
       "description": "Built-in code editor and Files panel preferences (SPEC 18)."
@@ -978,6 +994,78 @@
         "command"
       ],
       "description": "Custom formatter configuration under `code_editor.formatters` in `config.json`."
+    },
+    "SnippetsConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable per-language code snippets in the completion popup.",
+          "default": true
+        },
+        "by_language": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/UserSnippet"
+            }
+          },
+          "description": "Custom or overridden snippets keyed by language ID (e.g. `\"html\"`, `\"typescript\"`, `\"*\"`).",
+          "default": {}
+        }
+      },
+      "description": "Per-language code snippets settings (`code_editor.snippets`, SPEC 26)."
+    },
+    "UserSnippet": {
+      "type": "object",
+      "properties": {
+        "prefix": {
+          "type": "string",
+          "description": "Trigger text in the editor (e.g. `\"!\"`, `\"clg\"`, `\"afc\"`)."
+        },
+        "body": {
+          "description": "Expansion body; supports `$1`, `${1:default}` and `$0` tabstops.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/SnippetBody"
+            }
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional short description shown in the completion popup and Settings.",
+          "default": null
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Allows disabling a built-in snippet (e.g. `\"!\"` in `\"html\"`).",
+          "default": false
+        }
+      },
+      "required": [
+        "prefix",
+        "body"
+      ],
+      "description": "User-configured or built-in snippet definition."
+    },
+    "SnippetBody": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ],
+      "description": "Snippet body: either a single string (may contain `\\n`) or a list of lines."
     },
     "DiffConfig": {
       "type": "object",

@@ -2124,13 +2124,45 @@ impl App {
 
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => {
-                if let Some(buf) = self.active_file_view_mut().and_then(|v| v.buffer.as_mut()) {
-                    buf.anchor = None;
+                if let Some(view) = self.active_file_view_mut() {
+                    view.snippet_session = None;
+                    if let Some(buf) = view.buffer.as_mut() {
+                        buf.anchor = None;
+                    }
                 }
                 self.schedule_redraw();
                 true
             }
             Key::Named(NamedKey::Tab) if !mods.ctrl() && !mods.alt() && !mods.super_key() => {
+                // If a snippet tabstop session is active, Tab / Shift+Tab jumps between stops.
+                let jumped = if let Some(view) = self.active_file_view_mut()
+                    && let (Some(session), Some(buf)) =
+                        (view.snippet_session.as_mut(), view.buffer.as_mut())
+                {
+                    if mods.shift() {
+                        if let Some(stop) = session.retreat() {
+                            buf.apply_snippet_stop(stop);
+                            true
+                        } else {
+                            false
+                        }
+                    } else if let Some((stop, keep_active)) = session.advance() {
+                        buf.apply_snippet_stop(stop);
+                        if !keep_active {
+                            view.snippet_session = None;
+                        }
+                        true
+                    } else {
+                        view.snippet_session = None;
+                        false
+                    }
+                } else {
+                    false
+                };
+                if jumped {
+                    self.schedule_redraw();
+                    return true;
+                }
                 let edited = self
                     .active_file_view_mut()
                     .and_then(|v| v.buffer.as_mut())
@@ -3481,12 +3513,17 @@ impl App {
     pub(super) fn on_editor_lint_config_changed(&mut self) {
         let local_on = self.settings.config.code_editor.local_validation;
         let completions_on = self.settings.config.code_editor.word_completions;
+        let snippets_on = self.settings.config.code_editor.snippets.enabled;
         let folding = self.settings.config.code_editor.folding;
+        self.snippet_index = crate::files::snippets::SnippetIndex::build(
+            snippets_on,
+            &self.settings.config.code_editor.snippets.by_language,
+        );
         let mut to_validate = Vec::new();
         for tab in self.tabs.tabs_mut() {
             if let Some(ed) = tab.view.editor_mut() {
                 for view in &mut ed.tabs {
-                    if !completions_on {
+                    if !completions_on && !snippets_on {
                         view.completion = None;
                     }
                     if !folding {
@@ -3534,15 +3571,18 @@ impl App {
     // Editor local word-completion popup (SPEC 19)
     // -----------------------------------------------------------------------
 
-    /// Recomputes and updates (or closes) the floating word-completion popup
-    /// for the active editable buffer.
+    /// Recomputes and updates (or closes) the floating completion popup
+    /// (snippets + local words) for the active editable buffer.
     pub(super) fn editor_refresh_completion(&mut self, auto_trigger: bool) {
-        if auto_trigger && !self.settings.config.code_editor.word_completions {
+        let words_on = self.settings.config.code_editor.word_completions;
+        let snippets_on = self.settings.config.code_editor.snippets.enabled;
+        if auto_trigger && !words_on && !snippets_on {
             if let Some(view) = self.active_file_view_mut() {
                 view.completion = None;
             }
             return;
         }
+        let snippet_index = self.snippet_index.clone();
         if let Some(view) = self.active_file_view_mut() {
             if !view.is_editable() {
                 view.completion = None;
@@ -3556,10 +3596,19 @@ impl App {
                 view.completion = None;
                 return;
             }
+            let lang = crate::files::snippets::language_id_for_path(&view.path);
             let line = buf.cursor.line;
             let byte_col = buf.cursor.byte_col;
             if let Some((prefix_start_byte, candidates)) =
-                crate::files::complete::complete_words(buf, line, byte_col, auto_trigger)
+                crate::files::complete::complete_with_snippets(
+                    buf,
+                    line,
+                    byte_col,
+                    auto_trigger,
+                    lang,
+                    &snippet_index,
+                    words_on || !auto_trigger,
+                )
             {
                 let keep_word = view
                     .completion
@@ -3593,8 +3642,9 @@ impl App {
     }
 
     /// Accepts candidate `index` from the editor completion popup, replacing the
-    /// current identifier prefix in a single undo step.
+    /// current prefix (or expanding a snippet with tabstops) in a single undo step.
     pub(super) fn editor_accept_completion_at(&mut self, index: usize) {
+        let edit_opts = self.editor_options();
         let edited = if let Some(view) = self.active_file_view_mut() {
             let popup = view.completion.take();
             if let (Some(popup), Some(buf)) = (popup, view.buffer.as_mut())
@@ -3606,10 +3656,21 @@ impl App {
                 } else {
                     popup.prefix_start_byte
                 };
-                buf.break_undo_group();
-                let res = buf.replace_match(line, popup.prefix_start_byte, end_byte, &cand.word);
-                buf.break_undo_group();
-                res
+                if cand.is_snippet {
+                    let body = cand.insert_text.as_deref().unwrap_or(&cand.word);
+                    let start =
+                        crate::files::code_buffer::CursorPos::new(line, popup.prefix_start_byte);
+                    let end = crate::files::code_buffer::CursorPos::new(line, end_byte);
+                    view.snippet_session = buf.expand_snippet(start, end, body, edit_opts);
+                    Some(line)
+                } else {
+                    let text = cand.insert_text.as_deref().unwrap_or(&cand.word);
+                    buf.break_undo_group();
+                    let res = buf.replace_match(line, popup.prefix_start_byte, end_byte, text);
+                    buf.break_undo_group();
+                    view.snippet_session = None;
+                    res
+                }
             } else {
                 None
             }

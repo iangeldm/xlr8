@@ -523,6 +523,25 @@ impl SettingsState {
                 self.theme_editor = None;
                 self.scroll = 0.0;
             }
+            SettingsButton::CycleSnippetLang => {
+                let len = crate::files::snippets::KNOWN_SNIPPET_LANGUAGES.len();
+                self.snippet_lang_idx = (self.snippet_lang_idx + 1) % len;
+            }
+            SettingsButton::ExportSnippets => {
+                out.actions.push(SettingsAction::ExportSnippets);
+            }
+            SettingsButton::ImportSnippets => {
+                let langs = crate::files::snippets::KNOWN_SNIPPET_LANGUAGES;
+                let default_language = langs[self.snippet_lang_idx % langs.len()].to_owned();
+                out.actions
+                    .push(SettingsAction::ImportSnippets { default_language });
+            }
+            SettingsButton::RestoreDefaultSnippets => {
+                out.actions.push(SettingsAction::RestoreDefaultSnippets);
+            }
+            SettingsButton::OpenSnippetsJson => {
+                self.select_page(SettingsPage::ConfigJson);
+            }
         }
     }
 

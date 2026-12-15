@@ -51,16 +51,22 @@ pub(super) fn render_completion_popup(
     let pad_x = p.s(SPACE[3]);
     let popup_h = visible_rows as f32 * row_h + pad_y * 2.0;
 
-    // Size width to fit the widest candidate plus a muted "abc" tag, bounded reasonably.
+    // Size width to fit the widest candidate plus detail and badge, bounded reasonably.
     let max_word_chars = popup
         .candidates
         .iter()
-        .map(|c| c.word.chars().count())
+        .map(|c| {
+            let detail_len = c
+                .detail
+                .as_deref()
+                .map_or(0, |d| d.chars().count().min(28) + 2);
+            c.word.chars().count() + detail_len
+        })
         .max()
         .unwrap_or(8);
-    let desired_w = (max_word_chars as f32 * char_w + p.s(72.0))
-        .clamp(p.s(180.0), p.s(360.0))
-        .min((body.w - p.s(SPACE[2]) * 2.0).max(p.s(120.0)));
+    let desired_w = (max_word_chars as f32 * char_w + p.s(84.0))
+        .clamp(p.s(200.0), p.s(420.0))
+        .min((body.w - p.s(SPACE[2]) * 2.0).max(p.s(140.0)));
 
     let gap = p.s(2.0);
     let y = if cursor_y + line_h + gap + popup_h <= body.bottom() {
@@ -89,7 +95,7 @@ pub(super) fn render_completion_popup(
 
     let fg = p.fg(1.0);
     let muted = rgba(t.text_muted, 0.85);
-    let tag_shaped = p.styled("abc", CAPTION, None);
+    let accent = rgba(t.accent, 0.95);
 
     for (vis_idx, idx) in (scroll..end).enumerate() {
         let cand = &popup.candidates[idx];
@@ -121,8 +127,15 @@ pub(super) fn render_completion_popup(
             );
         }
 
+        let badge_text = if cand.is_snippet {
+            "[Snip]"
+        } else {
+            cand.badge
+        };
+        let tag_shaped = p.styled(badge_text, CAPTION, None);
         let tag_x = row_rect.right() - pad_x - tag_shaped.width;
-        p.emit_centered_y(&tag_shaped, tag_x, ry, row_h, muted, rect);
+        let tag_color = if cand.is_snippet { accent } else { muted };
+        p.emit_centered_y(&tag_shaped, tag_x, ry, row_h, tag_color, rect);
 
         let word_x = row_rect.x + pad_x;
         let avail_w = (tag_x - p.s(SPACE[2]) - word_x).max(0.0);
@@ -130,6 +143,16 @@ pub(super) fn render_completion_popup(
             let clip = Rect::new(word_x, rect.y, avail_w, rect.h);
             let shaped = p.styled(&cand.word, MONO, None);
             p.emit_centered_y(&shaped, word_x, ry, row_h, fg, clip);
+
+            if let Some(ref detail) = cand.detail {
+                let detail_x = word_x + shaped.width + p.s(SPACE[2]);
+                let detail_avail = (tag_x - p.s(SPACE[2]) - detail_x).max(0.0);
+                if detail_avail > p.s(24.0) {
+                    let detail_clip = Rect::new(detail_x, rect.y, detail_avail, rect.h);
+                    let detail_shaped = p.styled(detail, CAPTION, None);
+                    p.emit_centered_y(&detail_shaped, detail_x, ry, row_h, muted, detail_clip);
+                }
+            }
         }
 
         hits.push(HitRegion {

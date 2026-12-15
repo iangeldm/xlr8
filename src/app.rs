@@ -230,6 +230,8 @@ pub struct App {
     highlight_worker: Option<crate::files::highlight::HighlightWorker>,
     /// `lint-worker`, started lazily on the first lint or format request (SPEC 19).
     lint_worker: Option<crate::lint::worker::LintWorker>,
+    /// In-memory per-language snippets index, rebuilt only on config reload (SPEC 26).
+    snippet_index: crate::files::snippets::SnippetIndex,
     /// `diff-worker`, started with the first diff opened.
     diff_worker: Option<crate::files::diff::DiffWorker>,
     /// The diff layout picked with `Alt+V` or the button, for this run of
@@ -750,6 +752,10 @@ impl App {
             &settings.config.code_editor.theme,
             &settings.theme,
         );
+        let snippet_index = crate::files::snippets::SnippetIndex::build(
+            settings.config.code_editor.snippets.enabled,
+            &settings.config.code_editor.snippets.by_language,
+        );
         Self {
             window: None,
             renderer: None,
@@ -821,6 +827,7 @@ impl App {
             scm_message_last_click: None,
             highlight_worker: None,
             lint_worker: None,
+            snippet_index,
             diff_worker: None,
             diff_layout_choice: None,
             changes: None,
@@ -1341,6 +1348,7 @@ impl App {
                     FilesCommand::OpenFolderInEditor => Icon::FileCode,
                     FilesCommand::RevealCurrentFolder => Icon::FolderOpen,
                     FilesCommand::ToggleDiffLayout => Icon::GitBranch,
+                    FilesCommand::ManageSnippets => Icon::FileCode,
                 },
             });
         }
@@ -1448,6 +1456,9 @@ impl App {
             PaletteKind::Files(FilesCommand::OpenFolderInEditor) => self.open_cwd_in_editor(),
             PaletteKind::Files(FilesCommand::RevealCurrentFolder) => self.reveal_cwd(),
             PaletteKind::Files(FilesCommand::ToggleDiffLayout) => self.toggle_diff_layout(),
+            PaletteKind::Files(FilesCommand::ManageSnippets) => {
+                self.open_settings(SettingsPage::Files);
+            }
             PaletteKind::OpenPort => {
                 if self.browser_embedded() {
                     self.browser_focus_url();
@@ -1687,6 +1698,122 @@ impl App {
         }
     }
 
+    /// Exports user snippets (`code_editor.snippets.by_language`) to a JSON file off the UI thread.
+    fn export_snippets_dialog(&mut self) {
+        let by_lang = self
+            .settings
+            .config
+            .code_editor
+            .snippets
+            .by_language
+            .clone();
+        let proxy = self.proxy.clone();
+        let _ = std::thread::Builder::new()
+            .name("snippets-export".to_owned())
+            .spawn(move || {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("xlr8-snippets.json")
+                    .add_filter("JSON", &["json"])
+                    .save_file()
+                else {
+                    return;
+                };
+                match crate::files::snippets::export_snippets_json(&by_lang)
+                    .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()))
+                {
+                    Ok(()) => {
+                        let _ = proxy.send_event(UserEvent::SettingsJobDone {
+                            message: format!("Snippets exported to {}", path.display()),
+                            error: false,
+                        });
+                    }
+                    Err(err) => {
+                        let _ = proxy.send_event(UserEvent::SettingsJobDone {
+                            message: format!("Could not export snippets: {err}"),
+                            error: true,
+                        });
+                    }
+                }
+            });
+    }
+
+    /// Imports xlr8 or VS Code snippets JSON and merges them into `config.json` off the UI thread.
+    fn import_snippets_dialog(&mut self, default_language: String) {
+        let mut current = self
+            .settings
+            .config
+            .code_editor
+            .snippets
+            .by_language
+            .clone();
+        let Some(config_path) = crate::config::paths::Paths::detect().map(|p| p.config_file())
+        else {
+            self.push_toast(
+                ToastKind::Warning,
+                "Cannot locate config directory to save imported snippets.".to_owned(),
+            );
+            return;
+        };
+        let proxy = self.proxy.clone();
+        let _ = std::thread::Builder::new()
+            .name("snippets-import".to_owned())
+            .spawn(move || {
+                let Some(path) = rfd::FileDialog::new()
+                    .add_filter("JSON", &["json"])
+                    .pick_file()
+                else {
+                    return;
+                };
+                let res = std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|raw| {
+                        crate::files::snippets::import_snippets_json(&raw, &default_language)
+                    })
+                    .and_then(|imported| {
+                        let mut count = 0usize;
+                        for (lang, list) in imported {
+                            let bucket = current.entry(lang).or_default();
+                            for snip in list {
+                                bucket.retain(|s| s.prefix != snip.prefix);
+                                bucket.push(snip);
+                                count += 1;
+                            }
+                        }
+                        let val = serde_json::to_value(&current).map_err(|e| e.to_string())?;
+                        let existing = std::fs::read_to_string(&config_path)
+                            .unwrap_or_else(|_| "{\n  \"version\": 1\n}\n".to_owned());
+                        let patched = crate::config::patch::apply_to_text(
+                            Some(&existing),
+                            &[crate::config::patch::ConfigPatch::Set {
+                                path: vec![
+                                    "code_editor".to_owned(),
+                                    "snippets".to_owned(),
+                                    "by_language".to_owned(),
+                                ],
+                                value: val,
+                            }],
+                        )
+                        .map_err(|e| e.to_string())?;
+                        std::fs::write(&config_path, patched).map_err(|e| e.to_string())?;
+                        Ok(count)
+                    });
+                match res {
+                    Ok(count) => {
+                        let _ = proxy.send_event(UserEvent::SettingsJobDone {
+                            message: format!("Imported {count} snippet(s)"),
+                            error: false,
+                        });
+                    }
+                    Err(err) => {
+                        let _ = proxy.send_event(UserEvent::SettingsJobDone {
+                            message: format!("Could not import snippets: {err}"),
+                            error: true,
+                        });
+                    }
+                }
+            });
+    }
+
     /// Runs what the settings screen asked for.
     fn run_settings_outcome(&mut self, outcome: Outcome, event_loop: &ActiveEventLoop) {
         let mut rest = Outcome {
@@ -1780,6 +1907,25 @@ impl App {
                     }
                 }
                 SettingsAction::Dialog(kind) => self.open_file_dialog(kind),
+                SettingsAction::ExportSnippets => self.export_snippets_dialog(),
+                SettingsAction::ImportSnippets { default_language } => {
+                    self.import_snippets_dialog(default_language);
+                }
+                SettingsAction::RestoreDefaultSnippets => {
+                    self.send_settings_job(SettingsJob::Patch(
+                        crate::config::patch::ConfigPatch::Remove {
+                            path: vec![
+                                "code_editor".to_owned(),
+                                "snippets".to_owned(),
+                                "by_language".to_owned(),
+                            ],
+                        },
+                    ));
+                    self.push_toast(
+                        ToastKind::Info,
+                        "Restored default snippets (built-in HTML5 ! active).".to_owned(),
+                    );
+                }
                 SettingsAction::ImportBundle(path) => {
                     self.send_settings_job(SettingsJob::ImportBundle(path))
                 }

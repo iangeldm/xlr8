@@ -165,13 +165,16 @@ pub enum FilesCommand {
     RevealCurrentFolder,
     /// Switches the diff view between inline and side by side.
     ToggleDiffLayout,
+    /// Opens Settings › Files to manage per-language snippets (SPEC 26).
+    ManageSnippets,
 }
 
 impl FilesCommand {
-    pub const ALL: [FilesCommand; 3] = [
+    pub const ALL: [FilesCommand; 4] = [
         FilesCommand::OpenFolderInEditor,
         FilesCommand::RevealCurrentFolder,
         FilesCommand::ToggleDiffLayout,
+        FilesCommand::ManageSnippets,
     ];
 
     pub fn title(self) -> &'static str {
@@ -179,6 +182,7 @@ impl FilesCommand {
             FilesCommand::OpenFolderInEditor => "Open Folder in Editor",
             FilesCommand::RevealCurrentFolder => "Reveal Current Folder",
             FilesCommand::ToggleDiffLayout => "Diff: Toggle Inline/Side by Side",
+            FilesCommand::ManageSnippets => "Editor: Manage Snippets",
         }
     }
 }

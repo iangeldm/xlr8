@@ -520,6 +520,20 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "code_editor.snippets.enabled",
+        page: Files,
+        label: "Snippets",
+        help: "Enable per-language code snippets (e.g. ! for HTML5 boilerplate) in the completion popup.",
+        kind: Bool,
+    },
+    FieldDesc {
+        path: "code_editor.snippets.by_language",
+        page: Files,
+        label: "Custom snippets",
+        help: "Per-language snippet definitions stored in config.json.",
+        kind: Composite,
+    },
+    FieldDesc {
         path: "code_editor.linters",
         page: Files,
         label: "Custom linters",

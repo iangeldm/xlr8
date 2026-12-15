@@ -626,6 +626,29 @@ pub struct CodeEditorConfig {
     pub linters: BTreeMap<String, CustomLinterConfig>,
     /// Custom stdin/stdout formatter overrides keyed by file extension or language name.
     pub formatters: BTreeMap<String, CustomFormatterConfig>,
+    /// Per-language code snippets configuration (SPEC 26).
+    pub snippets: SnippetsConfig,
+}
+
+/// Per-language code snippets settings (`code_editor.snippets`, SPEC 26).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct SnippetsConfig {
+    /// Enable per-language code snippets in the completion popup.
+    pub enabled: bool,
+    /// Custom or overridden snippets keyed by language ID (e.g. `"html"`, `"typescript"`, `"*"`).
+    pub by_language: BTreeMap<String, Vec<crate::files::snippets::UserSnippet>>,
+}
+
+impl Default for SnippetsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            by_language: BTreeMap::new(),
+        }
+    }
 }
 
 /// Range of `code_editor.font_size`.
@@ -663,6 +686,7 @@ impl Default for CodeEditorConfig {
             word_completions: true,
             linters: BTreeMap::new(),
             formatters: BTreeMap::new(),
+            snippets: SnippetsConfig::default(),
         }
     }
 }
@@ -1404,6 +1428,7 @@ pub fn parse_config(
                     "word_completions",
                     "linters",
                     "formatters",
+                    "snippets",
                 ],
             );
             CodeEditorConfig {
@@ -1485,6 +1510,7 @@ pub fn parse_config(
                 ),
                 linters: parse_custom_linters(&mut r, obj),
                 formatters: parse_custom_formatters(&mut r, obj),
+                snippets: parse_snippets_config(&mut r, obj),
             }
         }
         None => d.code_editor,
@@ -1855,6 +1881,50 @@ fn parse_custom_formatters(
         );
     }
     out
+}
+
+fn parse_snippets_config(r: &mut Reader<'_>, obj: &Map<String, Value>) -> SnippetsConfig {
+    let mut cfg = SnippetsConfig::default();
+    let Some(section) = r.section(obj, "snippets", "code_editor") else {
+        return cfg;
+    };
+    let p = "code_editor.snippets";
+    r.unknown_keys(section, p, &["enabled", "by_language"]);
+    cfg.enabled = r.boolean(section, "enabled", p, cfg.enabled);
+    if let Some(langs) = r.section(section, "by_language", p) {
+        for (lang, val) in langs {
+            let lang_path = format!("{p}.by_language.{lang}");
+            let Some(arr) = val.as_array() else {
+                r.warn(
+                    lang_path,
+                    format!(
+                        "expected an array of snippets, found {}; ignored",
+                        kind(val)
+                    ),
+                );
+                continue;
+            };
+            let mut list = Vec::new();
+            for (idx, item) in arr.iter().enumerate() {
+                match serde_json::from_value::<crate::files::snippets::UserSnippet>(item.clone()) {
+                    Ok(snip) if !snip.prefix.is_empty() => list.push(snip),
+                    Ok(_) => r.warn(
+                        format!("{lang_path}[{idx}]"),
+                        "snippet prefix must not be empty; ignored".to_owned(),
+                    ),
+                    Err(err) => r.warn(
+                        format!("{lang_path}[{idx}]"),
+                        format!("invalid snippet entry: {err}; ignored"),
+                    ),
+                }
+            }
+            if !list.is_empty() {
+                cfg.by_language
+                    .insert(lang.trim().to_ascii_lowercase(), list);
+            }
+        }
+    }
+    cfg
 }
 
 /// Migration chain of `config.json` up to [`CONFIG_VERSION`].

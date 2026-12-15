@@ -17,12 +17,53 @@ pub const MIN_WORD_LEN: usize = 3;
 /// Minimum prefix length required for automatic popup triggering while typing.
 pub const AUTO_TRIGGER_MIN_PREFIX: usize = 2;
 
-/// A ranked word completion candidate extracted from the current file.
+/// A ranked completion candidate (word, snippet, or LSP item) for the editor popup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WordCandidate {
+    /// Displayed label (prefix for snippets, identifier for words, symbol label for LSP).
     pub word: String,
     pub distance_lines: usize,
     pub frequency: u32,
+    /// Badge shown on the right (`"Snip"`, `"abc"`, `"Fn"`, `"Var"`, etc.).
+    pub badge: &'static str,
+    /// Optional short description or type detail shown alongside the label.
+    pub detail: Option<String>,
+    /// Optional documentation text shown in the side/bottom doc panel.
+    pub documentation: Option<String>,
+    /// Text to insert when accepted (if `None`, inserts `word`).
+    pub insert_text: Option<String>,
+    /// Whether `insert_text` should be expanded as a snippet with tabstops.
+    pub is_snippet: bool,
+}
+
+impl WordCandidate {
+    /// Creates a plain local-word candidate.
+    pub fn word_item(word: String, distance_lines: usize, frequency: u32) -> Self {
+        Self {
+            word,
+            distance_lines,
+            frequency,
+            badge: "abc",
+            detail: None,
+            documentation: None,
+            insert_text: None,
+            is_snippet: false,
+        }
+    }
+
+    /// Creates a snippet completion candidate.
+    pub fn snippet_item(prefix: String, description: String, body: String) -> Self {
+        Self {
+            word: prefix,
+            distance_lines: 0,
+            frequency: u32::MAX,
+            badge: "Snip",
+            detail: (!description.is_empty()).then_some(description),
+            documentation: None,
+            insert_text: Some(body),
+            is_snippet: true,
+        }
+    }
 }
 
 /// Active completion popup state anchored to the editor cursor.
@@ -305,14 +346,115 @@ pub fn complete_words(
     ranked.truncate(MAX_CANDIDATES);
     let candidates = ranked
         .into_iter()
-        .map(|(w, distance_lines, frequency, _)| WordCandidate {
-            word: w.to_string(),
-            distance_lines,
-            frequency,
+        .map(|(w, distance_lines, frequency, _)| {
+            WordCandidate::word_item(w.to_string(), distance_lines, frequency)
         })
         .collect();
 
     Some((prefix_start, candidates))
+}
+
+/// Checks if the single character immediately before `byte_col` on `line` is a
+/// registered 1-character snippet trigger (such as `!` in HTML), preceded by
+/// start-of-line or whitespace.
+pub fn single_char_snippet_trigger<'a>(
+    line: &'a str,
+    byte_col: usize,
+    language: &str,
+    snippets: &super::snippets::SnippetIndex,
+) -> Option<(usize, &'a str)> {
+    let end = byte_col.min(line.len());
+    if end == 0 || !line.is_char_boundary(end) {
+        return None;
+    }
+    let before = &line[..end];
+    let (start, ch) = before.char_indices().next_back()?;
+    if !snippets.has_single_char_trigger(language, ch) {
+        return None;
+    }
+    // Only trigger at start of line or after whitespace so `!flag` or `a!b` never triggers.
+    if start > 0 {
+        let prev = before[..start].chars().next_back()?;
+        if !prev.is_whitespace() {
+            return None;
+        }
+    }
+    Some((start, &line[start..end]))
+}
+
+/// Combines per-language snippets and local word completions into a single
+/// ranked candidate list.
+pub fn complete_with_snippets(
+    buf: &CodeBuffer,
+    cursor_line: usize,
+    cursor_byte_col: usize,
+    auto_trigger: bool,
+    language: &str,
+    snippets: &super::snippets::SnippetIndex,
+    include_words: bool,
+) -> Option<(usize, Vec<WordCandidate>)> {
+    if cursor_line >= buf.line_count() {
+        return None;
+    }
+    let cur_line_str = buf.line(cursor_line);
+
+    // 1. Check 1-character snippet triggers (e.g. `!` in HTML).
+    if let Some((trigger_start, trigger_str)) =
+        single_char_snippet_trigger(cur_line_str, cursor_byte_col, language, snippets)
+    {
+        let snip_cands: Vec<WordCandidate> = snippets
+            .candidates(language, trigger_str)
+            .into_iter()
+            .map(|s| {
+                WordCandidate::snippet_item(
+                    s.prefix.clone(),
+                    s.description.clone(),
+                    s.body_text.clone(),
+                )
+            })
+            .collect();
+        if !snip_cands.is_empty() {
+            return Some((trigger_start, snip_cands));
+        }
+    }
+
+    // 2. Identifier prefix (or empty prefix on manual Ctrl+Space).
+    let (prefix_start, prefix) = match prefix_before_cursor(cur_line_str, cursor_byte_col) {
+        Some(pair) => pair,
+        None if !auto_trigger => (cursor_byte_col.min(cur_line_str.len()), ""),
+        None => return None,
+    };
+
+    if auto_trigger && prefix.chars().count() < AUTO_TRIGGER_MIN_PREFIX {
+        return None;
+    }
+
+    let mut combined: Vec<WordCandidate> = snippets
+        .candidates(language, prefix)
+        .into_iter()
+        .map(|s| {
+            WordCandidate::snippet_item(
+                s.prefix.clone(),
+                s.description.clone(),
+                s.body_text.clone(),
+            )
+        })
+        .collect();
+
+    if include_words
+        && let Some((_, words)) = complete_words(buf, cursor_line, cursor_byte_col, auto_trigger)
+    {
+        for w in words {
+            combined.push(w);
+        }
+    }
+
+    if combined.is_empty() {
+        None
+    } else {
+        combined.truncate(crate::bench::SPEC26_MAX_COMPLETION_ITEMS);
+        Some((prefix_start, combined))
+    }
 }
 
 #[cfg(test)]

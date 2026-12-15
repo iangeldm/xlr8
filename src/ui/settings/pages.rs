@@ -268,6 +268,7 @@ fn render_files(
                 "code_editor.lint_on_save",
                 "code_editor.format_on_save",
                 "code_editor.word_completions",
+                "code_editor.snippets.enabled",
             ],
         ),
         (
@@ -310,8 +311,108 @@ fn render_files(
                 y += render_field(p, ui, hits, state, i as u16, field, x, y, w, clip) + gap;
             }
         }
+        if n == 0 {
+            y += render_snippets_section(p, ui, hits, state, x, y, w, clip) + gap;
+        }
     }
     y += detected_editors(p, ui, hits, ctx, x, y, w, clip);
+    y - y0
+}
+
+/// Settings › Files › Code Editor › Snippets (SPEC 26).
+#[allow(clippy::too_many_arguments)]
+fn render_snippets_section(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    state: &SettingsState,
+    x: f32,
+    y0: f32,
+    w: f32,
+    clip: Rect,
+) -> f32 {
+    use crate::files::snippets::{KNOWN_SNIPPET_LANGUAGES, SnippetIndex, UserSnippet};
+
+    let t = *p.tokens();
+    let mut y = y0;
+    let langs = KNOWN_SNIPPET_LANGUAGES;
+    let lang = langs[state.snippet_lang_idx % langs.len()];
+
+    let sub = p.styled("Snippets", BODY, Some(w));
+    p.emit(&sub, x, y, p.fg(1.0), clip);
+    y += sub.height + p.s(SPACE[2]);
+
+    // Toolbar: language selector, Export, Import, Restore defaults, Edit in JSON.
+    let lang_label = format!("Language: {lang}");
+    let mut bx = x;
+    let btn_gap = p.s(SPACE[2]);
+    let buttons = [
+        (lang_label.as_str(), SettingsButton::CycleSnippetLang),
+        ("Export snippets\u{2026}", SettingsButton::ExportSnippets),
+        ("Import snippets\u{2026}", SettingsButton::ImportSnippets),
+        ("Restore defaults", SettingsButton::RestoreDefaultSnippets),
+        ("Edit JSON", SettingsButton::OpenSnippetsJson),
+    ];
+    let mut row_h = 0.0f32;
+    for (label, btn) in buttons {
+        let r = controls::draw_button(
+            p,
+            ui,
+            hits,
+            bx,
+            y,
+            label,
+            None,
+            ButtonStyle::Normal,
+            WidgetId::SettingsButton(btn),
+            clip,
+        );
+        bx += r.w + btn_gap;
+        row_h = row_h.max(r.h);
+        if bx > x + w - p.s(120.0) {
+            bx = x;
+            y += row_h + p.s(SPACE[2]);
+            row_h = 0.0;
+        }
+    }
+    if row_h > 0.0 {
+        y += row_h + p.s(SPACE[2]);
+    }
+
+    // List active snippets for the selected language.
+    let by_lang: std::collections::BTreeMap<String, Vec<UserSnippet>> =
+        serde_json::from_value(value_at(&state.values, "code_editor.snippets.by_language").clone())
+            .unwrap_or_default();
+    let enabled = value_at(&state.values, "code_editor.snippets.enabled")
+        .as_bool()
+        .unwrap_or(true);
+    let idx = SnippetIndex::build(enabled, &by_lang);
+    let entries = idx.entries_for_language(lang);
+    if entries.is_empty() {
+        let empty = p.styled(
+            &format!("No snippets configured for '{lang}'. Use Import snippets or Edit JSON to add custom snippets."),
+            CAPTION,
+            Some(w),
+        );
+        p.emit(&empty, x, y, rgba(t.text_muted, 1.0), clip);
+        y += empty.height + p.s(SPACE[1]);
+    } else {
+        for entry in entries.iter().take(12) {
+            let source = if entry.is_builtin {
+                "built-in"
+            } else {
+                "custom"
+            };
+            let desc = if entry.description.is_empty() {
+                format!("{}  ({source})", entry.prefix)
+            } else {
+                format!("{}  —  {}  ({source})", entry.prefix, entry.description)
+            };
+            let row = p.styled(&desc, CAPTION, Some(w));
+            p.emit(&row, x + p.s(SPACE[2]), y, rgba(t.text_muted, 0.95), clip);
+            y += row.height + p.s(SPACE[1]);
+        }
+    }
     y - y0
 }
 

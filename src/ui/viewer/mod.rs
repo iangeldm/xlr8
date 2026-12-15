@@ -822,8 +822,10 @@ pub struct FileView {
     pub fold_due: Option<Instant>,
     /// Foldable and folded ranges, kept in memory only.
     pub folds: crate::files::fold::Folds,
-    /// Active in-memory word-completion popup anchored to the cursor (SPEC 19).
+    /// Active in-memory word/snippet/LSP completion popup anchored to the cursor (SPEC 19/26).
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
+    /// Active interactive snippet tabstop session (SPEC 26).
+    pub snippet_session: Option<crate::files::snippets::ActiveSnippetSession>,
     /// Per-tab Markdown preview state (SPEC 24); `None` until preview is toggled.
     pub markdown: Option<markdown::MarkdownPreview>,
     /// Per-tab detected or user-overridden indentation (SPEC 24).
@@ -888,6 +890,7 @@ impl FileView {
             fold_due: None,
             folds: crate::files::fold::Folds::default(),
             completion: None,
+            snippet_session: None,
             markdown: None,
             indent: None,
             prev_line_count: 0,

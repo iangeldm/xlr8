@@ -6,7 +6,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -258,7 +258,7 @@ pub struct SnippetIndex {
 impl SnippetIndex {
     /// Builds the in-memory index from built-in snippets merged with user
     /// overrides from `config.json`.
-    pub fn build(enabled: bool, user_by_language: &HashMap<String, Vec<UserSnippet>>) -> Self {
+    pub fn build(enabled: bool, user_by_language: &BTreeMap<String, Vec<UserSnippet>>) -> Self {
         if !enabled {
             return Self::default();
         }
@@ -610,7 +610,7 @@ fn parse_braced_tabstop(src: &str, start: usize) -> Option<(u32, String, usize)>
 pub fn import_snippets_json(
     json_str: &str,
     default_language: &str,
-) -> Result<HashMap<String, Vec<UserSnippet>>, String> {
+) -> Result<BTreeMap<String, Vec<UserSnippet>>, String> {
     let value: serde_json::Value =
         serde_json::from_str(json_str).map_err(|e| format!("Invalid JSON: {e}"))?;
     let obj = value
@@ -619,7 +619,7 @@ pub fn import_snippets_json(
 
     // Detect xlr8 native format: values are arrays of UserSnippet.
     if obj.values().any(|v| v.is_array()) {
-        let map: HashMap<String, Vec<UserSnippet>> = serde_json::from_value(value)
+        let map: BTreeMap<String, Vec<UserSnippet>> = serde_json::from_value(value)
             .map_err(|e| format!("Invalid xlr8 snippets format: {e}"))?;
         return Ok(map);
     }
@@ -641,7 +641,7 @@ pub fn import_snippets_json(
         scope: Option<String>,
     }
 
-    let mut out: HashMap<String, Vec<UserSnippet>> = HashMap::new();
+    let mut out: BTreeMap<String, Vec<UserSnippet>> = BTreeMap::new();
     for (name, entry) in obj {
         let vs: VsCodeSnippet = serde_json::from_value(entry.clone())
             .map_err(|e| format!("Invalid VS Code snippet '{name}': {e}"))?;
@@ -678,7 +678,7 @@ pub fn import_snippets_json(
 /// Exports user snippets map as pretty-printed JSON.
 #[allow(dead_code)]
 pub fn export_snippets_json(
-    by_language: &HashMap<String, Vec<UserSnippet>>,
+    by_language: &BTreeMap<String, Vec<UserSnippet>>,
 ) -> Result<String, String> {
     serde_json::to_string_pretty(by_language).map_err(|e| format!("Serialization error: {e}"))
 }
@@ -692,7 +692,7 @@ mod tests {
 
     #[test]
     fn html5_builtin_snippet_expands_exactly_with_tabstops_and_atomic_undo() {
-        let index = SnippetIndex::build(true, &HashMap::new());
+        let index = SnippetIndex::build(true, &BTreeMap::new());
         assert!(index.has_single_char_trigger("html", '!'));
         assert!(!index.has_single_char_trigger("typescript", '!'));
 
@@ -777,7 +777,7 @@ mod tests {
 
     #[test]
     fn user_can_override_or_disable_builtin_snippet() {
-        let mut user = HashMap::new();
+        let mut user = BTreeMap::new();
         user.insert(
             "html".to_owned(),
             vec![UserSnippet {
@@ -812,7 +812,7 @@ mod tests {
 
     #[test]
     fn snippet_evaluation_meets_sub_100us_budget() {
-        let mut user = HashMap::new();
+        let mut user = BTreeMap::new();
         let mut ts_snips = Vec::new();
         for i in 0..50 {
             ts_snips.push(UserSnippet {
