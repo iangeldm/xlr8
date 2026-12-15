@@ -7704,7 +7704,11 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Some(ref mgr) = self.lsp_manager {
                     mgr.send(crate::lsp::manager::LspCommand::ClearCache);
                 }
+                // If an extension was just installed, immediately start LSP for already-open tabs!
                 if let Some((msg, is_err)) = toast {
+                    if !is_err && msg.starts_with("Installed ") {
+                        self.lsp_reopen_open_tabs();
+                    }
                     self.push_toast(
                         if is_err {
                             ToastKind::Warning

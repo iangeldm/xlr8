@@ -427,13 +427,22 @@ pub fn parse_completion_item(item: &Value) -> Option<CompletionEntry> {
         .and_then(Value::as_u64)
         .is_some_and(|f| f == 2);
 
-    let insert_text = item
+    let raw_insert = item
         .get("textEdit")
         .and_then(|te| te.get("newText"))
         .and_then(Value::as_str)
         .or_else(|| item.get("insertText").and_then(Value::as_str))
-        .unwrap_or(&label)
-        .to_owned();
+        .unwrap_or(&label);
+    // Volar / astro-ls member completions often include the leading `.` in
+    // `textEdit.newText` (e.g. `".title"` with `label: "title"`). Since the
+    // editor replaces only the identifier prefix after `.`, strip that leading
+    // `.` so accepting never produces `SITE..title`.
+    let insert_text = if !label.starts_with('.') {
+        raw_insert.strip_prefix('.').unwrap_or(raw_insert)
+    } else {
+        raw_insert
+    }
+    .to_owned();
 
     let additional_edits: Vec<LspTextEdit> = item
         .get("additionalTextEdits")

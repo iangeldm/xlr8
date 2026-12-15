@@ -270,6 +270,8 @@ struct ManagedServer {
     pending_requests: HashMap<u64, (u64, PendingRequestKind)>,
     /// Maps ui_request_id -> JSON-RPC id for `$/cancelRequest`.
     ui_to_rpc_id: HashMap<u64, u64>,
+    /// Latest completion request deferred while the server is still `Starting`.
+    deferred_completion: Option<(PathBuf, u64, u64, LspPosition, Option<String>)>,
     last_used: Instant,
     idle_since: Option<Instant>,
     last_crash: Option<Instant>,
@@ -486,7 +488,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                                 "textDocument": {
                                     "uri": uri,
                                     "languageId": language_id,
-                                    "version": version,
+                                    "version": version.saturating_add(1),
                                     "text": text,
                                 }
                             })),
@@ -499,8 +501,11 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
 
     fn ensure_server_started(&mut self, resolved: ResolvedServer) {
         let key = resolved.key.clone();
-        if self.servers.contains_key(&key) {
-            return;
+        if let Some(existing) = self.servers.get(&key) {
+            if matches!(existing.state, ServerState::Starting | ServerState::Ready) {
+                return;
+            }
+            self.shutdown_server(&key);
         }
         // Enforce LRU max_servers cap before spawning a new server.
         let max_servers = usize::from(self.config.max_servers.max(1));
@@ -603,6 +608,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                         pending_changes: HashMap::new(),
                         pending_requests,
                         ui_to_rpc_id: HashMap::new(),
+                        deferred_completion: None,
                         last_used: Instant::now(),
                         idle_since: None,
                         last_crash: None,
@@ -708,7 +714,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         tr.send_notification(
             "textDocument/didChange",
             Some(json!({
-                "textDocument": { "uri": uri, "version": pending.version },
+                "textDocument": { "uri": uri, "version": pending.version.saturating_add(1) },
                 "contentChanges": content_changes,
             })),
         );
@@ -823,6 +829,10 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         let Some(srv) = self.servers.get_mut(&key) else {
             return;
         };
+        if srv.state == ServerState::Starting {
+            srv.deferred_completion = Some((path, request_id, doc_version, pos, trigger_char));
+            return;
+        }
         if srv.state != ServerState::Ready {
             return;
         }
@@ -1157,7 +1167,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                                 "textDocument": {
                                     "uri": doc.uri,
                                     "languageId": doc.language_id,
-                                    "version": doc.version,
+                                    "version": doc.version.saturating_add(1),
                                     "text": doc.text,
                                 }
                             })),
@@ -1165,12 +1175,16 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     }
                 }
                 let server_name = srv.resolved.server_name.clone();
+                let deferred = srv.deferred_completion.take();
                 (self.emit)(LspEvent::ServerStatus {
                     key: key.clone(),
                     server_name,
                     state: ServerState::Ready,
                     capabilities: Some(caps),
                 });
+                if let Some((path, req_id, doc_ver, pos, trigger)) = deferred {
+                    self.on_completion(path, req_id, doc_ver, pos, trigger);
+                }
             }
             PendingRequestKind::Completion { path, doc_version } => {
                 let (is_incomplete, items) = parse_completion_response(&result);
@@ -1486,6 +1500,7 @@ mod tests {
             pending_changes: HashMap::new(),
             pending_requests: HashMap::new(),
             ui_to_rpc_id: HashMap::new(),
+            deferred_completion: None,
             last_used,
             idle_since: if open { None } else { Some(last_used) },
             last_crash: None,
@@ -1550,5 +1565,155 @@ mod tests {
         core.reap_idle_servers(now);
         assert!(!core.servers.contains_key(&k_expired));
         assert!(core.servers.contains_key(&k_fresh));
+    }
+
+    #[test]
+    #[ignore = "live end-to-end probe against installed TS and Astro LSP servers"]
+    fn live_ts_and_astro_lsp_completion_and_hover() {
+        let (ev_tx, ev_rx) = mpsc::channel::<LspEvent>();
+        let (cmd_tx, cmd_rx) = mpsc::channel::<ManagerMsg>();
+        let self_tx = cmd_tx.clone();
+        let handle = thread::spawn(move || {
+            let mut core = ManagerCore::new(LspConfig::default(), self_tx, move |ev| {
+                let _ = ev_tx.send(ev);
+            });
+            core.run(cmd_rx);
+        });
+
+        let ts_path = std::env::current_dir()
+            .unwrap()
+            .join("website")
+            .join("src")
+            .join("config")
+            .join("release.ts");
+        let ts_orig = std::fs::read_to_string(&ts_path).unwrap();
+        let ts_text = format!("{ts_orig}\nconst arr = [1, 2, 3];\narr.\n");
+        let arr_dot_line = ts_text.lines().count() as u32 - 1;
+
+        let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::DidOpen {
+            path: ts_path.clone(),
+            version: 0,
+            text: ts_text,
+        }));
+        let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::Completion {
+            path: ts_path.clone(),
+            request_id: 1,
+            doc_version: 0,
+            pos: LspPosition {
+                line: arr_dot_line,
+                character: 4,
+            },
+            trigger_char: Some(".".to_owned()),
+        }));
+
+        let astro_path = std::env::current_dir()
+            .unwrap()
+            .join("website")
+            .join("src")
+            .join("pages")
+            .join("index.astro");
+        let astro_orig = std::fs::read_to_string(&astro_path).unwrap();
+        let astro_text = astro_orig.replacen(
+            "---\n",
+            "---\nimport { RELEASE_VERSION } from \"../config/release\";\nRELEASE_VERSION.\n",
+            1,
+        );
+        let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::DidOpen {
+            path: astro_path.clone(),
+            version: 0,
+            text: astro_text,
+        }));
+        let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::Completion {
+            path: astro_path.clone(),
+            request_id: 2,
+            doc_version: 0,
+            pos: LspPosition {
+                line: 2,
+                character: 16,
+            },
+            trigger_char: Some(".".to_owned()),
+        }));
+
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let mut ts_comp_ok = false;
+        let mut astro_comp_ok = false;
+        let mut ts_hover_sent = false;
+        let mut ts_hover_ok = false;
+        while Instant::now() < deadline && !(ts_comp_ok && astro_comp_ok && ts_hover_ok) {
+            if let Ok(ev) = ev_rx.recv_timeout(Duration::from_millis(200)) {
+                match ev {
+                    LspEvent::ServerStatus {
+                        key,
+                        server_name,
+                        state,
+                        ..
+                    } => {
+                        eprintln!("[STATUS] {server_name} ({:?}) -> {state:?}", key.language);
+                        if key.language == LspLanguage::TypeScript
+                            && state == ServerState::Ready
+                            && !ts_hover_sent
+                        {
+                            ts_hover_sent = true;
+                            let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::Hover {
+                                path: ts_path.clone(),
+                                request_id: 3,
+                                doc_version: 0,
+                                pos: LspPosition {
+                                    line: 7,
+                                    character: 15,
+                                },
+                                line: 7,
+                                byte_col: 15,
+                            }));
+                        }
+                    }
+                    LspEvent::Completion {
+                        request_id, items, ..
+                    } => {
+                        let sample: Vec<&str> =
+                            items.iter().take(6).map(|i| i.label.as_str()).collect();
+                        eprintln!(
+                            "[COMP req={request_id}] count={} sample={sample:?}",
+                            items.len()
+                        );
+                        if request_id == 1 && items.iter().any(|i| i.label == "map") {
+                            ts_comp_ok = true;
+                        }
+                        if request_id == 2
+                            && items.iter().any(|i| i.label == "at" || i.label == "slice")
+                        {
+                            astro_comp_ok = true;
+                        }
+                    }
+                    LspEvent::Hover {
+                        request_id, info, ..
+                    } => {
+                        eprintln!("[HOVER req={request_id}] {info:?}");
+                        if request_id == 3 && info.is_some() {
+                            ts_hover_ok = true;
+                        }
+                    }
+                    LspEvent::MissingBinaryOnce {
+                        server_name,
+                        install_hint,
+                        ..
+                    } => {
+                        eprintln!("[MISSING] {server_name}: {install_hint}");
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::Shutdown));
+        let _ = handle.join();
+        assert!(
+            ts_comp_ok,
+            "TypeScript LSP did not return array .map() completion"
+        );
+        assert!(
+            astro_comp_ok,
+            "Astro LSP did not return string .slice/.at completion"
+        );
+        assert!(ts_hover_ok, "TypeScript LSP did not return hover info");
     }
 }

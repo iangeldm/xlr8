@@ -37,7 +37,12 @@ pub fn filter_and_rank_local(
 
     let mut scored: Vec<(i32, usize)> = Vec::with_capacity(items.len().min(limit * 2));
     for (idx, item) in items.iter().enumerate() {
-        let target = item.filter_text.as_deref().unwrap_or(item.label.as_str());
+        let raw_target = item.filter_text.as_deref().unwrap_or(item.label.as_str());
+        let target = if !prefix.starts_with('.') {
+            raw_target.strip_prefix('.').unwrap_or(raw_target)
+        } else {
+            raw_target
+        };
         if prefix.is_empty() {
             scored.push((0, idx));
             continue;
@@ -301,5 +306,25 @@ mod tests {
         // Single Ctrl+Z reverts BOTH the symbol completion and the import!
         assert!(buf.undo().is_some());
         assert_eq!(buf.lines.join("\n"), initial);
+    }
+
+    #[test]
+    fn volar_astro_leading_dot_member_completion_filters_and_inserts_cleanly() {
+        let raw = serde_json::json!({
+            "label": "title",
+            "kind": 10,
+            "insertText": ".title",
+            "filterText": ".title",
+            "textEdit": {
+                "range": { "start": { "line": 2, "character": 4 }, "end": { "line": 2, "character": 5 } },
+                "newText": ".title"
+            }
+        });
+        let entry = crate::lsp::protocol::parse_completion_item(&raw).expect("parsed");
+        assert_eq!(entry.insert_text, "title");
+        let ranked = filter_and_rank_local(&[entry], "ti", 10);
+        assert_eq!(ranked.len(), 1);
+        assert_eq!(ranked[0].word, "title");
+        assert_eq!(ranked[0].insert_text.as_deref(), Some("title"));
     }
 }

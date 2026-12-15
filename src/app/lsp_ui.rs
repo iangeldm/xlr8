@@ -151,18 +151,73 @@ impl App {
             .any(|(k, (_, st))| k.language == lang && *st == ServerState::Ready)
     }
 
+    /// Re-sends `DidOpen` for all currently loaded code tabs after an extension
+    /// is installed or LSP is re-enabled so servers start immediately without
+    /// reopening files.
+    pub(super) fn lsp_reopen_open_tabs(&mut self) {
+        if !self.settings.config.code_editor.lsp.enabled {
+            return;
+        }
+        let mut to_open: Vec<(PathBuf, u64, String, usize)> = Vec::new();
+        for tab in self.tabs.tabs() {
+            if let Some(ed) = tab.view.editor() {
+                for view in &ed.tabs {
+                    if let Some(buf) = view.buffer.as_ref()
+                        && self.lsp_is_file_supported(&view.path)
+                    {
+                        let text = buf.lines.join("\n");
+                        let line_count = buf.line_count();
+                        if self.lsp_within_size_budget(&text, line_count) {
+                            to_open.push((view.path.clone(), buf.version, text, line_count));
+                        }
+                    }
+                }
+            }
+        }
+        if to_open.is_empty() {
+            return;
+        }
+        if let Some(mgr) = self.lsp_ensure_manager() {
+            mgr.send(LspCommand::ClearCache);
+            for (path, version, text, _) in to_open {
+                mgr.send(LspCommand::DidOpen {
+                    path,
+                    version,
+                    text,
+                });
+            }
+        }
+    }
+
     /// Palette command: `Editor: Restart Language Server`.
     pub(super) fn lsp_restart_active_server(&mut self) {
-        let path = self.active_file_view().map(|v| v.path.clone());
-        let Some(path) = path else {
+        let active = self.active_file_view().map(|v| {
+            let doc = v
+                .buffer
+                .as_ref()
+                .map(|b| (b.version, b.lines.join("\n"), b.line_count()));
+            (v.path.clone(), doc)
+        });
+        let Some((path, doc)) = active else {
             self.push_toast(
                 ToastKind::Info,
                 "Open a code file to restart its language server.".to_owned(),
             );
             return;
         };
+        let reopen_doc = doc.filter(|(_, text, line_count)| {
+            self.lsp_is_file_supported(&path) && self.lsp_within_size_budget(text, *line_count)
+        });
         if let Some(mgr) = self.lsp_ensure_manager() {
-            mgr.send(LspCommand::RestartServer { path });
+            mgr.send(LspCommand::ClearCache);
+            mgr.send(LspCommand::RestartServer { path: path.clone() });
+            if let Some((version, text, _)) = reopen_doc {
+                mgr.send(LspCommand::DidOpen {
+                    path,
+                    version,
+                    text,
+                });
+            }
             self.push_toast(
                 ToastKind::Info,
                 "Restarting language server\u{2026}".to_owned(),
@@ -216,6 +271,9 @@ impl App {
         };
         if !self.lsp_is_file_supported(&path) {
             return;
+        }
+        if self.lsp_manager.is_none() {
+            self.lsp_reopen_open_tabs();
         }
         let req_id = self.lsp_alloc_request_id();
         if let Some(ref mgr) = self.lsp_manager {

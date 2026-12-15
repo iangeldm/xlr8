@@ -3842,9 +3842,12 @@ impl App {
                 .filter(|&c| crate::lsp::completion::is_lsp_trigger_char(c))
                 .map(|c| c.to_string());
 
-            // Reuse local LSP cache when `is_incomplete == false` and typing on the same line/prefix.
+            // Reuse local LSP cache while typing (`auto_trigger == true`) when
+            // `is_incomplete == false` on the same line/prefix; explicit `Ctrl+Space`
+            // always requests fresh completions from the language server.
             let cached_lsp = view.lsp_completion.as_ref().and_then(|sess| {
-                if !sess.is_incomplete
+                if auto_trigger
+                    && !sess.is_incomplete
                     && trigger_char.is_none()
                     && sess.line == line
                     && byte_col >= sess.prefix_start_byte
