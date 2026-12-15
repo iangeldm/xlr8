@@ -17,7 +17,7 @@ El panel **Files** muestra un árbol perezoso (_lazy_) del directorio de trabajo
 - **Repositorios grandes:** las carpetas con más de 5 000 entradas muestran las primeras 5 000 con un aviso para filtrar; el filtro difuso indexa hasta **50 000 rutas** en segundo plano la primera vez que escribes.
 - **Vigilancia automática:** un watcher acotado (máximo 256 carpetas, debounce de 200 ms) actualiza el árbol, los cambios y el archivo abierto en menos de un segundo cuando un agente o comando modifica archivos en disco.
 - **Navegación por teclado:** `↑` / `↓` mueven la selección, `→` expande una carpeta, `←` colapsa o sube al padre, `Enter` abre el archivo y `Shift+F10` (o tecla Menú) abre el menú contextual.
-- **Menú contextual:** Abrir, Abrir diff, Copiar ruta, Copiar ruta relativa, Revelar en el explorador del sistema (Explorer, Finder o gestor de archivos vía D-Bus en Linux) y **Abrir en tu editor**.
+- **Menú contextual:** Abrir, Abrir diff, **Open Live Preview** (para archivos `.html`/`.htm`), Copiar ruta, Copiar ruta relativa, Revelar en el explorador del sistema (Explorer, Finder o gestor de archivos vía D-Bus en Linux) y **Abrir en tu editor**.
 
 ## Panel Changes (`Ctrl+Shift+G` / `Cmd+Shift+G`)
 
@@ -26,6 +26,7 @@ El panel **Changes** lista los archivos modificados frente a `HEAD` agrupados en
 - Se actualiza mediante `git status --porcelain=v2` y `git diff --numstat` en el hilo `git-worker` (timeout de 5 s).
 - Pulsar `Ctrl+Shift+G` (`Cmd+Shift+G` en macOS) abre el panel **Changes** y carga automáticamente el diff del primer archivo modificado.
 - Tanto **Files** como **Changes** pueden **desacoplarse en un panel flotante** con el botón de flotar junto a su campo de búsqueda o mediante `Files: Float / Dock Files and Changes` en la paleta.
+- **Caja de mensaje de commit:** admite selección por arrastre con auto-scroll vertical, doble clic por palabra, triple clic por línea y menú contextual por clic derecho / `Shift+F10` (**Cut**, **Copy**, **Paste**, **Select All**, **Undo**, **Redo**) tanto acoplada como en la ventana flotante.
 
 ## Visor de código integrado
 
@@ -35,6 +36,11 @@ Al abrir un archivo desde **Files**, se muestra en lugar de la terminal dentro d
 - **Codificación y límites seguros:** soporta UTF-8 y UTF-16 con BOM. Los archivos binarios, archivos mayores a 5 MB o 100 000 líneas (con opción de abrir en texto plano) y archivos mayores a 64 MB muestran estados dedicados sin bloquear la app.
 - **Recarga automática:** si un agente de IA o tu editor modifica el archivo en disco, el visor se refresca automáticamente.
 - **Acciones por línea:** menú en cada línea para copiar texto, copiar `ruta:línea` o abrir ese archivo exactamente en esa línea en tu editor externo.
+
+## Vista previa de Markdown y Live Preview de HTML (`Ctrl+Shift+V`)
+
+- **Markdown (`.md`, `.markdown`, `.mdx`):** pulsa `Ctrl+Shift+V` (`Cmd+Shift+V` en macOS) o **Preview / Code** para renderizar prosa GFM, alertas de GitHub, tablas, imágenes y diagramas Mermaid en Rust puro con scrollbar unificado, selección proporcional precisa por glifo (`Shift+clic`, doble/triple clic, `Ctrl+A`/`Ctrl+C`), enlaces y `<details>` clicables, botón **Copy** en bloques de código y menú contextual de solo lectura.
+- **HTML/CSS/JS (`.html`, `.htm`):** pulsa `Ctrl+Shift+V` o **Preview** para iniciar el servidor local de Live Preview en Rust puro en `127.0.0.1:0` con recarga automática SSE al guardar o modificar archivos en disco dentro del [navegador integrado](/es/docs/daily-use/integrated-browser#live-preview-de-htmlcssjs-ctrlshiftv).
 
 ## Visor de diff
 

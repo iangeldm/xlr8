@@ -1,6 +1,6 @@
 ---
 title: Complete config.json reference
-description: Exhaustive documentation of every parameter, type, range, default value, and valid example in xlr8 v0.16.0's config.json.
+description: Exhaustive documentation of every parameter, type, range, default value, and valid example in xlr8's config.json.
 ---
 
 import { Aside } from "@astrojs/starlight/components"
@@ -92,6 +92,16 @@ Main window decorations.
 | Key                  | Type     | Default    | Values                 | Description                                                                                                                                         |
 | -------------------- | -------- | ---------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `window.decorations` | `string` | `"custom"` | `"custom"`, `"native"` | On Windows and Linux: `"custom"` draws xlr8's own title bar (with integrated tabs and buttons); `"native"` uses the OS title bar. Ignored on macOS. |
+
+---
+
+## `gpu`
+
+GPU adapter selection (requires restarting xlr8 to take effect).
+
+| Key                    | Type     | Default       | Values                              | Description                                                                                                                                            |
+| ---------------------- | -------- | ------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `gpu.power_preference` | `string` | `"low_power"` | `"low_power"`, `"high_performance"` | `"low_power"` favors the integrated GPU on hybrid laptops to save power and battery; `"high_performance"` requests the discrete GPU. Restart required. |
 
 ---
 
@@ -276,6 +286,9 @@ These two sections have dedicated documentation due to their size:
   },
   "window": {
     "decorations": "custom"
+  },
+  "gpu": {
+    "power_preference": "low_power"
   },
   "layout": {
     "mode": "both",

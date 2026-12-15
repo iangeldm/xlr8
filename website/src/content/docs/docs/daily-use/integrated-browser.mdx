@@ -64,6 +64,15 @@ The browser toolbar (`←`, `→`, `⟳`, address, viewport, console, DevTools, 
 - **In the address bar:** `Enter` navigates, `Esc` exits, `←`/`→`/`Home`/`End` move the cursor, `Ctrl+A` (`Cmd+A`) selects all, and your paste shortcut pastes.
 - **Inside the web page:** `Ctrl+L` (`Cmd+L`) focuses the address bar, `Ctrl+Shift+B` (`Cmd+Shift+B`) closes the panel, `F12` opens DevTools, `F5` or `Ctrl+R` (`Cmd+R`) reloads, and `Ctrl+=` / `Ctrl+-` adjust zoom. Clicking anywhere else in xlr8 returns focus to the terminal.
 
+## HTML/CSS/JS Live Preview (`Ctrl+Shift+V`)
+
+You can preview any local `.html` or `.htm` file without installing Node, Vite, or any external dev server:
+
+- Open the HTML file in the file window and press **`Ctrl+Shift+V`** (`Cmd+Shift+V` on macOS), click **Preview** in the tab header, or choose **Open Live Preview** from the **Files** context menu.
+- xlr8 launches a pure-Rust HTTP server on `127.0.0.1:0` sandboxed to the HTML file's parent directory (`canonicalize()` + `starts_with()`), serving relative CSS, JS, images, fonts, and SVGs with `Cache-Control: no-store`.
+- **Automatic SSE reload:** saving in xlr8 (`Ctrl+S`) or modifying linked files on disk notifies `/__xlr8_reload` and reloads the page automatically.
+- Opens in the integrated browser panel—keeping DevTools, the console badge, and Mobile/Tablet/Responsive viewports—or falls back to your system browser when `browser.embedded` is `false` or on Linux under Wayland. Closing the tab or browser stops the server cleanly.
+
 ## Isolated storage and non-embedded fallback
 
 - Browser data (cookies, `localStorage`, cache) is stored in `<data_dir>/webview/`, completely isolated from your regular browser.

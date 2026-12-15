@@ -17,7 +17,7 @@ The **Files** panel displays a _lazy_ tree of the active tab's working directory
 - **Large repositories:** folders with more than 5,000 entries display the first 5,000 with a prompt to filter; the fuzzy filter indexes up to **50,000 paths** in the background the first time you type.
 - **Automatic watching:** a bounded watcher (up to 256 directories, 200 ms debounce) refreshes the tree, changes, and any open file in under a second when an agent or command modifies files on disk.
 - **Keyboard navigation:** `↑` / `↓` move selection, `→` expands a folder, `←` collapses or moves to the parent, `Enter` opens the file, and `Shift+F10` (or the Menu key) opens the context menu.
-- **Context menu:** Open, Open diff, Copy path, Copy relative path, Reveal in system file manager (Explorer, Finder, or file manager via D-Bus on Linux), and **Open in your editor**.
+- **Context menu:** Open, Open diff, **Open Live Preview** (for `.html`/`.htm` files), Copy path, Copy relative path, Reveal in system file manager (Explorer, Finder, or file manager via D-Bus on Linux), and **Open in your editor**.
 
 ## Changes panel (`Ctrl+Shift+G` / `Cmd+Shift+G`)
 
@@ -26,6 +26,7 @@ The **Changes** panel lists files modified relative to `HEAD`, grouped into **St
 - Powered by `git status --porcelain=v2` and `git diff --numstat` on the `git-worker` thread (5 s timeout).
 - Pressing `Ctrl+Shift+G` (`Cmd+Shift+G` on macOS) opens the **Changes** panel and automatically loads the diff for the first modified file.
 - Both **Files** and **Changes** can be **undocked into a floating panel** using the float button next to their search field or via `Files: Float / Dock Files and Changes` in the command palette.
+- **Commit message box:** supports drag selection with vertical auto-scroll, double-click word selection, triple-click line selection, and a right-click / `Shift+F10` context menu (**Cut**, **Copy**, **Paste**, **Select All**, **Undo**, **Redo**) in both docked and detached panels.
 
 ## Built-in code viewer
 
@@ -35,6 +36,11 @@ Opening a file from **Files** displays it in place of the terminal inside the sa
 - **Encoding and safe limits:** supports UTF-8 and UTF-16 with BOM. Binary files, files over 5 MB or 100,000 lines (with an option to open in plain text), and files over 64 MB display dedicated states without freezing the app.
 - **Automatic reload:** if an AI agent or your editor modifies the file on disk, the viewer refreshes automatically.
 - **Per-line actions:** a menu on every line lets you copy text, copy `path:line`, or open that file at that exact line in your external editor.
+
+## Markdown preview & HTML Live Preview (`Ctrl+Shift+V`)
+
+- **Markdown (`.md`, `.markdown`, `.mdx`):** press `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) or click **Preview / Code** to render GFM prose, GitHub alerts, tables, images, and pure-Rust Mermaid diagrams with a unified scrollbar, glyph-accurate proportional text selection (`Shift+click`, double/triple click, `Ctrl+A`/`Ctrl+C`), clickable links and `<details>`, hover **Copy** on code blocks, and a read-only right-click context menu.
+- **HTML/CSS/JS (`.html`, `.htm`):** press `Ctrl+Shift+V` or click **Preview** to start xlr8's built-in pure-Rust Live Preview server on `127.0.0.1:0` with automatic SSE reload on save or disk changes inside the [integrated browser](/docs/daily-use/integrated-browser#htmlcssjs-live-preview-ctrlshiftv).
 
 ## Diff viewer
 

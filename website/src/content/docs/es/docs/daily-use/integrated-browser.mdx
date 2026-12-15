@@ -64,6 +64,15 @@ La barra del navegador (`←`, `→`, `⟳`, dirección, viewport, consola, DevT
 - **En la barra de direcciones:** `Enter` navega, `Esc` sale, `←`/`→`/`Home`/`End` mueven el cursor, `Ctrl+A` (`Cmd+A`) selecciona todo y el atajo de pegado pega.
 - **Dentro de la página web:** `Ctrl+L` (`Cmd+L`) enfoca la barra de direcciones, `Ctrl+Shift+B` (`Cmd+Shift+B`) cierra el panel, `F12` abre DevTools, `F5` o `Ctrl+R` (`Cmd+R`) recargan y `Ctrl+=` / `Ctrl+-` ajustan el zoom. Un clic en cualquier otra zona de xlr8 devuelve el foco a la terminal.
 
+## Live Preview de HTML/CSS/JS (`Ctrl+Shift+V`)
+
+Puedes previsualizar cualquier archivo local `.html` o `.htm` sin instalar Node, Vite ni ningún servidor externo:
+
+- Abre el archivo HTML en la ventana de archivos y pulsa **`Ctrl+Shift+V`** (`Cmd+Shift+V` en macOS), haz clic en **Preview** en la cabecera de la pestaña o elige **Open Live Preview** en el menú contextual de **Files**.
+- xlr8 levanta un servidor HTTP en Rust puro en `127.0.0.1:0`, aislado en la carpeta padre del archivo HTML (`canonicalize()` + `starts_with()`), sirviendo CSS, JS, imágenes, fuentes y SVGs relativos con `Cache-Control: no-store`.
+- **Recarga automática por SSE:** guardar en xlr8 (`Ctrl+S`) o modificar archivos enlazados en disco notifica a `/__xlr8_reload` y recarga la página automáticamente.
+- Se abre en el panel del navegador integrado —conservando DevTools, la insignia de consola y los viewports Mobile/Tablet/Responsive— o recurre al navegador del sistema si `browser.embedded` es `false` o en Linux bajo Wayland. Al cerrar la pestaña o el navegador, el servidor se detiene limpiamente.
+
 ## Almacenamiento aislado y modo sin panel embebido
 
 - Los datos del navegador (cookies, `localStorage`, caché) se guardan en `<data_dir>/webview/`, completamente separados de tu navegador habitual.

@@ -1,6 +1,6 @@
 ---
 title: Referencia completa de config.json
-description: Documentación exhaustiva de absolutamente todos los parámetros, tipos, rangos, valores por defecto y ejemplos válidos en config.json de xlr8 v0.16.0.
+description: Documentación exhaustiva de absolutamente todos los parámetros, tipos, rangos, valores por defecto y ejemplos válidos en config.json de xlr8.
 ---
 
 import { Aside } from "@astrojs/starlight/components"
@@ -92,6 +92,16 @@ Decoraciones de la ventana principal.
 | Clave                | Tipo     | Por defecto | Valores                | Descripción                                                                                                                                                                     |
 | -------------------- | -------- | ----------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `window.decorations` | `string` | `"custom"`  | `"custom"`, `"native"` | En Windows y Linux: `"custom"` dibuja la barra de título propia de xlr8 (con pestañas y botones integrados); `"native"` usa la barra del sistema operativo. Se ignora en macOS. |
+
+---
+
+## `gpu`
+
+Selección del adaptador GPU (requiere reiniciar xlr8 para aplicarse).
+
+| Clave                  | Tipo     | Por defecto   | Valores                             | Descripción                                                                                                                                                              |
+| ---------------------- | -------- | ------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `gpu.power_preference` | `string` | `"low_power"` | `"low_power"`, `"high_performance"` | `"low_power"` prioriza la GPU integrada en portátiles híbridos para ahorrar energía y batería; `"high_performance"` solicita la GPU dedicada. Requiere reiniciar la app. |
 
 ---
 
@@ -276,6 +286,9 @@ Estas dos secciones tienen documentación dedicada por su amplitud:
   },
   "window": {
     "decorations": "custom"
+  },
+  "gpu": {
+    "power_preference": "low_power"
   },
   "layout": {
     "mode": "both",
