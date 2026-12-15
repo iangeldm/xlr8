@@ -363,7 +363,25 @@ pub struct PerfMetrics {
     pub image_vram_peak_bytes: u64,
     /// Video memory occupied by uploaded image textures at the end of the run (SPEC 23/24).
     pub image_vram_bytes: u64,
+    /// Microseconds to evaluate snippet candidates for a language (SPEC 26; target < 100 µs).
+    pub snippet_eval_us: f64,
+    /// Microseconds to filter and rank cached LSP completions locally (SPEC 26; target < 200 µs).
+    pub lsp_local_filter_us: f64,
 }
+
+/// Performance budgets enforced by SPEC 26 (LSP + Snippets).
+#[allow(dead_code)]
+pub const SPEC26_SNIPPET_EVAL_BUDGET_US: f64 = 100.0;
+#[allow(dead_code)]
+pub const SPEC26_LSP_LOCAL_FILTER_BUDGET_US: f64 = 200.0;
+#[allow(dead_code)]
+pub const SPEC26_MAX_LSP_FILE_BYTES: usize = 1024 * 1024;
+#[allow(dead_code)]
+pub const SPEC26_MAX_LSP_FILE_LINES: usize = 20_000;
+#[allow(dead_code)]
+pub const SPEC26_MAX_COMPLETION_ITEMS: usize = 50;
+#[allow(dead_code)]
+pub const SPEC26_MAX_DIAGNOSTICS_PER_DOC: usize = 200;
 
 /// Snapshot of the current process's memory, thread count and cumulative CPU
 /// time, collected without external tools.
@@ -974,6 +992,12 @@ mod tests {
         assert!(perf_json.contains("\"idle_10_tabs_private_bytes\":0"));
         assert!(perf_json.contains("\"image_vram_peak_bytes\":0"));
         assert!(perf_json.contains("\"image_vram_bytes\":0"));
+        assert!(perf_json.contains("\"snippet_eval_us\":0.0"));
+        assert!(perf_json.contains("\"lsp_local_filter_us\":0.0"));
+        assert_eq!(SPEC26_MAX_LSP_FILE_BYTES, 1024 * 1024);
+        assert_eq!(SPEC26_MAX_LSP_FILE_LINES, 20_000);
+        assert_eq!(SPEC26_MAX_COMPLETION_ITEMS, 50);
+        assert_eq!(SPEC26_MAX_DIAGNOSTICS_PER_DOC, 200);
         assert!(current_binary_bytes() > 0);
         let m = sample_process_metrics();
         assert!(m.rss_bytes > 0);

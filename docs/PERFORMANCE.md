@@ -779,3 +779,30 @@ added (Step 1 of SPEC 25).
 | `--bench session` | `ui_frame_p99_during_save_ms` | — | **`1.74 ms`** | `< 8 ms` |
 | `--bench session` | `throughput_with_scanner` / `without` | — | **`48.73` / `49.26 MB/s` (`98.9 %`)** | `≥ 97 %` |
 
+## SPEC 26 — LSP & Snippets Performance Budget (`v1.3.0` baseline → `v1.4.0`)
+
+### Technical evaluation: minimal own LSP structs vs `lsp-types`
+
+- **`lsp-types` (`0.97`):** pulls in `fluent-uri`/`url` and generates ~40,000 lines of types covering the full LSP 3.17 specification (hundreds of unused request/response/capability structs), adding measurable compile time, `serde` monomorphization overhead and release binary size.
+- **Minimal own structs (`src/lsp/protocol.rs`):** uses `serde` and `serde_json` (already in `Cargo.toml`, MSRV 1.92 compatible, zero new crates) to model only the ~18 JSON-RPC 2.0 / LSP messages xlr8 actually uses (`initialize`, `initialized`, `didOpen`, `didChange`, `didSave`, `didClose`, `didChangeWatchedFiles`, `publishDiagnostics`, `completion`, `completionItem/resolve`, `hover`, `definition`, `signatureHelp`, `codeAction`, `$/cancelRequest`, `shutdown`, `exit`).
+- **Decision confirmed:** minimal own structs in `src/lsp/protocol.rs`, zero async runtime (`std::thread` only), zero new dependencies.
+
+### `v1.3.0` baseline and `v1.4.0` performance targets
+
+| Metric | `v1.3.0` Baseline | `v1.4.0` Target (SPEC 26) |
+| ------ | ----------------- | ------------------------- |
+| `binary_bytes` | `38,580,224` B (`36.79 MiB`) | Minimal delta (no new crates) |
+| `first_frame_ms` (`--bench perf`) | `1,776.19 ms` | ≤ +5 % (0 LSP cost when idle) |
+| `idle_rss_bytes` (1 tab) | `250,871,808` B (`239.25 MiB`) | ≤ +5 % (0 LSP threads/procs) |
+| `idle_threads` | `29` | `+0` when no LSP file is open |
+| `key_to_present_editor_ms_mean` (`--bench typing`) | `2.56 ms` | ≤ +5 % with LSP active |
+| `frame_p99_ms` (`--bench`) | `1.81 ms` | `< 2.0 ms` |
+| `scroll_frame_p99_ms` (`--bench files`) | `2.10 ms` | `< 8.0 ms` (files > 1 MiB / > 20k lines bypassed) |
+| `snippet_eval_us` | — | `< 100 µs` (`< 0.1 ms`, target `< 50 µs`) |
+| `lsp_local_filter_us` | — | `< 200 µs` (`< 0.2 ms`) |
+| Active LSP servers cap (`max_servers`) | — | LRU max `4`, idle shutdown `60 s` |
+| UI popup / diagnostics cap | — | `50` items / `200` diagnostics per doc |
+
+> **External LSP server note:** `typescript-language-server` and `astro-ls` are not pre-installed globally on the reference machine; live end-to-end metrics (time to `Ready`, completion latency, external process RSS) are recorded when those servers are present in `PATH` or project `node_modules/.bin`, while automated tests exercise the full JSON-RPC transport and lifecycle against an in-process/mock LSP server.
+
+
