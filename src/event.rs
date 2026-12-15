@@ -254,6 +254,11 @@ pub enum UserEvent {
     /// `lsp-manager` delivered a language server status, diagnostic, completion,
     /// hover, definition, signature-help or code-action event (SPEC 26).
     Lsp(Box<crate::lsp::manager::LspEvent>),
+    /// Background extension status scan or install/uninstall finished (SPEC 26).
+    ExtensionsUpdated {
+        statuses: Vec<crate::lsp::extensions::ExtensionStatus>,
+        toast: Option<(String, bool)>,
+    },
     /// `editor-detect` found these external editors (SPEC 13).
     EditorsDetected(Vec<crate::files::editors::DetectedEditor>),
     /// A background job has something to tell the user (SPEC 13: reveal,
@@ -702,6 +707,11 @@ impl fmt::Debug for UserEvent {
                 .field("ok", &result.is_ok())
                 .finish(),
             Self::Lsp(ev) => f.debug_tuple("Lsp").field(ev).finish(),
+            Self::ExtensionsUpdated { statuses, toast } => f
+                .debug_struct("ExtensionsUpdated")
+                .field("statuses", &statuses.len())
+                .field("toast", &toast.is_some())
+                .finish(),
         }
     }
 }

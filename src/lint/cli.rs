@@ -319,6 +319,13 @@ pub(crate) fn resolve_binary(
         cur = dir.parent();
     }
 
+    // Check xlr8-managed extensions (`<data_dir>/extensions/*/node_modules/.bin`, `bin`).
+    for dir in crate::lsp::extensions::managed_bin_dirs() {
+        if let Some(found) = find_executable_in_dir(&dir, command) {
+            return Some(found);
+        }
+    }
+
     for dir in path_dirs {
         if let Some(found) = find_executable_in_dir(dir, command) {
             return Some(found);
@@ -349,6 +356,13 @@ pub(crate) fn resolve_python_binary(
             break;
         }
         cur = dir.parent();
+    }
+
+    // Check xlr8-managed extensions (`<data_dir>/extensions/*/node_modules/.bin`, `bin`).
+    for dir in crate::lsp::extensions::managed_bin_dirs() {
+        if let Some(found) = find_executable_in_dir(&dir, command) {
+            return Some(found);
+        }
     }
 
     for dir in path_dirs {

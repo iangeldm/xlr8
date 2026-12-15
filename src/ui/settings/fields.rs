@@ -21,6 +21,8 @@ pub enum SettingsPage {
     Layout,
     /// File explorer, diff and external editor (SPEC 13).
     Files,
+    /// Optional language servers (LSP) and linters managed on demand (SPEC 26).
+    Extensions,
     /// Restore, closing, browser preview and notifications (SPEC 14).
     Session,
     /// Source Control and AI commit messages (SPEC 17).
@@ -33,13 +35,14 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Pages in the order of the category column.
-    pub const ALL: [SettingsPage; 12] = [
+    pub const ALL: [SettingsPage; 13] = [
         SettingsPage::Appearance,
         SettingsPage::Themes,
         SettingsPage::Terminal,
         SettingsPage::Profiles,
         SettingsPage::Layout,
         SettingsPage::Files,
+        SettingsPage::Extensions,
         SettingsPage::Session,
         SettingsPage::SourceControl,
         SettingsPage::Keybindings,
@@ -56,6 +59,7 @@ impl SettingsPage {
             SettingsPage::Profiles => "Profiles",
             SettingsPage::Layout => "Layout",
             SettingsPage::Files => "Files",
+            SettingsPage::Extensions => "Extensions",
             SettingsPage::Session => "Session",
             SettingsPage::SourceControl => "Source Control",
             SettingsPage::Keybindings => "Keybindings",

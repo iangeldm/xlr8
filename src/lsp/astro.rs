@@ -46,6 +46,13 @@ pub fn resolve_astro_tsdk(
         return Some(root_candidate);
     }
 
+    // Check xlr8-managed extensions (`astro-lsp` / `typescript-lsp`) before global paths.
+    for managed in super::extensions::managed_tsdk_candidates() {
+        if is_valid_tsdk(&managed) {
+            return Some(managed);
+        }
+    }
+
     // Fallback global TypeScript installations.
     global_tsdk_candidates()
         .into_iter()

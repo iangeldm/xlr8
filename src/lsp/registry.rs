@@ -325,6 +325,10 @@ pub fn resolve_binary(name: &str, root: &Path) -> Option<PathBuf> {
         search_dirs.push(root.join("venv").join("bin"));
     }
 
+    // Check xlr8-managed extensions (`<data_dir>/extensions/*/node_modules/.bin`, `bin`)
+    // before falling back to system PATH.
+    search_dirs.extend(super::extensions::managed_bin_dirs());
+
     if let Some(path_var) = std::env::var_os("PATH") {
         search_dirs.extend(std::env::split_paths(&path_var));
     }

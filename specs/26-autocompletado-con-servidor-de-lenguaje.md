@@ -128,9 +128,13 @@ Cada decisión de diseño de esta spec se subordina a estas reglas:
      - **UI en Settings › Files › Code Editor › Snippets:** lista filtrable por lenguaje, crear/editar/duplicar/eliminar snippets con editor multilínea para `body`, restaurar snippets por defecto, y botones **Export snippets…** / **Import snippets…** (acepta el formato de xlr8 y también archivos de snippets de VS Code `{ "Nombre": { "prefix": ..., "body": ..., "description": ... } }`).
      - **Exportación global automática:** al formar parte de `config.json`, `xlr8 --export-settings` / `--import-settings` y **Settings › Advanced › Export/Import settings** incluyen y restauran todos los snippets automáticamente sin cambiar el formato `SettingsBundle` v2.
 
-5. **Estado y controles en el editor y Settings:**
-   - El pie del editor muestra un indicador compacto del servidor activo del tab actual: `LSP: ts (starting…)`, `LSP: astro`, `LSP: rust-analyzer`, o un aviso discreto clickable si el binario falta (con opción de reintentar o abrir instrucciones).
-   - Interruptores y ajustes en **Settings › Files › Code Editor**: activar/desactivar LSP globalmente, timeout de inactividad, máximo de servidores simultáneos, suprimir linters CLI redundantes, hover/signature help, gestión de servidores personalizados y gestión de snippets.
+5. **Estado, controles en el editor y apartado Settings › Extensions:**
+   - El pie del editor muestra un indicador compacto del servidor activo del tab actual: `LSP: ts (starting…)`, `LSP: astro`, `LSP: rust-analyzer`, o un aviso discreto si el binario falta.
+   - Interruptores y ajustes en **Settings › Files › Code Editor** (y **Language Servers (LSP)**): activar/desactivar LSP globalmente, timeout de inactividad, máximo de servidores simultáneos, suprimir linters CLI redundantes, hover/signature help, gestión de servidores personalizados y gestión de snippets.
+   - **Apartado Settings › Extensions (`src/lsp/extensions.rs`, `SettingsPage::Extensions`):**
+     - Explica explícitamente que xlr8 no empaqueta runtimes ni servidores externos para mantener el binario ligero y el consumo en reposo en cero.
+     - Permite **instalar y desinstalar manualmente con un botón** (en segundo plano, sin bloquear la UI) los servidores LSP y linters opcionales dentro de la carpeta gestionada `<data_dir>/extensions/`: **TypeScript & JavaScript (LSP)**, **Astro (LSP, incluye `tsdk`)**, **HTML, CSS & JSON (LSP)**, **Biome (Linter & Formatter)**, **Rust (`rust-analyzer`)**, **Python (`pyright`)** y **Go (`gopls`)**.
+     - El registro LSP (`src/lsp/registry.rs`), la resolución `tsdk` de Astro (`src/lsp/astro.rs`) y los linters/formateadores CLI (`src/lint/cli.rs`) descubren automáticamente los binarios instalados en `<data_dir>/extensions/` sin modificar el `PATH` global del usuario.
    - Paleta de comandos: **Editor: Restart Language Server**, **Editor: Stop All Language Servers**, **Editor: Go to Definition**, **Editor: Quick Fix**, **Editor: Manage Snippets**.
    - Si un servidor muere inesperadamente, se reintenta una vez con backoff corto; si vuelve a fallar en menos de 30 s, pasa a `Failed` (con opción manual de reiniciar) para evitar bucles de reinicio que consuman CPU.
 
@@ -443,7 +447,8 @@ Se amplía `code_editor` (manteniendo compatibilidad total hacia atrás; todas l
 
 - [ ] Los errores y avisos de tipos del LSP aparecen subrayados y en **Problems** mientras se escribe (sin guardar) y desaparecen al corregirlos.
 - [ ] Con `typescript-language-server` o `rust-analyzer` en estado `Ready`, no se ejecutan `tsc` ni `cargo check` redundantes al guardar, mientras `biome`, `eslint` y `ruff` siguen reportando sus reglas sin duplicados.
-- [ ] Sin servidor LSP instalado, el editor funciona igual que en v1.3.0, muestra un único aviso discreto por lenguaje/sesión con cómo instalarlo, y mantiene snippets, validación local y linters CLI.
+- [x] Sin servidor LSP instalado, el editor funciona igual que en v1.3.0, muestra un único aviso discreto por lenguaje/sesión con cómo instalarlo, y mantiene snippets, validación local y linters CLI.
+- [x] El apartado **Settings › Extensions** explica por qué los servidores no vienen empaquetados y permite instalar y desinstalar manualmente con un botón los servidores LSP (TypeScript/JS, Astro, HTML/CSS/JSON, Rust, Python, Go) y linters/formateadores (Biome) en `<data_dir>/extensions/`, detectados automáticamente sin tocar el `PATH` global.
 
 ### Snippets por lenguaje
 

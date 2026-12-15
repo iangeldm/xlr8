@@ -1513,8 +1513,9 @@ impl App {
     /// close: the screen owns the keyboard and the mouse.
     fn open_settings(&mut self, page: SettingsPage) {
         let now = Instant::now();
-        // The Files page lists the detected editors.
+        // The Files page lists the detected editors; Extensions lists LSP/linter status.
         self.detect_editors(false);
+        self.refresh_extensions_status();
         if matches!(self.prompt, Prompt::Search | Prompt::PasteConfirm(_)) {
             self.show_bar(None);
         }
@@ -1963,6 +1964,15 @@ impl App {
                         ToastKind::Info,
                         "Restored default snippets (built-in HTML5 ! active).".to_owned(),
                     );
+                }
+                SettingsAction::InstallExtension(id) => {
+                    self.run_extension_job(id, true);
+                }
+                SettingsAction::UninstallExtension(id) => {
+                    self.run_extension_job(id, false);
+                }
+                SettingsAction::RefreshExtensions => {
+                    self.refresh_extensions_status();
                 }
                 SettingsAction::ImportBundle(path) => {
                     self.send_settings_job(SettingsJob::ImportBundle(path))
@@ -7687,6 +7697,25 @@ impl ApplicationHandler<UserEvent> for App {
                 diagnostics,
             } => self.on_local_diagnostics_ready(doc, version, diagnostics),
             UserEvent::Lsp(ev) => self.on_lsp_event(*ev),
+            UserEvent::ExtensionsUpdated { statuses, toast } => {
+                if let Some(state) = &mut self.settings_ui {
+                    state.extension_statuses = statuses;
+                }
+                if let Some(ref mgr) = self.lsp_manager {
+                    mgr.send(crate::lsp::manager::LspCommand::ClearCache);
+                }
+                if let Some((msg, is_err)) = toast {
+                    self.push_toast(
+                        if is_err {
+                            ToastKind::Warning
+                        } else {
+                            ToastKind::Info
+                        },
+                        msg,
+                    );
+                }
+                self.schedule_redraw();
+            }
             UserEvent::CliDiagnosticsReady {
                 request,
                 doc,

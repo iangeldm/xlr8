@@ -497,6 +497,50 @@ impl App {
         }
     }
 
+    /// Re-scans installed optional extensions off the UI thread (SPEC 26).
+    pub(super) fn refresh_extensions_status(&self) {
+        let proxy = self.proxy.clone();
+        let _ = std::thread::Builder::new()
+            .name("ext-scan".to_owned())
+            .spawn(move || {
+                let statuses: Vec<crate::lsp::extensions::ExtensionStatus> =
+                    crate::lsp::extensions::detect_all_statuses()
+                        .into_iter()
+                        .map(|(_, s)| s)
+                        .collect();
+                let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
+                    statuses,
+                    toast: None,
+                });
+            });
+    }
+
+    /// Installs (`install == true`) or uninstalls (`install == false`) an optional
+    /// LSP server or linter off the UI thread, then refreshes all statuses.
+    pub(super) fn run_extension_job(&self, id: &'static str, install: bool) {
+        let proxy = self.proxy.clone();
+        let _ = std::thread::Builder::new()
+            .name(format!("ext-{id}"))
+            .spawn(move || {
+                let res = if install {
+                    crate::lsp::extensions::install_extension(id)
+                } else {
+                    crate::lsp::extensions::uninstall_extension(id)
+                };
+                let toast = match res {
+                    Ok(msg) => Some((msg, false)),
+                    Err(err) => Some((err, true)),
+                };
+                let statuses: Vec<crate::lsp::extensions::ExtensionStatus> =
+                    crate::lsp::extensions::detect_all_statuses()
+                        .into_iter()
+                        .map(|(_, s)| s)
+                        .collect();
+                let _ = proxy
+                    .send_event(crate::event::UserEvent::ExtensionsUpdated { statuses, toast });
+            });
+    }
+
     /// Handles an incoming [`LspEvent`] from `lsp-manager` on the UI thread.
     pub(super) fn on_lsp_event(&mut self, event: LspEvent) {
         match event {

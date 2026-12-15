@@ -108,6 +108,7 @@ pub enum LspCommand {
     RestartServer {
         path: PathBuf,
     },
+    ClearCache,
     StopAll,
     Shutdown,
 }
@@ -422,6 +423,10 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 self.on_cancel_request(&path, request_id);
             }
             LspCommand::RestartServer { path } => self.on_restart_server(&path),
+            LspCommand::ClearCache => {
+                self.cache.clear();
+                self.warned_missing.clear();
+            }
             LspCommand::StopAll => self.stop_all_servers(),
             LspCommand::Shutdown => self.stop_all_servers(),
         }
