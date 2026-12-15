@@ -387,6 +387,97 @@ impl App {
         self.open_file(path);
     }
 
+    /// Requests `textDocument/signatureHelp` when typing `(` or `,` (SPEC 26).
+    pub(super) fn lsp_request_signature_help(&mut self, trigger_char: Option<String>) {
+        if !self.settings.config.code_editor.lsp.signature_help {
+            return;
+        }
+        let target = self.active_file_view().and_then(|v| {
+            let buf = v.buffer.as_ref()?;
+            let line = buf.cursor.line;
+            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), buf.cursor.byte_col);
+            Some((
+                v.path.clone(),
+                buf.version,
+                crate::lsp::protocol::LspPosition {
+                    line: line as u32,
+                    character: utf16,
+                },
+            ))
+        });
+        let Some((path, doc_version, pos)) = target else {
+            return;
+        };
+        let req_id = self.lsp_alloc_request_id();
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(LspCommand::SignatureHelp {
+                path,
+                request_id: req_id,
+                doc_version,
+                pos,
+                trigger_char,
+            });
+        }
+    }
+
+    /// Requests on-demand `textDocument/codeAction` at the cursor (`Ctrl+.`, SPEC 26).
+    pub(super) fn lsp_request_code_actions_at_cursor(&mut self) {
+        let target = self.active_file_view().and_then(|v| {
+            let buf = v.buffer.as_ref()?;
+            let line = buf.cursor.line;
+            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), buf.cursor.byte_col);
+            let pos = crate::lsp::protocol::LspPosition {
+                line: line as u32,
+                character: utf16,
+            };
+            Some((
+                v.path.clone(),
+                crate::lsp::protocol::LspRange {
+                    start: pos,
+                    end: pos,
+                },
+            ))
+        });
+        let Some((path, range)) = target else {
+            return;
+        };
+        let req_id = self.lsp_alloc_request_id();
+        if let Some(ref mgr) = self.lsp_manager {
+            mgr.send(LspCommand::CodeAction {
+                path,
+                request_id: req_id,
+                range,
+                diagnostics: Vec::new(),
+            });
+        } else {
+            self.push_toast(
+                ToastKind::Info,
+                "No active language server for Quick Fixes.".to_owned(),
+            );
+        }
+    }
+
+    /// Applies the currently selected Quick Fix action in a single atomic Undo step.
+    pub(super) fn lsp_apply_selected_code_action(&mut self) {
+        let edited = if let Some(view) = self.active_file_view_mut() {
+            let popup = view.lsp_code_actions.take();
+            if let (Some(popup), Some(buf)) = (popup, view.buffer.as_mut())
+                && let Some(action) = popup.selected_action()
+            {
+                crate::lsp::completion::apply_lsp_text_edits_atomic(buf, &action.edits)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(line) = edited {
+            self.note_active_buffer_edited(line);
+        } else {
+            self.schedule_redraw();
+        }
+    }
+
     /// Handles an incoming [`LspEvent`] from `lsp-manager` on the UI thread.
     pub(super) fn on_lsp_event(&mut self, event: LspEvent) {
         match event {
@@ -584,8 +675,51 @@ impl App {
                     );
                 }
             }
-            LspEvent::SignatureHelp { .. } | LspEvent::CodeActions { .. } => {
-                // Wired in Step 11.
+            LspEvent::SignatureHelp {
+                path,
+                doc_version,
+                info,
+                ..
+            } => {
+                if let Some(view) = self.active_file_view_mut()
+                    && view.path == path
+                    && let Some(buf) = view.buffer.as_ref()
+                    && buf.version == doc_version
+                {
+                    view.lsp_signature = info.map(|s| {
+                        let (label, active_param) = crate::lsp::actions::format_signature(&s);
+                        crate::lsp::actions::SignatureState {
+                            line: buf.cursor.line,
+                            byte_col: buf.cursor.byte_col,
+                            doc_version,
+                            label,
+                            active_param,
+                        }
+                    });
+                    self.schedule_redraw();
+                }
+            }
+            LspEvent::CodeActions { path, actions, .. } => {
+                if let Some(view) = self.active_file_view_mut()
+                    && view.path == path
+                    && let Some(buf) = view.buffer.as_ref()
+                {
+                    if actions.is_empty() {
+                        view.lsp_code_actions = None;
+                        self.push_toast(
+                            ToastKind::Info,
+                            "No quick fixes available here.".to_owned(),
+                        );
+                    } else {
+                        view.lsp_code_actions = Some(crate::lsp::actions::CodeActionPopup {
+                            line: buf.cursor.line,
+                            byte_col: buf.cursor.byte_col,
+                            actions,
+                            selected: 0,
+                        });
+                        self.schedule_redraw();
+                    }
+                }
             }
         }
     }

@@ -4,6 +4,7 @@
 //! Nothing in this module starts until the user opens a file with a configured
 //! and available language server.
 
+pub mod actions;
 pub mod astro;
 pub mod completion;
 pub mod diagnostics;

@@ -1371,6 +1371,7 @@ impl App {
                     FilesCommand::RestartLanguageServer => Icon::RotateCw,
                     FilesCommand::StopAllLanguageServers => Icon::Close,
                     FilesCommand::GoToDefinition => Icon::FileCode,
+                    FilesCommand::QuickFix => Icon::Check,
                 },
             });
         }
@@ -1489,6 +1490,9 @@ impl App {
             }
             PaletteKind::Files(FilesCommand::GoToDefinition) => {
                 self.lsp_request_definition_at_cursor();
+            }
+            PaletteKind::Files(FilesCommand::QuickFix) => {
+                self.lsp_request_code_actions_at_cursor();
             }
             PaletteKind::OpenPort => {
                 if self.browser_embedded() {

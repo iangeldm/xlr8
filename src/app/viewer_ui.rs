@@ -2044,7 +2044,61 @@ impl App {
             }
         }
 
-        // Go to Definition (`F12`), Navigate Back (`Alt+←`), Hover (`Ctrl+Shift+I`).
+        // On-demand Quick Fix popup keyboard navigation (`Ctrl+.`, SPEC 26).
+        if self
+            .active_file_view()
+            .is_some_and(|v| v.lsp_code_actions.is_some())
+        {
+            match &event.logical_key {
+                Key::Named(NamedKey::ArrowDown) => {
+                    if let Some(p) = self
+                        .active_file_view_mut()
+                        .and_then(|v| v.lsp_code_actions.as_mut())
+                    {
+                        p.move_selection(1);
+                    }
+                    self.schedule_redraw();
+                    return true;
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    if let Some(p) = self
+                        .active_file_view_mut()
+                        .and_then(|v| v.lsp_code_actions.as_mut())
+                    {
+                        p.move_selection(-1);
+                    }
+                    self.schedule_redraw();
+                    return true;
+                }
+                Key::Named(NamedKey::Enter | NamedKey::Tab) => {
+                    self.lsp_apply_selected_code_action();
+                    return true;
+                }
+                Key::Named(NamedKey::Escape) => {
+                    if let Some(v) = self.active_file_view_mut() {
+                        v.lsp_code_actions = None;
+                    }
+                    self.schedule_redraw();
+                    return true;
+                }
+                _ => {
+                    if let Some(v) = self.active_file_view_mut() {
+                        v.lsp_code_actions = None;
+                    }
+                }
+            }
+        }
+
+        // Go to Definition (`F12`), Navigate Back (`Alt+←`), Hover (`Ctrl+Shift+I`), Quick Fix (`Ctrl+.`).
+        if primary
+            && !mods.alt()
+            && !mods.shift()
+            && (matches!(&event.logical_key, Key::Character(c) if c == ".")
+                || matches!(event.physical_key, PhysicalKey::Code(KeyCode::Period)))
+        {
+            self.lsp_request_code_actions_at_cursor();
+            return true;
+        }
         if !mods.ctrl()
             && !mods.alt()
             && !mods.super_key()
@@ -2178,6 +2232,8 @@ impl App {
                 if let Some(view) = self.active_file_view_mut() {
                     view.snippet_session = None;
                     view.lsp_hover = None;
+                    view.lsp_signature = None;
+                    view.lsp_code_actions = None;
                     if let Some(buf) = view.buffer.as_mut() {
                         buf.anchor = None;
                     }
@@ -2508,7 +2564,7 @@ impl App {
     /// Marks the active buffer as edited from `edited_from_line`: invalidates
     /// cached highlight lines, schedules debounced incremental highlighting and
     /// optional auto-save, keeps the cursor visible, and refreshes active search.
-    fn note_active_buffer_edited(&mut self, edited_from_line: usize) {
+    pub(super) fn note_active_buffer_edited(&mut self, edited_from_line: usize) {
         let now = Instant::now();
         let auto_save = self.editor_auto_save_delay();
         let local_validation = self.settings.config.code_editor.local_validation;
@@ -2519,6 +2575,7 @@ impl App {
             Vec<crate::lsp::protocol::TextDocumentContentChangeEvent>,
             usize,
         )> = None;
+        let mut sig_trigger: Option<Option<String>> = None;
         if let Some(view) = self.active_file_view_mut()
             && let Some(buf) = &mut view.buffer
         {
@@ -2527,6 +2584,18 @@ impl App {
             let deltas = buf.take_lsp_deltas();
             if !deltas.is_empty() {
                 lsp_delta = Some((view.path.clone(), version, deltas, new_count));
+            }
+            let cur_line = buf.line(buf.cursor.line);
+            let prev_ch =
+                if buf.cursor.byte_col > 0 && cur_line.is_char_boundary(buf.cursor.byte_col) {
+                    cur_line[..buf.cursor.byte_col].chars().next_back()
+                } else {
+                    None
+                };
+            match prev_ch {
+                Some('(' | ',') => sig_trigger = Some(prev_ch.map(|c| c.to_string())),
+                Some(')') => view.lsp_signature = None,
+                _ => {}
             }
             let line_delta = new_count as isize - view.prev_line_count as isize;
             view.prev_line_count = new_count;
@@ -2558,6 +2627,9 @@ impl App {
         self.ensure_editor_cursor_visible();
         if let Some((path, version, deltas, line_count)) = lsp_delta {
             self.lsp_notify_did_change(path, version, deltas, line_count);
+        }
+        if let Some(ch) = sig_trigger {
+            self.lsp_request_signature_help(ch);
         }
         if rerun_search {
             self.run_viewer_search();

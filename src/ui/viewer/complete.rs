@@ -245,3 +245,125 @@ pub(super) fn render_hover_card(
     p.floating_surface(rect, &style, p.s(RADIUS_LG), body);
     p.emit(&shaped, rect.x + pad, rect.y + pad, p.fg(0.95), rect);
 }
+
+/// Renders the compact LSP signature help strip above the cursor line (SPEC 26).
+pub(super) fn render_signature_bar(
+    p: &mut Painter,
+    view: &FileView,
+    sig: &crate::lsp::actions::SignatureState,
+    params: &ViewerParams,
+    body: Rect,
+) {
+    if sig.label.trim().is_empty() || body.w <= 1.0 || body.h <= 1.0 {
+        return;
+    }
+    let t = *p.tokens();
+    let tab_size = usize::from(params.tab_size.clamp(1, 8));
+    let line_h = view.layout.line_h.max(1.0);
+    let char_w = view.layout.char_w.max(1.0);
+    let text = view.layout.text;
+
+    let line_str = view.line_str(sig.line);
+    let col = column_of_byte_tab(line_str, sig.byte_col, tab_size);
+    let anchor_x = text.x + col as f32 * char_w - view.scroll_x;
+    let row = view.folds.row_of(sig.line);
+    let cursor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
+
+    let pad_x = p.s(SPACE[2]);
+    let pad_y = p.s(SPACE[1]);
+    let display = match sig.active_param.as_deref() {
+        Some(param) if !param.is_empty() => format!("{}   [{}]", sig.label, param),
+        _ => sig.label.clone(),
+    };
+    let max_w = p
+        .s(520.0)
+        .min((body.w - p.s(SPACE[3]) * 2.0).max(p.s(140.0)));
+    let shaped = p.styled(&display, CAPTION, Some((max_w - pad_x * 2.0).max(60.0)));
+    let bar_w = (shaped.width + pad_x * 2.0).clamp(p.s(140.0), max_w);
+    let bar_h = shaped.height + pad_y * 2.0;
+    let y = if cursor_y - p.s(3.0) - bar_h >= body.y {
+        cursor_y - p.s(3.0) - bar_h
+    } else {
+        (cursor_y + line_h + p.s(3.0)).min((body.bottom() - bar_h).max(body.y))
+    };
+    let x = anchor_x.clamp(
+        body.x + p.s(SPACE[1]),
+        (body.right() - bar_w - p.s(SPACE[1])).max(body.x),
+    );
+    let rect = Rect::new(x.floor(), y.floor(), bar_w.ceil(), bar_h.ceil());
+    let style = p.design.elevation(Elevation::Overlay);
+    p.floating_surface(rect, &style, p.s(RADIUS_SM), body);
+    p.emit(
+        &shaped,
+        rect.x + pad_x,
+        rect.y + pad_y,
+        rgba(t.accent, 0.95),
+        rect,
+    );
+}
+
+/// Renders the on-demand Quick Fix (`Ctrl+.`) action picker anchored to the cursor (SPEC 26).
+pub(super) fn render_code_actions_popup(
+    p: &mut Painter,
+    view: &FileView,
+    popup: &crate::lsp::actions::CodeActionPopup,
+    params: &ViewerParams,
+    body: Rect,
+) {
+    if popup.actions.is_empty() || body.w <= 1.0 || body.h <= 1.0 {
+        return;
+    }
+    let t = *p.tokens();
+    let tab_size = usize::from(params.tab_size.clamp(1, 8));
+    let line_h = view.layout.line_h.max(1.0);
+    let char_w = view.layout.char_w.max(1.0);
+    let text = view.layout.text;
+
+    let line_str = view.line_str(popup.line);
+    let col = column_of_byte_tab(line_str, popup.byte_col, tab_size);
+    let anchor_x = text.x + col as f32 * char_w - view.scroll_x;
+    let row = view.folds.row_of(popup.line);
+    let cursor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
+
+    let visible = popup.actions.len().min(6);
+    let row_h = p.s(ROW_COMPACT_H);
+    let pad_y = p.s(SPACE[1]);
+    let pad_x = p.s(SPACE[3]);
+    let popup_h = visible as f32 * row_h + pad_y * 2.0;
+    let desired_w = p
+        .s(300.0)
+        .min((body.w - p.s(SPACE[3]) * 2.0).max(p.s(160.0)));
+    let y = if cursor_y + line_h + p.s(2.0) + popup_h <= body.bottom() {
+        cursor_y + line_h + p.s(2.0)
+    } else {
+        (cursor_y - p.s(2.0) - popup_h).max(body.y)
+    };
+    let x = anchor_x.clamp(
+        body.x + p.s(SPACE[1]),
+        (body.right() - desired_w - p.s(SPACE[1])).max(body.x),
+    );
+    let rect = Rect::new(x.floor(), y.floor(), desired_w.ceil(), popup_h.ceil());
+    let style = p.design.elevation(Elevation::Overlay);
+    p.floating_surface(rect, &style, p.s(RADIUS_LG), body);
+
+    for (i, action) in popup.actions.iter().take(visible).enumerate() {
+        let ry = rect.y + pad_y + i as f32 * row_h;
+        let row_rect = Rect::new(
+            rect.x + p.s(SPACE[1]),
+            ry,
+            rect.w - p.s(SPACE[1]) * 2.0,
+            row_h,
+        );
+        if i == popup.selected {
+            p.rect(
+                row_rect,
+                rgba(t.accent_soft, 0.95),
+                None,
+                p.s(RADIUS_SM),
+                rect,
+            );
+        }
+        let shaped = p.styled(&action.title, CAPTION, None);
+        p.emit_centered_y(&shaped, row_rect.x + pad_x, ry, row_h, p.fg(1.0), row_rect);
+    }
+}

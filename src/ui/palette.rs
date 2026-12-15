@@ -173,10 +173,12 @@ pub enum FilesCommand {
     StopAllLanguageServers,
     /// Jumps to the definition of the symbol under the cursor (`F12`, SPEC 26).
     GoToDefinition,
+    /// Requests on-demand LSP Quick Fixes (`Ctrl+.`, SPEC 26).
+    QuickFix,
 }
 
 impl FilesCommand {
-    pub const ALL: [FilesCommand; 7] = [
+    pub const ALL: [FilesCommand; 8] = [
         FilesCommand::OpenFolderInEditor,
         FilesCommand::RevealCurrentFolder,
         FilesCommand::ToggleDiffLayout,
@@ -184,6 +186,7 @@ impl FilesCommand {
         FilesCommand::RestartLanguageServer,
         FilesCommand::StopAllLanguageServers,
         FilesCommand::GoToDefinition,
+        FilesCommand::QuickFix,
     ];
 
     pub fn title(self) -> &'static str {
@@ -195,6 +198,7 @@ impl FilesCommand {
             FilesCommand::RestartLanguageServer => "Editor: Restart Language Server",
             FilesCommand::StopAllLanguageServers => "Editor: Stop All Language Servers",
             FilesCommand::GoToDefinition => "Editor: Go to Definition",
+            FilesCommand::QuickFix => "Editor: Quick Fix",
         }
     }
 }

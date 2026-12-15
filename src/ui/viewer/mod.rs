@@ -834,6 +834,10 @@ pub struct FileView {
     pub lsp_completion: Option<crate::lsp::completion::LspCompletionSession>,
     /// Active LSP hover tooltip card (SPEC 26).
     pub lsp_hover: Option<crate::lsp::nav::HoverState>,
+    /// Active LSP signature help strip above the cursor (SPEC 26).
+    pub lsp_signature: Option<crate::lsp::actions::SignatureState>,
+    /// Active on-demand LSP Quick Fix menu (`Ctrl+.`, SPEC 26).
+    pub lsp_code_actions: Option<crate::lsp::actions::CodeActionPopup>,
     /// Per-tab Markdown preview state (SPEC 24); `None` until preview is toggled.
     pub markdown: Option<markdown::MarkdownPreview>,
     /// Per-tab detected or user-overridden indentation (SPEC 24).
@@ -903,6 +907,8 @@ impl FileView {
             lsp_status: None,
             lsp_completion: None,
             lsp_hover: None,
+            lsp_signature: None,
+            lsp_code_actions: None,
             markdown: None,
             indent: None,
             prev_line_count: 0,
@@ -1707,6 +1713,15 @@ pub fn render_viewer(
                         code::render_code(&mut p, view, params, ui, hits, body);
                     }
                     if view.is_editable()
+                        && let Some(sig) = view.lsp_signature.as_ref()
+                    {
+                        complete::render_signature_bar(&mut p, view, sig, params, body);
+                    }
+                    if view.is_editable()
+                        && let Some(actions) = view.lsp_code_actions.as_ref()
+                    {
+                        complete::render_code_actions_popup(&mut p, view, actions, params, body);
+                    } else if view.is_editable()
                         && let Some(popup) = view.completion.as_ref()
                     {
                         complete::render_completion_popup(
