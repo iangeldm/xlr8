@@ -278,26 +278,43 @@ impl App {
         }
     }
 
-    /// Requests LSP hover information at the current editor cursor (`Ctrl+K Ctrl+I` / pointer hover).
+    /// Requests LSP hover information at the current editor cursor (`Ctrl+Shift+I`).
     pub(super) fn lsp_request_hover_at_cursor(&mut self) {
+        let target = self.active_file_view().and_then(|v| {
+            let buf = v.buffer.as_ref()?;
+            Some((v.path.clone(), buf.cursor.line, buf.cursor.byte_col))
+        });
+        if let Some((path, line, byte_col)) = target {
+            self.lsp_request_hover_at(path, line, byte_col);
+        }
+    }
+
+    /// Requests LSP hover information at a specific `(path, line, byte_col)` (mouse hover or cursor).
+    pub(super) fn lsp_request_hover_at(&mut self, path: PathBuf, line: usize, byte_col: usize) {
         if !self.settings.config.code_editor.lsp.hover {
             return;
         }
         let target = self.active_file_view().and_then(|v| {
+            if !crate::lsp::utf16::paths_equal(&v.path, &path) {
+                return None;
+            }
             let buf = v.buffer.as_ref()?;
-            let line = buf.cursor.line;
-            let byte_col = buf.cursor.byte_col;
-            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), byte_col);
+            let clamped_line = line.min(buf.line_count().saturating_sub(1));
+            let line_str = buf.line(clamped_line);
+            let clamped_col = byte_col.min(line_str.len());
+            let utf16 = crate::lsp::utf16::byte_col_to_utf16(line_str, clamped_col);
             Some((
                 v.path.clone(),
                 buf.version,
+                clamped_line,
+                clamped_col,
                 crate::lsp::protocol::LspPosition {
-                    line: line as u32,
+                    line: clamped_line as u32,
                     character: utf16,
                 },
             ))
         });
-        let Some((path, doc_version, pos)) = target else {
+        let Some((path, doc_version, line, byte_col, pos)) = target else {
             return;
         };
         let req_id = self.lsp_alloc_request_id();
@@ -307,6 +324,8 @@ impl App {
                 request_id: req_id,
                 doc_version,
                 pos,
+                line,
+                byte_col,
             });
         }
     }
@@ -512,7 +531,7 @@ impl App {
                 for tab in self.tabs.tabs_mut() {
                     if let Some(ed) = tab.view.editor_mut() {
                         for view in &mut ed.tabs {
-                            if view.path == path {
+                            if crate::lsp::utf16::paths_equal(&view.path, &path) {
                                 let converted = crate::lsp::diagnostics::convert_lsp_diagnostics(
                                     &diagnostics,
                                     &server_name,
@@ -544,7 +563,7 @@ impl App {
                 let words_on = self.settings.config.code_editor.word_completions;
                 let mut resolve_focused = false;
                 if let Some(view) = self.active_file_view_mut()
-                    && view.path == path
+                    && crate::lsp::utf16::paths_equal(&view.path, &path)
                     && let Some(buf) = view.buffer.as_ref()
                     && buf.version == doc_version
                 {
@@ -618,7 +637,7 @@ impl App {
             }
             LspEvent::CompletionResolved { path, entry, .. } => {
                 if let Some(view) = self.active_file_view_mut()
-                    && view.path == path
+                    && crate::lsp::utf16::paths_equal(&view.path, &path)
                     && let Some(popup) = view.completion.as_mut()
                     && let Some(cand) = popup.candidates.iter_mut().find(|c| c.word == entry.label)
                 {
@@ -639,10 +658,12 @@ impl App {
                 path,
                 request_id,
                 doc_version,
+                line,
+                byte_col,
                 info,
             } => {
                 if let Some(view) = self.active_file_view_mut()
-                    && view.path == path
+                    && crate::lsp::utf16::paths_equal(&view.path, &path)
                     && let Some(buf) = view.buffer.as_ref()
                     && buf.version == doc_version
                 {
@@ -652,8 +673,8 @@ impl App {
                             None
                         } else {
                             Some(crate::lsp::nav::HoverState {
-                                line: buf.cursor.line,
-                                byte_col: buf.cursor.byte_col,
+                                line,
+                                byte_col,
                                 doc_version,
                                 text: formatted,
                                 request_id,
@@ -682,7 +703,7 @@ impl App {
                 ..
             } => {
                 if let Some(view) = self.active_file_view_mut()
-                    && view.path == path
+                    && crate::lsp::utf16::paths_equal(&view.path, &path)
                     && let Some(buf) = view.buffer.as_ref()
                     && buf.version == doc_version
                 {
@@ -701,7 +722,7 @@ impl App {
             }
             LspEvent::CodeActions { path, actions, .. } => {
                 if let Some(view) = self.active_file_view_mut()
-                    && view.path == path
+                    && crate::lsp::utf16::paths_equal(&view.path, &path)
                     && let Some(buf) = view.buffer.as_ref()
                 {
                     if actions.is_empty() {
@@ -739,7 +760,7 @@ impl App {
         for tab in self.tabs.tabs_mut() {
             if let Some(ed) = tab.view.editor_mut() {
                 for view in &mut ed.tabs {
-                    if view.path.starts_with(&key.root)
+                    if crate::lsp::utf16::path_starts_with_root(&view.path, &key.root)
                         && file_matches_language(&view.path, key.language)
                     {
                         view.lsp_status = label.clone();

@@ -80,6 +80,8 @@ pub enum LspCommand {
         request_id: u64,
         doc_version: u64,
         pos: LspPosition,
+        line: usize,
+        byte_col: usize,
     },
     Definition {
         path: PathBuf,
@@ -146,6 +148,8 @@ pub enum LspEvent {
         path: PathBuf,
         request_id: u64,
         doc_version: u64,
+        line: usize,
+        byte_col: usize,
         info: Option<HoverInfo>,
     },
     Definition {
@@ -215,12 +219,29 @@ impl Drop for LspManager {
 #[derive(Debug)]
 enum PendingRequestKind {
     Initialize,
-    Completion { path: PathBuf, doc_version: u64 },
-    CompletionResolve { path: PathBuf },
-    Hover { path: PathBuf, doc_version: u64 },
-    Definition { path: PathBuf },
-    SignatureHelp { path: PathBuf, doc_version: u64 },
-    CodeAction { path: PathBuf },
+    Completion {
+        path: PathBuf,
+        doc_version: u64,
+    },
+    CompletionResolve {
+        path: PathBuf,
+    },
+    Hover {
+        path: PathBuf,
+        doc_version: u64,
+        line: usize,
+        byte_col: usize,
+    },
+    Definition {
+        path: PathBuf,
+    },
+    SignatureHelp {
+        path: PathBuf,
+        doc_version: u64,
+    },
+    CodeAction {
+        path: PathBuf,
+    },
 }
 
 struct PendingDidChange {
@@ -376,7 +397,9 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 request_id,
                 doc_version,
                 pos,
-            } => self.on_hover(path, request_id, doc_version, pos),
+                line,
+                byte_col,
+            } => self.on_hover(path, request_id, doc_version, pos, line, byte_col),
             LspCommand::Definition {
                 path,
                 request_id,
@@ -610,6 +633,10 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             doc.version = version;
             if let Some(ref full) = full_text_fallback {
                 doc.text = full.clone();
+            } else {
+                for ch in &changes {
+                    doc.text = crate::lsp::sync::apply_lsp_change(&doc.text, ch);
+                }
             }
         }
         let due = Instant::now() + DID_CHANGE_DEBOUNCE;
@@ -648,7 +675,10 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         let content_changes = match srv.capabilities.sync_kind {
             TextDocumentSyncKind::None => return,
             TextDocumentSyncKind::Full => {
-                if let Some(full) = pending.full_text_fallback {
+                let full = pending
+                    .full_text_fallback
+                    .or_else(|| srv.open_docs.get(path).map(|d| d.text.clone()));
+                if let Some(full) = full {
                     vec![json!({ "text": full })]
                 } else {
                     return;
@@ -832,7 +862,15 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         }
     }
 
-    fn on_hover(&mut self, path: PathBuf, request_id: u64, doc_version: u64, pos: LspPosition) {
+    fn on_hover(
+        &mut self,
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+        pos: LspPosition,
+        line: usize,
+        byte_col: usize,
+    ) {
         let Some(key) = self.file_to_key.get(&path).cloned() else {
             return;
         };
@@ -855,7 +893,15 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             );
             srv.pending_requests.insert(
                 rpc_id,
-                (request_id, PendingRequestKind::Hover { path, doc_version }),
+                (
+                    request_id,
+                    PendingRequestKind::Hover {
+                        path,
+                        doc_version,
+                        line,
+                        byte_col,
+                    },
+                ),
             );
             srv.ui_to_rpc_id.insert(request_id, rpc_id);
         }
@@ -1111,12 +1157,19 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     });
                 }
             }
-            PendingRequestKind::Hover { path, doc_version } => {
+            PendingRequestKind::Hover {
+                path,
+                doc_version,
+                line,
+                byte_col,
+            } => {
                 let info = parse_hover_response(&result);
                 (self.emit)(LspEvent::Hover {
                     path,
                     request_id: ui_req_id,
                     doc_version,
+                    line,
+                    byte_col,
                     info,
                 });
             }

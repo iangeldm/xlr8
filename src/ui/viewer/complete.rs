@@ -134,7 +134,12 @@ pub(super) fn render_completion_popup(
         };
         let tag_shaped = p.styled(badge_text, CAPTION, None);
         let tag_x = row_rect.right() - pad_x - tag_shaped.width;
-        let tag_color = if cand.is_snippet { accent } else { muted };
+        let tag_color = match badge_text {
+            "[Snip]" | "Fn" | "Mod" => accent,
+            "Type" | "Iface" | "Class" | "Kw" => rgba(t.warning, 0.95),
+            "Var" | "Prop" | "Field" | "File" => rgba(t.success, 0.95),
+            _ => muted,
+        };
         p.emit_centered_y(&tag_shaped, tag_x, ry, row_h, tag_color, rect);
 
         let word_x = row_rect.x + pad_x;

@@ -72,6 +72,94 @@ impl WordCandidate {
             resolve_payload: None,
         }
     }
+
+    /// Creates a relative file/directory import path candidate (`./`, `../`).
+    pub fn file_item(label: String, detail: Option<String>) -> Self {
+        Self {
+            word: label,
+            distance_lines: 0,
+            frequency: 1,
+            badge: "File",
+            detail,
+            documentation: None,
+            insert_text: None,
+            is_snippet: false,
+            additional_edits: Vec::new(),
+            resolve_payload: None,
+        }
+    }
+}
+
+/// Detects if `byte_col` on `line` is inside a quoted relative import path
+/// (`"./..."` or `'../...'`) and lists matching sibling/relative files & folders
+/// relative to `current_file` (fast, bounded to 50 entries).
+pub fn complete_relative_import_paths(
+    line: &str,
+    byte_col: usize,
+    current_file: &std::path::Path,
+) -> Option<(usize, Vec<WordCandidate>)> {
+    let end = byte_col.min(line.len());
+    if end == 0 || !line.is_char_boundary(end) {
+        return None;
+    }
+    let before = &line[..end];
+    // Find the nearest opening quote (`"` or `'`) on this line.
+    let quote_idx = before.rfind(['"', '\''])?;
+    let inside = &before[quote_idx + 1..];
+    // Must start with `./` or `../` and not contain whitespace or closing quote.
+    if !(inside.starts_with("./") || inside.starts_with("../"))
+        || inside.chars().any(char::is_whitespace)
+    {
+        return None;
+    }
+    let last_slash = inside.rfind('/')?;
+    let dir_part = &inside[..=last_slash];
+    let typed_name = &inside[last_slash + 1..];
+    let replace_start = quote_idx + 1 + last_slash + 1;
+
+    let base_dir = current_file.parent()?;
+    let target_dir = base_dir.join(dir_part);
+    let entries = std::fs::read_dir(&target_dir).ok()?;
+
+    let current_name = current_file.file_name().and_then(|n| n.to_str());
+    let mut out = Vec::new();
+    for entry in entries.flatten().take(200) {
+        let Ok(name_os) = entry.file_name().into_string() else {
+            continue;
+        };
+        if name_os.starts_with('.') || name_os == "node_modules" {
+            continue;
+        }
+        if dir_part == "./" && current_name == Some(name_os.as_str()) {
+            continue;
+        }
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+        let display = if is_dir {
+            format!("{name_os}/")
+        } else {
+            name_os
+        };
+        if !typed_name.is_empty()
+            && !display
+                .to_ascii_lowercase()
+                .starts_with(&typed_name.to_ascii_lowercase())
+        {
+            continue;
+        }
+        let detail = Some(if is_dir {
+            "folder".to_owned()
+        } else {
+            "file".to_owned()
+        });
+        out.push(WordCandidate::file_item(display, detail));
+    }
+    out.sort_by(|a, b| a.word.cmp(&b.word));
+    out.truncate(crate::bench::SPEC26_MAX_COMPLETION_ITEMS);
+    if out.is_empty() {
+        None
+    } else {
+        Some((replace_start, out))
+    }
 }
 
 /// Active completion popup state anchored to the editor cursor.

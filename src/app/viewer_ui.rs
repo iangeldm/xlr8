@@ -736,15 +736,23 @@ impl App {
         }
         let now = Instant::now();
         let top = self.viewer_top(now);
-        let extend = Mods::from_winit(&self.modifiers).shift();
+        let mods = Mods::from_winit(&self.modifiers);
+        let extend = mods.shift();
+        let ctrl_or_cmd = if cfg!(target_os = "macos") {
+            mods.super_key()
+        } else {
+            mods.ctrl()
+        };
         let tab_size = self.editor_options().tab_width();
         let prev_click = self.viewer_last_click;
         let mut next_click = prev_click;
         let dragging;
+        let mut go_to_def = false;
         {
             let Some(view) = self.active_file_view_mut() else {
                 return;
             };
+            view.lsp_hover = None;
             view.goto = None;
             if let Some(search) = &mut view.search {
                 search.focused = false;
@@ -773,7 +781,12 @@ impl App {
                         _ => buf.set_cursor(at, extend),
                     }
                 }
-                dragging = clicks == 1;
+                if ctrl_or_cmd && clicks == 1 && !extend {
+                    go_to_def = true;
+                    dragging = false;
+                } else {
+                    dragging = clicks == 1;
+                }
             } else {
                 let Some(at) = view.pos_at(pos[0], pos[1], top) else {
                     return;
@@ -793,7 +806,52 @@ impl App {
         if !matches!(self.prompt, Prompt::None) {
             self.prompt = Prompt::None;
         }
+        if go_to_def {
+            self.lsp_request_definition_at_cursor();
+        }
         self.schedule_redraw();
+    }
+
+    /// Updates the 300 ms debounced LSP hover timer as the mouse moves over the code editor.
+    pub(super) fn on_viewer_hover_move(&mut self, pos: [f32; 2], now: Instant) {
+        if !self.settings.config.code_editor.lsp.hover || self.lsp_manager.is_none() {
+            self.lsp_hover_due = None;
+            return;
+        }
+        let top = self.viewer_top(now);
+        let tab_size = self.editor_options().tab_width();
+        let hit = self.active_file_view().and_then(|v| {
+            if !v.is_editable() || v.git_output.is_some() || v.completion.is_some() {
+                return None;
+            }
+            let at = v.cursor_pos_at(pos[0], pos[1], top, tab_size)?;
+            Some((v.path.clone(), at.line, at.byte_col))
+        });
+        match hit {
+            Some((path, line, byte_col)) => {
+                let same_target = self
+                    .active_file_view()
+                    .and_then(|v| v.lsp_hover.as_ref())
+                    .is_some_and(|h| h.line == line && h.byte_col.abs_diff(byte_col) <= 6);
+                if !same_target {
+                    if let Some(view) = self.active_file_view_mut()
+                        && view.lsp_hover.take().is_some()
+                    {
+                        self.schedule_redraw();
+                    }
+                    self.lsp_hover_due =
+                        Some((now + Duration::from_millis(300), path, line, byte_col));
+                }
+            }
+            None => {
+                self.lsp_hover_due = None;
+                if let Some(view) = self.active_file_view_mut()
+                    && view.lsp_hover.take().is_some()
+                {
+                    self.schedule_redraw();
+                }
+            }
+        }
     }
 
     /// The pointer moved while selecting: extends the selection and
@@ -2436,7 +2494,8 @@ impl App {
                 };
                 if let Some(line) = edited {
                     self.note_active_buffer_edited(line);
-                    if self.settings.config.code_editor.word_completions {
+                    let ce = &self.settings.config.code_editor;
+                    if ce.word_completions || ce.snippets.enabled || ce.lsp.enabled {
                         self.editor_refresh_completion(true);
                     }
                 }
@@ -2783,6 +2842,16 @@ impl App {
                         next = Some(next.map_or(deadline, |cur| cur.min(deadline)));
                     }
                 }
+            }
+        }
+
+        if let Some((deadline, ref path, line, byte_col)) = self.lsp_hover_due {
+            if now >= deadline {
+                let p = path.clone();
+                self.lsp_hover_due = None;
+                self.lsp_request_hover_at(p, line, byte_col);
+            } else {
+                next = Some(next.map_or(deadline, |cur| cur.min(deadline)));
             }
         }
 
@@ -3831,17 +3900,22 @@ impl App {
                     });
                 }
             } else {
-                // Instant local fallback (snippets + words) while LSP answers asynchronously.
+                // Instant local fallback (relative import paths, snippets + words) while LSP answers.
                 if let Some((prefix_start_byte, candidates)) =
-                    crate::files::complete::complete_with_snippets(
-                        buf,
-                        line,
-                        byte_col,
-                        auto_trigger,
-                        lang,
-                        &snippet_index,
-                        words_on || !auto_trigger,
+                    crate::files::complete::complete_relative_import_paths(
+                        line_str, byte_col, &view.path,
                     )
+                    .or_else(|| {
+                        crate::files::complete::complete_with_snippets(
+                            buf,
+                            line,
+                            byte_col,
+                            auto_trigger,
+                            lang,
+                            &snippet_index,
+                            words_on || !auto_trigger,
+                        )
+                    })
                 {
                     let keep_word = view
                         .completion

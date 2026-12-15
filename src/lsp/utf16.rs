@@ -84,7 +84,10 @@ pub fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     let cleaned = if cfg!(windows) {
         let s = decoded.strip_prefix('/').unwrap_or(&decoded);
         if s.len() >= 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':' {
-            s.replace('/', "\\")
+            let mut out = String::with_capacity(s.len());
+            out.push((s.as_bytes()[0] as char).to_ascii_uppercase());
+            out.push_str(&s[1..].replace('/', "\\"));
+            out
         } else {
             decoded.replace('/', "\\")
         }
@@ -92,6 +95,47 @@ pub fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
         decoded
     };
     Some(PathBuf::from(cleaned))
+}
+
+/// Cross-platform path equality (case-insensitive & slash-normalized on Windows,
+/// exact on Unix) so LSP `file://` URIs always match open editor tabs.
+pub fn paths_equal(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        let norm = |p: &Path| {
+            let s = p.to_string_lossy().replace('/', "\\");
+            s.strip_prefix(r"\\?\").unwrap_or(&s).to_ascii_lowercase()
+        };
+        norm(a) == norm(b)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Cross-platform `starts_with` check for matching open files to an LSP root.
+pub fn path_starts_with_root(path: &Path, root: &Path) -> bool {
+    if path.starts_with(root) {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        let norm = |p: &Path| {
+            let s = p.to_string_lossy().replace('/', "\\");
+            s.strip_prefix(r"\\?\").unwrap_or(&s).to_ascii_lowercase()
+        };
+        let p = norm(path);
+        let r = norm(root);
+        p == r || p.starts_with(&format!("{r}\\"))
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 fn hex_upper(nibble: u8) -> char {
@@ -178,8 +222,12 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(
                 file_uri_to_path("file:///c%3A/Users/dev/app/src/index.astro"),
-                Some(PathBuf::from(r"c:\Users\dev\app\src\index.astro"))
+                Some(PathBuf::from(r"C:\Users\dev\app\src\index.astro"))
             );
+            assert!(paths_equal(
+                Path::new(r"C:\Users\dev\app\src\index.ts"),
+                Path::new(r"c:\users\dev\app\src\index.ts"),
+            ));
         }
     }
 }

@@ -65,37 +65,38 @@ pub fn delta_from_line_splice(
     }
 }
 
+/// Applies an LSP incremental (or full) change to a `\n`-delimited string so
+/// `lsp-manager` can keep a shadow copy for `TextDocumentSyncKind::Full`
+/// servers off the UI thread.
+pub fn apply_lsp_change(doc: &str, change: &TextDocumentContentChangeEvent) -> String {
+    let Some(range) = change.range else {
+        return change.text.clone();
+    };
+    let lines: Vec<&str> = doc.split('\n').collect();
+    let pos_to_offset = |pos: LspPosition| -> usize {
+        let mut offset = 0usize;
+        for (idx, line) in lines.iter().enumerate() {
+            if idx == pos.line as usize {
+                return offset + super::utf16::utf16_to_byte_col(line, pos.character);
+            }
+            offset += line.len() + 1;
+        }
+        doc.len()
+    };
+    let start = pos_to_offset(range.start);
+    let end = pos_to_offset(range.end);
+    let mut out = String::with_capacity(doc.len() + change.text.len());
+    out.push_str(&doc[..start]);
+    out.push_str(&change.text);
+    out.push_str(&doc[end..]);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use crate::files::code_buffer::{CodeBuffer, CursorPos, EditOptions};
-    use crate::lsp::utf16::utf16_to_byte_col;
 
     use super::*;
-
-    /// Applies an LSP incremental change to a `\n`-delimited shadow string.
-    fn apply_lsp_change(doc: &str, change: &TextDocumentContentChangeEvent) -> String {
-        let Some(range) = change.range else {
-            return change.text.clone();
-        };
-        let lines: Vec<&str> = doc.split('\n').collect();
-        let pos_to_offset = |pos: LspPosition| -> usize {
-            let mut offset = 0usize;
-            for (idx, line) in lines.iter().enumerate() {
-                if idx == pos.line as usize {
-                    return offset + utf16_to_byte_col(line, pos.character);
-                }
-                offset += line.len() + 1;
-            }
-            doc.len()
-        };
-        let start = pos_to_offset(range.start);
-        let end = pos_to_offset(range.end);
-        let mut out = String::with_capacity(doc.len() + change.text.len());
-        out.push_str(&doc[..start]);
-        out.push_str(&change.text);
-        out.push_str(&doc[end..]);
-        out
-    }
 
     #[test]
     fn incremental_deltas_match_code_buffer_across_typing_emoji_newlines_and_undo() {

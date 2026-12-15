@@ -246,6 +246,8 @@ pub struct App {
     lsp_nav_stack: crate::lsp::nav::NavStack,
     /// Pending cursor jump `(path, line, utf16_col)` once an opened definition file finishes loading.
     lsp_pending_jump: Option<(PathBuf, usize, u32)>,
+    /// Debounced pointer hover request `(deadline, path, line, byte_col)` (SPEC 26).
+    lsp_hover_due: Option<(Instant, PathBuf, usize, usize)>,
     /// `diff-worker`, started with the first diff opened.
     diff_worker: Option<crate::files::diff::DiffWorker>,
     /// The diff layout picked with `Alt+V` or the button, for this run of
@@ -847,6 +849,7 @@ impl App {
             lsp_next_request_id: 1,
             lsp_nav_stack: crate::lsp::nav::NavStack::default(),
             lsp_pending_jump: None,
+            lsp_hover_due: None,
             diff_worker: None,
             diff_layout_choice: None,
             changes: None,
@@ -4023,6 +4026,7 @@ impl App {
         let ui_out = self
             .ui_state
             .on_cursor_move([position.x as f32, position.y as f32], now);
+        self.on_viewer_hover_move([position.x as f32, position.y as f32], now);
         if let Prompt::ContextMenu(menu) = &mut self.prompt
             && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
             && menu.menu.selected != usize::from(idx)
