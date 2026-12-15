@@ -968,6 +968,11 @@ impl FileView {
         crate::markdown::is_markdown_path(&self.path)
     }
 
+    /// Whether this tab holds an HTML file (`.html`, `.htm`).
+    pub fn is_html(&self) -> bool {
+        crate::browser::live_preview::is_html_path(&self.path)
+    }
+
     /// Whether this tab is currently showing the rendered Markdown preview.
     pub fn showing_markdown(&self) -> bool {
         self.markdown.as_ref().is_some_and(|m| m.active)
@@ -1433,11 +1438,12 @@ pub struct ViewerWindow {
 }
 
 /// What the shared header shows.
-/// Preview toggle button shown in the viewer header (SPEC 23 SVG, SPEC 24 Markdown).
+/// Preview toggle button shown in the viewer header (SPEC 23 SVG, SPEC 24 Markdown, SPEC 25 HTML).
 #[derive(Debug, Clone, Copy)]
 enum PreviewToggle {
     Svg { showing_source: bool },
     Markdown { showing_preview: bool },
+    Html,
 }
 
 struct HeaderInfo<'a> {
@@ -1572,6 +1578,9 @@ pub fn render_viewer(
                                     showing_preview: view.showing_markdown(),
                                 }
                             })
+                        })
+                        .or_else(|| {
+                            (view.is_html() && view.is_loaded()).then_some(PreviewToggle::Html)
                         }),
                 };
                 render_header(&mut p, &info, params, ui, hits, header);
@@ -2096,6 +2105,7 @@ fn render_header(
                 },
                 if showing_preview { "Code" } else { "Preview" },
             ),
+            PreviewToggle::Html => (Icon::Eye, "Live Preview"),
         };
         buttons.push((ViewerAction::ToggleSource, icon, format!("{what} ({keys})")));
     }

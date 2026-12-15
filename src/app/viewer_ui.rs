@@ -993,8 +993,8 @@ impl App {
                 self.media_toggle_details();
             }
             ViewerAction::ToggleSource => {
-                if !self.media_toggle_source() {
-                    self.markdown_toggle_preview();
+                if !self.media_toggle_source() && !self.markdown_toggle_preview() {
+                    self.html_toggle_preview();
                 }
             }
             ViewerAction::CycleIndent => {
@@ -2760,6 +2760,13 @@ impl App {
                 if self.settings.config.code_editor.lint_on_save {
                     self.trigger_cli_lint_for_path(&path);
                 }
+                if self
+                    .live_preview
+                    .as_ref()
+                    .is_some_and(|lp| lp.contains_path(&path))
+                {
+                    self.reload_live_preview();
+                }
                 if self.editor_saves.is_empty()
                     && let Some(action) = self.editor_close_after_save.take()
                 {
@@ -3626,6 +3633,20 @@ impl App {
     pub(super) fn markdown_preview_active(&self) -> bool {
         self.active_file_view()
             .is_some_and(FileView::showing_markdown)
+    }
+
+    /// Opens Live Preview in the integrated browser (or system browser fallback)
+    /// when the focused editor tab holds an `.html`/`.htm` file (SPEC 25).
+    pub(super) fn html_toggle_preview(&mut self) -> bool {
+        let Some(path) = self
+            .active_file_view()
+            .filter(|v| v.is_html() && v.is_loaded())
+            .map(|v| v.path.clone())
+        else {
+            return false;
+        };
+        self.open_html_live_preview(&path);
+        true
     }
 
     /// Toggles the focused Markdown tab between its code editor and rendered

@@ -3,6 +3,7 @@
 //! in every page. The native webview lives in [`view`]; the toolbar is
 //! drawn by `ui::browser_panel`.
 
+pub mod live_preview;
 pub mod view;
 
 use serde::{Deserialize, Serialize};

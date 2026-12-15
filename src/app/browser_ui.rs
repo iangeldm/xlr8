@@ -79,6 +79,7 @@ impl App {
     }
 
     pub(super) fn close_browser_panel(&mut self) {
+        self.live_preview = None;
         self.browser.open = false;
         self.browser.field = None;
         if matches!(self.prompt, Prompt::BrowserUrl) {
@@ -93,7 +94,55 @@ impl App {
         if self.tools_visible() && self.tools_tab == crate::ui::sidebar::ToolsTab::Browser {
             self.close_panel(crate::ui::sidebar::SidebarSection::Files);
         }
+        self.sync_watch();
         self.sync_dock();
+    }
+
+    /// Starts (or retargets) the local HTTP server on `path`'s folder and opens
+    /// it in the integrated browser panel (or system browser fallback).
+    pub(super) fn open_html_live_preview(&mut self, path: &std::path::Path) {
+        let url = match &self.live_preview {
+            Some(server) => server.set_target(path),
+            None => match crate::browser::live_preview::LivePreviewServer::start(path) {
+                Ok(server) => {
+                    let url = server.url();
+                    self.live_preview = Some(server);
+                    Ok(url)
+                }
+                Err(err) => Err(err),
+            },
+        };
+        match url {
+            Ok(url) => {
+                self.open_url_in_panel(url);
+                self.sync_watch();
+            }
+            Err(err) => {
+                self.push_toast(
+                    crate::ui::toast::ToastKind::Warning,
+                    format!("Live Preview failed: {err}"),
+                );
+            }
+        }
+    }
+
+    /// Notifies SSE clients and reloads the embedded browser when it is viewing
+    /// the active Live Preview origin.
+    pub(super) fn reload_live_preview(&mut self) {
+        let Some(origin) = self.live_preview.as_ref().map(|lp| {
+            lp.notify_reload();
+            lp.origin_prefix()
+        }) else {
+            return;
+        };
+        if self.browser.open && self.browser.page.url.starts_with(&origin) {
+            self.browser.console = Default::default();
+            if let Some(web) = &self.web {
+                web.reload();
+            }
+            self.schedule_redraw();
+        }
+        self.sync_watch();
     }
 
     /// Opens `url` in the panel (or the system browser when the panel is

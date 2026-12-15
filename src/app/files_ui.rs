@@ -104,6 +104,8 @@ pub(super) enum FileMenuAction {
     ScmMessageSelectAll,
     ScmMessageUndo,
     ScmMessageRedo,
+    /// Open an HTML file in Live Preview (SPEC 25).
+    PreviewHtml,
 }
 
 /// Where keyboard focus returns after closing a [`FileMenu`].
@@ -395,6 +397,14 @@ impl App {
                 dirs.push(dir);
             }
         }
+        // The active HTML Live Preview root and served asset subfolders.
+        if let Some(lp) = &self.live_preview {
+            for dir in lp.watched_dirs() {
+                if !dirs.contains(&dir) {
+                    dirs.push(dir);
+                }
+            }
+        }
         if dirs == self.files_watched {
             return;
         }
@@ -516,6 +526,13 @@ impl App {
     /// shown, and asks git again.
     pub(super) fn on_fs_changed(&mut self, dirs: &[PathBuf]) {
         self.reload_open_files(dirs);
+        if self
+            .live_preview
+            .as_ref()
+            .is_some_and(|lp| dirs.iter().any(|d| lp.contains_path(d)))
+        {
+            self.reload_live_preview();
+        }
         if !self.explorer_visible() {
             return;
         }
@@ -919,6 +936,13 @@ impl App {
         let mut items = Vec::new();
         if !is_dir {
             items.push(MenuItem::new("Open", Some(Icon::Eye), FileMenuAction::Open));
+            if crate::browser::live_preview::is_html_path(&path) {
+                items.push(MenuItem::new(
+                    "Live Preview",
+                    Some(Icon::ExternalLink),
+                    FileMenuAction::PreviewHtml,
+                ));
+            }
             if change.is_some() {
                 items.push(MenuItem::new(
                     "Open diff",
@@ -1263,6 +1287,7 @@ impl App {
                     draft.follow = true;
                 }
             }
+            FileMenuAction::PreviewHtml => self.open_html_live_preview(&menu.path),
             FileMenuAction::CopyImage => self.media_copy_image(menu.line),
             FileMenuAction::OpenWithSystem => self.open_with_system(&menu.path),
             FileMenuAction::CopyPathLine => self.clipboard.store(

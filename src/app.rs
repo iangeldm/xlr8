@@ -429,6 +429,8 @@ pub struct App {
     browser: crate::browser::BrowserPanel,
     /// Its native webview, created with the first page shown.
     web: Option<crate::browser::view::WebPane>,
+    /// Pure-Rust local HTTP server for HTML Live Preview (SPEC 25).
+    live_preview: Option<crate::browser::live_preview::LivePreviewServer>,
     /// Where the panel and its page were drawn last frame.
     browser_layout: crate::ui::browser_panel::BrowserLayout,
     /// The docked panel's left edge is being dragged.
@@ -896,6 +898,7 @@ impl App {
             port_prober: None,
             browser,
             web: None,
+            live_preview: None,
             browser_layout: Default::default(),
             browser_resizing: false,
             dock_right_logical,
@@ -6318,7 +6321,9 @@ impl App {
                 self.media_zoom(crate::ui::viewer::media::Zoom::Factor(1.0))
             }
             Action::ViewerTogglePreview => {
-                self.media_toggle_source() || self.markdown_toggle_preview()
+                self.media_toggle_source()
+                    || self.markdown_toggle_preview()
+                    || self.html_toggle_preview()
             }
             Action::ViewerToggleDetails => self.media_toggle_details(),
             Action::EditorNextProblem => {
