@@ -51,21 +51,15 @@ pub(super) fn render_completion_popup(
     let pad_x = p.s(SPACE[3]);
     let popup_h = visible_rows as f32 * row_h + pad_y * 2.0;
 
-    // Size width to fit the widest candidate plus detail and badge, bounded reasonably.
+    // Size width cleanly to the widest candidate name + kind badge.
     let max_word_chars = popup
         .candidates
         .iter()
-        .map(|c| {
-            let detail_len = c
-                .detail
-                .as_deref()
-                .map_or(0, |d| d.chars().count().min(28) + 2);
-            c.word.chars().count() + detail_len
-        })
+        .map(|c| c.word.chars().count())
         .max()
         .unwrap_or(8);
-    let desired_w = (max_word_chars as f32 * char_w + p.s(84.0))
-        .clamp(p.s(200.0), p.s(420.0))
+    let desired_w = (max_word_chars as f32 * char_w + p.s(88.0))
+        .clamp(p.s(180.0), p.s(320.0))
         .min((body.w - p.s(SPACE[2]) * 2.0).max(p.s(140.0)));
 
     let gap = p.s(2.0);
@@ -135,9 +129,11 @@ pub(super) fn render_completion_popup(
         let tag_shaped = p.styled(badge_text, CAPTION, None);
         let tag_x = row_rect.right() - pad_x - tag_shaped.width;
         let tag_color = match badge_text {
-            "[Snip]" | "Fn" | "Mod" => accent,
-            "Type" | "Iface" | "Class" | "Kw" => rgba(t.warning, 0.95),
-            "Var" | "Prop" | "Field" | "File" => rgba(t.success, 0.95),
+            "Var" | "Prop" | "Field" => rgba(t.syntax.property, 0.95),
+            "Fn" => rgba(t.syntax.function, 0.95),
+            "Type" | "Iface" | "Class" => rgba(t.syntax.r#type, 0.95),
+            "Kw" => rgba(t.syntax.keyword, 0.95),
+            "[Snip]" | "Mod" | "File" => accent,
             _ => muted,
         };
         p.emit_centered_y(&tag_shaped, tag_x, ry, row_h, tag_color, rect);
@@ -148,19 +144,6 @@ pub(super) fn render_completion_popup(
             let clip = Rect::new(word_x, ry, avail_w, row_h);
             let shaped = p.styled(&cand.word, MONO, None);
             p.emit_centered_y(&shaped, word_x, ry, row_h, fg, clip);
-
-            if let Some(ref detail) = cand.detail {
-                let single_line = collapse_single_line(detail);
-                if !single_line.is_empty() {
-                    let detail_x = word_x + shaped.width + p.s(SPACE[2]);
-                    let detail_avail = (tag_x - p.s(SPACE[2]) - detail_x).max(0.0);
-                    if detail_avail > p.s(24.0) {
-                        let detail_clip = Rect::new(detail_x, ry, detail_avail, row_h);
-                        let detail_shaped = p.styled(&single_line, CAPTION, None);
-                        p.emit_centered_y(&detail_shaped, detail_x, ry, row_h, muted, detail_clip);
-                    }
-                }
-            }
         }
 
         hits.push(HitRegion {
@@ -171,78 +154,9 @@ pub(super) fn render_completion_popup(
             enabled: true,
         });
     }
-
-    // Compact documentation / full type panel below (or beside) the popup for the selected LSP item.
-    let doc_text: Option<String> = popup.candidates.get(popup.selected).and_then(|c| {
-        let doc = c
-            .documentation
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let multiline_detail = c
-            .detail
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| s.contains('\n'));
-        match (multiline_detail, doc) {
-            (Some(det), Some(d)) => Some(format!("{det}\n\n{d}")),
-            (Some(det), None) => Some(det.to_owned()),
-            (None, Some(d)) => Some(d.to_owned()),
-            (None, None) => None,
-        }
-    });
-    if let Some(ref doc) = doc_text {
-        let preview: String = doc.chars().take(240).collect();
-        let doc_w = rect
-            .w
-            .max(p.s(260.0))
-            .min((body.w - p.s(SPACE[2]) * 2.0).max(p.s(140.0)));
-        let doc_pad = p.s(SPACE[2]);
-        let doc_shaped = p.styled(&preview, CAPTION, Some((doc_w - doc_pad * 2.0).max(40.0)));
-        let doc_h = (doc_shaped.height + doc_pad * 2.0).min(p.s(96.0));
-        let doc_y = if rect.bottom() + p.s(2.0) + doc_h <= body.bottom() {
-            rect.bottom() + p.s(2.0)
-        } else {
-            (rect.y - p.s(2.0) - doc_h).max(body.y)
-        };
-        let doc_rect = Rect::new(rect.x, doc_y.floor(), doc_w.ceil(), doc_h.ceil());
-        p.floating_surface(doc_rect, &style, p.s(RADIUS_LG), body);
-        p.emit(
-            &doc_shaped,
-            doc_rect.x + doc_pad,
-            doc_rect.y + doc_pad,
-            muted,
-            doc_rect,
-        );
-    }
 }
 
-/// Collapses multi-line LSP `detail` signatures into a compact single line so
-/// they never overflow into adjacent completion rows.
-fn collapse_single_line(s: &str) -> String {
-    let mut out = String::with_capacity(s.len().min(96));
-    let mut prev_space = true;
-    for ch in s.chars() {
-        if ch.is_whitespace() {
-            if !prev_space {
-                out.push(' ');
-                prev_space = true;
-            }
-        } else {
-            out.push(ch);
-            prev_space = false;
-        }
-        if out.len() >= 120 {
-            break;
-        }
-    }
-    if out.ends_with(' ') {
-        out.pop();
-    }
-    out
-}
-
-/// Renders the lightweight floating LSP hover tooltip card anchored to
+/// Renders the syntax-colored floating LSP hover popover anchored to
 /// `(hover.line, hover.byte_col)` without blocking scroll (SPEC 26).
 pub(super) fn render_hover_card(
     p: &mut Painter,
@@ -251,11 +165,13 @@ pub(super) fn render_hover_card(
     params: &ViewerParams,
     body: Rect,
 ) {
-    if hover.text.trim().is_empty() || body.w <= 1.0 || body.h <= 1.0 {
+    if (hover.code_lines.is_empty() && hover.doc_lines.is_empty()) || body.w <= 1.0 || body.h <= 1.0
+    {
         return;
     }
+    let t = *p.tokens();
     let tab_size = usize::from(params.tab_size.clamp(1, 8));
-    let line_h = view.layout.line_h.max(1.0);
+    let editor_line_h = view.layout.line_h.max(1.0);
     let char_w = view.layout.char_w.max(1.0);
     let text = view.layout.text;
 
@@ -263,21 +179,46 @@ pub(super) fn render_hover_card(
     let col = column_of_byte_tab(line_str, hover.byte_col, tab_size);
     let anchor_x = text.x + col as f32 * char_w - view.scroll_x;
     let row = view.folds.row_of(hover.line);
-    let anchor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
+    let anchor_y = body.y + (row as f32 - params.top.max(0.0)) * editor_line_h;
 
-    let pad = p.s(SPACE[2]);
+    let pad_x = p.s(SPACE[4]);
+    let pad_y = p.s(SPACE[3]);
     let max_w = p
-        .s(460.0)
-        .min((body.w - p.s(SPACE[3]) * 2.0).max(p.s(140.0)));
-    let shaped = p.styled(&hover.text, CAPTION, Some((max_w - pad * 2.0).max(60.0)));
-    let card_w = (shaped.width + pad * 2.0).clamp(p.s(160.0), max_w);
-    let card_h = (shaped.height + pad * 2.0).min(p.s(200.0));
-    let gap = p.s(3.0);
+        .s(560.0)
+        .min((body.w - p.s(SPACE[3]) * 2.0).max(p.s(180.0)));
+    let max_h = p
+        .s(360.0)
+        .min((body.h - p.s(SPACE[4]) * 2.0).max(p.s(120.0)));
+    let inner_max_w = (max_w - pad_x * 2.0).max(p.s(80.0));
+
+    let code_row_h = p.s(20.0);
+    let doc_row_h = p.s(17.0);
+    let divider_gap = if !hover.code_lines.is_empty() && !hover.doc_lines.is_empty() {
+        p.s(SPACE[3])
+    } else {
+        0.0
+    };
+
+    let mut content_w: f32 = 0.0;
+    for line in &hover.code_lines {
+        let w = p.styled(line, MONO, None).width;
+        content_w = content_w.max(w);
+    }
+    for line in &hover.doc_lines {
+        let w = p.styled(line, CAPTION, Some(inner_max_w)).width;
+        content_w = content_w.max(w);
+    }
+
+    let code_h = hover.code_lines.len() as f32 * code_row_h;
+    let doc_h = hover.doc_lines.len() as f32 * doc_row_h;
+    let card_w = (content_w + pad_x * 2.0).clamp(p.s(180.0), max_w);
+    let card_h = (pad_y * 2.0 + code_h + divider_gap + doc_h).min(max_h);
+    let gap = p.s(4.0);
 
     let y = if anchor_y - gap - card_h >= body.y {
         anchor_y - gap - card_h
-    } else if anchor_y + line_h + gap + card_h <= body.bottom() {
-        anchor_y + line_h + gap
+    } else if anchor_y + editor_line_h + gap + card_h <= body.bottom() {
+        anchor_y + editor_line_h + gap
     } else {
         (body.bottom() - card_h).max(body.y)
     };
@@ -288,7 +229,268 @@ pub(super) fn render_hover_card(
     let rect = Rect::new(x.floor(), y.floor(), card_w.ceil(), card_h.ceil());
     let style = p.design.elevation(Elevation::Floating);
     p.floating_surface(rect, &style, p.s(RADIUS_LG), body);
-    p.emit(&shaped, rect.x + pad, rect.y + pad, p.fg(0.95), rect);
+
+    let inner_clip = Rect::new(
+        rect.x + pad_x,
+        rect.y + pad_y,
+        (rect.w - pad_x * 2.0).max(0.0),
+        (rect.h - pad_y * 2.0).max(0.0),
+    );
+    let fg = p.fg(0.95);
+    let mut cur_y = rect.y + pad_y;
+
+    for line in &hover.code_lines {
+        if cur_y + code_row_h > rect.bottom() - pad_y + p.s(2.0) {
+            break;
+        }
+        let mut cur_x = rect.x + pad_x;
+        for (tok, color) in tokenize_hover_line(line, &t.syntax, fg) {
+            let shaped = p.styled(tok, MONO, None);
+            p.emit_centered_y(&shaped, cur_x, cur_y, code_row_h, color, inner_clip);
+            cur_x += shaped.width;
+            if cur_x > inner_clip.right() {
+                break;
+            }
+        }
+        cur_y += code_row_h;
+    }
+
+    if !hover.doc_lines.is_empty() && cur_y < rect.bottom() - pad_y {
+        if !hover.code_lines.is_empty() {
+            let div_y = cur_y + divider_gap * 0.5;
+            p.rect(
+                Rect::new(rect.x + pad_x, div_y, (rect.w - pad_x * 2.0).max(0.0), 1.0),
+                rgba(t.border, 0.7),
+                None,
+                0.0,
+                rect,
+            );
+            cur_y += divider_gap;
+        }
+        let muted = rgba(t.text_muted, 0.9);
+        for line in &hover.doc_lines {
+            if cur_y + doc_row_h > rect.bottom() - pad_y + p.s(2.0) {
+                break;
+            }
+            let shaped = p.styled(line, CAPTION, Some(inner_clip.w));
+            p.emit_centered_y(&shaped, rect.x + pad_x, cur_y, doc_row_h, muted, inner_clip);
+            cur_y += doc_row_h;
+        }
+    }
+}
+
+/// Lightweight syntax tokenizer for LSP hover signatures (TS/JS/Astro/Rust/Python/Go)
+/// so hover popovers match the active editor code theme without blocking the UI.
+fn tokenize_hover_line<'a>(
+    line: &'a str,
+    syntax: &crate::config::theme::ResolvedSyntax,
+    fg: [f32; 4],
+) -> Vec<(&'a str, [f32; 4])> {
+    let bytes = line.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::with_capacity(16);
+    let mut i = 0;
+    let mut prev_kw: Option<&str> = None;
+
+    while i < len {
+        let b = bytes[i];
+        // Whitespace
+        if b.is_ascii_whitespace() {
+            let start = i;
+            while i < len && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            out.push((&line[start..i], fg));
+            continue;
+        }
+        // Quoted string literals
+        if matches!(b, b'"' | b'\'' | b'`') {
+            let quote = b;
+            let start = i;
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            out.push((&line[start..i], rgba(syntax.string, 0.95)));
+            prev_kw = None;
+            continue;
+        }
+        // Numeric literals
+        if b.is_ascii_digit() {
+            let start = i;
+            while i < len
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'.' || bytes[i] == b'_')
+            {
+                i += 1;
+            }
+            out.push((&line[start..i], rgba(syntax.number, 0.95)));
+            prev_kw = None;
+            continue;
+        }
+        // Identifiers / keywords / types
+        if b.is_ascii_alphabetic() || b == b'_' || b == b'$' {
+            let start = i;
+            while i < len
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
+            {
+                i += 1;
+            }
+            let word = &line[start..i];
+            let next_non_ws = bytes[i..]
+                .iter()
+                .find(|c| !c.is_ascii_whitespace())
+                .copied();
+            let in_parens_tag = start > 0 && bytes[start - 1] == b'(' && next_non_ws == Some(b')');
+            let color = if in_parens_tag
+                && matches!(
+                    word,
+                    "alias" | "method" | "property" | "parameter" | "getter" | "setter"
+                ) {
+                rgba(syntax.property, 0.95)
+            } else if is_hover_keyword(word) {
+                prev_kw = Some(word);
+                rgba(syntax.keyword, 0.95)
+            } else if is_hover_builtin_type(word) {
+                prev_kw = None;
+                rgba(syntax.r#type, 0.95)
+            } else if matches!(prev_kw, Some("function" | "fn" | "def" | "func"))
+                || next_non_ws == Some(b'(')
+            {
+                prev_kw = None;
+                rgba(syntax.function, 0.95)
+            } else if matches!(
+                prev_kw,
+                Some(
+                    "interface"
+                        | "type"
+                        | "class"
+                        | "enum"
+                        | "struct"
+                        | "trait"
+                        | "const"
+                        | "let"
+                        | "var"
+                        | "import"
+                )
+            ) || word.chars().next().is_some_and(char::is_uppercase)
+            {
+                prev_kw = None;
+                rgba(syntax.r#type, 0.95)
+            } else if matches!(next_non_ws, Some(b':' | b'?')) {
+                prev_kw = None;
+                rgba(syntax.property, 0.95)
+            } else {
+                prev_kw = None;
+                fg
+            };
+            out.push((word, color));
+            continue;
+        }
+        // Punctuation / operators (UTF-8 safe advance)
+        let ch_len = line[i..].chars().next().map_or(1, char::len_utf8);
+        let tok = &line[i..i + ch_len];
+        let color = if matches!(
+            b,
+            b'=' | b'|' | b'&' | b'?' | b'!' | b'+' | b'-' | b'*' | b'/'
+        ) {
+            rgba(syntax.operator, 0.9)
+        } else {
+            rgba(syntax.punctuation, 0.85)
+        };
+        out.push((tok, color));
+        i += ch_len;
+    }
+    out
+}
+
+fn is_hover_keyword(word: &str) -> bool {
+    matches!(
+        word,
+        "const"
+            | "let"
+            | "var"
+            | "function"
+            | "interface"
+            | "type"
+            | "class"
+            | "enum"
+            | "import"
+            | "export"
+            | "from"
+            | "readonly"
+            | "async"
+            | "await"
+            | "return"
+            | "extends"
+            | "implements"
+            | "new"
+            | "typeof"
+            | "keyof"
+            | "as"
+            | "in"
+            | "of"
+            | "public"
+            | "private"
+            | "protected"
+            | "static"
+            | "abstract"
+            | "declare"
+            | "namespace"
+            | "module"
+            | "fn"
+            | "pub"
+            | "struct"
+            | "trait"
+            | "impl"
+            | "mut"
+            | "def"
+            | "func"
+            | "package"
+    )
+}
+
+fn is_hover_builtin_type(word: &str) -> bool {
+    matches!(
+        word,
+        "string"
+            | "number"
+            | "boolean"
+            | "void"
+            | "null"
+            | "undefined"
+            | "any"
+            | "unknown"
+            | "never"
+            | "object"
+            | "bigint"
+            | "symbol"
+            | "true"
+            | "false"
+            | "bool"
+            | "str"
+            | "usize"
+            | "isize"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "f32"
+            | "f64"
+    )
 }
 
 /// Renders the compact LSP signature help strip above the cursor line (SPEC 26).

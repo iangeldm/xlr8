@@ -44,38 +44,69 @@ pub struct HoverState {
     pub byte_col: usize,
     #[allow(dead_code)]
     pub doc_version: u64,
+    /// Formatted hover text (flattened for tests/accessibility).
+    #[allow(dead_code)]
     pub text: String,
+    /// Syntax-highlighted signature / type definition lines (e.g. `interface IProject`, `const SITE: { ... }`).
+    pub code_lines: Vec<String>,
+    /// Optional documentation prose lines shown beneath a divider.
+    pub doc_lines: Vec<String>,
     #[allow(dead_code)]
     pub request_id: u64,
+}
+
+/// Splits raw LSP Markdown hover content into syntax-highlighted `code_lines`
+/// (from fenced code blocks) and plain `doc_lines` (prose / JSDoc).
+pub fn parse_hover_sections(raw: &str) -> (Vec<String>, Vec<String>) {
+    let mut code_lines: Vec<String> = Vec::new();
+    let mut doc_lines: Vec<String> = Vec::new();
+    let mut in_fence = false;
+    let mut saw_fence = false;
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            saw_fence = true;
+            continue;
+        }
+        if trimmed == "---" && !in_fence {
+            continue;
+        }
+        if in_fence {
+            if trimmed.is_empty() && code_lines.is_empty() {
+                continue;
+            }
+            if code_lines.len() < 20 {
+                code_lines.push(line.trim_end().to_owned());
+            } else if code_lines.len() == 20 {
+                code_lines.push("  \u{2026}".to_owned());
+            }
+        } else if !trimmed.is_empty() && doc_lines.len() < 8 {
+            doc_lines.push(trimmed.to_owned());
+        }
+    }
+
+    while code_lines.last().is_some_and(|l| l.trim().is_empty()) {
+        code_lines.pop();
+    }
+    // Some LSP servers return plain code without markdown fences; treat it as code lines.
+    if !saw_fence && code_lines.is_empty() && !doc_lines.is_empty() {
+        code_lines = std::mem::take(&mut doc_lines);
+    }
+    (code_lines, doc_lines)
 }
 
 /// Cleans LSP Markdown hover content (fenced code blocks, excessive blank lines)
 /// into a compact, readable multi-line string for the floating hover card.
 pub fn format_hover_markdown(raw: &str) -> String {
-    let mut lines: Vec<&str> = Vec::new();
-    let mut prev_blank = false;
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("```") {
-            continue;
-        }
-        if trimmed.is_empty() {
-            if !prev_blank && !lines.is_empty() {
-                lines.push("");
-                prev_blank = true;
-            }
-            continue;
-        }
-        prev_blank = false;
-        lines.push(line.trim_end());
-        if lines.len() >= 14 {
-            break;
-        }
+    let (code_lines, doc_lines) = parse_hover_sections(raw);
+    let mut all = code_lines;
+    if !all.is_empty() && !doc_lines.is_empty() {
+        all.push(String::new());
     }
-    while lines.last().is_some_and(|l| l.is_empty()) {
-        lines.pop();
-    }
-    lines.join("\n")
+    all.extend(doc_lines);
+    all.join("\n")
 }
 
 /// Returns `true` when `path` belongs to third-party dependencies or standard

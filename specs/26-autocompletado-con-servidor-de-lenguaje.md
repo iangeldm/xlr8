@@ -195,6 +195,11 @@ Cada decisión de diseño de esta spec se subordina a estas reglas:
    - Fallback Unicode exacto que siempre cae en un `char_boundary` válido (nunca pánico por índices mal formados de un servidor externo).
 6. **Aplicación segura de `TextEdit` múltiples:**
    - Al aplicar ediciones de auto-import o quick-fix (`additionalTextEdits`), se ordenan de abajo hacia arriba (línea/columna descendente) y se validan solapamientos antes de mutar `CodeBuffer` en un único paso de Undo, ajustando la posición del cursor automáticamente.
+7. **Presentación visual de autocompletado y popover de hover:**
+   - **Superficie consistente (`Elevation::Floating`):** todos los popups del editor (autocompletado, hover, ayuda de firma y Quick Fixes) usan exactamente la misma superficie, borde y sombra (`Elevation::Floating`) que el resto de menús desplegables de xlr8 (`completion_popup`, `context_menu`, `profile_menu`, Settings).
+   - **Lista limpia y agrupada por categoría:** cada fila del popup de autocompletado muestra únicamente el **nombre del símbolo** a la izquierda y su **insignia de tipo coloreada según el tema de código** (`Var`/`Prop`/`Field`, `Fn`, `Iface`/`Type`/`Class`, `Kw`, `[Snip]`, `File`, `abc`) a la derecha — sin texto de detalle invasivo al seleccionar. Los ítems del LSP se agrupan en orden predecible (**Variables/Propiedades → Funciones/Métodos → Tipos/Interfaces/Clases → Snippets/Archivos → Keywords**) y el foco inicial al abrirse comienza siempre en la primera opción (índice `0`).
+   - **Popover de hover con resaltado de sintaxis:** pasar el puntero ~300 ms sobre un símbolo (o `Ctrl+Shift+I`) abre un popover amplio en fuente monoespaciada (`MONO`, hasta 20 líneas, centrado y con padding generoso) que muestra la firma y estructura completa de tipos (`const`, `interface`, `type`, `function`, `(alias)`, objetos anidados) coloreada con los tokens `syntax` del tema de código activo, más documentación JSDoc separada por un divisor sutil.
+   - **Resolución de alias `paths` de `tsconfig.json` y `tsserver.path`:** el completado de rutas resuelve tanto `./`/`../` como alias `compilerOptions.paths` (`@/*`) definidos en `tsconfig.json`/`jsconfig.json`, y `typescript-language-server` recibe automáticamente `initializationOptions.tsserver.path` apuntando a un `tsserver.js` de TypeScript 6 (local o de `<data_dir>/extensions/`).
 
 ---
 

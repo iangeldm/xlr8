@@ -781,6 +781,8 @@ impl App {
                     && buf.version == doc_version
                 {
                     view.lsp_hover = info.and_then(|h| {
+                        let (code_lines, doc_lines) =
+                            crate::lsp::nav::parse_hover_sections(&h.contents);
                         let formatted = crate::lsp::nav::format_hover_markdown(&h.contents);
                         if formatted.is_empty() {
                             None
@@ -790,6 +792,8 @@ impl App {
                                 byte_col,
                                 doc_version,
                                 text: formatted,
+                                code_lines,
+                                doc_lines,
                                 request_id,
                             })
                         }
