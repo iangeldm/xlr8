@@ -502,25 +502,46 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
                     syntax.as_ref().map_or("plain text", |s| s.name.as_str())
                 );
                 let plain = syntax.is_none();
-                docs.insert(
-                    doc,
-                    DocState {
-                        version: 0,
-                        text,
-                        line_starts,
-                        syntax,
-                        checkpoints: Vec::new(),
-                        disabled: false,
-                        budget: chunk_budget(),
-                    },
-                );
-                if plain
-                    && !send(UserEvent::Highlighted {
+                let mut state = DocState {
+                    version: 0,
+                    text,
+                    line_starts,
+                    syntax,
+                    checkpoints: Vec::new(),
+                    disabled: false,
+                    budget: chunk_budget(),
+                };
+                let initial_event = if plain {
+                    Some(UserEvent::Highlighted {
                         doc,
                         version: 0,
                         lines: Vec::new(),
                         plain: true,
                     })
+                } else {
+                    // Pre-highlight the first viewport immediately inside Open so
+                    // newly opened and reopened tabs render with syntax colors on
+                    // the very first frame without a white uncolored flash.
+                    let line_count = state.line_starts.len();
+                    let last = line_count.saturating_sub(1).min(119);
+                    match state.range(0, last, s) {
+                        Some(lines) => Some(UserEvent::Highlighted {
+                            doc,
+                            version: 0,
+                            lines,
+                            plain: false,
+                        }),
+                        None => Some(UserEvent::Highlighted {
+                            doc,
+                            version: 0,
+                            lines: Vec::new(),
+                            plain: true,
+                        }),
+                    }
+                };
+                docs.insert(doc, state);
+                if let Some(event) = initial_event
+                    && !send(event)
                 {
                     break;
                 }

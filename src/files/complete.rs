@@ -90,12 +90,25 @@ impl WordCandidate {
     }
 }
 
+#[derive(Clone)]
+struct CachedTsConfigPaths {
+    mtime: Option<std::time::SystemTime>,
+    base_dir: std::path::PathBuf,
+    rules: Vec<(String, String)>,
+}
+
 /// Resolves a `tsconfig.json` / `jsconfig.json` `compilerOptions.paths` alias
-/// prefix (such as `"@/"` -> `<project_root>/src/`) for `inside`.
+/// prefix (such as `"@/"` -> `<project_root>/src/`) for `inside`, using an
+/// mtime-validated in-memory cache so typing inside import strings does zero
+/// repeated disk reads or JSON parsing.
 fn resolve_tsconfig_alias_dir(
     inside: &str,
     current_file: &std::path::Path,
 ) -> Option<(std::path::PathBuf, usize)> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<std::path::PathBuf, CachedTsConfigPaths>>> =
+        OnceLock::new();
+
     let mut cur = current_file.parent();
     while let Some(dir) = cur {
         for cfg_name in ["tsconfig.json", "jsconfig.json"] {
@@ -103,38 +116,73 @@ fn resolve_tsconfig_alias_dir(
             if !cfg_path.is_file() {
                 continue;
             }
-            let raw = std::fs::read_to_string(&cfg_path).ok()?;
-            let cleaned = strip_jsonc(&raw);
-            let parsed: serde_json::Value = serde_json::from_str(&cleaned).ok()?;
-            let compiler_opts = parsed.get("compilerOptions")?;
-            let base_dir = compiler_opts
-                .get("baseUrl")
-                .and_then(serde_json::Value::as_str)
-                .map_or_else(|| dir.to_path_buf(), |b| dir.join(b));
-            let paths = compiler_opts
-                .get("paths")
-                .and_then(serde_json::Value::as_object)?;
-            for (pattern, targets) in paths {
-                let Some(prefix) = pattern.strip_suffix('*') else {
-                    continue;
-                };
-                if prefix.is_empty() || !inside.starts_with(prefix) {
+            let mtime = std::fs::metadata(&cfg_path)
+                .ok()
+                .and_then(|m| m.modified().ok());
+            let cache_mutex = CACHE.get_or_init(|| Mutex::new(HashMap::with_capacity(8)));
+            let cached = cache_mutex
+                .lock()
+                .ok()
+                .and_then(|map| map.get(&cfg_path).filter(|c| c.mtime == mtime).cloned());
+
+            let entry = match cached {
+                Some(hit) => hit,
+                None => {
+                    let raw = std::fs::read_to_string(&cfg_path).ok()?;
+                    let cleaned = strip_jsonc(&raw);
+                    let parsed: serde_json::Value = serde_json::from_str(&cleaned).ok()?;
+                    let compiler_opts = parsed.get("compilerOptions");
+                    let base_dir = compiler_opts
+                        .and_then(|c| c.get("baseUrl"))
+                        .and_then(serde_json::Value::as_str)
+                        .map_or_else(|| dir.to_path_buf(), |b| dir.join(b));
+                    let mut rules = Vec::new();
+                    if let Some(paths) = compiler_opts
+                        .and_then(|c| c.get("paths"))
+                        .and_then(serde_json::Value::as_object)
+                    {
+                        for (pattern, targets) in paths {
+                            let Some(prefix) = pattern.strip_suffix('*') else {
+                                continue;
+                            };
+                            if prefix.is_empty() {
+                                continue;
+                            }
+                            if let Some(target) = targets
+                                .as_array()
+                                .and_then(|arr| arr.first())
+                                .and_then(serde_json::Value::as_str)
+                            {
+                                let target_prefix = target.strip_suffix('*').unwrap_or(target);
+                                rules.push((prefix.to_owned(), target_prefix.to_owned()));
+                            }
+                        }
+                    }
+                    let built = CachedTsConfigPaths {
+                        mtime,
+                        base_dir,
+                        rules,
+                    };
+                    if let Ok(mut map) = cache_mutex.lock() {
+                        if map.len() >= 16 {
+                            map.clear();
+                        }
+                        map.insert(cfg_path, built.clone());
+                    }
+                    built
+                }
+            };
+
+            for (prefix, target_prefix) in &entry.rules {
+                if !inside.starts_with(prefix.as_str()) {
                     continue;
                 }
-                let Some(target) = targets
-                    .as_array()
-                    .and_then(|arr| arr.first())
-                    .and_then(serde_json::Value::as_str)
-                else {
-                    continue;
-                };
-                let target_prefix = target.strip_suffix('*').unwrap_or(target);
                 let rest = &inside[prefix.len()..];
                 let (sub_dir, replace_offset_in_inside) = match rest.rfind('/') {
                     Some(slash) => (&rest[..=slash], prefix.len() + slash + 1),
                     None => ("", prefix.len()),
                 };
-                let resolved_dir = base_dir.join(target_prefix).join(sub_dir);
+                let resolved_dir = entry.base_dir.join(target_prefix).join(sub_dir);
                 return Some((resolved_dir, replace_offset_in_inside));
             }
             return None;

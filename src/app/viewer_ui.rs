@@ -195,25 +195,33 @@ impl App {
             let version = view.buffer.as_ref().map_or(0, |b| b.version);
             view.highlight.version = version;
             view.prev_line_count = view.line_count();
+            // Reuse a single `Arc<str>` snapshot across indent detection, local lint,
+            // Markdown preview, and LSP didOpen instead of rebuilding it 3-4 times.
+            let shared_text: std::sync::Arc<str> = if let Some(hl) = loaded_hl.as_ref() {
+                hl.text.clone()
+            } else if let Some(buf) = &view.buffer {
+                buf.to_arc_text_and_line_starts().0
+            } else if let Some(doc) = &view.doc {
+                doc.text.clone()
+            } else {
+                std::sync::Arc::from("")
+            };
             // Detect per-file indentation (.editorconfig -> content -> config fallback, SPEC 24).
             if view.git_output.is_none() {
                 let fallback = crate::files::indent::FileIndent {
                     tab_size: self.settings.config.code_editor.tab_size.clamp(1, 8),
                     insert_spaces: self.settings.config.code_editor.insert_spaces,
                 };
-                let sample = if let Some(buf) = &view.buffer {
-                    buf.to_arc_text_and_line_starts().0
-                } else if let Some(doc) = &view.doc {
-                    doc.text.clone()
-                } else {
-                    std::sync::Arc::from("")
-                };
-                view.indent = Some(crate::files::indent::detect(&view.path, &sample, fallback));
+                view.indent = Some(crate::files::indent::detect(
+                    &view.path,
+                    &shared_text,
+                    fallback,
+                ));
                 if view.buffer.is_some() {
                     initial_lsp_open = Some((
                         view.path.clone(),
                         version,
-                        sample.to_string(),
+                        shared_text.to_string(),
                         view.prev_line_count,
                     ));
                 }
@@ -222,18 +230,13 @@ impl App {
                 && view.git_output.is_none()
                 && let Some(doc_id) = view.doc_id
             {
-                let text = if let Some(buf) = &view.buffer {
-                    buf.to_arc_text_and_line_starts().0
-                } else if let Some(doc) = &view.doc {
-                    doc.text.clone()
-                } else {
-                    std::sync::Arc::from("")
-                };
-                initial_local_lint = Some((doc_id, version, view.path.clone(), text));
+                initial_local_lint =
+                    Some((doc_id, version, view.path.clone(), shared_text.clone()));
             }
             let open = match loaded_hl {
                 Some(hl) if !hl.plain => {
                     view.highlight.doc = Some(hl.doc);
+                    view.highlight.pending = true;
                     Some(HighlightRequest::Open {
                         doc: hl.doc,
                         path: hl.path,
@@ -266,13 +269,6 @@ impl App {
                 if md.active
                     && let Some(doc_id) = view.doc_id
                 {
-                    let text = if let Some(buf) = &view.buffer {
-                        buf.to_arc_text_and_line_starts().0
-                    } else if let Some(doc) = &view.doc {
-                        doc.text.clone()
-                    } else {
-                        std::sync::Arc::from("")
-                    };
                     let is_mdx = crate::markdown::is_mdx_path(&view.path);
                     md.doc_version = version;
                     let proxy = &self.proxy;
@@ -280,7 +276,7 @@ impl App {
                         .get_or_insert_with(|| {
                             crate::markdown::worker::MarkdownWorker::spawn(proxy.clone())
                         })
-                        .parse(doc_id, version, text, is_mdx, true);
+                        .parse(doc_id, version, shared_text, is_mdx, true);
                 }
             }
             if let Some(open) = open {

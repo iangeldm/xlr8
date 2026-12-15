@@ -24,6 +24,8 @@ Multi-language LSP code intelligence (TypeScript/JS, Astro, Rust, Python, Go, HT
 ### Performance
 
 - **Zero idle overhead:** when no compatible code file is open, no LSP threads or child processes are spawned.
+- **Instant syntax coloring on open/reopen:** `HighlightRequest::Open` now pre-highlights the initial viewport (`0..120` lines) immediately in the same worker turn, eliminating the brief uncolored white flash when opening or reopening code files.
+- **Lower open-path allocations & zero-I/O alias completions:** file loading reuses a single `Arc<str>` across highlighting, indentation detection, local linting, Markdown preview, and LSP `didOpen` (avoiding 3–4 redundant full-file copies on the UI thread), and `tsconfig.json`/`jsconfig.json` path aliases are cached in memory with `mtime` validation so typing inside imports does zero repeated disk I/O.
 - **Strict budgets:** files > 1 MiB or > 20,000 lines bypass LSP sync; snippet lookup < 0.1 ms; local LSP filtering < 0.2 ms with SIMD `memchr2` rejection; popup capped at 50 items and diagnostics at 200 per document.
 
 ## [1.3.0] - 2026-12-14
