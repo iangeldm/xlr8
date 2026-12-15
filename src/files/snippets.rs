@@ -833,9 +833,14 @@ mod tests {
         }
         let avg_us = t0.elapsed().as_secs_f64() * 1e6 / 100.0;
         assert!(total > 0);
+        let budget_us = if cfg!(debug_assertions) {
+            5_000.0
+        } else {
+            crate::bench::SPEC26_SNIPPET_EVAL_BUDGET_US
+        };
         assert!(
-            avg_us < crate::bench::SPEC26_SNIPPET_EVAL_BUDGET_US,
-            "snippet eval took {avg_us:.2} µs (budget < 100 µs)"
+            avg_us < budget_us,
+            "snippet eval took {avg_us:.2} µs (budget < {budget_us:.0} µs)"
         );
     }
 }
