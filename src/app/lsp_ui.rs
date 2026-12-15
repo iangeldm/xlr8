@@ -589,7 +589,11 @@ impl App {
                             )
                         })
                         .collect();
-                    let word_cands = if words_on {
+                    let line_str = buf.line(line);
+                    let after_member_dot = byte_col > 0
+                        && line_str.is_char_boundary(byte_col)
+                        && line_str[..byte_col].trim_end().ends_with('.');
+                    let word_cands = if words_on && !after_member_dot {
                         crate::files::complete::complete_words(buf, line, byte_col, false)
                             .map_or_else(Vec::new, |(_, w)| w)
                     } else {

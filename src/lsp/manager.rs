@@ -526,9 +526,16 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         match spawn_res {
             Ok(transport) => {
                 let root_uri = path_to_file_uri(&resolved.key.root);
+                let root_name = resolved
+                    .key
+                    .root
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "workspace".to_owned());
                 let mut init_params = json!({
                     "processId": std::process::id(),
                     "rootUri": root_uri,
+                    "workspaceFolders": [{ "uri": root_uri, "name": root_name }],
                     "clientInfo": { "name": "xlr8", "version": env!("CARGO_PKG_VERSION") },
                     "capabilities": {
                         "textDocument": {
@@ -1063,6 +1070,28 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
     }
 
     fn handle_server_message(&mut self, key: &ServerKey, msg: IncomingMessage) {
+        // Server-to-client request (has both `id` and `method`, e.g. `workspace/configuration`
+        // or `client/registerCapability` from astro-ls/Volar or typescript-language-server).
+        if let (Some(method), Some(req_id)) = (&msg.method, &msg.id) {
+            let reply = if method == "workspace/configuration" {
+                let count = msg
+                    .params
+                    .as_ref()
+                    .and_then(|p| p.get("items"))
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                Value::Array(vec![Value::Null; count])
+            } else {
+                Value::Null
+            };
+            if let Some(srv) = self.servers.get(key)
+                && let Some(ref tr) = srv.transport
+            {
+                tr.send_response(req_id.clone(), reply);
+            }
+            return;
+        }
+
         // Server notification (e.g. textDocument/publishDiagnostics).
         if let Some(ref method) = msg.method
             && msg.id.is_none()

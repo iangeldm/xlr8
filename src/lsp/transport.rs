@@ -343,6 +343,20 @@ impl LspTransport {
         self.tx.send(OutboundFrame::Payload(bytes)).is_ok()
     }
 
+    /// Sends a JSON-RPC response (`id`, `result`) to a server-initiated request
+    /// such as `workspace/configuration` or `client/registerCapability`.
+    pub fn send_response(&self, id: Value, result: Value) -> bool {
+        let resp = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": result,
+        });
+        let Ok(bytes) = serde_json::to_vec(&resp) else {
+            return false;
+        };
+        self.tx.send(OutboundFrame::Payload(bytes)).is_ok()
+    }
+
     /// Cancels an in-flight request via `$/cancelRequest`.
     pub fn cancel_request(&self, id: u64) -> bool {
         self.send_notification("$/cancelRequest", Some(json!({ "id": id })))

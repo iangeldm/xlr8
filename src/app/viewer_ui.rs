@@ -3901,20 +3901,26 @@ impl App {
                 }
             } else {
                 // Instant local fallback (relative import paths, snippets + words) while LSP answers.
+                // Never show noisy local `abc` words right after a member-access `.`.
+                let after_dot = prev_char == Some('.');
                 if let Some((prefix_start_byte, candidates)) =
                     crate::files::complete::complete_relative_import_paths(
                         line_str, byte_col, &view.path,
                     )
                     .or_else(|| {
-                        crate::files::complete::complete_with_snippets(
-                            buf,
-                            line,
-                            byte_col,
-                            auto_trigger,
-                            lang,
-                            &snippet_index,
-                            words_on || !auto_trigger,
-                        )
+                        if after_dot {
+                            None
+                        } else {
+                            crate::files::complete::complete_with_snippets(
+                                buf,
+                                line,
+                                byte_col,
+                                auto_trigger,
+                                lang,
+                                &snippet_index,
+                                words_on || !auto_trigger,
+                            )
+                        }
                     })
                 {
                     let keep_word = view
