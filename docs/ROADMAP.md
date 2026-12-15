@@ -32,7 +32,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 23 | Visor de imágenes, SVG y PDF con panel de detalles | v1.2.0 | Implementado |
 | 24 | Vista previa de Markdown con `Ctrl+Shift+V` | v1.2.0 | Implementado |
 | 25 | Pulido visual, optimización de consumo (GPU/RAM/VRAM/binario) y Live Preview HTML | v1.3.0 | Implementado |
-| 26 | Autocompletado, imports y errores de tipos con servidor de lenguaje (TypeScript y JavaScript) | v1.4.0 | Borrador |
+| 26 | Inteligencia de código (LSP multilenguaje, Astro, integración con linters) y Snippets por lenguaje | v1.4.0 | Implementado |
 
 ## Fixes pendientes (patch)
 

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-14
+
+Multi-language LSP code intelligence (TypeScript/JS, Astro, Rust, Python, Go, HTML/CSS/JSON + custom servers), unified live diagnostics with CLI linter deduplication, and per-language snippets with tabstops ([SPEC 26](specs/26-autocompletado-con-servidor-de-lenguaje.md)).
+
+### Added
+
+- **Minimal multi-language LSP client (`src/lsp/`):** pure-Rust JSON-RPC 2.0 over stdio (`Content-Length` framing, zero async runtime, zero new crates) with lazy single-threaded `lsp-manager`, `TextDocumentSyncKind::Incremental` deltas from `CodeBuffer` (45 ms coalescing + immediate flush before interactive requests), `workspace/didChangeWatchedFiles` connected to `DirWatcher`, `$/cancelRequest`, LRU cap (`max_servers: 4`), idle shutdown (`idle_timeout_secs: 60`), single crash retry with 30 s cooldown, and guaranteed OS process-tree cleanup (Windows Job Object `KILL_ON_JOB_CLOSE`, Unix `setsid`/`killpg`).
+- **Built-in language profiles + first-class Astro support:** auto-detects project-local (`node_modules/.bin`, `.venv`) then `PATH` binaries for TypeScript/JS (`typescript-language-server` / `vtsls`), Astro (`astro-ls`, with automatic `initializationOptions.typescript.tsdk` resolution), Rust (`rust-analyzer`), Python (`basedpyright`/`pyright`/`pylsp`), Go (`gopls`), HTML, CSS, and JSON, plus extensible custom servers via `code_editor.lsp.servers`.
+- **Unified completion popup & atomic auto-import:** merges per-language snippets (`[Snip]`), LSP semantic items (`Fn`, `Var`, `Prop`, `Type`, `Iface`, `Class`, `Mod`, `Kw`, `File`), and local words with < 0.2 ms local filtering/ranking (`isIncomplete: false`), lazy `completionItem/resolve` documentation panel, and atomic multi-edit `additionalTextEdits` auto-imports (single `Ctrl+Z` undo).
+- **Live LSP diagnostics & CLI linter cooperation:** `DiagnosticSource::Lsp(String)` updates underlines, gutter markers, tooltips, and the Problems tray while typing (capped at 200 per document). Automatically suppresses redundant CLI type-checkers (`tsc`, `cargo check`) when their LSP is `Ready` (`code_editor.lsp.suppress_redundant_cli_linters: true`), deduplicates overlapping diagnostics from `biome`/`eslint`/`ruff`, and extends Biome/ESLint detection to `.astro` files.
+- **Hover, Go to Definition, Signature Help & Quick Fixes:** floating hover card (`Ctrl+Shift+I`), Go to Definition (`F12` / palette) with `Alt+←` navigation stack, compact signature help bar on `(` / `,`, and on-demand Quick Fixes (`Ctrl+.`) applied as a single atomic Undo step.
+- **Per-language Snippets & Tabstops (`src/files/snippets.rs`):** in-memory index (< 0.05 ms lookup) supporting VS Code-style tabstops (`$1`, `${1:default}`, `$0`) with `Tab`/`Shift+Tab`/`Esc`, indentation-aware atomic Undo expansion, built-in `!` HTML5 boilerplate snippet for `.html`/`.htm`, `code_editor.snippets` in `config.json` (hot-reloaded & included in `--export-settings`/`--import-settings`), Settings UI (**Settings › Files › Code Editor › Snippets** with Export/Import supporting xlr8 and VS Code JSON formats), and palette commands (`Editor: Manage Snippets`, `Editor: Restart Language Server`, `Editor: Stop All Language Servers`, `Editor: Go to Definition`, `Editor: Quick Fix`).
+
+### Performance
+
+- **Zero idle overhead:** when no compatible code file is open, no LSP threads or child processes are spawned.
+- **Strict budgets:** files > 1 MiB or > 20,000 lines bypass LSP sync; snippet lookup < 0.1 ms; local LSP filtering < 0.2 ms with SIMD `memchr2` rejection; popup capped at 50 items and diagnostics at 200 per document.
+
 ## [1.3.0] - 2026-12-14
 
 Visual polish, GPU/RAM/VRAM/binary optimization, commit box interactions, and HTML/CSS/JS Live Preview ([SPEC 25](specs/25-pulido-visual-optimizacion-y-live-preview-html.md)).
@@ -757,7 +775,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/iangelmanuel/xlr8/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/iangelmanuel/xlr8/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/iangelmanuel/xlr8/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/iangelmanuel/xlr8/compare/v1.0.0...v1.1.0

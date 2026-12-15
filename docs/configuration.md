@@ -398,6 +398,33 @@ xlr8 watches the configuration directory, `themes/` and `code-themes/`. When you
   behavior, animations and the title bar (`window.decorations`).
 - A field with the wrong type uses its default, a number out of range is clamped and
   an unknown key is ignored; the rest of the file still applies.
+
+### `code_editor.lsp` & `code_editor.snippets` (v1.4.0)
+
+```json
+{
+  "code_editor": {
+    "lsp": {
+      "enabled": true,
+      "idle_timeout_secs": 60,
+      "max_servers": 4,
+      "max_file_size_kb": 1024,
+      "hover": true,
+      "signature_help": true,
+      "suppress_redundant_cli_linters": true,
+      "servers": {}
+    },
+    "snippets": {
+      "enabled": true,
+      "by_language": {}
+    }
+  }
+}
+```
+
+- `code_editor.lsp.servers`: map of server IDs (`"typescript"`, `"astro"`, `"rust"`, `"python"`, `"go"`, `"html"`, `"css"`, `"json"`, or any custom ID) accepting `disabled`, `command`, `args`, `extensions`, `root_markers`, and `initialization_options`.
+- `code_editor.snippets.by_language`: map of language IDs (`"html"`, `"typescript"`, `"astro"`, `"rust"`, `"*"`, …) to snippet objects `{ "prefix", "body", "description", "disabled" }`. Built-in snippets (such as `!` in `html`) are always active unless overridden or disabled.
+
 - A syntax error (JSON does not allow comments or trailing commas) rejects the whole
   file and the previous settings stay.
 - Errors and warnings appear for 5 s in the bottom row

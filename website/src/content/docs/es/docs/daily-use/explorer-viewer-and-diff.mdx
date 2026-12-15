@@ -88,3 +88,11 @@ xlr8 detecta automáticamente los editores instalados (una vez por sesión o al 
 <Aside type="tip" title="Editores personalizados">
   Puedes configurar cualquier otro editor estableciendo `"external_editor": { "preferred": "custom", "custom": { ... } }` en `config.json` usando los marcadores `{path}` y `{line}`. Los argumentos se pasan directamente sin pasar por un shell, por lo que rutas con espacios no requieren escapado. Consulta la [referencia de config.json](/es/docs/configuration/config-json#external_editor).
 </Aside>
+
+## Servidores de lenguaje (LSP), Astro y Snippets (`v1.4.0`)
+
+- **LSP multilenguaje perezoso:** soporta TypeScript/JS, **Astro** (detección automática de `typescript.tsdk`), Rust, Python, Go, HTML, CSS, JSON y servidores personalizados en `code_editor.lsp.servers`. Cero hilos o procesos hasta abrir un archivo compatible.
+- **Autocompletado unificado y auto-import:** combina snippets por lenguaje (`[Snip]`), sugerencias semánticas del LSP y palabras locales. Los auto-imports (`additionalTextEdits`) se aplican en un único paso atómico de Undo.
+- **Diagnósticos en vivo y deduplicación con linters:** los diagnósticos del LSP actualizan subrayados y **Problems** mientras escribes. Se omiten `tsc` y `cargo check` redundantes cuando su LSP está `Ready`, mientras `biome`, `eslint` (incluido `.astro`) y `ruff` siguen sin duplicados.
+- **Hover, Definición, Ayuda de firma y Quick Fixes:** `Ctrl+Shift+I` para hover, `F12` / `Alt+←` para ir a la definición y regresar, franja de firma al escribir `(` / `,` y `Ctrl+.` para Quick Fixes bajo demanda.
+- **Snippets con tabstops:** escribe `!` en `.html`/`.htm` para la plantilla HTML5 integrada (`$1` en `<title>`, `Tab` a `$0` en `<body>`). Gestiona, exporta e importa snippets de xlr8 o VS Code en **Settings › Files › Code Editor › Snippets** o `code_editor.snippets`.

@@ -791,7 +791,7 @@ added (Step 1 of SPEC 25).
 
 | Metric | `v1.3.0` Baseline | `v1.4.0` Target (SPEC 26) |
 | ------ | ----------------- | ------------------------- |
-| `binary_bytes` | `38,580,224` B (`36.79 MiB`) | Minimal delta (no new crates) |
+| `binary_bytes` | `38,580,224` B (`36.79 MiB`) | `39,398,912` B (`37.57 MiB`, +0.78 MiB, zero new crates) |
 | `first_frame_ms` (`--bench perf`) | `1,776.19 ms` | ≤ +5 % (0 LSP cost when idle) |
 | `idle_rss_bytes` (1 tab) | `250,871,808` B (`239.25 MiB`) | ≤ +5 % (0 LSP threads/procs) |
 | `idle_threads` | `29` | `+0` when no LSP file is open |

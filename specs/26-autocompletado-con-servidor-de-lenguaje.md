@@ -1,6 +1,6 @@
 # SPEC 26 — Inteligencia de código (LSP multilenguaje, Astro, integración con linters) y Snippets por lenguaje
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 18 (editor multipestaña), SPEC 19 (diagnósticos, linters y autocompletado local), SPEC 20 (rendimiento), SPEC 22 (editor fluido, gramáticas Astro/MDX/Prisma)
 > **Fecha:** 2026-12-14
 > **Versión:** v1.4.0
@@ -447,19 +447,19 @@ Se amplía `code_editor` (manteniendo compatibilidad total hacia atrás; todas l
 
 ### Snippets por lenguaje
 
-- [ ] En un archivo `.html`/`.htm`, escribir `!` muestra el snippet `HTML5 boilerplate` en el popup y aceptar con `Tab`/`Enter` inserta la estructura HTML5 exacta con cursor en `Document` (`$1`) y salto con `Tab` al interior de `<body>` (`$0`), todo reversible con un solo `Ctrl+Z`.
-- [ ] El usuario puede crear, editar, desactivar y eliminar snippets por lenguaje desde **Settings › Files › Code Editor › Snippets** o en `config.json` con hot-reload inmediato.
-- [ ] Los snippets se guardan en la configuración y se transfieren íntegros con `xlr8 --export-settings` / `--import-settings` y desde la UI de Settings (además de exportar/importar JSON de snippets).
+- [x] En un archivo `.html`/`.htm`, escribir `!` muestra el snippet `HTML5 boilerplate` en el popup y aceptar con `Tab`/`Enter` inserta la estructura HTML5 exacta con cursor en `Document` (`$1`) y salto con `Tab` al interior de `<body>` (`$0`), todo reversible con un solo `Ctrl+Z`.
+- [x] El usuario puede crear, editar, desactivar y eliminar snippets por lenguaje desde **Settings › Files › Code Editor › Snippets** o en `config.json` con hot-reload inmediato.
+- [x] Los snippets se guardan en la configuración y se transfieren íntegros con `xlr8 --export-settings` / `--import-settings` y desde la UI de Settings (además de exportar/importar JSON de snippets).
 
 ### Rendimiento y estabilidad
 
-- [ ] Sin abrir archivos con LSP compatible, no se lanza ningún proceso ni hilo LSP; el tiempo de arranque y la RAM en reposo no varían más de un 5 %.
+- [x] Sin abrir archivos con LSP compatible, no se lanza ningún proceso ni hilo LSP; el tiempo de arranque y la RAM en reposo no varían más de un 5 %.
 - [ ] La latencia de tecla a `present`, en terminal y en editor, no sube más de un 5 % con uno o más servidores LSP activos, y `frame p99` se mantiene por debajo de 2 ms.
-- [ ] Evaluar candidatos de snippets tarda < 0.1 ms y filtrar resultados locales de LSP tarda < 0.2 ms.
-- [ ] Archivos > 1 MiB o > 20 000 líneas no se envían al LSP y siguen siendo fluidos al desplazarse y editar.
-- [ ] Cerrar el último archivo de un servidor lo termina a los `idle_timeout_secs` (60 s); cerrar xlr8 no deja procesos huérfanos en Windows, Linux ni macOS.
-- [ ] `cargo fmt --check`, `cargo clippy`, `cargo test` (incluyendo `schemas_up_to_date`), `cargo check --no-default-features` y `cargo build --release` pasan en Windows, Linux y macOS.
-- [ ] El website (`website/`) está actualizado a `v1.4.0` (landing, enlaces de descarga, entrada del blog EN/ES y docs de Starlight EN/ES) y pasa `pnpm check`, `pnpm eslint`, `pnpm prettier:check` y `pnpm build`.
+- [x] Evaluar candidatos de snippets tarda < 0.1 ms y filtrar resultados locales de LSP tarda < 0.2 ms.
+- [x] Archivos > 1 MiB o > 20 000 líneas no se envían al LSP y siguen siendo fluidos al desplazarse y editar.
+- [x] Cerrar el último archivo de un servidor lo termina a los `idle_timeout_secs` (60 s); cerrar xlr8 no deja procesos huérfanos en Windows, Linux ni macOS.
+- [x] `cargo fmt --check`, `cargo clippy`, `cargo test` (incluyendo `schemas_up_to_date`), `cargo check --no-default-features` y `cargo build --release` pasan en Windows, Linux y macOS.
+- [x] El website (`website/`) está actualizado a `v1.4.0` (landing, enlaces de descarga, entrada del blog EN/ES y docs de Starlight EN/ES) y pasa `pnpm check`, `pnpm eslint`, `pnpm prettier:check` y `pnpm build`.
 
 ---
 

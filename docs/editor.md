@@ -97,3 +97,19 @@ All editor options live under `code_editor` and `markdown` in `config.json` (and
 ### HTML Live Preview
 
 Opening an `.html` or `.htm` file shows a **Live Preview** button in the editor header (also available via `Ctrl+Shift+V` / `Cmd+Shift+V` and the Files context menu). xlr8 starts a lightweight pure-Rust local HTTP server on `127.0.0.1:0` sandboxed to that file's parent folder and opens it in the built-in browser panel (or the system browser on Wayland / `browser.embedded: false`). Saving the HTML or any CSS/JS asset in that folder (or editing it on disk) reloads the preview automatically via SSE (`/__xlr8_reload`); closing the browser panel stops the server.
+
+## Language Server Protocol (LSP) & Astro support (v1.4.0)
+
+xlr8 includes a minimal, zero-async-runtime LSP client (`src/lsp/`) that starts lazily only when you open a file matching an installed and enabled language server. With no compatible code files open, zero LSP threads or child processes exist.
+
+- **Built-in language profiles:** TypeScript/JavaScript (`typescript-language-server` / `vtsls`), **Astro** (`astro-ls`, with automatic `initializationOptions.typescript.tsdk` detection from `node_modules/typescript/lib`), Rust (`rust-analyzer`), Python (`basedpyright-langserver` / `pyright-langserver` / `pylsp`), Go (`gopls`), HTML (`vscode-html-language-server`), CSS (`vscode-css-language-server`), and JSON (`vscode-json-language-server`).
+- **Extensible:** add or override any LSP server under `code_editor.lsp.servers` in `config.json`.
+- **Live diagnostics & linter deduplication:** LSP diagnostics update underlines, gutter markers, tooltips, and the Problems tray while typing (capped at 200 per document). When TypeScript or Rust LSP is `Ready`, redundant CLI `tsc` / `cargo check` runs on save are skipped automatically (`code_editor.lsp.suppress_redundant_cli_linters: true`), while complementary rule linters (`biome`, `eslint`, `ruff`) continue running with duplicate suppression.
+- **Navigation & code intelligence:** semantic completion with atomic auto-import (`additionalTextEdits` in one Undo step), hover card (`Ctrl+Shift+I`), Go to Definition (`F12`) with `Alt+←` back-navigation stack, signature help on `(` / `,`, and on-demand Quick Fixes (`Ctrl+.`).
+- **Resource bounds:** files > 1 MiB or > 20,000 lines bypass LSP sync; at most `max_servers` (default `4`) run simultaneously (LRU eviction); idle servers shut down after `idle_timeout_secs` (default `60 s`); child process trees are cleaned up via OS Job Objects (Windows) or process groups (Unix).
+
+## Per-language Snippets & Tabstops (v1.4.0)
+
+- **Built-in `!` HTML5 boilerplate:** in any `.html` or `.htm` file, typing `!` offers `!  HTML5 boilerplate  [Snip]`. Accepting with `Tab` or `Enter` expands the full HTML5 document with `$1` selecting `Document` inside `<title>` and `Tab` jumping to `$0` inside `<body>`, all reversible with a single `Ctrl+Z`.
+- **Configurable & exportable:** define, override, or disable snippets per language under `code_editor.snippets.by_language` in `config.json` (hot-reloaded and included automatically in `--export-settings` / `--import-settings`), or manage/export/import JSON snippets (supporting both xlr8 and VS Code snippet formats) from **Settings › Files › Code Editor › Snippets** or the palette command **Editor: Manage Snippets**.
+

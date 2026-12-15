@@ -240,6 +240,14 @@ opens the selected URL (or the typed port), digits go to `Open port…`,
   `Home`/`End` scroll. Dropdowns take `↑`/`↓`, `Enter` and `Esc`. In the
   `config.json` page, `Ctrl+S` (`Cmd+S`) saves and the usual editor keys apply.
 - **Command blocks:** click a block header to select it; hover or select to reveal quick actions (copy command, copy output, re-run, collapse/expand).
+- **Code editor LSP & Snippets (v1.4.0):**
+  - `Ctrl+Space` — trigger unified completion popup (snippets + LSP + local words); `Tab`/`Enter` accepts (expanding tabstops or applying atomic auto-import), `Esc` closes.
+  - `Tab` / `Shift+Tab` / `Esc` (during snippet expansion) — jump to next/previous tabstop or end the tabstop session.
+  - `F12` — Go to Definition (`Editor: Go to Definition` in palette).
+  - `Alt+←` — Navigate back to the previous location on the definition jump stack.
+  - `Ctrl+Shift+I` (`Cmd+Shift+I` on macOS) — Show LSP hover type and documentation card.
+  - `Ctrl+.` (`Cmd+.` on macOS) — Request on-demand Quick Fixes (`Editor: Quick Fix` in palette).
+  - Palette: `Editor: Restart Language Server`, `Editor: Stop All Language Servers`, `Editor: Manage Snippets`.
 
 ## Customizing shortcuts
 
