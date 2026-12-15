@@ -73,8 +73,8 @@ impl WordCandidate {
         }
     }
 
-    /// Creates a relative file/directory import path candidate (`./`, `../`).
-    pub fn file_item(label: String, detail: Option<String>) -> Self {
+    /// Creates a relative or tsconfig-aliased file/directory import path candidate.
+    pub fn file_item(label: String, insert_text: Option<String>, detail: Option<String>) -> Self {
         Self {
             word: label,
             distance_lines: 0,
@@ -82,7 +82,7 @@ impl WordCandidate {
             badge: "File",
             detail,
             documentation: None,
-            insert_text: None,
+            insert_text,
             is_snippet: false,
             additional_edits: Vec::new(),
             resolve_payload: None,
@@ -90,9 +90,131 @@ impl WordCandidate {
     }
 }
 
-/// Detects if `byte_col` on `line` is inside a quoted relative import path
-/// (`"./..."` or `'../...'`) and lists matching sibling/relative files & folders
-/// relative to `current_file` (fast, bounded to 50 entries).
+/// Resolves a `tsconfig.json` / `jsconfig.json` `compilerOptions.paths` alias
+/// prefix (such as `"@/"` -> `<project_root>/src/`) for `inside`.
+fn resolve_tsconfig_alias_dir(
+    inside: &str,
+    current_file: &std::path::Path,
+) -> Option<(std::path::PathBuf, usize)> {
+    let mut cur = current_file.parent();
+    while let Some(dir) = cur {
+        for cfg_name in ["tsconfig.json", "jsconfig.json"] {
+            let cfg_path = dir.join(cfg_name);
+            if !cfg_path.is_file() {
+                continue;
+            }
+            let raw = std::fs::read_to_string(&cfg_path).ok()?;
+            let cleaned = strip_jsonc(&raw);
+            let parsed: serde_json::Value = serde_json::from_str(&cleaned).ok()?;
+            let compiler_opts = parsed.get("compilerOptions")?;
+            let base_dir = compiler_opts
+                .get("baseUrl")
+                .and_then(serde_json::Value::as_str)
+                .map_or_else(|| dir.to_path_buf(), |b| dir.join(b));
+            let paths = compiler_opts
+                .get("paths")
+                .and_then(serde_json::Value::as_object)?;
+            for (pattern, targets) in paths {
+                let Some(prefix) = pattern.strip_suffix('*') else {
+                    continue;
+                };
+                if prefix.is_empty() || !inside.starts_with(prefix) {
+                    continue;
+                }
+                let Some(target) = targets
+                    .as_array()
+                    .and_then(|arr| arr.first())
+                    .and_then(serde_json::Value::as_str)
+                else {
+                    continue;
+                };
+                let target_prefix = target.strip_suffix('*').unwrap_or(target);
+                let rest = &inside[prefix.len()..];
+                let (sub_dir, replace_offset_in_inside) = match rest.rfind('/') {
+                    Some(slash) => (&rest[..=slash], prefix.len() + slash + 1),
+                    None => ("", prefix.len()),
+                };
+                let resolved_dir = base_dir.join(target_prefix).join(sub_dir);
+                return Some((resolved_dir, replace_offset_in_inside));
+            }
+            return None;
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
+/// Strips `//` line comments, `/* ... */` block comments, and trailing commas
+/// from JSONC (`tsconfig.json`) so `serde_json` can parse it reliably.
+fn strip_jsonc(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let len = bytes.len();
+    let mut out = String::with_capacity(len);
+    let mut i = 0;
+    let mut in_str = false;
+    while i < len {
+        if in_str {
+            let b = bytes[i];
+            out.push(b as char);
+            if b == b'\\' && i + 1 < len {
+                out.push(bytes[i + 1] as char);
+                i += 2;
+                continue;
+            }
+            if b == b'"' {
+                in_str = false;
+            }
+            i += 1;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            in_str = true;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
+            i += 2;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if bytes[i] == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(len);
+            continue;
+        }
+        out.push(bytes[i] as char);
+        i += 1;
+    }
+    // Remove trailing commas before `}` or `]`.
+    let ob = out.as_bytes();
+    let mut final_out = String::with_capacity(ob.len());
+    let mut j = 0;
+    while j < ob.len() {
+        if ob[j] == b',' {
+            let mut k = j + 1;
+            while k < ob.len() && ob[k].is_ascii_whitespace() {
+                k += 1;
+            }
+            if k < ob.len() && matches!(ob[k], b'}' | b']') {
+                j += 1;
+                continue;
+            }
+        }
+        final_out.push(ob[j] as char);
+        j += 1;
+    }
+    final_out
+}
+
+/// Detects if `byte_col` on `line` is inside a quoted relative (`"./..."`,
+/// `'../...'`) or `tsconfig.json` path-aliased (`"@/..."`) import specifier and
+/// lists matching files & folders (fast, bounded to 50 entries).
 pub fn complete_relative_import_paths(
     line: &str,
     byte_col: usize,
@@ -106,19 +228,23 @@ pub fn complete_relative_import_paths(
     // Find the nearest opening quote (`"` or `'`) on this line.
     let quote_idx = before.rfind(['"', '\''])?;
     let inside = &before[quote_idx + 1..];
-    // Must start with `./` or `../` and not contain whitespace or closing quote.
-    if !(inside.starts_with("./") || inside.starts_with("../"))
-        || inside.chars().any(char::is_whitespace)
-    {
+    if inside.is_empty() || inside.chars().any(char::is_whitespace) {
         return None;
     }
-    let last_slash = inside.rfind('/')?;
-    let dir_part = &inside[..=last_slash];
-    let typed_name = &inside[last_slash + 1..];
-    let replace_start = quote_idx + 1 + last_slash + 1;
 
-    let base_dir = current_file.parent()?;
-    let target_dir = base_dir.join(dir_part);
+    let (target_dir, replace_offset_in_inside, is_same_dir) =
+        if inside.starts_with("./") || inside.starts_with("../") {
+            let last_slash = inside.rfind('/')?;
+            let dir_part = &inside[..=last_slash];
+            let base_dir = current_file.parent()?;
+            (base_dir.join(dir_part), last_slash + 1, dir_part == "./")
+        } else {
+            let (dir, offset) = resolve_tsconfig_alias_dir(inside, current_file)?;
+            (dir, offset, false)
+        };
+
+    let typed_name = &inside[replace_offset_in_inside..];
+    let replace_start = quote_idx + 1 + replace_offset_in_inside;
     let entries = std::fs::read_dir(&target_dir).ok()?;
 
     let current_name = current_file.file_name().and_then(|n| n.to_str());
@@ -130,14 +256,14 @@ pub fn complete_relative_import_paths(
         if name_os.starts_with('.') || name_os == "node_modules" {
             continue;
         }
-        if dir_part == "./" && current_name == Some(name_os.as_str()) {
+        if is_same_dir && current_name == Some(name_os.as_str()) {
             continue;
         }
         let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         let display = if is_dir {
             format!("{name_os}/")
         } else {
-            name_os
+            name_os.clone()
         };
         if !typed_name.is_empty()
             && !display
@@ -146,12 +272,22 @@ pub fn complete_relative_import_paths(
         {
             continue;
         }
+        let insert_text = if is_dir {
+            None
+        } else {
+            let stem = name_os
+                .strip_suffix(".tsx")
+                .or_else(|| name_os.strip_suffix(".ts"))
+                .or_else(|| name_os.strip_suffix(".jsx"))
+                .or_else(|| name_os.strip_suffix(".js"));
+            stem.map(ToOwned::to_owned)
+        };
         let detail = Some(if is_dir {
             "folder".to_owned()
         } else {
             "file".to_owned()
         });
-        out.push(WordCandidate::file_item(display, detail));
+        out.push(WordCandidate::file_item(display, insert_text, detail));
     }
     out.sort_by(|a, b| a.word.cmp(&b.word));
     out.truncate(crate::bench::SPEC26_MAX_COMPLETION_ITEMS);
@@ -620,5 +756,35 @@ mod tests {
             "10k-line completion took {:?} (budget <= {budget_ms} ms)",
             best
         );
+    }
+
+    #[test]
+    fn tsconfig_paths_alias_completes_files_and_strips_ts_extension() {
+        let tmp = std::env::temp_dir().join(format!("xlr8-tsconfig-alias-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let cfg_dir = tmp.join("src").join("config");
+        std::fs::create_dir_all(&cfg_dir).unwrap();
+        std::fs::write(
+            tmp.join("tsconfig.json"),
+            r#"{
+                // comment
+                "compilerOptions": {
+                    "paths": { "@/*": ["./src/*"], },
+                }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(cfg_dir.join("site.ts"), "export const SITE = {};").unwrap();
+        let file = tmp.join("src").join("test.ts");
+
+        let line = r#"import { } from "@/config/si""#;
+        let col = line.len() - 1;
+        let (start, cands) = complete_relative_import_paths(line, col, &file).expect("candidates");
+        assert_eq!(&line[start..col], "si");
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0].word, "site.ts");
+        assert_eq!(cands[0].insert_text.as_deref(), Some("site"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

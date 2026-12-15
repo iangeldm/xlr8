@@ -57,7 +57,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         description: "Type checking, member completions, auto-imports, hover types, Go to Definition and Quick Fixes for .ts, .tsx, .js and .jsx.",
         requirement: "Requires npm (Node.js)",
         binary: "typescript-language-server",
-        method: InstallMethod::Npm(&["typescript", "typescript-language-server"]),
+        method: InstallMethod::Npm(&["typescript@6", "typescript-language-server"]),
     },
     ExtensionSpec {
         id: "astro-lsp",
@@ -66,7 +66,7 @@ pub const EXTENSIONS: &[ExtensionSpec] = &[
         description: "Frontmatter TypeScript types, Astro.props, component completions, hover and live diagnostics for .astro files (includes tsdk).",
         requirement: "Requires npm (Node.js)",
         binary: "astro-ls",
-        method: InstallMethod::Npm(&["@astrojs/language-server", "typescript"]),
+        method: InstallMethod::Npm(&["@astrojs/language-server", "typescript@6"]),
     },
     ExtensionSpec {
         id: "web-lsp",

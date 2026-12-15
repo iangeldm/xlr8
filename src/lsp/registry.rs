@@ -176,10 +176,14 @@ impl BinaryCache {
             return match resolved {
                 Some((command, args)) => {
                     let user_init = override_cfg.and_then(|c| c.initialization_options.as_ref());
-                    let init_options = if profile.language == LspLanguage::Astro {
-                        Some(build_astro_init_options(file, &root, user_init))
-                    } else {
-                        user_init.cloned()
+                    let init_options = match profile.language {
+                        LspLanguage::Astro => {
+                            Some(build_astro_init_options(file, &root, user_init))
+                        }
+                        LspLanguage::TypeScript => {
+                            super::astro::build_typescript_init_options(file, &root, user_init)
+                        }
+                        _ => user_init.cloned(),
                     };
                     ResolveOutcome::Found(ResolvedServer {
                         key,

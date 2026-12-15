@@ -60,8 +60,7 @@ pub fn resolve_astro_tsdk(
 }
 
 fn is_valid_tsdk(dir: &Path) -> bool {
-    dir.is_dir()
-        && (dir.join("tsserverlibrary.js").is_file() || dir.join("typescript.js").is_file())
+    dir.is_dir() && (dir.join("tsserver.js").is_file() || dir.join("tsserverlibrary.js").is_file())
 }
 
 fn global_tsdk_candidates() -> Vec<PathBuf> {
@@ -134,6 +133,52 @@ pub fn build_astro_init_options(file: &Path, root: &Path, user_init_opts: Option
     } else {
         root_obj
     })
+}
+
+/// Builds `initializationOptions` for `typescript-language-server`, injecting
+/// `tsserver.path` pointing to a valid `tsserver.js` (workspace, managed
+/// extension, or global TypeScript 5/6) so projects without a hoisted
+/// `node_modules/typescript` (e.g. pnpm workspaces or fresh clones) work out
+/// of the box.
+pub fn build_typescript_init_options(
+    file: &Path,
+    root: &Path,
+    user_init_opts: Option<&Value>,
+) -> Option<Value> {
+    let user_tsserver_path = user_init_opts
+        .and_then(|v| v.get("tsserver"))
+        .and_then(|t| t.get("path"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty());
+
+    let mut root_obj = user_init_opts
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    if user_tsserver_path.is_none()
+        && let Some(tsdk_dir) = resolve_astro_tsdk(file, root, None)
+    {
+        let tsserver_js = tsdk_dir.join("tsserver.js");
+        if tsserver_js.is_file() {
+            let mut tsserver_obj = root_obj
+                .get("tsserver")
+                .and_then(Value::as_object)
+                .cloned()
+                .unwrap_or_default();
+            tsserver_obj.insert(
+                "path".to_owned(),
+                Value::String(tsserver_js.to_string_lossy().into_owned()),
+            );
+            root_obj.insert("tsserver".to_owned(), Value::Object(tsserver_obj));
+        }
+    }
+
+    if root_obj.is_empty() {
+        None
+    } else {
+        Some(Value::Object(root_obj))
+    }
 }
 
 #[cfg(test)]

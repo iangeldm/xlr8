@@ -1144,7 +1144,22 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         };
         srv.ui_to_rpc_id.remove(&ui_req_id);
 
-        if msg.error.is_some() {
+        if let Some(ref err) = msg.error {
+            if matches!(kind, PendingRequestKind::Initialize) {
+                let err_msg = if err.message.is_empty() {
+                    "LSP initialize failed".to_owned()
+                } else {
+                    err.message.clone()
+                };
+                srv.state = ServerState::Failed(err_msg.clone());
+                let server_name = srv.resolved.server_name.clone();
+                (self.emit)(LspEvent::ServerStatus {
+                    key: key.clone(),
+                    server_name,
+                    state: ServerState::Failed(err_msg),
+                    capabilities: None,
+                });
+            }
             return;
         }
         let result = msg.result.unwrap_or(Value::Null);
