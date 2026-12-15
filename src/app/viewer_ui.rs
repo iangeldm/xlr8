@@ -1991,6 +1991,7 @@ impl App {
                     {
                         popup.move_selection(1);
                     }
+                    self.lsp_resolve_selected_completion();
                     self.schedule_redraw();
                     return true;
                 }
@@ -2003,6 +2004,7 @@ impl App {
                     {
                         popup.move_selection(-1);
                     }
+                    self.lsp_resolve_selected_completion();
                     self.schedule_redraw();
                     return true;
                 }
@@ -3632,13 +3634,16 @@ impl App {
             return;
         }
         let snippet_index = self.snippet_index.clone();
+        let mut need_lsp_request: Option<Option<String>> = None;
         if let Some(view) = self.active_file_view_mut() {
             if !view.is_editable() {
                 view.completion = None;
+                view.lsp_completion = None;
                 return;
             }
             let Some(buf) = view.buffer.as_ref() else {
                 view.completion = None;
+                view.lsp_completion = None;
                 return;
             };
             if buf.selection().is_some() {
@@ -3648,33 +3653,115 @@ impl App {
             let lang = crate::files::snippets::language_id_for_path(&view.path);
             let line = buf.cursor.line;
             let byte_col = buf.cursor.byte_col;
-            if let Some((prefix_start_byte, candidates)) =
-                crate::files::complete::complete_with_snippets(
-                    buf,
-                    line,
-                    byte_col,
-                    auto_trigger,
-                    lang,
-                    &snippet_index,
-                    words_on || !auto_trigger,
-                )
-            {
-                let keep_word = view
-                    .completion
-                    .as_ref()
-                    .and_then(|p| p.selected_word().map(ToOwned::to_owned));
-                let selected = keep_word
-                    .and_then(|w| candidates.iter().position(|c| c.word == w))
-                    .unwrap_or(0);
-                view.completion = Some(crate::files::complete::EditorCompletionPopup {
-                    prefix_start_byte,
-                    line,
-                    candidates,
-                    selected,
-                });
+            let line_str = buf.line(line);
+
+            // Detect LSP trigger character immediately before the cursor.
+            let prev_char = if byte_col > 0 && line_str.is_char_boundary(byte_col) {
+                line_str[..byte_col].chars().next_back()
             } else {
-                view.completion = None;
+                None
+            };
+            let trigger_char = prev_char
+                .filter(|&c| crate::lsp::completion::is_lsp_trigger_char(c))
+                .map(|c| c.to_string());
+
+            // Reuse local LSP cache when `is_incomplete == false` and typing on the same line/prefix.
+            let cached_lsp = view.lsp_completion.as_ref().and_then(|sess| {
+                if !sess.is_incomplete
+                    && trigger_char.is_none()
+                    && sess.line == line
+                    && byte_col >= sess.prefix_start_byte
+                    && !sess.items.is_empty()
+                {
+                    let prefix = &line_str[sess.prefix_start_byte..byte_col.min(line_str.len())];
+                    Some((
+                        sess.prefix_start_byte,
+                        crate::lsp::completion::filter_and_rank_local(
+                            &sess.items,
+                            prefix,
+                            crate::bench::SPEC26_MAX_COMPLETION_ITEMS,
+                        ),
+                    ))
+                } else {
+                    None
+                }
+            });
+
+            if let Some((prefix_start_byte, lsp_cands)) = cached_lsp {
+                let prefix = &line_str[prefix_start_byte..byte_col.min(line_str.len())];
+                let snip_cands: Vec<crate::files::complete::WordCandidate> = snippet_index
+                    .candidates(lang, prefix)
+                    .into_iter()
+                    .map(|s| {
+                        crate::files::complete::WordCandidate::snippet_item(
+                            s.prefix.clone(),
+                            s.description.clone(),
+                            s.body_text.clone(),
+                        )
+                    })
+                    .collect();
+                let word_cands = if words_on || !auto_trigger {
+                    crate::files::complete::complete_words(buf, line, byte_col, false)
+                        .map_or_else(Vec::new, |(_, w)| w)
+                } else {
+                    Vec::new()
+                };
+                let merged = crate::lsp::completion::merge_completion_candidates(
+                    snip_cands,
+                    lsp_cands,
+                    word_cands,
+                    crate::bench::SPEC26_MAX_COMPLETION_ITEMS,
+                );
+                if merged.is_empty() {
+                    view.completion = None;
+                } else {
+                    view.completion = Some(crate::files::complete::EditorCompletionPopup {
+                        prefix_start_byte,
+                        line,
+                        candidates: merged,
+                        selected: 0,
+                    });
+                }
+            } else {
+                // Instant local fallback (snippets + words) while LSP answers asynchronously.
+                if let Some((prefix_start_byte, candidates)) =
+                    crate::files::complete::complete_with_snippets(
+                        buf,
+                        line,
+                        byte_col,
+                        auto_trigger,
+                        lang,
+                        &snippet_index,
+                        words_on || !auto_trigger,
+                    )
+                {
+                    let keep_word = view
+                        .completion
+                        .as_ref()
+                        .and_then(|p| p.selected_word().map(ToOwned::to_owned));
+                    let selected = keep_word
+                        .and_then(|w| candidates.iter().position(|c| c.word == w))
+                        .unwrap_or(0);
+                    view.completion = Some(crate::files::complete::EditorCompletionPopup {
+                        prefix_start_byte,
+                        line,
+                        candidates,
+                        selected,
+                    });
+                } else {
+                    view.completion = None;
+                }
+
+                // Trigger async LSP completion on manual invoke, trigger char, or >= 2-char prefix.
+                let prefix_len = crate::files::complete::prefix_before_cursor(line_str, byte_col)
+                    .map_or(0, |(_, p)| p.chars().count());
+                if !auto_trigger || trigger_char.is_some() || prefix_len >= 2 {
+                    need_lsp_request = Some(trigger_char);
+                }
             }
+        }
+        if let Some(trigger) = need_lsp_request {
+            self.lsp_request_completion(trigger);
         }
         self.schedule_redraw();
     }
@@ -3712,12 +3799,37 @@ impl App {
                     let end = crate::files::code_buffer::CursorPos::new(line, end_byte);
                     view.snippet_session = buf.expand_snippet(start, end, body, edit_opts);
                     Some(line)
+                } else if !cand.additional_edits.is_empty() {
+                    let text = cand.insert_text.as_deref().unwrap_or(&cand.word);
+                    let start_utf16 = crate::lsp::utf16::byte_col_to_utf16(
+                        buf.line(line),
+                        popup.prefix_start_byte,
+                    );
+                    let end_utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), end_byte);
+                    let mut all_edits = cand.additional_edits.clone();
+                    all_edits.push(crate::lsp::protocol::LspTextEdit {
+                        range: crate::lsp::protocol::LspRange {
+                            start: crate::lsp::protocol::LspPosition {
+                                line: line as u32,
+                                character: start_utf16,
+                            },
+                            end: crate::lsp::protocol::LspPosition {
+                                line: line as u32,
+                                character: end_utf16,
+                            },
+                        },
+                        new_text: text.to_owned(),
+                    });
+                    view.snippet_session = None;
+                    view.lsp_completion = None;
+                    crate::lsp::completion::apply_lsp_text_edits_atomic(buf, &all_edits)
                 } else {
                     let text = cand.insert_text.as_deref().unwrap_or(&cand.word);
                     buf.break_undo_group();
                     let res = buf.replace_match(line, popup.prefix_start_byte, end_byte, text);
                     buf.break_undo_group();
                     view.snippet_session = None;
+                    view.lsp_completion = None;
                     res
                 }
             } else {

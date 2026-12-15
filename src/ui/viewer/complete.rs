@@ -163,4 +163,36 @@ pub(super) fn render_completion_popup(
             enabled: true,
         });
     }
+
+    // Compact documentation panel below (or beside) the popup for the selected LSP item.
+    if let Some(doc) = popup
+        .candidates
+        .get(popup.selected)
+        .and_then(|c| c.documentation.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let preview: String = doc.chars().take(240).collect();
+        let doc_w = rect
+            .w
+            .max(p.s(260.0))
+            .min((body.w - p.s(SPACE[2]) * 2.0).max(p.s(140.0)));
+        let doc_pad = p.s(SPACE[2]);
+        let doc_shaped = p.styled(&preview, CAPTION, Some((doc_w - doc_pad * 2.0).max(40.0)));
+        let doc_h = (doc_shaped.height + doc_pad * 2.0).min(p.s(96.0));
+        let doc_y = if rect.bottom() + p.s(2.0) + doc_h <= body.bottom() {
+            rect.bottom() + p.s(2.0)
+        } else {
+            (rect.y - p.s(2.0) - doc_h).max(body.y)
+        };
+        let doc_rect = Rect::new(rect.x, doc_y.floor(), doc_w.ceil(), doc_h.ceil());
+        p.floating_surface(doc_rect, &style, p.s(RADIUS_LG), body);
+        p.emit(
+            &doc_shaped,
+            doc_rect.x + doc_pad,
+            doc_rect.y + doc_pad,
+            muted,
+            doc_rect,
+        );
+    }
 }

@@ -34,6 +34,10 @@ pub struct WordCandidate {
     pub insert_text: Option<String>,
     /// Whether `insert_text` should be expanded as a snippet with tabstops.
     pub is_snippet: bool,
+    /// Additional edits applied atomically on acceptance (e.g. LSP auto-import, SPEC 26).
+    pub additional_edits: Vec<crate::lsp::protocol::LspTextEdit>,
+    /// Opaque payload for lazy `completionItem/resolve` on the focused item (SPEC 26).
+    pub resolve_payload: Option<serde_json::Value>,
 }
 
 impl WordCandidate {
@@ -48,6 +52,8 @@ impl WordCandidate {
             documentation: None,
             insert_text: None,
             is_snippet: false,
+            additional_edits: Vec::new(),
+            resolve_payload: None,
         }
     }
 
@@ -62,6 +68,8 @@ impl WordCandidate {
             documentation: None,
             insert_text: Some(body),
             is_snippet: true,
+            additional_edits: Vec::new(),
+            resolve_payload: None,
         }
     }
 }

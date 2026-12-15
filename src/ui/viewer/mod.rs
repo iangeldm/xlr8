@@ -830,6 +830,8 @@ pub struct FileView {
     pub snippet_session: Option<crate::files::snippets::ActiveSnippetSession>,
     /// Compact LSP status badge shown in the editor footer (e.g. `"LSP: ts"`, SPEC 26).
     pub lsp_status: Option<String>,
+    /// Cached LSP completion list for local filtering while popup stays open (SPEC 26).
+    pub lsp_completion: Option<crate::lsp::completion::LspCompletionSession>,
     /// Per-tab Markdown preview state (SPEC 24); `None` until preview is toggled.
     pub markdown: Option<markdown::MarkdownPreview>,
     /// Per-tab detected or user-overridden indentation (SPEC 24).
@@ -897,6 +899,7 @@ impl FileView {
             completion: None,
             snippet_session: None,
             lsp_status: None,
+            lsp_completion: None,
             markdown: None,
             indent: None,
             prev_line_count: 0,

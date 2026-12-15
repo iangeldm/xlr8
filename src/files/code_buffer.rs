@@ -920,7 +920,6 @@ impl CodeBuffer {
     }
 
     /// Replaces `[start..end)` with `text` as a single non-coalescing undo step.
-    #[allow(dead_code)]
     pub fn replace_range_atomic(&mut self, start: CursorPos, end: CursorPos, text: &str) -> usize {
         self.break_undo_group();
         let start = self.clamp_pos(start);
@@ -933,6 +932,80 @@ impl CodeBuffer {
         let line = self.replace_span(a, b, text, false);
         self.break_undo_group();
         line
+    }
+
+    /// Applies multiple non-overlapping `(start, end, new_text)` edits in a
+    /// **single atomic Undo step** (used for LSP auto-imports and quick fixes,
+    /// SPEC 26). Returns the earliest modified line.
+    pub fn apply_edits_atomic(
+        &mut self,
+        mut edits: Vec<(CursorPos, CursorPos, String)>,
+    ) -> Option<usize> {
+        if edits.is_empty() {
+            return None;
+        }
+        for (a, b, _) in &mut edits {
+            *a = self.clamp_pos(*a);
+            *b = self.clamp_pos(*b);
+            if *a > *b {
+                std::mem::swap(a, b);
+            }
+        }
+        // Sort ascending first to validate non-overlap and find bounding line span.
+        edits.sort_by_key(|(a, b, _)| (*a, *b));
+        for pair in edits.windows(2) {
+            if pair[0].1 > pair[1].0 {
+                return None;
+            }
+        }
+
+        let min_line = edits.first()?.0.line;
+        let max_line = edits.last()?.1.line;
+        let mut working: Vec<String> = self.lines[min_line..=max_line].to_vec();
+
+        // Apply from bottom to top so earlier line/byte offsets remain valid.
+        let mut final_cursor = self.cursor;
+        for (idx, (start, end, text)) in edits.into_iter().rev().enumerate() {
+            let rel_start_line = start.line - min_line;
+            let rel_end_line = end.line - min_line;
+            let parts = split_lines_preserving_trailing(&text);
+            let prefix = working[rel_start_line][..start.byte_col].to_owned();
+            let suffix = working[rel_end_line][end.byte_col..].to_owned();
+            let (replacement, edit_end_cursor) = if parts.len() == 1 {
+                let mut merged =
+                    String::with_capacity(prefix.len() + parts[0].len() + suffix.len());
+                merged.push_str(&prefix);
+                merged.push_str(&parts[0]);
+                let col = merged.len();
+                merged.push_str(&suffix);
+                (vec![merged], CursorPos::new(start.line, col))
+            } else {
+                let mut out = Vec::with_capacity(parts.len());
+                let mut first = String::with_capacity(prefix.len() + parts[0].len());
+                first.push_str(&prefix);
+                first.push_str(&parts[0]);
+                out.push(first);
+                for mid in &parts[1..parts.len() - 1] {
+                    out.push(mid.clone());
+                }
+                let last_part = parts.last().map_or("", String::as_str);
+                let col = last_part.len();
+                let mut last = String::with_capacity(last_part.len() + suffix.len());
+                last.push_str(last_part);
+                last.push_str(&suffix);
+                out.push(last);
+                (out, CursorPos::new(start.line + parts.len() - 1, col))
+            };
+            if idx == 0 {
+                final_cursor = edit_end_cursor;
+            }
+            working.splice(rel_start_line..=rel_end_line, replacement);
+        }
+
+        self.break_undo_group();
+        let line = self.apply_line_edit(min_line, max_line + 1, working, final_cursor, None, false);
+        self.break_undo_group();
+        Some(line)
     }
 
     /// Expands a snippet template replacing `[start..end)` in a single atomic
