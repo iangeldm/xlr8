@@ -32,7 +32,10 @@ pub const LINE_CACHE: usize = 20_000;
 pub const CHUNK_BUDGET: Duration = Duration::from_millis(50);
 /// Idle duration after all documents close before releasing `SyntaxSet`
 /// (~40–60 MB heap) on `highlight-worker` (SPEC 25).
-const SYNTAX_IDLE_RELEASE: Duration = Duration::from_secs(60);
+/// Idle time with zero open documents before `highlight-worker` releases its
+/// `SyntaxSet` from heap (5 minutes avoids re-decompressing grammars between
+/// tab close/reopen while still freeing memory when truly idle).
+const SYNTAX_IDLE_RELEASE: Duration = Duration::from_secs(300);
 
 /// The budget of a chunk in this build.
 fn chunk_budget() -> Duration {
@@ -519,11 +522,11 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
                         plain: true,
                     })
                 } else {
-                    // Pre-highlight the first viewport immediately inside Open so
-                    // newly opened and reopened tabs render with syntax colors on
-                    // the very first frame without a white uncolored flash.
+                    // Pre-highlight the first viewport (60 lines) immediately inside
+                    // Open so newly opened and reopened tabs render with syntax
+                    // colors on the very first frame without a white uncolored flash.
                     let line_count = state.line_starts.len();
-                    let last = line_count.saturating_sub(1).min(119);
+                    let last = line_count.saturating_sub(1).min(59);
                     match state.range(0, last, s) {
                         Some(lines) => Some(UserEvent::Highlighted {
                             doc,

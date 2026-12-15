@@ -38,6 +38,9 @@ impl App {
     /// Shows the tools panel on `tab`. Files gets the keyboard.
     pub(super) fn open_tools(&mut self, tab: ToolsTab) {
         use super::detach_ui::DetachKind;
+        if matches!(tab, ToolsTab::Files | ToolsTab::Changes) {
+            self.warm_highlight_worker();
+        }
         // The panel in a window of its own (v0.19.0): the browser brings it
         // back to the main window; any other tab shows there.
         let detached = self.solo.is_none() && self.tools_detached();

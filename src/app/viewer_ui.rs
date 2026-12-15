@@ -74,7 +74,21 @@ impl App {
 
     /// Opens `path` as a tab inside the active group's editor window (or
     /// activates its existing tab if already open).
+    /// Lazily spawns `highlight-worker` and warms `SyntaxSet` off the UI thread
+    /// when the user opens Files/Changes or starts opening a file, so syntax
+    /// grammars are already ready before the file finishes loading.
+    pub(super) fn warm_highlight_worker(&mut self) {
+        if self.highlight_worker.is_none() {
+            let worker = HighlightWorker::spawn(self.proxy.clone());
+            worker.request(HighlightRequest::Warm(std::sync::Arc::new(
+                std::sync::atomic::AtomicBool::new(false),
+            )));
+            self.highlight_worker = Some(worker);
+        }
+    }
+
     pub(super) fn open_file(&mut self, path: PathBuf) {
+        self.warm_highlight_worker();
         // In a window of its own, next to the terminal (v0.17.0).
         self.ensure_viewer_tab(false);
         // If `path` is already open in this editor window, activate that tab.
