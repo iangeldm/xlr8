@@ -628,6 +628,77 @@ pub struct CodeEditorConfig {
     pub formatters: BTreeMap<String, CustomFormatterConfig>,
     /// Per-language code snippets configuration (SPEC 26).
     pub snippets: SnippetsConfig,
+    /// Multi-language LSP client configuration (SPEC 26).
+    pub lsp: LspConfig,
+}
+
+/// Range of `code_editor.lsp.idle_timeout_secs`.
+pub const LSP_IDLE_TIMEOUT_RANGE: (u64, u64) = (10, 3_600);
+/// Range of `code_editor.lsp.max_servers`.
+pub const LSP_MAX_SERVERS_RANGE: (u64, u64) = (1, 16);
+/// Range of `code_editor.lsp.max_file_size_kb`.
+pub const LSP_MAX_FILE_SIZE_KB_RANGE: (u64, u64) = (64, 16_384);
+
+/// Multi-language LSP client settings (`code_editor.lsp`, SPEC 26).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct LspConfig {
+    /// Enable lazy Language Server Protocol integration in the code editor.
+    pub enabled: bool,
+    /// Seconds to wait after closing the last file of a server before shutting it down.
+    #[cfg_attr(test, schemars(range(min = 10, max = 3600)))]
+    pub idle_timeout_secs: u32,
+    /// Maximum number of concurrent LSP server processes (LRU eviction).
+    #[cfg_attr(test, schemars(range(min = 1, max = 16)))]
+    pub max_servers: u8,
+    /// Maximum file size in KiB synced to an LSP server (larger files stay local-only).
+    #[cfg_attr(test, schemars(range(min = 64, max = 16384)))]
+    pub max_file_size_kb: u32,
+    /// Show hover type/documentation tooltips on pointer pause or Ctrl+K Ctrl+I.
+    pub hover: bool,
+    /// Show function parameter hints while typing `(` or `,`.
+    pub signature_help: bool,
+    /// Skip redundant CLI type-checkers (`tsc`, `cargo check`) when the matching LSP is Ready.
+    pub suppress_redundant_cli_linters: bool,
+    /// Per-language overrides and custom LSP servers keyed by language/server ID.
+    pub servers: BTreeMap<String, LspServerConfig>,
+}
+
+impl Default for LspConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            idle_timeout_secs: 60,
+            max_servers: 4,
+            max_file_size_kb: 1024,
+            hover: true,
+            signature_help: true,
+            suppress_redundant_cli_linters: true,
+            servers: BTreeMap::new(),
+        }
+    }
+}
+
+/// Per-server override or custom LSP server definition (`code_editor.lsp.servers.<id>`).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct LspServerConfig {
+    /// Set `true` to disable a built-in or custom server.
+    pub disabled: bool,
+    /// Executable name or path (overrides built-in binary when set).
+    pub command: Option<String>,
+    /// Command-line arguments (e.g. `["--stdio"]`).
+    pub args: Vec<String>,
+    /// File extensions handled by a custom server (without leading dot, e.g. `["vue"]`).
+    pub extensions: Vec<String>,
+    /// Project root marker filenames (e.g. `["package.json", "tsconfig.json"]`).
+    pub root_markers: Vec<String>,
+    /// Optional LSP `initializationOptions` JSON object passed during `initialize`.
+    pub initialization_options: Option<Value>,
 }
 
 /// Per-language code snippets settings (`code_editor.snippets`, SPEC 26).
@@ -687,6 +758,7 @@ impl Default for CodeEditorConfig {
             linters: BTreeMap::new(),
             formatters: BTreeMap::new(),
             snippets: SnippetsConfig::default(),
+            lsp: LspConfig::default(),
         }
     }
 }
@@ -1429,6 +1501,7 @@ pub fn parse_config(
                     "linters",
                     "formatters",
                     "snippets",
+                    "lsp",
                 ],
             );
             CodeEditorConfig {
@@ -1511,6 +1584,7 @@ pub fn parse_config(
                 linters: parse_custom_linters(&mut r, obj),
                 formatters: parse_custom_formatters(&mut r, obj),
                 snippets: parse_snippets_config(&mut r, obj),
+                lsp: parse_lsp_config(&mut r, obj),
             }
         }
         None => d.code_editor,
@@ -1921,6 +1995,70 @@ fn parse_snippets_config(r: &mut Reader<'_>, obj: &Map<String, Value>) -> Snippe
             if !list.is_empty() {
                 cfg.by_language
                     .insert(lang.trim().to_ascii_lowercase(), list);
+            }
+        }
+    }
+    cfg
+}
+
+fn parse_lsp_config(r: &mut Reader<'_>, obj: &Map<String, Value>) -> LspConfig {
+    let mut cfg = LspConfig::default();
+    let Some(section) = r.section(obj, "lsp", "code_editor") else {
+        return cfg;
+    };
+    let p = "code_editor.lsp";
+    r.unknown_keys(
+        section,
+        p,
+        &[
+            "enabled",
+            "idle_timeout_secs",
+            "max_servers",
+            "max_file_size_kb",
+            "hover",
+            "signature_help",
+            "suppress_redundant_cli_linters",
+            "servers",
+        ],
+    );
+    cfg.enabled = r.boolean(section, "enabled", p, cfg.enabled);
+    cfg.idle_timeout_secs = r.int(
+        section,
+        "idle_timeout_secs",
+        p,
+        cfg.idle_timeout_secs.into(),
+        LSP_IDLE_TIMEOUT_RANGE,
+    ) as u32;
+    cfg.max_servers = r.int(
+        section,
+        "max_servers",
+        p,
+        cfg.max_servers.into(),
+        LSP_MAX_SERVERS_RANGE,
+    ) as u8;
+    cfg.max_file_size_kb = r.int(
+        section,
+        "max_file_size_kb",
+        p,
+        cfg.max_file_size_kb.into(),
+        LSP_MAX_FILE_SIZE_KB_RANGE,
+    ) as u32;
+    cfg.hover = r.boolean(section, "hover", p, cfg.hover);
+    cfg.signature_help = r.boolean(section, "signature_help", p, cfg.signature_help);
+    cfg.suppress_redundant_cli_linters = r.boolean(
+        section,
+        "suppress_redundant_cli_linters",
+        p,
+        cfg.suppress_redundant_cli_linters,
+    );
+    if let Some(servers) = r.section(section, "servers", p) {
+        for (name, val) in servers {
+            let sp = format!("{p}.servers.{name}");
+            match serde_json::from_value::<LspServerConfig>(val.clone()) {
+                Ok(scfg) => {
+                    cfg.servers.insert(name.trim().to_ascii_lowercase(), scfg);
+                }
+                Err(err) => r.warn(sp, format!("invalid LSP server entry: {err}; ignored")),
             }
         }
     }

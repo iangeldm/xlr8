@@ -4,6 +4,8 @@
 //! Nothing in this module starts until the user opens a file with a configured
 //! and available language server.
 
+pub mod astro;
 pub mod protocol;
+pub mod registry;
 pub mod transport;
 pub mod utf16;

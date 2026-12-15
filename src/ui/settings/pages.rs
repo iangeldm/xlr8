@@ -252,7 +252,7 @@ fn render_files(
     let t = *p.tokens();
     let gap = p.s(SPACE[5]);
     let mut y = y0;
-    let sections: [(&str, Icon, &[&str]); 4] = [
+    let sections: [(&str, Icon, &[&str]); 5] = [
         (
             "Code Editor",
             Icon::FileCode,
@@ -269,6 +269,19 @@ fn render_files(
                 "code_editor.format_on_save",
                 "code_editor.word_completions",
                 "code_editor.snippets.enabled",
+            ],
+        ),
+        (
+            "Language Servers (LSP)",
+            Icon::FileCode,
+            &[
+                "code_editor.lsp.enabled",
+                "code_editor.lsp.idle_timeout_secs",
+                "code_editor.lsp.max_servers",
+                "code_editor.lsp.max_file_size_kb",
+                "code_editor.lsp.hover",
+                "code_editor.lsp.signature_help",
+                "code_editor.lsp.suppress_redundant_cli_linters",
             ],
         ),
         (

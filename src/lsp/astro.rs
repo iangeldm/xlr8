@@ -1,0 +1,171 @@
+//! Dedicated Astro (`.astro`) LSP support: automatic `typescript.tsdk`
+//! resolution and `initializationOptions` merging (SPEC 26).
+
+#![allow(dead_code)]
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+/// Resolves the TypeScript SDK directory (`node_modules/typescript/lib`) needed
+/// by `@astrojs/language-server` (`astro-ls`) for full frontmatter, `Astro.props`
+/// and template type-checking.
+///
+/// Resolution order:
+/// 1. Explicit override in `code_editor.lsp.servers.astro.initialization_options.typescript.tsdk`.
+/// 2. Upward search from `file`'s folder through `root` for `node_modules/typescript/lib`.
+/// 3. Common global npm/pnpm/yarn installation paths.
+pub fn resolve_astro_tsdk(
+    file: &Path,
+    root: &Path,
+    override_tsdk: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(manual) = override_tsdk.filter(|s| !s.trim().is_empty()) {
+        let p = PathBuf::from(manual);
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+
+    // Walk upwards from the file's directory up to and including `root`.
+    let mut cur = file.parent();
+    while let Some(dir) = cur {
+        let candidate = dir.join("node_modules").join("typescript").join("lib");
+        if is_valid_tsdk(&candidate) {
+            return Some(candidate);
+        }
+        if dir == root {
+            break;
+        }
+        cur = dir.parent();
+    }
+
+    // Check `root` directly in case `file` was outside `root`.
+    let root_candidate = root.join("node_modules").join("typescript").join("lib");
+    if is_valid_tsdk(&root_candidate) {
+        return Some(root_candidate);
+    }
+
+    // Fallback global TypeScript installations.
+    global_tsdk_candidates()
+        .into_iter()
+        .find(|global| is_valid_tsdk(global))
+}
+
+fn is_valid_tsdk(dir: &Path) -> bool {
+    dir.is_dir()
+        && (dir.join("tsserverlibrary.js").is_file() || dir.join("typescript.js").is_file())
+}
+
+fn global_tsdk_candidates() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            out.push(
+                PathBuf::from(appdata)
+                    .join("npm")
+                    .join("node_modules")
+                    .join("typescript")
+                    .join("lib"),
+            );
+        }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            out.push(
+                PathBuf::from(local)
+                    .join("pnpm")
+                    .join("global")
+                    .join("5")
+                    .join("node_modules")
+                    .join("typescript")
+                    .join("lib"),
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        out.push(PathBuf::from("/usr/local/lib/node_modules/typescript/lib"));
+        out.push(PathBuf::from("/usr/lib/node_modules/typescript/lib"));
+        if let Some(home) = dirs::home_dir() {
+            out.push(home.join(".npm-global/lib/node_modules/typescript/lib"));
+            out.push(home.join(".local/share/pnpm/global/5/node_modules/typescript/lib"));
+        }
+    }
+    out
+}
+
+/// Builds `initializationOptions` for `astro-ls`, automatically injecting
+/// `typescript.tsdk` while preserving any other user-supplied options.
+pub fn build_astro_init_options(file: &Path, root: &Path, user_init_opts: Option<&Value>) -> Value {
+    let override_tsdk = user_init_opts
+        .and_then(|v| v.get("typescript"))
+        .and_then(|t| t.get("tsdk"))
+        .and_then(Value::as_str);
+
+    let mut root_obj = user_init_opts
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    if let Some(tsdk_path) = resolve_astro_tsdk(file, root, override_tsdk) {
+        let mut ts_obj = root_obj
+            .get("typescript")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        ts_obj.insert(
+            "tsdk".to_owned(),
+            Value::String(tsdk_path.to_string_lossy().into_owned()),
+        );
+        root_obj.insert("typescript".to_owned(), Value::Object(ts_obj));
+    } else if !root_obj.contains_key("typescript") {
+        root_obj.insert("typescript".to_owned(), json!({}));
+    }
+
+    Value::Object(if root_obj.is_empty() {
+        Map::new()
+    } else {
+        root_obj
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_project_local_tsdk_upwards_and_injects_init_options() {
+        let tmp = std::env::temp_dir().join(format!("xlr8-astro-tsdk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let tsdk = tmp.join("node_modules").join("typescript").join("lib");
+        let pages = tmp.join("src").join("pages");
+        std::fs::create_dir_all(&tsdk).unwrap();
+        std::fs::create_dir_all(&pages).unwrap();
+        std::fs::write(tsdk.join("tsserverlibrary.js"), "// mock").unwrap();
+        let file = pages.join("index.astro");
+
+        let opts = build_astro_init_options(&file, &tmp, Some(&json!({ "customFlag": true })));
+        assert_eq!(opts["customFlag"], true);
+        assert_eq!(
+            opts["typescript"]["tsdk"].as_str(),
+            Some(tsdk.to_string_lossy().as_ref())
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn manual_tsdk_override_takes_priority() {
+        let tmp = std::env::temp_dir().join(format!("xlr8-astro-ov-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let manual = tmp.join("custom-ts-lib");
+        std::fs::create_dir_all(&manual).unwrap();
+        let user_opts = json!({ "typescript": { "tsdk": manual.to_string_lossy() } });
+        let resolved = build_astro_init_options(&tmp.join("a.astro"), &tmp, Some(&user_opts));
+        assert_eq!(
+            resolved["typescript"]["tsdk"].as_str(),
+            Some(manual.to_string_lossy().as_ref())
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}
