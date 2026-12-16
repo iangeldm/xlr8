@@ -125,7 +125,8 @@
       "default": {
         "mode": "both",
         "sidebar_width": 240.0,
-        "sidebar_open": true
+        "sidebar_open": true,
+        "maximize_on_switch": "keep"
       },
       "description": "Tabs and sidebar layout.",
       "allOf": [
@@ -642,6 +643,15 @@
           "type": "boolean",
           "description": "Whether the sidebar starts open (used in \"both\" and \"sidebar\" modes).",
           "default": true
+        },
+        "maximize_on_switch": {
+          "default": "keep",
+          "description": "\"keep\" (default) keeps a maximized session maximized when another of its windows is focused or opened; \"restore\" goes back to the mosaic.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/MaximizeOnSwitch"
+            }
+          ]
         }
       },
       "description": "Tabs and sidebar layout preferences."
@@ -654,6 +664,14 @@
         "both"
       ],
       "description": "Session navigation layout mode."
+    },
+    "MaximizeOnSwitch": {
+      "type": "string",
+      "enum": [
+        "keep",
+        "restore"
+      ],
+      "description": "What a maximized session does when another of its windows is focused (SPEC 27)."
     },
     "BlocksConfig": {
       "type": "object",

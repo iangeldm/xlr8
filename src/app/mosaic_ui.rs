@@ -331,8 +331,9 @@ impl App {
         let Some(group) = self.tabs.get(id).map(|t| t.group) else {
             return;
         };
-        self.mosaic.toggle_maximize(group);
+        // Focused first: moving the focus may end the mode.
         self.focus_pane(id);
+        self.mosaic.toggle_maximize(group);
         self.relayout();
     }
 

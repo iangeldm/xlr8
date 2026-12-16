@@ -16,6 +16,8 @@ use crate::config::{
 pub enum SettingsPage {
     Appearance,
     Themes,
+    /// Colors, shape, panels, status bar and mosaic (SPEC 27).
+    Customize,
     Terminal,
     Profiles,
     Layout,
@@ -35,9 +37,10 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Pages in the order of the category column.
-    pub const ALL: [SettingsPage; 13] = [
+    pub const ALL: [SettingsPage; 14] = [
         SettingsPage::Appearance,
         SettingsPage::Themes,
+        SettingsPage::Customize,
         SettingsPage::Terminal,
         SettingsPage::Profiles,
         SettingsPage::Layout,
@@ -55,6 +58,7 @@ impl SettingsPage {
         match self {
             SettingsPage::Appearance => "Appearance",
             SettingsPage::Themes => "Themes",
+            SettingsPage::Customize => "Customize",
             SettingsPage::Terminal => "Terminal",
             SettingsPage::Profiles => "Profiles",
             SettingsPage::Layout => "Layout",
@@ -252,6 +256,14 @@ pub static FIELDS: &[FieldDesc] = &[
         label: "Title bar",
         help: "Title bar: \"custom\" (xlr8's own, with the tabs in it) or \"native\" (the system's). Ignored on macOS.",
         kind: Choice(&["custom", "native"]),
+    },
+    // Customize
+    FieldDesc {
+        path: "layout.maximize_on_switch",
+        page: Customize,
+        label: "Maximize on switch",
+        help: "\"keep\" (default) keeps a maximized session maximized when another of its windows is focused or opened; \"restore\" goes back to the mosaic.",
+        kind: Choice(&["keep", "restore"]),
     },
     // Terminal
     FieldDesc {

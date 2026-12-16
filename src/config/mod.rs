@@ -414,6 +414,17 @@ pub enum LayoutMode {
     Both,
 }
 
+/// What a maximized session does when another of its windows is focused
+/// (SPEC 27).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum MaximizeOnSwitch {
+    #[default]
+    Keep,
+    Restore,
+}
+
 /// Tabs and sidebar layout preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(JsonSchema))]
@@ -427,6 +438,9 @@ pub struct LayoutConfig {
     pub sidebar_width: f32,
     /// Whether the sidebar starts open (used in "both" and "sidebar" modes).
     pub sidebar_open: bool,
+    /// "keep" (default) keeps a maximized session maximized when another of
+    /// its windows is focused or opened; "restore" goes back to the mosaic.
+    pub maximize_on_switch: MaximizeOnSwitch,
 }
 
 impl Default for LayoutConfig {
@@ -435,6 +449,7 @@ impl Default for LayoutConfig {
             mode: LayoutMode::Both,
             sidebar_width: 240.0,
             sidebar_open: true,
+            maximize_on_switch: MaximizeOnSwitch::Keep,
         }
     }
 }
@@ -1326,7 +1341,16 @@ pub fn parse_config(
     let layout = match r.section(root, "layout", "") {
         Some(obj) => {
             let p = "layout";
-            r.unknown_keys(obj, p, &["mode", "sidebar_width", "sidebar_open"]);
+            r.unknown_keys(
+                obj,
+                p,
+                &[
+                    "mode",
+                    "sidebar_width",
+                    "sidebar_open",
+                    "maximize_on_switch",
+                ],
+            );
             LayoutConfig {
                 mode: r.choice(
                     obj,
@@ -1347,6 +1371,16 @@ pub fn parse_config(
                     SIDEBAR_WIDTH_RANGE,
                 ),
                 sidebar_open: r.boolean(obj, "sidebar_open", p, d.layout.sidebar_open),
+                maximize_on_switch: r.choice(
+                    obj,
+                    "maximize_on_switch",
+                    p,
+                    d.layout.maximize_on_switch,
+                    &[
+                        ("keep", MaximizeOnSwitch::Keep),
+                        ("restore", MaximizeOnSwitch::Restore),
+                    ],
+                ),
             }
         }
         None => d.layout.clone(),
@@ -3333,6 +3367,12 @@ mod tests {
 
     #[test]
     fn layout_clamps_width_and_handles_invalid_values() {
+        let (cfg, warnings) = parse(r#"{"layout": {"maximize_on_switch": "restore"}}"#);
+        assert_eq!(cfg.layout.maximize_on_switch, MaximizeOnSwitch::Restore);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let (cfg, warnings) = parse(r#"{"layout": {"maximize_on_switch": "never"}}"#);
+        assert_eq!(cfg.layout.maximize_on_switch, MaximizeOnSwitch::Keep);
+        assert!(warned(&warnings, "layout.maximize_on_switch"));
         let (cfg, warnings) = parse(r#"{"layout": {"sidebar_width": 80}}"#);
         assert_eq!(cfg.layout.sidebar_width, 160.0);
         assert!(warned(&warnings, "layout.sidebar_width"));

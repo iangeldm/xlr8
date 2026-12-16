@@ -165,6 +165,14 @@ impl MosaicState {
         }
     }
 
+    /// The focus of `group` moved from `previous` to `now`: with `restore`
+    /// (`layout.maximize_on_switch`), another window ends the mode.
+    pub fn focus_moved(&mut self, group: u64, previous: Option<TabId>, now: TabId, restore: bool) {
+        if restore && previous.is_some_and(|p| p != now) {
+            self.maximized_groups.remove(&group);
+        }
+    }
+
     /// Ends the mode of the groups left with fewer than two of `windows`
     /// (`(id, group)` of the main window's tabs).
     pub fn prune_maximized(&mut self, windows: &[(TabId, u64)]) {
@@ -592,6 +600,18 @@ mod tests {
             state.shown(&windows, 1, TabId(3)),
             [TabId(1), TabId(2), TabId(3)]
         );
+    }
+
+    #[test]
+    fn restore_on_switch_ends_the_mode_only_on_another_window() {
+        let mut state = MosaicState::default();
+        state.toggle_maximize(1);
+        state.focus_moved(1, Some(TabId(1)), TabId(2), false);
+        state.focus_moved(1, Some(TabId(2)), TabId(2), true);
+        state.focus_moved(1, None, TabId(3), true);
+        assert!(state.maximized_groups.contains(&1));
+        state.focus_moved(1, Some(TabId(2)), TabId(3), true);
+        assert!(state.maximized_groups.is_empty());
     }
 
     #[test]

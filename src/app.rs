@@ -2025,7 +2025,11 @@ impl App {
     /// Updates renderer, overlay, title and git state after switching tabs.
     fn on_active_tab_changed(&mut self) {
         if let Some(tab) = self.tabs.active() {
-            self.group_focus.insert(tab.group, tab.id);
+            let restore = self.settings.config.layout.maximize_on_switch
+                == crate::config::MaximizeOnSwitch::Restore;
+            let previous = self.group_focus.insert(tab.group, tab.id);
+            self.mosaic
+                .focus_moved(tab.group, previous, tab.id, restore);
         }
         self.clear_attention();
         self.hover_link = None;
@@ -6418,6 +6422,14 @@ impl App {
             }
             Action::NewGroup => {
                 self.open_new_group();
+                true
+            }
+            Action::ToggleMaximizePane => {
+                if self.solo.is_none()
+                    && let Some(id) = self.tabs.active_id()
+                {
+                    self.toggle_maximize(id);
+                }
                 true
             }
             Action::TogglePanel => {

@@ -137,11 +137,14 @@ pub enum Action {
     ViewerTogglePreview,
     /// The details panel of an image; natively Ctrl+Shift+I there.
     ViewerToggleDetails,
+    /// The focused window alone in its session, or all of them again
+    /// (SPEC 27).
+    ToggleMaximizePane,
 }
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 74;
+    pub const COUNT: usize = 75;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -219,6 +222,7 @@ impl Action {
         Action::ViewerZoomActual,
         Action::ViewerTogglePreview,
         Action::ViewerToggleDetails,
+        Action::ToggleMaximizePane,
     ];
 
     /// Name in `config.json`.
@@ -298,6 +302,7 @@ impl Action {
             Action::ViewerZoomActual => "viewer_zoom_actual",
             Action::ViewerTogglePreview => "viewer_toggle_preview",
             Action::ViewerToggleDetails => "viewer_toggle_details",
+            Action::ToggleMaximizePane => "toggle_maximize_pane",
         }
     }
 
@@ -379,6 +384,7 @@ impl Action {
             Action::ViewerZoomActual => "Viewer: Zoom to 100%",
             Action::ViewerTogglePreview => "Viewer: Toggle Preview",
             Action::ViewerToggleDetails => "Viewer: Toggle Details",
+            Action::ToggleMaximizePane => "Maximize / Restore Window",
         }
     }
 
@@ -765,6 +771,8 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         None,
         None,
         None,
+        // SPEC 27: Ctrl+Shift+Enter (Cmd+Shift+Enter on macOS).
+        Some((named(NamedKey::Enter), secondary)),
     ]
 }
 
@@ -1412,6 +1420,32 @@ mod tests {
         assert_eq!(
             disabled.combo_label(Action::OpenPalette, Platform::Windows),
             None
+        );
+    }
+
+    #[test]
+    fn maximize_shortcut_has_no_collision_and_can_be_rebound() {
+        for platform in [Platform::Windows, Platform::Linux, Platform::Macos] {
+            let mut warnings = Vec::new();
+            Keymap::build(&default_combos(platform), &mut warnings);
+            assert!(warnings.is_empty(), "{platform:?}: {warnings:?}");
+            let mods = match platform {
+                Platform::Macos => "cmd+shift+enter",
+                _ => "ctrl+shift+enter",
+            };
+            assert_eq!(
+                Keymap::defaults(platform).combo_of(Action::ToggleMaximizePane),
+                parse_combo(mods).ok()
+            );
+        }
+        let (map, warnings) = keymap(
+            r#"{ "keybindings": { "toggle_maximize_pane": "f9" } }"#,
+            Platform::Windows,
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            map.combo_of(Action::ToggleMaximizePane),
+            parse_combo("f9").ok()
         );
     }
 
