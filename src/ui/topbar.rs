@@ -449,7 +449,9 @@ fn render_tab_strip(
         let is_dragged = params.dragging_tab == Some(tab.id);
         let lift_from = is_dragged.then(|| p.out.mark());
 
-        if tab.active {
+        if ui_state.pressed == Some(tab_widget) && !is_dragged {
+            p.rect(rect, fade(p.pressed_fill(1.0)), None, radius, strip);
+        } else if tab.active {
             p.rect(rect, fade(rgba(t.accent_soft, 1.0)), None, radius, strip);
         } else if hover_t > 0.001 || is_dragged {
             let tint = fade(if is_dragged {
