@@ -398,6 +398,28 @@
           ],
           "description": "Window chrome: the top bar (title bar), the sidebar and the status bar."
         },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hover, chips, selected rows and grouped controls (SPEC 27)."
+        },
+        "switch_off": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Track of a switch in the off state (SPEC 27)."
+        },
         "diff_added_bg": {
           "anyOf": [
             {

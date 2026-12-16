@@ -334,6 +334,12 @@ pub struct UiTokens {
     /// Window chrome: the top bar (title bar), the sidebar and the status bar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chrome: Option<Rgb>,
+    /// Hover, chips, selected rows and grouped controls (SPEC 27).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Rgb>,
+    /// Track of a switch in the off state (SPEC 27).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch_off: Option<Rgb>,
     /// Background of added lines in the diff view (SPEC 13).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub diff_added_bg: Option<Rgb>,
@@ -459,6 +465,8 @@ pub struct ResolvedUiTokens {
     pub chip_text: Rgb,
     pub chip_branch: Rgb,
     pub chrome: Rgb,
+    pub fill: Rgb,
+    pub switch_off: Rgb,
     pub diff_added_bg: Rgb,
     pub diff_deleted_bg: Rgb,
     pub diff_added_word: Rgb,
@@ -492,6 +500,8 @@ pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 /// | `chip_text` | `mix(text_muted, foreground, 0.5)` |
 /// | `chip_branch` | `chip_text` |
 /// | `chrome` | `surface` |
+/// | `fill` | `mix(surface, foreground, 0.08)` |
+/// | `switch_off` | `mix(surface, foreground, 0.42)` |
 ///
 /// and the SPEC 13 diff and syntax tokens:
 ///
@@ -555,6 +565,12 @@ pub fn resolve_ui(theme: &Theme) -> ResolvedUiTokens {
         chip_text,
         chip_branch: u.chip_branch.unwrap_or(chip_text),
         chrome: u.chrome.unwrap_or(u.surface),
+        fill: u
+            .fill
+            .unwrap_or_else(|| mix(u.surface, theme.foreground, 0.08)),
+        switch_off: u
+            .switch_off
+            .unwrap_or_else(|| mix(u.surface, theme.foreground, 0.42)),
         diff_added_bg: u
             .diff_added_bg
             .unwrap_or_else(|| mix(theme.background, u.git_added, 0.15)),
@@ -598,7 +614,7 @@ fn resolve_syntax(theme: &Theme) -> ResolvedSyntax {
 
 /// Optional `ui` color tokens (SPEC 12 and the SPEC 13 diff tokens): derived
 /// by [`resolve_ui`] when missing. The `syntax` object is [`SYNTAX_KEYS`].
-pub const UI_OPTIONAL_KEYS: [&str; 14] = [
+pub const UI_OPTIONAL_KEYS: [&str; 16] = [
     "surface_overlay",
     "scrim",
     "shadow",
@@ -609,13 +625,15 @@ pub const UI_OPTIONAL_KEYS: [&str; 14] = [
     "chip_text",
     "chip_branch",
     "chrome",
+    "fill",
+    "switch_off",
     "diff_added_bg",
     "diff_deleted_bg",
     "diff_added_word",
     "diff_deleted_word",
 ];
 
-const UI_KEYS: [&str; 25] = [
+const UI_KEYS: [&str; 27] = [
     "surface",
     "surface_elevated",
     "border",
@@ -636,6 +654,8 @@ const UI_KEYS: [&str; 25] = [
     "chip_text",
     "chip_branch",
     "chrome",
+    "fill",
+    "switch_off",
     "diff_added_bg",
     "diff_deleted_bg",
     "diff_added_word",
@@ -708,6 +728,8 @@ impl Theme {
                 chip_text: None,
                 chip_branch: None,
                 chrome: None,
+                fill: None,
+                switch_off: None,
                 diff_added_bg: None,
                 diff_deleted_bg: None,
                 diff_added_word: None,
@@ -810,6 +832,8 @@ fn theme_from_value(value: Value, warnings: &mut Vec<ConfigWarning>) -> Theme {
                 chip_text: opt_color(&mut r, obj, "chip_text", "ui"),
                 chip_branch: opt_color(&mut r, obj, "chip_branch", "ui"),
                 chrome: opt_color(&mut r, obj, "chrome", "ui"),
+                fill: opt_color(&mut r, obj, "fill", "ui"),
+                switch_off: opt_color(&mut r, obj, "switch_off", "ui"),
                 diff_added_bg: opt_color(&mut r, obj, "diff_added_bg", "ui"),
                 diff_deleted_bg: opt_color(&mut r, obj, "diff_deleted_bg", "ui"),
                 diff_added_word: opt_color(&mut r, obj, "diff_added_word", "ui"),
@@ -1234,6 +1258,8 @@ pub(crate) mod tests {
                 r.accent_soft,
                 mix(Rgb(0, 0, 0), Rgb(0x30, 0x80, 0xff), 0.18)
             );
+            assert_eq!(r.fill, mix(Rgb(0, 0, 0), fg, 0.08));
+            assert_eq!(r.switch_off, mix(Rgb(0, 0, 0), fg, 0.42));
             // #3080ff: black text contrasts more than white.
             assert_eq!(r.on_accent, Rgb(0, 0, 0));
             assert_eq!(r.surface, theme.ui.surface);
@@ -1424,6 +1450,16 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn explicit_fill_and_switch_off_win_over_the_derivation() {
+        let theme = parse_clean(
+            r##"{ "name": "T", "ui": { "fill": "#111111", "switch_off": "#222222" } }"##,
+        );
+        let r = resolve_ui(&theme);
+        assert_eq!(r.fill, Rgb(0x11, 0x11, 0x11));
+        assert_eq!(r.switch_off, Rgb(0x22, 0x22, 0x22));
+    }
+
+    #[test]
     fn unset_optional_ui_tokens_are_not_written() {
         let theme = Theme::base(Variant::Dark);
         let json = serde_json::to_string(&theme).expect("serialize");
@@ -1455,6 +1491,8 @@ pub(crate) mod tests {
             "chip_text" => u.chip_text.is_some(),
             "chip_branch" => u.chip_branch.is_some(),
             "chrome" => u.chrome.is_some(),
+            "fill" => u.fill.is_some(),
+            "switch_off" => u.switch_off.is_some(),
             "diff_added_bg" => u.diff_added_bg.is_some(),
             "diff_deleted_bg" => u.diff_deleted_bg.is_some(),
             "diff_added_word" => u.diff_added_word.is_some(),

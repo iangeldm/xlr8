@@ -67,13 +67,13 @@ pub const CHANNEL_MAX: [f32; 3] = [360.0, 1.0, 1.0];
 pub const CHANNEL_NAMES: [&str; 3] = ["H", "S", "V"];
 
 /// Number of editable colors of a theme.
-pub const COLOR_COUNT: usize = 62;
+pub const COLOR_COUNT: usize = 64;
 /// Index of the first optional `ui` token (SPEC 12).
 const FIRST_OPTIONAL_UI: usize = 36;
 /// Index of the first SPEC 13 diff token (`ui.diff_added_bg`).
-const FIRST_DIFF: usize = 46;
+const FIRST_DIFF: usize = 48;
 /// Index of the first `ui.syntax` color (SPEC 13).
-const FIRST_SYNTAX: usize = 50;
+const FIRST_SYNTAX: usize = 52;
 
 /// JSON key of color `i` (`ansi.red`, `ui.accent`…).
 pub fn color_key(i: usize) -> String {
@@ -152,22 +152,24 @@ pub fn fallback(t: &Theme, i: usize) -> Option<Rgb> {
         43 => r.chip_text,
         44 => r.chip_branch,
         45 => r.chrome,
-        46 => r.diff_added_bg,
-        47 => r.diff_deleted_bg,
-        48 => r.diff_added_word,
-        49 => r.diff_deleted_word,
-        50 => r.syntax.comment,
-        51 => r.syntax.string,
-        52 => r.syntax.number,
-        53 => r.syntax.keyword,
-        54 => r.syntax.function,
-        55 => r.syntax.r#type,
-        56 => r.syntax.parameter,
-        57 => r.syntax.tag,
-        58 => r.syntax.property,
-        59 => r.syntax.operator,
-        60 => r.syntax.punctuation,
-        61 => r.syntax.heading,
+        46 => r.fill,
+        47 => r.switch_off,
+        48 => r.diff_added_bg,
+        49 => r.diff_deleted_bg,
+        50 => r.diff_added_word,
+        51 => r.diff_deleted_word,
+        52 => r.syntax.comment,
+        53 => r.syntax.string,
+        54 => r.syntax.number,
+        55 => r.syntax.keyword,
+        56 => r.syntax.function,
+        57 => r.syntax.r#type,
+        58 => r.syntax.parameter,
+        59 => r.syntax.tag,
+        60 => r.syntax.property,
+        61 => r.syntax.operator,
+        62 => r.syntax.punctuation,
+        63 => r.syntax.heading,
         _ => return None,
     })
 }
@@ -232,10 +234,12 @@ pub fn get(t: &Theme, i: usize) -> Option<Rgb> {
         43 => return u.chip_text,
         44 => return u.chip_branch,
         45 => return u.chrome,
-        46 => return u.diff_added_bg,
-        47 => return u.diff_deleted_bg,
-        48 => return u.diff_added_word,
-        49 => return u.diff_deleted_word,
+        46 => return u.fill,
+        47 => return u.switch_off,
+        48 => return u.diff_added_bg,
+        49 => return u.diff_deleted_bg,
+        50 => return u.diff_added_word,
+        51 => return u.diff_deleted_word,
         FIRST_SYNTAX.. => {
             let mut s = u.syntax.unwrap_or_default();
             return syntax_slot(&mut s, i).and_then(|slot| *slot);
@@ -267,10 +271,12 @@ pub fn set(t: &mut Theme, i: usize, c: Option<Rgb>) {
         43 => Some(&mut u.chip_text),
         44 => Some(&mut u.chip_branch),
         45 => Some(&mut u.chrome),
-        46 => Some(&mut u.diff_added_bg),
-        47 => Some(&mut u.diff_deleted_bg),
-        48 => Some(&mut u.diff_added_word),
-        49 => Some(&mut u.diff_deleted_word),
+        46 => Some(&mut u.fill),
+        47 => Some(&mut u.switch_off),
+        48 => Some(&mut u.diff_added_bg),
+        49 => Some(&mut u.diff_deleted_bg),
+        50 => Some(&mut u.diff_added_word),
+        51 => Some(&mut u.diff_deleted_word),
         _ => None,
     };
     if let Some(slot) = optional {
@@ -477,27 +483,27 @@ mod tests {
         assert_eq!(color_key(36), "ui.surface_overlay");
         assert_eq!(color_key(41), "ui.on_accent");
         assert_eq!(color_section(41), "Interface");
-        assert_eq!(color_key(46), "ui.diff_added_bg");
-        assert_eq!(color_section(49), "Diff");
-        assert_eq!(color_key(50), "ui.syntax.comment");
-        assert_eq!(color_key(55), "ui.syntax.type");
-        assert_eq!(color_key(57), "ui.syntax.tag");
-        assert_eq!(color_key(58), "ui.syntax.property");
-        assert_eq!(color_key(59), "ui.syntax.operator");
-        assert_eq!(color_key(61), "ui.syntax.heading");
-        assert_eq!(color_section(61), "Syntax");
+        assert_eq!(color_key(48), "ui.diff_added_bg");
+        assert_eq!(color_section(51), "Diff");
+        assert_eq!(color_key(52), "ui.syntax.comment");
+        assert_eq!(color_key(57), "ui.syntax.type");
+        assert_eq!(color_key(59), "ui.syntax.tag");
+        assert_eq!(color_key(60), "ui.syntax.property");
+        assert_eq!(color_key(61), "ui.syntax.operator");
+        assert_eq!(color_key(63), "ui.syntax.heading");
+        assert_eq!(color_section(63), "Syntax");
     }
 
     #[test]
     fn syntax_colors_unset_leave_no_syntax_object() {
         let mut t = Theme::base(Variant::Dark);
         t.ui.syntax = None;
-        set(&mut t, 53, Some(Rgb(1, 2, 3)));
+        set(&mut t, 55, Some(Rgb(1, 2, 3)));
         assert_eq!(t.ui.syntax.and_then(|s| s.keyword), Some(Rgb(1, 2, 3)));
-        assert_eq!(fallback(&t, 53), Some(Rgb(1, 2, 3)));
-        set(&mut t, 53, None);
+        assert_eq!(fallback(&t, 55), Some(Rgb(1, 2, 3)));
+        set(&mut t, 55, None);
         assert_eq!(t.ui.syntax, None);
-        assert_eq!(fallback(&t, 53), Some(t.ansi.magenta));
+        assert_eq!(fallback(&t, 55), Some(t.ansi.magenta));
     }
 
     #[test]
@@ -520,6 +526,8 @@ mod tests {
                 "ui.chip_text",
                 "ui.chip_branch",
                 "ui.chrome",
+                "ui.fill",
+                "ui.switch_off",
                 "ui.diff_added_bg",
                 "ui.diff_deleted_bg",
                 "ui.diff_added_word",
