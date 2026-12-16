@@ -1620,23 +1620,22 @@ pub(crate) mod tests {
             ]
         );
         // v0.16.0: the default dark theme is pure black with neutral greys
-        // (no blue or warm tint) and white text.
-        assert_eq!(hex(t.foreground), "#ffffff");
+        // (no blue or warm tint); SPEC 27 sets the text to #f5f5f5.
+        assert_eq!(hex(t.foreground), "#f5f5f5");
         assert_eq!(hex(t.background), "#000000");
         assert_eq!(hex(t.cursor), "#ffffff");
-        assert_eq!(hex(t.selection_background), "#3d3d3d");
+        assert_eq!(hex(t.selection_background), "#1d314d");
         assert_eq!(t.selection_foreground, None);
         assert_eq!(hex(t.search_match), "#9e6a03");
         assert_eq!(hex(t.search_match_text), "#ffffff");
         assert_eq!(hex(t.search_current), "#f0883e");
         assert_eq!(hex(t.search_current_text), "#000000");
         // Derived v0.4.0 colors: overlay row, its error text, scrollbar.
-        // SPEC 12 raised the surface scale: the elevated surface (overlay
-        // row) is one step lighter than in v0.4.0.
-        assert_eq!(hex(t.ui.surface_elevated), "#121212");
+        // SPEC 27: every floating surface is the single surface grey.
+        assert_eq!(hex(t.ui.surface_elevated), "#0c0c0c");
         assert_eq!(hex(t.ui.error), "#f85149");
-        assert_eq!(hex(t.ui.text_muted), "#ababab");
-        assert_eq!(t.ui.chrome.map(hex).as_deref(), Some("#000000"));
+        assert_eq!(hex(t.ui.text_muted), "#a3a3a3");
+        assert_eq!(t.ui.chrome.map(hex).as_deref(), Some("#0c0c0c"));
     }
 
     #[test]

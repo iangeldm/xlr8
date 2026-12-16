@@ -229,24 +229,24 @@ mod tests {
     #[test]
     fn default_palette_matches_v0_4_0() {
         let p = Palette::default();
-        // v0.16.0: pure black with neutral greys and white text.
-        assert_eq!(p.foreground, [0xff, 0xff, 0xff]);
+        // SPEC 27: black stage, #f5f5f5 text, selection from the accent.
+        assert_eq!(p.foreground, [0xf5, 0xf5, 0xf5]);
         assert_eq!(p.background, [0x00, 0x00, 0x00]);
         assert_eq!(p.ansi[0], [0x30, 0x30, 0x30]);
         assert_eq!(p.ansi[15], [0xff, 0xff, 0xff]);
         assert_eq!(p.cursor, [0xff, 0xff, 0xff, 0xff]);
         assert_eq!(p.cursor_text, [0x00, 0x00, 0x00, 0xff]);
-        assert_eq!(p.selection_bg, [0x3d, 0x3d, 0x3d, 0xff]);
+        assert_eq!(p.selection_bg, [0x1d, 0x31, 0x4d, 0xff]);
         assert_eq!(p.selection_fg, None);
         assert_eq!(p.match_bg, [0x9e, 0x6a, 0x03, 0xff]);
         assert_eq!(p.match_fg, [0xff, 0xff, 0xff, 0xff]);
         assert_eq!(p.current_match_bg, [0xf0, 0x88, 0x3e, 0xff]);
         assert_eq!(p.current_match_fg, [0x00, 0x00, 0x00, 0xff]);
-        // The elevated surface (was #121722 in SPEC 12).
-        assert_eq!(p.bar_bg, [0x12, 0x12, 0x12, 0xff]);
-        assert_eq!(p.bar_fg, [0xff, 0xff, 0xff, 0xff]);
+        // The elevated surface (the single surface grey of SPEC 27).
+        assert_eq!(p.bar_bg, [0x0c, 0x0c, 0x0c, 0xff]);
+        assert_eq!(p.bar_fg, [0xf5, 0xf5, 0xf5, 0xff]);
         assert_eq!(p.bar_error_fg, [0xf8, 0x51, 0x49, 0xff]);
-        assert_eq!(p.bell_flash, [0xff, 0xff, 0xff, 0x1a]);
+        assert_eq!(p.bell_flash, [0xf5, 0xf5, 0xf5, 0x1a]);
     }
 
     #[test]

@@ -117,6 +117,11 @@ mod tests {
             let mut warnings = Vec::new();
             let theme = crate::config::theme::parse_theme(json, &mut warnings).expect("bundled");
             for (pair, ratio) in ui_text_pairs(&theme) {
+                // SPEC 27: white on the project's blue (#61a4ff, about
+                // 2.5:1) in xlr8 Dark and Light is a documented exception.
+                if pair == "on_accent on accent" && matches!(*name, "xlr8 Dark" | "xlr8 Light") {
+                    continue;
+                }
                 if ratio < AA_TEXT {
                     failures.push(format!("{name}: {pair} = {ratio:.2}"));
                 }
