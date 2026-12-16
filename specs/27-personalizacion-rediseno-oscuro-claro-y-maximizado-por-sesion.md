@@ -1,6 +1,6 @@
 # SPEC 27 — Personalización total, rediseño de xlr8 Dark/Light y maximizado por sesión
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 04 (config.json y temas), SPEC 10 (centro de configuración), SPEC 12 (sistema de diseño), SPEC 15 (paneles laterales), SPEC 16 (mosaico y grupos), SPEC 18 (editor de código)
 > **Fecha:** 2026-12-16
 > **Versión:** v1.5.0
@@ -419,3 +419,16 @@ Acción nueva `toggle_maximize_pane`, combinación por defecto `ctrl+shift+enter
 - Familia de fuente propia para la UI.
 
 Cada una, si llega, va en su propia spec.
+
+---
+
+## Desviaciones (pendientes de aprobación)
+
+1. **Files y Changes comparten panel.** Desde v0.17.0 son pestañas del panel de herramientas, así que no pueden estar en dos lados a la vez: el panel toma el lado de la pestaña con la que se abre (`layout.panels.files` o `changes`), solo mientras no se haya movido a mano ni haya disposición guardada.
+2. **Lado por defecto.** `layout.panels.files`/`changes` valen `left`, como pide la spec; hasta v1.4.0 el panel de herramientas arrancaba a la derecha en una instalación nueva.
+3. **Orden de la status bar.** `profile` y `cwd` van a la izquierda en el orden de la lista; `branch` y `activity` a la derecha (el primero, más exterior).
+4. **Fondo del mosaico.** Se pinta alrededor de las ventanas (la terminal nativa conserva el color de fondo del renderer).
+5. **Estructura.** `AppearanceConfig` vive en `src/config/appearance.rs` y la página en `src/ui/settings/customize.rs`. La página se creó en el paso 8 y se completó en el 12, porque cada clave de `config.json` exige su campo.
+6. **Selección no enfocada.** Las filas seleccionadas sin foco y los botones activos siguen usando el tinte de `foreground` al 14 %; la spec solo sustituye hover y pulsado.
+7. **Visores.** Con `pane_headers: false` las ventanas de archivo y diff conservan su barra propia.
+

@@ -7,7 +7,7 @@
 **accelerate**, shortened. A blazing fast, GPU-accelerated terminal emulator written in Rust.
 
 <p>
-  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/release-v1.4.0-3b82f6?style=flat-square" alt="Release v1.4.0"></a>
+  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/release-v1.5.0-3b82f6?style=flat-square" alt="Release v1.4.0"></a>
   <a href="https://github.com/iangelmanuel/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangelmanuel/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
@@ -62,6 +62,8 @@
 
 - **Hot-reloaded JSON:** `config.json` and `themes/*.json` apply immediately on save with JSON Schema validation.
 - **Visual Settings center (`Ctrl+,`):** GUI for every option, 10 bundled themes (`xlr8 Dark`, `xlr8 Light`, `xlr8 Mono`, `Catppuccin`, `Dracula`, `Nord`, `Gruvbox Dark`, `Tokyo Night`), live theme editor, keybinding editor, and single-file `--export-settings` / `--import-settings`.
+- **Make it yours:** override any color per dark/light variant, choose density, corner radius and UI text size, dock panels, pick status bar items and style the mosaic, from `config.json` or **Settings › Customize**.
+- **Per-session maximize:** maximize a window (`Ctrl+Shift+Enter`) and the session stays maximized as you switch between its windows.
 
 ## Installation
 

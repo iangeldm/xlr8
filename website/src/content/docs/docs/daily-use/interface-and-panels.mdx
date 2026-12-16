@@ -77,6 +77,14 @@ Below the terminal (with no extra bar or border) floats the **status line**, dis
   command completion, or watched file changes). At idle it uses 0% CPU.
 </Aside>
 
+## Mosaic and maximized windows
+
+The windows of a session tile side by side. Maximizing one (monitor button or `Ctrl+Shift+Enter`, `Cmd+Shift+Enter` on macOS) is a mode of the session: any other window you pick or open in it shows maximized, and each session remembers its own mode. Set `layout.maximize_on_switch` to `"restore"` to return to the mosaic instead.
+
+## Make it yours
+
+**Settings › Customize** changes colors, density, corner radius, interface text size, default panel sides, status bar items and the mosaic's gap, headers and focus border.
+
 ## Session zoom and toasts
 
 - **Temporary zoom:** `Ctrl+=` increases font size, `Ctrl+-` decreases it, and `Ctrl+0` resets to `font.size` (`Cmd` on macOS). Zoom applies only to the current session and does not modify `config.json`.

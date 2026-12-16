@@ -197,7 +197,7 @@ opens the selected URL (or the typed port), digits go to `Open port…`,
   between the windows gives the focus to the app: keys go to no terminal and
   `close_tab` closes the last opened window. Drag a window by its header to
   move it (it follows the pointer, faded, and the others slide); drag a gutter
-  between windows to resize; the header's buttons maximize (restore) and close.
+  between windows to resize; the header's buttons maximize (restore) and close. `Ctrl+Shift+Enter` (`Cmd+Shift+Enter`, `toggle_maximize_pane`) does the same from the keyboard. Maximized is a mode of the session (see [sessions](sessions.md#maximized-windows)).
   Opening a file or a change opens its window (one for files, one for diffs
   per group; another file replaces it); its viewer bar has maximize and
   close, `Esc` closes it.

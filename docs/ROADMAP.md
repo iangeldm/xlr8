@@ -33,6 +33,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 24 | Vista previa de Markdown con `Ctrl+Shift+V` | v1.2.0 | Implementado |
 | 25 | Pulido visual, optimización de consumo (GPU/RAM/VRAM/binario) y Live Preview HTML | v1.3.0 | Implementado |
 | 26 | Inteligencia de código (LSP multilenguaje, Astro, integración con linters) y Snippets por lenguaje | v1.4.0 | Implementado |
+| 27 | Personalización total (colores, forma, densidad, paneles, status bar, mosaico), rediseño de xlr8 Dark/Light y maximizado por sesión | v1.5.0 | Implementado |
 
 ## Fixes pendientes (patch)
 
@@ -57,7 +58,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Uso de IA de más herramientas | Copilot CLI, Cursor, Aider y APIs directas no dejan registros que SPEC 12 lea. |
 | Identidad visual de xlr8 | Logo nuevo con recursos web y redes (v0.16.0, `assets/logo/`). Faltan el `.desktop` de Linux, el bundle de macOS con `xlr8.icns` (SPEC 18) y capturas actualizadas. |
 | Logo de WSL y otros shells | Los perfiles WSL, Zsh y Fish muestran el icono genérico; faltan sus logos oficiales en `assets/brands/`. |
-| Disposición de paneles en `config.json` | En v0.16.0 el lado y ancho de cada panel se guardan con la sesión; no hay clave de configuración para fijarlos ni página en Settings. |
+| Ancho de panel en `config.json` | v1.5.0 configura el lado (`layout.panels`); el ancho de cada panel se guarda con la sesión. Files y Changes son pestañas de un mismo panel: no pueden estar en lados distintos a la vez. |
 | Redibujado parcial de la UI al teclear | SPEC 12 pedía que teclear en el editor repintara solo el editor; la UI es de modo inmediato y cada frame redibuja todas las superficies (la grid no se reconstruye). La latencia de tecla a present no empeoró (ver `docs/PERFORMANCE.md`). Requiere caché de capas por superficie. |
 | Renombrar grupos y mover sesiones entre grupos | v0.17.0 nombra los grupos «Group A», «Group B»…; no se renombran ni se arrastra una sesión a otro grupo. |
 | Guardar los pesos del mosaico y las ventanas de archivo | v0.17.0 no guarda el tamaño de columnas y filas ni las ventanas de archivo/diff en `session.json`. |

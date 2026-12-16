@@ -214,6 +214,16 @@ brings one to the front. The browser's page is a native view, so it always
 covers what is under it: when the explorer is in front and overlaps it, the
 page hides until the browser is clicked.
 
+## Maximized windows
+
+The monitor button of a window's header (or `Ctrl+Shift+Enter`,
+`Cmd+Shift+Enter` on macOS) maximizes it. The mode belongs to the session, not to the
+window: picking another of its windows (Sessions panel, tab, shortcut, palette) or
+opening a file, a diff, a terminal or Git Output shows that one maximized. Each
+session remembers its own mode. With `"layout.maximize_on_switch": "restore"`,
+switching or opening goes back to the mosaic. The mode ends when the session is left
+with one window, and it is not saved: after a restart every session shows its mosaic.
+
 ## Windows of their own
 
 A terminal, a file or diff window, or the tools panel (Source Control and

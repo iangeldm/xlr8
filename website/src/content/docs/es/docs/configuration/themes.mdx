@@ -22,6 +22,8 @@ Los temas en xlr8 son archivos JSON almacenados en `<config_dir>/themes/*.json`.
 | **Gruvbox Dark**     | `dark`   | MIT/X11, gruvbox por morhetz.                                                                                                             |
 | **Tokyo Night**      | `dark`   | Apache-2.0, tokyonight.nvim por folke.                                                                                                    |
 
+Desde la 1.5, **xlr8 Dark** y **xlr8 Light** usan grises neutros con el azul `#61A4FF`. Para cambiar colores sueltos sin escribir un tema, usa [`appearance.dark` / `appearance.light`](/es/docs/configuration/config-json/).
+
 ## Galería y editor visual de temas
 
 Abre **Settings → Themes** (`Ctrl+,` o `Theme gallery` en la paleta):
@@ -96,6 +98,8 @@ Un tema mínimo totalmente válido:
 | `ui.chip_text`       | Punto medio entre `ui.text_muted` y `foreground`.                             |
 | `ui.chip_branch`     | `ui.chip_text` (rama Git en chips y filas de Sessions).                       |
 | `ui.chrome`          | `ui.surface` (barra superior, paneles laterales y línea de estado).           |
+| `ui.fill` | `ui.surface` + 8% `foreground` (hover, chips, filas seleccionadas). |
+| `ui.switch_off` | `ui.surface` + 42% `foreground` (interruptor apagado). |
 
 ### Tokens de diff y sintaxis (`ui.diff_*` y `ui.syntax.*`)
 

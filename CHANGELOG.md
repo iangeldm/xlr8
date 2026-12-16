@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-16
+
+Total customization, a neutral redesign of xlr8 Dark and Light, and a maximized mode that belongs to the session ([SPEC 27](specs/27-personalizacion-rediseno-oscuro-claro-y-maximizado-por-sesion.md)).
+
+### Added
+
+- `appearance.dark` / `appearance.light`: color overrides on top of any theme of that variant.
+- `appearance.density`, `appearance.corner_radius` and `appearance.ui_font_size`.
+- `layout.panels`, `layout.status_bar` (visibility and items), `layout.mosaic` (gap, window headers, focus border) and `layout.maximize_on_switch`.
+- Settings › **Customize** page for all of the above, with color pickers and «Reset positions».
+- `toggle_maximize_pane` shortcut (`Ctrl+Shift+Enter`, `Cmd+Shift+Enter` on macOS).
+- Theme tokens `ui.fill` and `ui.switch_off` (optional, derived when missing).
+
+### Changed
+
+- xlr8 Dark and xlr8 Light use neutral grays and the `#61A4FF` accent. ANSI, syntax and git colors are unchanged.
+- Hover is a solid `fill` and pressed a solid `border`; the mosaic sits on the `surface` color; the status bar has a surface and a divider; panel section titles are uppercase.
+- Code editor: active line, indent guides, tabs and popups follow the new tokens.
+
+### Fixed
+
+- Maximizing a window no longer hides the other windows you select: each session keeps its own maximized mode.
+
 ## [1.4.0] - 2026-12-14
 
 Multi-language LSP code intelligence (TypeScript/JS, Astro, Rust, Python, Go, HTML/CSS/JSON + custom servers), unified live diagnostics with CLI linter deduplication, and per-language snippets with tabstops ([SPEC 26](specs/26-autocompletado-con-servidor-de-lenguaje.md)).
@@ -778,7 +801,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/iangelmanuel/xlr8/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/iangelmanuel/xlr8/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/iangelmanuel/xlr8/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/iangelmanuel/xlr8/compare/v1.1.0...v1.2.0

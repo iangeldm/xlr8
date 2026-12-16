@@ -92,11 +92,13 @@ color and shows a warning; JSON syntax errors make xlr8 skip the file.
 | `ui.chip_background` | Optional. Fill of the chips (cwd, branch, last status) of the input editor and blocks. |
 | `ui.chip_text` | Optional. Text of the chips. |
 | `ui.chip_branch` | Optional. The git branch chip and the branch under each sidebar session. |
-| `ui.chrome` | Optional. Window chrome: the top bar (title bar) and the side panels. |
+| `ui.chrome` | Optional. Window chrome: title bar, side panels, status bar and the surface behind the mosaic's windows. |
+| `ui.fill` | Optional. Hover, chips, selected rows and grouped controls. |
+| `ui.switch_off` | Optional. Track of a switch that is off. |
 
 ### Optional interface tokens
 
-The last ten `ui` tokens (added in xlr8 0.13) are optional and do not change the theme
+These `ui` tokens (added in xlr8 0.13; `fill` and `switch_off` in 1.5) are optional and do not change the theme
 `version`, so older themes load unchanged. When one is missing or `null`, it is derived
 from the theme's own colors (never from the base theme), mixing linearly in sRGB:
 
@@ -112,6 +114,28 @@ from the theme's own colors (never from the base theme), mixing linearly in sRGB
 | `ui.chip_text` | halfway between `ui.text_muted` and `foreground` |
 | `ui.chip_branch` | `ui.chip_text` |
 | `ui.chrome` | `ui.surface` |
+| `ui.fill` | `ui.surface` with 8 % of `foreground` |
+| `ui.switch_off` | `ui.surface` with 42 % of `foreground` |
+
+A theme whose `ui.surface` equals `background` gets no visible separation between the
+mosaic's windows: the gap and the focus border still mark them.
+
+### xlr8 Dark and Light palette
+
+| Role | Dark | Light |
+| --- | --- | --- |
+| Stage (terminal, editor) | `#000000` | `#ffffff` |
+| Surface (bars, panels, popups) | `#0c0c0c` | `#f3f3f3` |
+| Fill (hover, chips, selected) | `#1f1f1f` | `#e0e0e0` |
+| Border (and pressed) | `#242424` | `#dbdbdb` |
+| Switch off | `#6b6b6b` | `#949494` |
+| Muted text | `#a3a3a3` | `#5c5c5c` |
+| Text | `#f5f5f5` | `#0a0a0a` |
+| Accent and focus | `#61a4ff` | `#61a4ff` |
+| Selection | `#1d314d` | `#d8e8ff` |
+
+White on `#61a4ff` is below WCAG AA (about 2.5:1): a deliberate project choice.
+`appearance.*.on_accent` changes it. ANSI, syntax and git colors did not change.
 
 ### Diff and syntax tokens
 

@@ -8,17 +8,17 @@ its own sizes or colors: a grep in the SPEC 12 spec checks it.
 
 ## Direction
 
-The terminal content is the hero; the interface recedes around it. The default theme
-(xlr8 Dark, v0.16.0) is pure black with neutral greys, no blue or warm tint: the
-window chrome (top bar, side panels), the terminal and the Stats view are `#000000`,
-popups `#121212`, the overlay `#171717`, hairlines `#262626`, the selected row
-`#1c1c1c`; text is `#ffffff` (titles, values, the input editor) and descriptions and
-secondary text `#ababab`. The logo's blue (`#519afd`) is the one brand color: accent,
-focus and hover. xlr8 Light is its counterpart (white surfaces, `#000000` text,
-`#545454` secondary text, `#e0e0e0` hairlines).
+The terminal content is the hero; the interface recedes around it. xlr8 Dark and
+Light (v1.5.0) use pure neutral greys and one blue, `#61a4ff`: a black (white) stage
+for content, one surface grey for bars, panels and popups, one fill and one border
+(see the [palette](themes.md#xlr8-dark-and-light-palette)).
 Nothing is a card by default: blocks are separated by space and a hairline, panels by
 a hairline border. No colored side stripes on list items, no shadows, no Unicode marks
 as icons.
+
+`appearance.density`, `corner_radius` and `ui_font_size` (v1.5.0) are resolved when
+the configuration loads (`design::Shape`); read heights through `metric_*()`, radii
+through `radius_*()` and type through `Painter::styled`.
 
 All measures are in logical pixels; `Design::px` (and `Painter::s`, which rounds)
 multiplies them by `ui_scale` × the window's scale factor.
@@ -41,8 +41,9 @@ it: 8 between a chip and the next, 12 around a block, 16 inside a toast, 24 in a
 
 ## States
 
-Over any surface, `foreground` at a fixed opacity: hover 10 %, pressed 16 %, selected
-14 % (`StateAlpha`). A hovered button or icon also turns `accent` (`widgets::state_color`,
+Hover is a solid `fill` and pressed a solid `border` (`Painter::hover_fill`,
+`Interaction::tint`); only colored buttons still tint with their text color, and
+toggled or unfocused-selected rows with `foreground` at 14 %. A hovered button or icon also turns `accent` (`widgets::state_color`,
 `widgets::bar_button`), so the control in use reads at a glance. Selected list rows and blocks use `accent_soft` (a neutral grey in
 xlr8 Dark); disabled text is `foreground` at 38 %. A focus ring appears only when focus
 came from the keyboard (`Ctrl+F` in settings), never on a click; the input editor has
@@ -79,7 +80,9 @@ or the right, several open side by side from the window edge inward, each with a
 header (icon, title, the move-to-other-side, float and close buttons), a search field
 and a hairline on its inner edge, which resizes it. They run from the top bar to the
 bottom of the window. The status line (shell logo and profile, folder and path, git)
-sits under the terminal, between the panels, with no surface and no border. Stats is
+sits under the terminal, between the panels, on `surface` under a hairline. The
+mosaic's windows sit on `surface` too, with a border only on the focused one; panel
+section titles are uppercase, semibold, `text_muted`. Stats is
 a view in the terminal's place, like Settings: a navigation column and a scrolling
 page whose every value has a tooltip.
 

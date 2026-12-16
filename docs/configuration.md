@@ -14,6 +14,9 @@ key to `config.json` (keeping your other keys and their order; a value set back 
 its default removes the key) and applies at once through hot reload. If
 `config.json` has a syntax error, the controls write nothing until you fix it.
 
+- **Customize:** color overrides (Dark / Light, with color picker and reset),
+  density, corner radius, text size, panel sides (`Reset positions`), status bar and
+  mosaic.
 - **Appearance, Terminal, Layout, History:** the keys of [Keys](#keys); the font
   picker lists the monospace fonts installed (`System default` is `null`).
 - **Profiles:** detected and custom profiles; create, duplicate, hide, make
@@ -118,6 +121,19 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `layout.mode` | string | `"both"` | `"both"`, `"tabs"`, `"sidebar"` | Session navigation layout: `"both"` hides horizontal tabs while the sidebar is open and shows them when closed; `"tabs"` always shows top tabs without a sidebar; `"sidebar"` never shows top tabs. |
 | `layout.sidebar_width` | number | `240` | 160–480 | Initial width of the Sessions panel in logical pixels (capped at 45 % of window width). Every side panel (Sessions, Files, Source Control) is resized by its inner edge; widths and sides are saved with the session. |
 | `layout.sidebar_open` | boolean | `true` | | Whether the Sessions panel starts open (used in `"both"` and `"sidebar"` modes). |
+| `layout.maximize_on_switch` | string | `"keep"` | `"keep"`, `"restore"` | What a maximized session does when another of its windows is focused or opened: `"keep"` shows it maximized, `"restore"` goes back to the mosaic. |
+| `layout.panels.sessions` | string | `"left"` | `"left"`, `"right"` | Side of the Sessions panel without a saved layout, and after «Reset positions». |
+| `layout.panels.files` | string | `"left"` | `"left"`, `"right"` | Side of the tools panel when it opens on Files. |
+| `layout.panels.changes` | string | `"left"` | `"left"`, `"right"` | Side of the tools panel when it opens on Changes. Files and Changes are tabs of one panel. |
+| `layout.status_bar.visible` | boolean | `true` | | Show the status bar; hidden, the windows take its height. |
+| `layout.status_bar.items` | array | `["profile", "cwd", "branch", "activity"]` | those four | `profile` and `cwd` show at the left in list order; `branch` and `activity` at the right, the first one outermost. App usage is `ui.show_app_usage`. |
+| `layout.mosaic.gap` | number | `6` | 0–16 | Space between windows and around them, logical pixels. |
+| `layout.mosaic.pane_headers` | boolean | `true` | | Window headers. Without them, maximize with `toggle_maximize_pane` and close with `close_tab`. File and diff windows keep their viewer bar. |
+| `layout.mosaic.focus_border` | boolean | `true` | | Border around the focused window. |
+| `appearance.dark`, `appearance.light` | object | `{}` | see [appearance](#appearance) | Color overrides for every theme of that variant. |
+| `appearance.density` | string | `"normal"` | `"normal"`, `"compact"` | Compact rows and bars (rows 28, compact rows 24, buttons 24, fields 28, title bar 36, status bar 24). |
+| `appearance.corner_radius` | number | `1.0` | 0–2 | Multiplier of every corner radius; `0` is square. |
+| `appearance.ui_font_size` | number or `null` | `null` (13) | 11–18 | Interface text size. Terminal and editor fonts are not affected. |
 | `blocks.enabled` | boolean | `true` | | Enable command blocks and the built-in multiline input editor for integrated shells (`false` restores classic mode and keeps the shell's original prompt). |
 | `editor.submit_on_enter` | boolean | `true` | | When `true`, `Enter` submits and `Shift+Enter` inserts a newline; `false` inverts both. |
 | `editor.max_height_lines` | integer | `8` | 2–32 | Maximum visible lines before the input editor scrolls internally. |
@@ -177,6 +193,41 @@ Every key is optional. Numbers outside their range are clamped to it.
 The default `word_separators` is Alacritty's set: comma, `│`, backtick, pipe, colon,
 double and single quote, space, tab and the brackets `()[]{}<>`. In JSON:
 `` ",│`|:\"' ()[]{}<>\t" ``.
+
+## Appearance
+
+`appearance.dark` and `appearance.light` replace colors of whatever theme of that
+variant is active, so they survive a theme change. Every key is optional; `null` or
+absent keeps the theme's color, and a value that is not `"#rrggbb"` warns and is
+ignored.
+
+| Key | Replaces |
+| --- | --- |
+| `stage` | Background of the terminal, editor and viewers. |
+| `surface` | Bars, panels, the mosaic's background, dialogs and popups. |
+| `fill` | Hover, chips and selected rows. |
+| `border` | Borders, dividers and the pressed state. |
+| `switch_off` | Track of a switch that is off. |
+| `text`, `text_muted` | Main and secondary text. |
+| `accent`, `on_accent`, `focus` | Accent, text on it and focus ring (`focus` is separate: set both to recolor them together). |
+| `selection` | Selection background. |
+| `success`, `warning`, `error` | State colors. |
+
+```json
+{
+  "appearance": {
+    "dark": { "surface": "#141414", "accent": "#61A4FF" },
+    "density": "compact",
+    "corner_radius": 1.0,
+    "ui_font_size": 14
+  },
+  "layout": {
+    "panels": { "sessions": "left", "files": "right", "changes": "right" },
+    "status_bar": { "items": ["profile", "cwd", "branch"] },
+    "mosaic": { "gap": 4 }
+  }
+}
+```
 
 ## External editor
 
