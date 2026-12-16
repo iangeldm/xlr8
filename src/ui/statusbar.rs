@@ -6,9 +6,11 @@
 #[allow(unused_imports)]
 use crate::ui::design::*;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use winit::window::CursorIcon;
 
+use crate::config::StatusItem;
 use crate::config::theme::Theme;
 use crate::git::GitStatus;
 use crate::renderer::Renderer;
@@ -28,7 +30,17 @@ use super::widgets::Painter;
 /// Physical pixel height of the status bar for effective scale `scale`
 /// (`ui_scale * window_scale`).
 pub fn height_px(scale: f32) -> f32 {
+    if HIDDEN.load(Ordering::Relaxed) {
+        return 0.0;
+    }
     (metric_statusbar_h() * scale).round().max(1.0)
+}
+
+/// `layout.status_bar.visible: false`: the bar takes no height.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+pub fn set_visible(visible: bool) {
+    HIDDEN.store(!visible, Ordering::Relaxed);
 }
 
 /// Resolves the icon for the active shell profile.
@@ -157,6 +169,7 @@ pub fn render_statusbar(
     git: Option<&GitStatus>,
     activity: Option<(&str, bool)>,
     usage: Option<AppUsage>,
+    items: &[StatusItem],
     theme: &Theme,
     bar: Rect,
     scale: f32,
@@ -201,111 +214,110 @@ pub fn render_statusbar(
         ..CAPTION
     };
 
-    // Left: the shell's logo and the profile name.
+    // Right: the listed git and activity pieces, right to left.
     let mut x = inner.x;
-    let slot = Rect::new(x, inner.y, icon_px, inner.h);
-    match profile.and_then(super::brands::shell_brand) {
-        Some(brand) => p.brand(brand, slot, icon_px, 1.0, bar),
-        None => p.icon(profile_icon(profile), slot, icon_px, muted, bar),
-    }
-    x += icon_px + gap;
-    let name = p.styled(profile_name, medium, Some(p.s(STATUS_NAME_MAX_W)));
-    p.emit_centered_y(&name, x, inner.y, inner.h, fg, bar);
-    x += name.width.ceil() + group_gap;
-
-    // Right: the git block, laid out right to left.
     let mut right = inner.right();
-    if let Some(git) = git {
-        let git_right = right;
-        let text_right = |p: &mut Painter, right: &mut f32, text: &str, color: [f32; 4]| {
-            let shaped = p.styled(text, mono, None);
-            *right -= shaped.width.ceil();
-            p.emit_centered_y(&shaped, *right, inner.y, inner.h, color, bar);
-            *right -= gap;
-        };
-        if git.deleted > 0 {
-            let color = rgba(t.git_deleted, 1.0);
-            text_right(&mut p, &mut right, &format!("−{}", git.deleted), color);
+    for item in items {
+        match item {
+            StatusItem::Branch => {
+                let Some(git) = git else {
+                    continue;
+                };
+                let git_right = right;
+                let text_right = |p: &mut Painter, right: &mut f32, text: &str, color: [f32; 4]| {
+                    let shaped = p.styled(text, mono, None);
+                    *right -= shaped.width.ceil();
+                    p.emit_centered_y(&shaped, *right, inner.y, inner.h, color, bar);
+                    *right -= gap;
+                };
+                if git.deleted > 0 {
+                    let color = rgba(t.git_deleted, 1.0);
+                    text_right(&mut p, &mut right, &format!("−{}", git.deleted), color);
+                }
+                if git.added > 0 {
+                    let color = rgba(t.git_added, 1.0);
+                    text_right(&mut p, &mut right, &format!("+{}", git.added), color);
+                }
+                if git.dirty {
+                    let dot = p.s(ACTIVITY_DOT).max(4.0);
+                    right -= dot;
+                    p.rect(
+                        Rect::new(right, inner.y + ((inner.h - dot) * 0.5).floor(), dot, dot),
+                        rgba(t.warning, 1.0),
+                        None,
+                        dot * 0.5,
+                        bar,
+                    );
+                    right -= gap;
+                }
+                if git.behind > 0 {
+                    text_right(&mut p, &mut right, &format!("↓{}", git.behind), muted);
+                }
+                if git.ahead > 0 {
+                    text_right(&mut p, &mut right, &format!("↑{}", git.ahead), muted);
+                }
+                let branch = p.styled(&git.branch, medium, Some(p.s(STATUS_BRANCH_MAX_W)));
+                right -= branch.width.ceil();
+                p.emit_centered_y(&branch, right, inner.y, inner.h, fg, bar);
+                right -= gap + icon_px;
+                p.icon(
+                    Icon::GitBranch,
+                    Rect::new(right, inner.y, icon_px, inner.h),
+                    icon_px,
+                    muted,
+                    bar,
+                );
+                hits.push(HitRegion {
+                    id: WidgetId::StatusGit,
+                    rect: Rect::new(
+                        right - gap,
+                        bar.y,
+                        (git_right - right + gap * 2.0).max(0.0),
+                        bar.h,
+                    ),
+                    cursor: CursorIcon::Default,
+                    tooltip: Some(git_tooltip(git)),
+                    enabled: false,
+                });
+                right -= group_gap;
+            }
+            // A running source control operation (SPEC 17): «Pushing…».
+            StatusItem::Activity => {
+                let Some((activity, cancellable)) = activity else {
+                    continue;
+                };
+                if cancellable {
+                    // `✕` cancels the network operation.
+                    right -= icon_px;
+                    let slot = Rect::new(right, inner.y, icon_px, inner.h);
+                    let hovered = ui_state_hovered(hovered, WidgetId::StatusScmCancel);
+                    let color = if hovered { rgba(t.accent, 1.0) } else { muted };
+                    p.icon(Icon::Close, slot, icon_px, color, bar);
+                    hits.push(HitRegion {
+                        id: WidgetId::StatusScmCancel,
+                        rect: Rect::new(right - gap * 0.5, bar.y, icon_px + gap, bar.h),
+                        cursor: CursorIcon::Pointer,
+                        tooltip: Some("Cancel".to_owned()),
+                        enabled: true,
+                    });
+                    right -= gap;
+                }
+                let shaped = p.styled(activity, medium, Some(p.s(STATUS_BRANCH_MAX_W)));
+                right -= shaped.width.ceil();
+                p.emit_centered_y(&shaped, right, inner.y, inner.h, muted, bar);
+                right -= gap + icon_px;
+                super::widgets::spinner(
+                    &mut p,
+                    Rect::new(right, inner.y, icon_px, inner.h),
+                    icon_px * 0.8,
+                    muted,
+                    bar,
+                    std::time::Instant::now(),
+                );
+                right -= group_gap;
+            }
+            StatusItem::Profile | StatusItem::Cwd => {}
         }
-        if git.added > 0 {
-            let color = rgba(t.git_added, 1.0);
-            text_right(&mut p, &mut right, &format!("+{}", git.added), color);
-        }
-        if git.dirty {
-            let dot = p.s(ACTIVITY_DOT).max(4.0);
-            right -= dot;
-            p.rect(
-                Rect::new(right, inner.y + ((inner.h - dot) * 0.5).floor(), dot, dot),
-                rgba(t.warning, 1.0),
-                None,
-                dot * 0.5,
-                bar,
-            );
-            right -= gap;
-        }
-        if git.behind > 0 {
-            text_right(&mut p, &mut right, &format!("↓{}", git.behind), muted);
-        }
-        if git.ahead > 0 {
-            text_right(&mut p, &mut right, &format!("↑{}", git.ahead), muted);
-        }
-        let branch = p.styled(&git.branch, medium, Some(p.s(STATUS_BRANCH_MAX_W)));
-        right -= branch.width.ceil();
-        p.emit_centered_y(&branch, right, inner.y, inner.h, fg, bar);
-        right -= gap + icon_px;
-        p.icon(
-            Icon::GitBranch,
-            Rect::new(right, inner.y, icon_px, inner.h),
-            icon_px,
-            muted,
-            bar,
-        );
-        hits.push(HitRegion {
-            id: WidgetId::StatusGit,
-            rect: Rect::new(
-                right - gap,
-                bar.y,
-                (git_right - right + gap * 2.0).max(0.0),
-                bar.h,
-            ),
-            cursor: CursorIcon::Default,
-            tooltip: Some(git_tooltip(git)),
-            enabled: false,
-        });
-        right -= group_gap;
-    }
-
-    // A running source control operation (SPEC 17): «Pushing…».
-    if let Some((activity, cancellable)) = activity {
-        if cancellable {
-            // `✕` cancels the network operation.
-            right -= icon_px;
-            let slot = Rect::new(right, inner.y, icon_px, inner.h);
-            let hovered = ui_state_hovered(hovered, WidgetId::StatusScmCancel);
-            let color = if hovered { rgba(t.accent, 1.0) } else { muted };
-            p.icon(Icon::Close, slot, icon_px, color, bar);
-            hits.push(HitRegion {
-                id: WidgetId::StatusScmCancel,
-                rect: Rect::new(right - gap * 0.5, bar.y, icon_px + gap, bar.h),
-                cursor: CursorIcon::Pointer,
-                tooltip: Some("Cancel".to_owned()),
-                enabled: true,
-            });
-            right -= gap;
-        }
-        let shaped = p.styled(activity, medium, Some(p.s(STATUS_BRANCH_MAX_W)));
-        right -= shaped.width.ceil();
-        p.emit_centered_y(&shaped, right, inner.y, inner.h, muted, bar);
-        right -= gap + icon_px;
-        super::widgets::spinner(
-            &mut p,
-            Rect::new(right, inner.y, icon_px, inner.h),
-            icon_px * 0.8,
-            muted,
-            bar,
-            std::time::Instant::now(),
-        );
-        right -= group_gap;
     }
 
     // Live app resource usage (CPU, GPU, RAM) when enabled in settings.
@@ -365,80 +377,110 @@ pub fn render_statusbar(
         }
     }
 
-    // Middle: a folder icon and the abbreviated cwd.
-    if let Some(cwd_path) = cwd {
-        let rem_w = (right - x - icon_px - gap).max(0.0);
-        if rem_w > p.s(SPACE[5]) {
-            let hover_path = ui_state_hovered(hovered, WidgetId::StatusCwd);
-            let path_color = if hover_path {
-                rgba(t.accent, 1.0)
-            } else {
-                muted
-            };
-            p.icon(
-                Icon::Folder,
-                Rect::new(x, inner.y, icon_px, inner.h),
-                icon_px,
-                path_color,
-                bar,
-            );
-            x += icon_px + gap;
-            let char_w =
-                (CAPTION.size * crate::ui::design::shape().text_scale() * scale * 0.62).max(1.0);
-            let approx_chars = ((rem_w / char_w).floor() as usize).max(12);
-            // Room for the «Open with» chevron after the path.
-            let chevron_w = icon_px + gap * 2.0;
-            let text_w = (rem_w - chevron_w).max(0.0);
-            let abbrev = abbreviate_cwd(cwd_path, home, approx_chars);
-            let shaped = p.styled(&abbrev, mono, Some(text_w));
-            let path_w = shaped.width.min(text_w).ceil();
-            // The folder and the path open the folder in the file manager.
-            let path_hit = Rect::new(x - icon_px - gap, bar.y, path_w + icon_px + gap, bar.h);
-            let clip = Rect::new(x, bar.y, text_w, bar.h);
-            p.emit_centered_y(&shaped, x, inner.y, inner.h, path_color, clip);
-            hits.push(HitRegion {
-                id: WidgetId::StatusCwd,
-                rect: path_hit,
-                cursor: CursorIcon::Pointer,
-                tooltip: Some(format!(
-                    "Open in file manager — {}",
-                    cwd_path.to_string_lossy()
-                )),
-                enabled: true,
-            });
-            // «Open with»: the installed editors.
-            let chevron = Rect::new(x + path_w + gap * 0.5, inner.y, icon_px + gap, inner.h);
-            let hover_menu = ui_state_hovered(hovered, WidgetId::StatusOpenWith);
-            let color = if hover_menu {
-                rgba(t.accent, 1.0)
-            } else {
-                muted
-            };
-            if hover_menu {
-                let h = (icon_px + gap).min(inner.h);
-                let tint = p.hover_fill(1.0);
-                let r = p.s(super::design::radius_sm());
-                p.rect(
-                    Rect::new(
-                        chevron.x,
-                        inner.y + ((inner.h - h) * 0.5).floor(),
-                        chevron.w,
-                        h,
-                    ),
-                    tint,
-                    None,
-                    r,
-                    bar,
-                );
+    // Left: the listed profile and folder, in order.
+    for (i, item) in items.iter().enumerate() {
+        match item {
+            // The shell's logo and the profile name.
+            StatusItem::Profile => {
+                let slot = Rect::new(x, inner.y, icon_px, inner.h);
+                match profile.and_then(super::brands::shell_brand) {
+                    Some(brand) => p.brand(brand, slot, icon_px, 1.0, bar),
+                    None => p.icon(profile_icon(profile), slot, icon_px, muted, bar),
+                }
+                x += icon_px + gap;
+                let name = p.styled(profile_name, medium, Some(p.s(STATUS_NAME_MAX_W)));
+                p.emit_centered_y(&name, x, inner.y, inner.h, fg, bar);
+                x += name.width.ceil() + group_gap;
             }
-            p.icon(Icon::ChevronDown, chevron, icon_px, color, bar);
-            hits.push(HitRegion {
-                id: WidgetId::StatusOpenWith,
-                rect: Rect::new(chevron.x, bar.y, chevron.w, bar.h),
-                cursor: CursorIcon::Pointer,
-                tooltip: Some("Open with…".to_owned()),
-                enabled: true,
-            });
+            // A folder icon and the abbreviated cwd.
+            StatusItem::Cwd => {
+                let Some(cwd_path) = cwd else {
+                    continue;
+                };
+                // Room kept for a profile name listed after the path.
+                let reserved = if items.iter().skip(i + 1).any(|&x| x == StatusItem::Profile) {
+                    p.s(STATUS_NAME_MAX_W) + icon_px + gap + group_gap
+                } else {
+                    0.0
+                };
+                let rem_w = (right - x - reserved - icon_px - gap).max(0.0);
+                if rem_w > p.s(SPACE[5]) {
+                    let hover_path = ui_state_hovered(hovered, WidgetId::StatusCwd);
+                    let path_color = if hover_path {
+                        rgba(t.accent, 1.0)
+                    } else {
+                        muted
+                    };
+                    p.icon(
+                        Icon::Folder,
+                        Rect::new(x, inner.y, icon_px, inner.h),
+                        icon_px,
+                        path_color,
+                        bar,
+                    );
+                    x += icon_px + gap;
+                    let char_w =
+                        (CAPTION.size * crate::ui::design::shape().text_scale() * scale * 0.62)
+                            .max(1.0);
+                    let approx_chars = ((rem_w / char_w).floor() as usize).max(12);
+                    // Room for the «Open with» chevron after the path.
+                    let chevron_w = icon_px + gap * 2.0;
+                    let text_w = (rem_w - chevron_w).max(0.0);
+                    let abbrev = abbreviate_cwd(cwd_path, home, approx_chars);
+                    let shaped = p.styled(&abbrev, mono, Some(text_w));
+                    let path_w = shaped.width.min(text_w).ceil();
+                    // The folder and the path open the folder in the file manager.
+                    let path_hit =
+                        Rect::new(x - icon_px - gap, bar.y, path_w + icon_px + gap, bar.h);
+                    let clip = Rect::new(x, bar.y, text_w, bar.h);
+                    p.emit_centered_y(&shaped, x, inner.y, inner.h, path_color, clip);
+                    hits.push(HitRegion {
+                        id: WidgetId::StatusCwd,
+                        rect: path_hit,
+                        cursor: CursorIcon::Pointer,
+                        tooltip: Some(format!(
+                            "Open in file manager — {}",
+                            cwd_path.to_string_lossy()
+                        )),
+                        enabled: true,
+                    });
+                    // «Open with»: the installed editors.
+                    let chevron =
+                        Rect::new(x + path_w + gap * 0.5, inner.y, icon_px + gap, inner.h);
+                    let hover_menu = ui_state_hovered(hovered, WidgetId::StatusOpenWith);
+                    let color = if hover_menu {
+                        rgba(t.accent, 1.0)
+                    } else {
+                        muted
+                    };
+                    if hover_menu {
+                        let h = (icon_px + gap).min(inner.h);
+                        let tint = p.hover_fill(1.0);
+                        let r = p.s(super::design::radius_sm());
+                        p.rect(
+                            Rect::new(
+                                chevron.x,
+                                inner.y + ((inner.h - h) * 0.5).floor(),
+                                chevron.w,
+                                h,
+                            ),
+                            tint,
+                            None,
+                            r,
+                            bar,
+                        );
+                    }
+                    p.icon(Icon::ChevronDown, chevron, icon_px, color, bar);
+                    hits.push(HitRegion {
+                        id: WidgetId::StatusOpenWith,
+                        rect: Rect::new(chevron.x, bar.y, chevron.w, bar.h),
+                        cursor: CursorIcon::Pointer,
+                        tooltip: Some("Open with…".to_owned()),
+                        enabled: true,
+                    });
+                }
+            }
+            StatusItem::Branch | StatusItem::Activity => {}
         }
     }
 }

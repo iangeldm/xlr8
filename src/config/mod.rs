@@ -431,6 +431,106 @@ pub enum MaximizeOnSwitch {
     Restore,
 }
 
+/// Edge of the window a side panel docks to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum PanelSide {
+    #[default]
+    Left,
+    Right,
+}
+
+/// Default side of each side panel. Files and Changes are the two tabs of
+/// the tools panel: it takes the side of the tab it opens on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct PanelSidesConfig {
+    /// Side of the Sessions panel.
+    pub sessions: PanelSide,
+    /// Side of the tools panel when it opens on Files.
+    pub files: PanelSide,
+    /// Side of the tools panel when it opens on Changes.
+    pub changes: PanelSide,
+}
+
+/// A piece of the status bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum StatusItem {
+    Profile,
+    Cwd,
+    Branch,
+    Activity,
+}
+
+impl StatusItem {
+    pub const ALL: [StatusItem; 4] = [Self::Profile, Self::Cwd, Self::Branch, Self::Activity];
+
+    /// Name in `config.json`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Profile => "profile",
+            Self::Cwd => "cwd",
+            Self::Branch => "branch",
+            Self::Activity => "activity",
+        }
+    }
+}
+
+/// Status bar visibility and content.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct StatusBarConfig {
+    /// Show the status bar; hidden, the windows take its height.
+    pub visible: bool,
+    /// Pieces shown, in order: "profile" and "cwd" at the left; "branch" and
+    /// "activity" at the right, the first one outermost.
+    pub items: Vec<StatusItem>,
+}
+
+impl Default for StatusBarConfig {
+    fn default() -> Self {
+        Self {
+            visible: true,
+            items: StatusItem::ALL.to_vec(),
+        }
+    }
+}
+
+/// Gap range of the mosaic, logical pixels.
+pub const MOSAIC_GAP_RANGE: (f32, f32) = (0.0, 16.0);
+
+/// Look of the mosaic's windows.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct MosaicConfig {
+    /// Space between the windows and around them, in logical pixels.
+    #[cfg_attr(test, schemars(range(min = 0.0, max = 16.0)))]
+    pub gap: f32,
+    /// Show each window's header (title, maximize, detach, close).
+    pub pane_headers: bool,
+    /// Draw a border around the focused window.
+    pub focus_border: bool,
+}
+
+impl Default for MosaicConfig {
+    fn default() -> Self {
+        Self {
+            gap: 6.0,
+            pane_headers: true,
+            focus_border: true,
+        }
+    }
+}
+
 /// Tabs and sidebar layout preferences.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(JsonSchema))]
@@ -447,6 +547,13 @@ pub struct LayoutConfig {
     /// "keep" (default) keeps a maximized session maximized when another of
     /// its windows is focused or opened; "restore" goes back to the mosaic.
     pub maximize_on_switch: MaximizeOnSwitch,
+    /// Default side of each side panel, used without a saved layout and by
+    /// «Reset positions».
+    pub panels: PanelSidesConfig,
+    /// Status bar visibility and items.
+    pub status_bar: StatusBarConfig,
+    /// Mosaic gap, headers and focus border.
+    pub mosaic: MosaicConfig,
 }
 
 impl Default for LayoutConfig {
@@ -456,6 +563,9 @@ impl Default for LayoutConfig {
             sidebar_width: 240.0,
             sidebar_open: true,
             maximize_on_switch: MaximizeOnSwitch::Keep,
+            panels: PanelSidesConfig::default(),
+            status_bar: StatusBarConfig::default(),
+            mosaic: MosaicConfig::default(),
         }
     }
 }
@@ -1356,6 +1466,9 @@ pub fn parse_config(
                     "sidebar_width",
                     "sidebar_open",
                     "maximize_on_switch",
+                    "panels",
+                    "status_bar",
+                    "mosaic",
                 ],
             );
             LayoutConfig {
@@ -1388,6 +1501,9 @@ pub fn parse_config(
                         ("restore", MaximizeOnSwitch::Restore),
                     ],
                 ),
+                panels: r.panel_sides(obj),
+                status_bar: r.status_bar(obj),
+                mosaic: r.mosaic_style(obj),
             }
         }
         None => d.layout.clone(),
@@ -2810,6 +2926,67 @@ impl Reader<'_> {
         }
     }
 
+    fn panel_sides(&mut self, layout: &Map<String, Value>) -> PanelSidesConfig {
+        let mut cfg = PanelSidesConfig::default();
+        let Some(obj) = self.section(layout, "panels", "layout") else {
+            return cfg;
+        };
+        let p = "layout.panels";
+        self.unknown_keys(obj, p, &["sessions", "files", "changes"]);
+        let sides = [("left", PanelSide::Left), ("right", PanelSide::Right)];
+        cfg.sessions = self.choice(obj, "sessions", p, cfg.sessions, &sides);
+        cfg.files = self.choice(obj, "files", p, cfg.files, &sides);
+        cfg.changes = self.choice(obj, "changes", p, cfg.changes, &sides);
+        cfg
+    }
+
+    fn status_bar(&mut self, layout: &Map<String, Value>) -> StatusBarConfig {
+        let mut cfg = StatusBarConfig::default();
+        let Some(obj) = self.section(layout, "status_bar", "layout") else {
+            return cfg;
+        };
+        let p = "layout.status_bar";
+        self.unknown_keys(obj, p, &["visible", "items"]);
+        cfg.visible = self.boolean(obj, "visible", p, cfg.visible);
+        match obj.get("items") {
+            None => {}
+            Some(Value::Array(values)) => {
+                cfg.items.clear();
+                for (i, value) in values.iter().enumerate() {
+                    let item = StatusItem::ALL
+                        .into_iter()
+                        .find(|item| value.as_str() == Some(item.name()));
+                    match item {
+                        Some(item) if !cfg.items.contains(&item) => cfg.items.push(item),
+                        _ => self.warn(
+                            format!("{p}.items[{i}]"),
+                            "expected \"profile\", \"cwd\", \"branch\" or \"activity\" once; ignored"
+                                .to_owned(),
+                        ),
+                    }
+                }
+            }
+            Some(_) => self.warn(
+                format!("{p}.items"),
+                "expected an array; using the default".to_owned(),
+            ),
+        }
+        cfg
+    }
+
+    fn mosaic_style(&mut self, layout: &Map<String, Value>) -> MosaicConfig {
+        let mut cfg = MosaicConfig::default();
+        let Some(obj) = self.section(layout, "mosaic", "layout") else {
+            return cfg;
+        };
+        let p = "layout.mosaic";
+        self.unknown_keys(obj, p, &["gap", "pane_headers", "focus_border"]);
+        cfg.gap = self.float(obj, "gap", p, cfg.gap, MOSAIC_GAP_RANGE);
+        cfg.pane_headers = self.boolean(obj, "pane_headers", p, cfg.pane_headers);
+        cfg.focus_border = self.boolean(obj, "focus_border", p, cfg.focus_border);
+        cfg
+    }
+
     fn keybindings(&mut self, obj: &Map<String, Value>) -> KeybindingsConfig {
         let p = "keybindings";
         let mut general = obj.clone();
@@ -3160,6 +3337,29 @@ mod tests {
         assert!(warned(&shape_warnings, "appearance.ui_font_size"));
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warned(&warnings, "appearance.dark.accent"));
+    }
+
+    #[test]
+    fn layout_panels_status_bar_and_mosaic_parse() {
+        let (cfg, warnings) = parse(
+            r#"{ "layout": { "panels": { "files": "right" },
+                  "status_bar": { "visible": false, "items": ["branch", "clock", "branch"] },
+                  "mosaic": { "gap": 40, "pane_headers": false, "focus_border": false } } }"#,
+        );
+        assert_eq!(cfg.layout.panels.files, PanelSide::Right);
+        assert_eq!(cfg.layout.panels.sessions, PanelSide::Left);
+        assert!(!cfg.layout.status_bar.visible);
+        assert_eq!(cfg.layout.status_bar.items, [StatusItem::Branch]);
+        assert_eq!(cfg.layout.mosaic.gap, 16.0);
+        assert!(!cfg.layout.mosaic.pane_headers && !cfg.layout.mosaic.focus_border);
+        for path in [
+            "layout.status_bar.items[1]",
+            "layout.status_bar.items[2]",
+            "layout.mosaic.gap",
+        ] {
+            assert!(warned(&warnings, path), "{path}: {warnings:?}");
+        }
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
     }
 
     #[test]

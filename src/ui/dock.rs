@@ -20,6 +20,15 @@ pub enum DockSide {
     Right,
 }
 
+impl From<crate::config::PanelSide> for DockSide {
+    fn from(side: crate::config::PanelSide) -> Self {
+        match side {
+            crate::config::PanelSide::Left => DockSide::Left,
+            crate::config::PanelSide::Right => DockSide::Right,
+        }
+    }
+}
+
 impl DockSide {
     pub fn other(self) -> Self {
         match self {
@@ -169,6 +178,14 @@ impl DockLayout {
 
     pub fn side_of(&self, section: SidebarSection) -> DockSide {
         self.get(section).map_or(DockSide::Left, |p| p.side)
+    }
+
+    /// Docks `section` at `side` (from `layout.panels`), innermost there
+    /// when it was on the other one.
+    pub fn set_side(&mut self, section: SidebarSection, side: DockSide) {
+        if self.side_of(section) != side {
+            self.move_to_other_side(section);
+        }
     }
 
     /// Moves a panel to the other side, innermost there (next to the

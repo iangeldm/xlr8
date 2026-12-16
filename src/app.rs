@@ -182,6 +182,9 @@ pub struct App {
     /// The side panels: Sessions, Files and Changes, each at the left or
     /// the right, open or closed, with its width (v0.16.0).
     dock: crate::ui::dock::DockLayout,
+    /// The tools panel still docks where `layout.panels` says (SPEC 27):
+    /// no saved layout and not moved by hand.
+    tools_side_from_config: bool,
     /// Where each side panel was drawn last frame.
     panel_rects: Vec<(SidebarSection, Rect)>,
     /// Horizontal tab bar scroll/hit layout.
@@ -680,7 +683,7 @@ impl App {
         ),
     ) -> Self {
         let (restored_session, restore_notice) = startup_session;
-        crate::ui::design::set_shape(settings.config.appearance.shape());
+        apply_ui_globals(&settings.config);
         let detect_ports = settings.config.browser.detect_ports;
         let max_entries = settings.config.history.max_entries;
         let nav_tooltips = NavTooltips::build(&settings.keymap);
@@ -742,6 +745,13 @@ impl App {
         };
         if browser.open {
             dock.set_open(SidebarSection::Files, true);
+        }
+        // Without a saved layout the panels dock where `layout.panels` says.
+        let tools_side_from_config = saved_layout.is_none_or(|l| l.dock.is_none());
+        if tools_side_from_config {
+            let sides = settings.config.layout.panels;
+            dock.set_side(SidebarSection::Sessions, sides.sessions.into());
+            dock.set_side(SidebarSection::Files, tools_side(sides, tools_tab).into());
         }
         let mut ui_state = UiState::new();
         ui_state.anims.set_mode(settings.config.ui.animations);
@@ -814,6 +824,7 @@ impl App {
             settings,
             layout_mode,
             dock,
+            tools_side_from_config,
             panel_rects: Vec::new(),
             tab_bar: TabBarLayout::default(),
             sidebar: SidebarState {
@@ -2679,7 +2690,7 @@ impl App {
         let old_files = self.settings.config.files;
         let old_keybindings = self.settings.config.keybindings.clone();
         self.settings = settings;
-        crate::ui::design::set_shape(self.settings.config.appearance.shape());
+        apply_ui_globals(&self.settings.config);
         self.refresh_code_colors();
         if self.settings.config.keybindings != old_keybindings {
             self.nav_tooltips = NavTooltips::build(&self.settings.keymap);
@@ -6802,7 +6813,8 @@ struct SettingsDiff {
     /// Cursor style, scrollback or word separators: `Term::set_options`.
     term: bool,
     option_as_meta: bool,
-    /// Density, corner radius or interface text size (SPEC 27).
+    /// Measures of the interface (SPEC 27): density, corner radius, text
+    /// size, status bar or mosaic style.
     shape: bool,
     /// Anything else (keymap, behavior flags, default_profile…):
     /// stored, no work and no frame.
@@ -6814,14 +6826,18 @@ impl SettingsDiff {
         let (a, b) = (&old.config, &new.config);
         let font = a.font != b.font || a.padding != b.padding;
         let ui_scale = a.ui_scale != b.ui_scale;
-        let layout = a.layout != b.layout;
+        let layout = a.layout.mode != b.layout.mode
+            || a.layout.sidebar_width != b.layout.sidebar_width
+            || a.layout.sidebar_open != b.layout.sidebar_open;
         let blocks_or_editor = a.blocks != b.blocks || a.editor != b.editor;
         let theme = old.theme != new.theme;
         let term = a.cursor != b.cursor
             || a.scrollback_lines != b.scrollback_lines
             || a.behavior.word_separators != b.behavior.word_separators;
         let option_as_meta = a.behavior.option_as_meta != b.behavior.option_as_meta;
-        let shape = a.appearance.shape() != b.appearance.shape();
+        let shape = a.appearance.shape() != b.appearance.shape()
+            || a.layout.status_bar != b.layout.status_bar
+            || a.layout.mosaic != b.layout.mosaic;
         Self {
             font,
             ui_scale,
@@ -6856,6 +6872,24 @@ impl SettingsDiff {
             || self.theme
             || self.term
             || self.shape
+    }
+}
+
+/// Hands the interface measures of `config` to the painters (SPEC 27).
+fn apply_ui_globals(config: &crate::config::Config) {
+    crate::ui::design::set_shape(config.appearance.shape());
+    statusbar::set_visible(config.layout.status_bar.visible);
+    crate::ui::mosaic::set_style(config.layout.mosaic);
+}
+
+/// Side of the tools panel when it opens on `tab` (`layout.panels`).
+fn tools_side(
+    sides: crate::config::PanelSidesConfig,
+    tab: crate::ui::sidebar::ToolsTab,
+) -> crate::config::PanelSide {
+    match tab {
+        crate::ui::sidebar::ToolsTab::Changes => sides.changes,
+        _ => sides.files,
     }
 }
 
@@ -9152,7 +9186,7 @@ impl App {
                     use crate::ui::mosaic::{self, PaneItem};
                     let eff = ui_scale;
                     let area = Self::mosaic_area(work_insets, w, h, eff);
-                    let gap = (mosaic::GAP * eff).round();
+                    let gap = (mosaic::gap() * eff).round();
                     let border = eff.max(1.0).round();
                     let targets = mosaic::layout(
                         &mut self.mosaic,
@@ -9507,7 +9541,7 @@ impl App {
                             focused: Some(id) == active_id && !self.mosaic.app_focus,
                             can_maximize: pane_ids.len() > 1,
                             maximized: self.mosaic.maximized_groups.contains(&tab.group),
-                            bare: tab.is_viewer(),
+                            bare: tab.is_viewer() || mosaic::header_h() == 0.0,
                             detach: pane_detach
                                 .iter()
                                 .find(|(d, _)| *d == id)
@@ -9864,6 +9898,7 @@ impl App {
                             .show_app_usage
                             .then_some(self.app_usage)
                             .flatten(),
+                        &self.settings.config.layout.status_bar.items,
                         &self.settings.theme,
                         status_rect,
                         ui_scale,

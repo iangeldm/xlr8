@@ -86,7 +86,7 @@ impl App {
         surface_h: u32,
         eff: f32,
     ) -> Rect {
-        let gap = (mosaic::GAP * eff).round();
+        let gap = (mosaic::gap() * eff).round();
         let w = surface_w as f32;
         let h = surface_h as f32;
         Rect::new(
@@ -100,7 +100,7 @@ impl App {
     /// The windows tiled in `area` (on a copy of the weights).
     pub(super) fn panes_in(&self, area: Rect, eff: f32) -> Vec<PaneRect> {
         let mut state = self.mosaic.clone();
-        let gap = (mosaic::GAP * eff).round();
+        let gap = (mosaic::gap() * eff).round();
         let border = eff.max(1.0).round();
         let ids = self.visible_panes();
         let headers = self.pane_headers(&ids, eff);
@@ -109,7 +109,7 @@ impl App {
 
     /// Header height of each window: none for a file or diff window.
     pub(super) fn pane_headers(&self, ids: &[TabId], eff: f32) -> Vec<f32> {
-        let header = (mosaic::HEADER_H * eff).round();
+        let header = (mosaic::header_h() * eff).round();
         ids.iter()
             .map(|&id| {
                 if self.tabs.get(id).is_some_and(Tab::is_viewer) {
@@ -148,9 +148,9 @@ impl App {
         let eff = ui_scale * window_scale;
         let area = Self::mosaic_area(work, surface_w, surface_h, eff);
         let mut state = self.mosaic.clone();
-        let gap = (mosaic::GAP * eff).round();
+        let gap = (mosaic::gap() * eff).round();
         let border = eff.max(1.0).round();
-        let header = (mosaic::HEADER_H * eff).round();
+        let header = (mosaic::header_h() * eff).round();
         let dummy = TabId(0);
         let Some(pane) = mosaic::layout(&mut state, area, &[dummy], gap, &[header], border)
             .into_iter()
@@ -381,7 +381,7 @@ impl App {
     /// whether it was used.
     pub(super) fn mosaic_drag_move(&mut self, pos: [f32; 2]) -> bool {
         if let Some(g) = self.gutter_drag {
-            let gap = (mosaic::GAP * self.effective_ui_scale()).round();
+            let gap = (mosaic::gap() * self.effective_ui_scale()).round();
             let at = if g.row.is_some() { pos[1] } else { pos[0] };
             self.mosaic.drag_gutter(g, at, gap);
             let now = Instant::now();

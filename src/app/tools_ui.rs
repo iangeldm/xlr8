@@ -48,6 +48,11 @@ impl App {
             self.request_detach(DetachKind::Tools);
         }
         self.tools_tab = tab;
+        // A panel never moved by hand opens at its configured side.
+        if self.tools_side_from_config && !self.dock.is_open(SidebarSection::Files) {
+            let side = super::tools_side(self.settings.config.layout.panels, tab);
+            self.dock.set_side(SidebarSection::Files, side.into());
+        }
         self.dock.set_open(SidebarSection::Files, true);
         if matches!(
             self.prompt,

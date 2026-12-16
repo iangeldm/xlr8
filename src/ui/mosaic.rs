@@ -8,9 +8,11 @@
 //! and row heights follow weights the gutters between them change.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use winit::window::CursorIcon;
 
+use crate::config::MosaicConfig;
 use crate::event::TabId;
 
 use super::brands::Brand;
@@ -24,8 +26,32 @@ use super::widgets::{self, Painter};
 /// the slot a dragged window drops into.
 const FOCUS_ALPHA: f32 = 0.55;
 
+// `layout.mosaic`: written by the event loop when the configuration loads.
+static GAP_BITS: AtomicU32 = AtomicU32::new(6.0f32.to_bits());
+static HEADERS: AtomicBool = AtomicBool::new(true);
+static FOCUS_BORDER: AtomicBool = AtomicBool::new(true);
+/// Narrowest strip a gutter answers to, logical pixels (with a small gap).
+const GUTTER_HIT: f32 = 6.0;
+
+pub fn set_style(style: MosaicConfig) {
+    GAP_BITS.store(style.gap.to_bits(), Ordering::Relaxed);
+    HEADERS.store(style.pane_headers, Ordering::Relaxed);
+    FOCUS_BORDER.store(style.focus_border, Ordering::Relaxed);
+}
+
 /// Gap between two windows, logical pixels.
-pub const GAP: f32 = 6.0;
+pub fn gap() -> f32 {
+    f32::from_bits(GAP_BITS.load(Ordering::Relaxed))
+}
+
+/// Height of a window's header, logical pixels; 0 when headers are hidden.
+pub fn header_h() -> f32 {
+    if HEADERS.load(Ordering::Relaxed) {
+        HEADER_H
+    } else {
+        0.0
+    }
+}
 /// Height of a window's header, logical pixels.
 pub const HEADER_H: f32 = 30.0;
 /// Narrowest column and lowest row a gutter drag leaves, as a weight.
@@ -392,7 +418,7 @@ pub fn render_frame(
     let header_h = p.s(HEADER_H);
     // The windows are told apart by the surface between them (SPEC 27):
     // only the focused one has a border.
-    if item.focused {
+    if item.focused && FOCUS_BORDER.load(Ordering::Relaxed) {
         let border = rgba(t.text_muted, FOCUS_ALPHA);
         p.rect(frame, [0.0; 4], Some(border), radius, clip);
     }
@@ -547,9 +573,15 @@ pub fn render_gutters(
             };
             p.rect(line, rgba(t.accent, 0.8), None, w * 0.5, *rect);
         }
+        // Wide enough to grab even with no gap between the windows.
+        let grow = (p.s(GUTTER_HIT) - rect.w.min(rect.h)).max(0.0) * 0.5;
+        let grab = match g.row {
+            None => Rect::new(rect.x - grow, rect.y, rect.w + grow * 2.0, rect.h),
+            Some(_) => Rect::new(rect.x, rect.y - grow, rect.w, rect.h + grow * 2.0),
+        };
         hits.push(HitRegion {
             id,
-            rect: *rect,
+            rect: grab,
             cursor: match g.row {
                 None => CursorIcon::ColResize,
                 Some(_) => CursorIcon::RowResize,

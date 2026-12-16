@@ -3,6 +3,7 @@
 //! against `config_schema()` so a new `Config` key cannot ship without its
 //! control.
 
+use crate::config::MOSAIC_GAP_RANGE;
 use crate::config::appearance::CORNER_RADIUS_RANGE;
 use crate::config::{
     AI_MAX_DIFF_KB_RANGE, AI_RECENT_COMMITS_RANGE, AUTO_FETCH_MINUTES_RANGE,
@@ -304,6 +305,62 @@ pub static FIELDS: &[FieldDesc] = &[
             max: 18.0,
             step: 0.5,
         },
+    },
+    FieldDesc {
+        path: "layout.panels.sessions",
+        page: Customize,
+        label: "Sessions side",
+        help: "Side of the Sessions panel.",
+        kind: Choice(&["left", "right"]),
+    },
+    FieldDesc {
+        path: "layout.panels.files",
+        page: Customize,
+        label: "Files side",
+        help: "Side of the tools panel when it opens on Files.",
+        kind: Choice(&["left", "right"]),
+    },
+    FieldDesc {
+        path: "layout.panels.changes",
+        page: Customize,
+        label: "Changes side",
+        help: "Side of the tools panel when it opens on Changes.",
+        kind: Choice(&["left", "right"]),
+    },
+    FieldDesc {
+        path: "layout.status_bar.visible",
+        page: Customize,
+        label: "Status bar",
+        help: "Show the status bar; hidden, the windows take its height.",
+        kind: Bool,
+    },
+    FieldDesc {
+        path: "layout.status_bar.items",
+        page: Customize,
+        label: "Status bar items",
+        help: "Pieces shown, in order: \"profile\" and \"cwd\" at the left; \"branch\" and \"activity\" at the right, the first one outermost.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "layout.mosaic.gap",
+        page: Customize,
+        label: "Window gap",
+        help: "Space between the windows and around them, in logical pixels.",
+        kind: float(MOSAIC_GAP_RANGE, 1.0, true),
+    },
+    FieldDesc {
+        path: "layout.mosaic.pane_headers",
+        page: Customize,
+        label: "Window headers",
+        help: "Show each window's header (title, maximize, detach, close).",
+        kind: Bool,
+    },
+    FieldDesc {
+        path: "layout.mosaic.focus_border",
+        page: Customize,
+        label: "Focus border",
+        help: "Draw a border around the focused window.",
+        kind: Bool,
     },
     // Terminal
     FieldDesc {

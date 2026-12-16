@@ -271,6 +271,9 @@ impl App {
 
     /// «Move to the other side» of a panel's header.
     pub(super) fn move_panel(&mut self, section: SidebarSection) {
+        if section == SidebarSection::Files {
+            self.tools_side_from_config = false;
+        }
         self.dock.move_to_other_side(section);
         self.sync_layout_anims();
         self.schedule_redraw();

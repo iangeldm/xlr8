@@ -126,7 +126,26 @@
         "mode": "both",
         "sidebar_width": 240.0,
         "sidebar_open": true,
-        "maximize_on_switch": "keep"
+        "maximize_on_switch": "keep",
+        "panels": {
+          "sessions": "left",
+          "files": "left",
+          "changes": "left"
+        },
+        "status_bar": {
+          "visible": true,
+          "items": [
+            "profile",
+            "cwd",
+            "branch",
+            "activity"
+          ]
+        },
+        "mosaic": {
+          "gap": 6.0,
+          "pane_headers": true,
+          "focus_border": true
+        }
       },
       "description": "Tabs and sidebar layout.",
       "allOf": [
@@ -667,6 +686,49 @@
               "$ref": "#/definitions/MaximizeOnSwitch"
             }
           ]
+        },
+        "panels": {
+          "default": {
+            "sessions": "left",
+            "files": "left",
+            "changes": "left"
+          },
+          "description": "Default side of each side panel, used without a saved layout and by «Reset positions».",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PanelSidesConfig"
+            }
+          ]
+        },
+        "status_bar": {
+          "default": {
+            "visible": true,
+            "items": [
+              "profile",
+              "cwd",
+              "branch",
+              "activity"
+            ]
+          },
+          "description": "Status bar visibility and items.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/StatusBarConfig"
+            }
+          ]
+        },
+        "mosaic": {
+          "default": {
+            "gap": 6.0,
+            "pane_headers": true,
+            "focus_border": true
+          },
+          "description": "Mosaic gap, headers and focus border.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/MosaicConfig"
+            }
+          ]
         }
       },
       "description": "Tabs and sidebar layout preferences."
@@ -687,6 +749,108 @@
         "restore"
       ],
       "description": "What a maximized session does when another of its windows is focused (SPEC 27)."
+    },
+    "PanelSidesConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessions": {
+          "default": "left",
+          "description": "Side of the Sessions panel.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PanelSide"
+            }
+          ]
+        },
+        "files": {
+          "default": "left",
+          "description": "Side of the tools panel when it opens on Files.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PanelSide"
+            }
+          ]
+        },
+        "changes": {
+          "default": "left",
+          "description": "Side of the tools panel when it opens on Changes.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PanelSide"
+            }
+          ]
+        }
+      },
+      "description": "Default side of each side panel. Files and Changes are the two tabs of the tools panel: it takes the side of the tab it opens on."
+    },
+    "PanelSide": {
+      "type": "string",
+      "enum": [
+        "left",
+        "right"
+      ],
+      "description": "Edge of the window a side panel docks to."
+    },
+    "StatusBarConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "visible": {
+          "type": "boolean",
+          "description": "Show the status bar; hidden, the windows take its height.",
+          "default": true
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StatusItem"
+          },
+          "description": "Pieces shown, in order: \"profile\" and \"cwd\" at the left; \"branch\" and \"activity\" at the right, the first one outermost.",
+          "default": [
+            "profile",
+            "cwd",
+            "branch",
+            "activity"
+          ]
+        }
+      },
+      "description": "Status bar visibility and content."
+    },
+    "StatusItem": {
+      "type": "string",
+      "enum": [
+        "profile",
+        "cwd",
+        "branch",
+        "activity"
+      ],
+      "description": "A piece of the status bar."
+    },
+    "MosaicConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gap": {
+          "type": "number",
+          "format": "float",
+          "description": "Space between the windows and around them, in logical pixels.",
+          "minimum": 0.0,
+          "maximum": 16.0,
+          "default": 6.0
+        },
+        "pane_headers": {
+          "type": "boolean",
+          "description": "Show each window's header (title, maximize, detach, close).",
+          "default": true
+        },
+        "focus_border": {
+          "type": "boolean",
+          "description": "Draw a border around the focused window.",
+          "default": true
+        }
+      },
+      "description": "Look of the mosaic's windows."
     },
     "BlocksConfig": {
       "type": "object",
