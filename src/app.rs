@@ -7810,7 +7810,6 @@ impl ApplicationHandler<UserEvent> for App {
                     Some(group) => group,
                     None => self.current_group(),
                 };
-                self.mosaic.maximized = None;
                 self.mosaic.app_focus = false;
                 let Some(tab) = self.place_spawned(tab) else {
                     self.relayout();
@@ -8429,7 +8428,7 @@ impl App {
                 let viewer_window = |tab: &Tab| {
                     tab.is_viewer().then(|| crate::ui::viewer::ViewerWindow {
                         id: tab.id,
-                        maximized: self.mosaic.maximized == Some(tab.id),
+                        maximized: self.is_maximized(tab.id),
                         can_maximize: pane_ids.len() > 1,
                         detach: detach_of(tab.id),
                     })
@@ -9477,7 +9476,7 @@ impl App {
                             brand: if tab.is_viewer() { None } else { tab.brand() },
                             focused: Some(id) == active_id && !self.mosaic.app_focus,
                             can_maximize: pane_ids.len() > 1,
-                            maximized: self.mosaic.maximized == Some(id),
+                            maximized: self.mosaic.maximized_groups.contains(&tab.group),
                             bare: tab.is_viewer(),
                             detach: pane_detach
                                 .iter()

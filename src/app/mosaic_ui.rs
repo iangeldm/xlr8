@@ -38,8 +38,19 @@ pub(super) struct PaneDrag {
 }
 
 impl App {
-    /// The windows of the mosaic, in order: the active group's, or the
-    /// maximized one.
+    /// The windows of the main window (`(id, group)`): the ones not moved
+    /// into a window of their own.
+    fn main_windows(&self) -> Vec<(TabId, u64)> {
+        self.tabs
+            .tabs()
+            .iter()
+            .filter(|t| !self.is_detached(t.id))
+            .map(|t| (t.id, t.group))
+            .collect()
+    }
+
+    /// The windows of the mosaic, in order: the active group's, or its
+    /// focused one while the group is maximized.
     pub(super) fn visible_panes(&self) -> Vec<TabId> {
         // A detached window shows its tab alone (v0.19.0).
         match self.solo {
@@ -47,19 +58,24 @@ impl App {
             Some(super::detach_ui::DetachKind::Tools) => return Vec::new(),
             None => {}
         }
-        if let Some(id) = self.mosaic.maximized
-            && self.tabs.get(id).is_some()
-            && !self.is_detached(id)
-        {
-            return vec![id];
-        }
-        let group = self.tabs.active().map(|t| t.group);
+        let Some(active) = self.tabs.active() else {
+            return Vec::new();
+        };
+        self.mosaic
+            .shown(&self.main_windows(), active.group, active.id)
+    }
+
+    /// Whether the window `id` shows in a maximized session.
+    pub(super) fn is_maximized(&self, id: TabId) -> bool {
         self.tabs
-            .tabs()
-            .iter()
-            .filter(|t| Some(t.group) == group && !self.is_detached(t.id))
-            .map(|t| t.id)
-            .collect()
+            .get(id)
+            .is_some_and(|t| self.mosaic.maximized_groups.contains(&t.group))
+    }
+
+    /// Ends the maximized mode of the sessions left with a single window.
+    pub(super) fn prune_maximized(&mut self) {
+        let windows = self.main_windows();
+        self.mosaic.prune_maximized(&windows);
     }
 
     /// Where the windows tile (physical): between the side panels, under
@@ -309,13 +325,13 @@ impl App {
         self.schedule_redraw();
     }
 
-    /// Shows `id` alone, or all the windows again.
+    /// Turns the maximized mode of the session of `id` on (showing `id`
+    /// alone) or off.
     pub(super) fn toggle_maximize(&mut self, id: TabId) {
-        self.mosaic.maximized = if self.mosaic.maximized == Some(id) {
-            None
-        } else {
-            Some(id)
+        let Some(group) = self.tabs.get(id).map(|t| t.group) else {
+            return;
         };
+        self.mosaic.toggle_maximize(group);
         self.focus_pane(id);
         self.relayout();
     }
@@ -323,6 +339,7 @@ impl App {
     /// The layout changed (windows added, removed, moved, resized): the
     /// terminals take their new sizes.
     pub(super) fn relayout(&mut self) {
+        self.prune_maximized();
         if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
             self.resize_session(size);
         }
@@ -529,7 +546,6 @@ impl App {
                     .map(|t| t.id)
             });
         if let Some(id) = target {
-            self.mosaic.maximized = None;
             self.focus_pane(id);
             self.relayout();
         }
@@ -583,7 +599,6 @@ impl App {
         tab.group = group;
         self.tabs.insert_at(index, tab);
         self.tabs.activate_id(id);
-        self.mosaic.maximized = None;
         self.mosaic.app_focus = false;
         self.on_active_tab_changed();
         self.relayout();

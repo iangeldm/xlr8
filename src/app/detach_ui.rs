@@ -552,27 +552,17 @@ impl App {
         ui_state.anims.set_mode(self.settings.config.ui.animations);
         let ctx = WinCtx::new(window, renderer, ui_state, title);
         // Out of the main window's layout.
-        match kind {
-            DetachKind::Tab(id) => {
-                if self.mosaic.maximized == Some(id) {
-                    self.mosaic.maximized = None;
-                }
+        if kind == DetachKind::Tools {
+            if matches!(
+                self.prompt,
+                Prompt::FilesTree | Prompt::ScmList | Prompt::ScmMessage | Prompt::SidebarSearch
+            ) {
+                self.prompt = Prompt::None;
             }
-            DetachKind::Tools => {
-                if matches!(
-                    self.prompt,
-                    Prompt::FilesTree
-                        | Prompt::ScmList
-                        | Prompt::ScmMessage
-                        | Prompt::SidebarSearch
-                ) {
-                    self.prompt = Prompt::None;
-                }
-                // The browser cannot leave the main window.
-                if self.tools_tab == crate::ui::sidebar::ToolsTab::Browser {
-                    self.tools_tab = crate::ui::sidebar::ToolsTab::Changes;
-                    self.sidebar.section = SidebarSection::Changes;
-                }
+            // The browser cannot leave the main window.
+            if self.tools_tab == crate::ui::sidebar::ToolsTab::Browser {
+                self.tools_tab = crate::ui::sidebar::ToolsTab::Changes;
+                self.sidebar.section = SidebarSection::Changes;
             }
         }
         self.detached.push(Detached {

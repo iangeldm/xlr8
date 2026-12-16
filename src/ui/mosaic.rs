@@ -7,6 +7,8 @@
 //! on (`⌈√n⌉` columns, the extra rows in the last columns). Column widths
 //! and row heights follow weights the gutters between them change.
 
+use std::collections::HashSet;
+
 use winit::window::CursorIcon;
 
 use crate::event::TabId;
@@ -72,8 +74,9 @@ pub struct MosaicState {
     pub gutters: Vec<(Gutter, Rect)>,
     /// The area the windows were tiled in last frame.
     pub area: Rect,
-    /// The window shown alone (maximized), if any.
-    pub maximized: Option<TabId>,
+    /// Sessions (groups) in maximized mode (SPEC 27): each one shows its
+    /// active window alone. Not saved with the session.
+    pub maximized_groups: HashSet<u64>,
     /// The app has the focus (a press between the windows): the keyboard
     /// goes to no terminal and `close_tab` closes the last opened one.
     pub app_focus: bool,
@@ -153,6 +156,34 @@ impl MosaicState {
                 weights[row + 1] = pair_sum - a;
             }
         }
+    }
+
+    /// Turns the maximized mode of `group` on or off.
+    pub fn toggle_maximize(&mut self, group: u64) {
+        if !self.maximized_groups.remove(&group) {
+            self.maximized_groups.insert(group);
+        }
+    }
+
+    /// Ends the mode of the groups left with fewer than two of `windows`
+    /// (`(id, group)` of the main window's tabs).
+    pub fn prune_maximized(&mut self, windows: &[(TabId, u64)]) {
+        self.maximized_groups
+            .retain(|group| windows.iter().filter(|(_, g)| g == group).count() > 1);
+    }
+
+    /// The windows shown of `windows` when `group` is the active one and
+    /// `active` its focused window: all of the group, or only `active` while
+    /// the group is maximized.
+    pub fn shown(&self, windows: &[(TabId, u64)], group: u64, active: TabId) -> Vec<TabId> {
+        if self.maximized_groups.contains(&group) && windows.contains(&(active, group)) {
+            return vec![active];
+        }
+        windows
+            .iter()
+            .filter(|(_, g)| *g == group)
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// The window under the point, if any.
@@ -538,6 +569,44 @@ pub fn render_drop_slot(p: &mut Painter, slot: Rect, clip: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maximized_mode_is_per_session_and_follows_its_active_window() {
+        let windows = [
+            (TabId(1), 1),
+            (TabId(2), 1),
+            (TabId(3), 1),
+            (TabId(4), 2),
+            (TabId(5), 2),
+        ];
+        let mut state = MosaicState::default();
+        state.toggle_maximize(1);
+        assert_eq!(state.shown(&windows, 1, TabId(1)), [TabId(1)]);
+        // Another window of the session shows maximized.
+        assert_eq!(state.shown(&windows, 1, TabId(2)), [TabId(2)]);
+        // The other session keeps its mosaic, and the first one its mode.
+        assert_eq!(state.shown(&windows, 2, TabId(4)), [TabId(4), TabId(5)]);
+        assert_eq!(state.shown(&windows, 1, TabId(3)), [TabId(3)]);
+        state.toggle_maximize(1);
+        assert_eq!(
+            state.shown(&windows, 1, TabId(3)),
+            [TabId(1), TabId(2), TabId(3)]
+        );
+    }
+
+    #[test]
+    fn maximized_mode_ends_with_a_single_window_or_none() {
+        let mut state = MosaicState::default();
+        state.toggle_maximize(1);
+        state.toggle_maximize(2);
+        state.prune_maximized(&[(TabId(1), 1), (TabId(2), 1), (TabId(4), 2)]);
+        assert_eq!(state.maximized_groups, HashSet::from([1]));
+        state.prune_maximized(&[(TabId(1), 1)]);
+        assert!(state.maximized_groups.is_empty());
+        // A second window later shows the mosaic.
+        let windows = [(TabId(1), 1), (TabId(6), 1)];
+        assert_eq!(state.shown(&windows, 1, TabId(6)), [TabId(1), TabId(6)]);
+    }
 
     #[test]
     fn uncovered_area_is_everything_outside_the_windows() {
