@@ -10,6 +10,7 @@
 pub mod ai_page;
 pub mod color_picker;
 pub mod controls;
+pub mod customize;
 pub mod fields;
 pub mod font_picker;
 mod interact;
@@ -83,6 +84,12 @@ pub enum SettingsButton {
     Key(Action, keybindings::KeyOp),
     /// Leaves the theme editor.
     ThemeBack,
+    /// Customize: the light (`true`) or dark colors.
+    CustomizeVariant(bool),
+    /// Customize: drop every color override of the variant.
+    CustomizeResetColors,
+    /// Customize: dock the panels where `layout.panels` says.
+    ResetPanelPositions,
     ExportSettings,
     ImportSettings,
     /// `Import` in the import summary.
@@ -185,6 +192,8 @@ pub enum SettingsAction {
     /// The edited theme is the active one: show it now, before its file
     /// is written.
     PreviewTheme(Box<Theme>),
+    /// Dock the side panels at their configured sides (SPEC 27).
+    ResetPanels,
     /// Open a native file dialog.
     Dialog(transfer::DialogKind),
     /// Export user snippets to a JSON file (SPEC 26).
@@ -329,6 +338,8 @@ pub struct SettingsState {
     /// Bundled and user code themes (`None` until `settings-worker` answers).
     pub code_themes: Option<Vec<CodeTheme>>,
     pub theme_editor: Option<theme_editor::ThemeEditor>,
+    /// The Customize page (SPEC 27).
+    pub customize: customize::Customize,
     /// Export checkboxes (unchecked on every open and after each export).
     pub export_history: bool,
     pub export_stats: bool,
@@ -375,6 +386,7 @@ impl SettingsState {
             theme_warnings: Vec::new(),
             code_themes: None,
             theme_editor: None,
+            customize: customize::Customize::default(),
             export_history: false,
             export_stats: false,
             import_preview: None,

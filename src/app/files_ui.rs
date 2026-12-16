@@ -269,6 +269,20 @@ impl App {
         self.schedule_redraw();
     }
 
+    /// Settings › Customize › «Reset positions»: the panels dock where
+    /// `layout.panels` says (SPEC 27).
+    pub(super) fn reset_panel_positions(&mut self) {
+        let sides = self.settings.config.layout.panels;
+        self.dock
+            .set_side(SidebarSection::Sessions, sides.sessions.into());
+        let tools = super::tools_side(sides, self.tools_tab);
+        self.dock.set_side(SidebarSection::Files, tools.into());
+        self.tools_side_from_config = true;
+        self.session_meta_dirty = true;
+        self.sync_layout_anims();
+        self.relayout();
+    }
+
     /// «Move to the other side» of a panel's header.
     pub(super) fn move_panel(&mut self, section: SidebarSection) {
         if section == SidebarSection::Files {

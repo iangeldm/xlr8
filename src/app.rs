@@ -2000,6 +2000,7 @@ impl App {
                 SettingsAction::OpenCodeThemesFolder => {
                     self.send_settings_job(SettingsJob::OpenCodeThemesFolder)
                 }
+                SettingsAction::ResetPanels => self.reset_panel_positions(),
                 SettingsAction::RescanEditors => self.detect_editors(true),
                 SettingsAction::NeedModels => {
                     self.ai_send(crate::ai::worker::AiJob::Models { force: false });

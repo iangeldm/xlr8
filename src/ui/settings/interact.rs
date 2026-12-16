@@ -16,6 +16,7 @@ use super::controls::{
     self, ControlPart, DropdownState, EditOutcome, LineEdit, format_number, number_value,
     parse_number, slider_value, step_float, step_int, text_value,
 };
+use super::customize;
 use super::fields::{FIELDS, FieldKind, SettingsPage};
 use super::font_picker;
 use super::json_page;
@@ -134,6 +135,9 @@ impl SettingsState {
             ConfigPatch::Remove { path } => {
                 if let Some(default) = patch::default_at(path) {
                     set_local(&mut self.values, path, default.clone());
+                } else if path.first().is_some_and(|k| k == "appearance") {
+                    // An unset color has no default value to show.
+                    set_local(&mut self.values, path, Value::Null);
                 }
             }
             ConfigPatch::SetProfiles(items) => {
@@ -175,6 +179,15 @@ impl SettingsState {
             && theme_editor::owns(i)
         {
             let ok = theme_editor::commit(self, i, edit, ctx, out);
+            if ok {
+                self.edit_error = false;
+            }
+            return ok;
+        }
+        if let WidgetId::SettingsField(i) = id
+            && customize::owns(i)
+        {
+            let ok = customize::commit(self, i, edit, out);
             if ok {
                 self.edit_error = false;
             }
@@ -422,6 +435,12 @@ impl SettingsState {
             WidgetId::SettingsField(i) if keybindings::owns(i) => {
                 keybindings::press(self, i, &mut out);
             }
+            WidgetId::SettingsField(i) if customize::owns(i) => {
+                customize::press(self, i, None, x, &mut out);
+            }
+            WidgetId::SettingsPart(i, part) if customize::owns(i) => {
+                customize::press(self, i, Some(part), x, &mut out);
+            }
             WidgetId::SettingsField(i) if theme_editor::owns(i) => {
                 theme_editor::press(self, i, None, rect, x, &mut out);
             }
@@ -519,6 +538,9 @@ impl SettingsState {
             | SettingsButton::JsonCancel
             | SettingsButton::JsonReload
             | SettingsButton::JsonKeepMine => {}
+            SettingsButton::CustomizeVariant(_)
+            | SettingsButton::CustomizeResetColors
+            | SettingsButton::ResetPanelPositions => customize::button(self, button, out),
             SettingsButton::ThemeBack => {
                 self.theme_editor = None;
                 self.scroll = 0.0;
@@ -705,7 +727,7 @@ impl SettingsState {
 
     /// Pointer motion while a theme color slider is held.
     pub fn drag_color(&mut self, x: f32) -> Option<Outcome> {
-        theme_editor::drag_to(self, x)
+        theme_editor::drag_to(self, x).or_else(|| customize::drag_to(self, x))
     }
 
     /// Pointer motion while a slider is held. Returns whether it changed.
@@ -728,7 +750,7 @@ impl SettingsState {
         if let Some(json) = &mut self.json {
             json.dragging = false;
         }
-        if theme_editor::release(self) {
+        if theme_editor::release(self) | customize::release(self) {
             out.redraw = true;
         }
         if let Some(drag) = self.drag.take() {
@@ -884,6 +906,7 @@ impl SettingsState {
                     }
                     // A theme color applies while typing (when valid).
                     theme_editor::typed(self, &mut out);
+                    customize::typed(self, &mut out);
                 }
                 EditOutcome::Moved => out.redraw = true,
                 EditOutcome::Submit => {

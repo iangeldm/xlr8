@@ -8,6 +8,7 @@ use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::text::UiFont;
 
 use super::controls::{self, ButtonStyle, ControlPart, part};
+use super::customize;
 use super::fields::{FieldDesc, FieldKind, SettingsPage, fields_of};
 use super::font_picker;
 use super::interact::{dropdown_label, is_modified, slider_fraction, slider_text, value_at};
@@ -41,6 +42,8 @@ pub fn render_page(
         y += render_files(p, ui, hits, state, ctx, area.x, y, area.w, clip);
     } else if state.page == SettingsPage::Extensions {
         y += render_extensions(p, ui, hits, state, area.x, y, area.w, clip);
+    } else if state.page == SettingsPage::Customize {
+        y += customize::render(p, ui, hits, state, area.x, y, area.w, clip);
     } else {
         y += render_fields(p, ui, hits, state, state.page, area.x, y, area.w, clip);
     }
