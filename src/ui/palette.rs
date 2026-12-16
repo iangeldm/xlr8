@@ -9,7 +9,8 @@ use crate::renderer::Renderer;
 use crate::ui::design::*;
 
 use super::design::{
-    BODY, CAPTION, Elevation, ICON_MD, ICON_SM, INPUT_H, RADIUS_LG, ROW_H, SPACE, TITLE, TypeStyle,
+    BODY, CAPTION, Elevation, ICON_MD, ICON_SM, SPACE, TITLE, TypeStyle, metric_input_h,
+    metric_row_h, radius_lg,
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
@@ -517,8 +518,8 @@ pub fn render_palette(
     let modal_w = p
         .s(PALETTE_W)
         .min((viewport.w - margin).max(p.s(MIN_DIALOG_W)));
-    let input_h = p.s(INPUT_H + SPACE[3]);
-    let row_h = p.s(ROW_H);
+    let input_h = p.s(metric_input_h() + SPACE[3]);
+    let row_h = p.s(metric_row_h());
     let list_pad = p.s(SPACE[2]);
     let line = p.hairline();
     let empty = state.filtered.is_empty();
@@ -534,7 +535,7 @@ pub fn render_palette(
         .round();
     let modal = Rect::new(modal_x, modal_y, modal_w, modal_h);
     state.modal_rect = modal;
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     p.surface(modal, &style, radius, viewport);
 
     // Search field.
@@ -637,7 +638,7 @@ pub fn render_palette(
 
         // Shortcut keycaps on the right.
         if let Some(shortcut) = &entry.shortcut {
-            let cap_h = p.s(CAPTION.line_height + SPACE[1] * 2.0);
+            let cap_h = p.s(CAPTION.line() + SPACE[1] * 2.0);
             let cap_y = row.y + ((row.h - cap_h) * 0.5).floor();
             // Measure, then draw right-aligned.
             let w = widgets::keycaps_width(&mut p, shortcut);

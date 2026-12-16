@@ -8,9 +8,24 @@ use serde_json::{Map, Value};
 
 use super::theme::{Rgb, Theme, Variant};
 use super::{Reader, join};
+use crate::ui::design::{Shape, UI_FONT_SIZE};
+
+pub const CORNER_RADIUS_RANGE: (f32, f32) = (0.0, 2.0);
+pub const UI_FONT_SIZE_RANGE: (f32, f32) = (11.0, 18.0);
+
+impl AppearanceConfig {
+    /// The measures of the interface this configuration asks for.
+    pub fn shape(&self) -> Shape {
+        Shape {
+            compact: self.density == Density::Compact,
+            radius: self.corner_radius,
+            font_size: self.ui_font_size.unwrap_or(UI_FONT_SIZE),
+        }
+    }
+}
 
 /// Look of the interface on top of the active theme.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(JsonSchema))]
 #[serde(default)]
 #[cfg_attr(test, schemars(deny_unknown_fields))]
@@ -19,6 +34,37 @@ pub struct AppearanceConfig {
     pub dark: ColorOverrides,
     /// Color overrides applied to every light theme.
     pub light: ColorOverrides,
+    /// "normal" or "compact" row and bar heights.
+    pub density: Density,
+    /// Multiplier of the corner radii; 0 gives square corners.
+    #[cfg_attr(test, schemars(range(min = 0.0, max = 2.0)))]
+    pub corner_radius: f32,
+    /// Base size of the interface text in logical pixels; `null` is 13. The
+    /// terminal and editor fonts are not affected.
+    #[cfg_attr(test, schemars(range(min = 11.0, max = 18.0)))]
+    pub ui_font_size: Option<f32>,
+}
+
+/// Height of the rows and bars of the interface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Normal,
+    Compact,
+}
+
+impl Default for AppearanceConfig {
+    fn default() -> Self {
+        Self {
+            dark: ColorOverrides::default(),
+            light: ColorOverrides::default(),
+            density: Density::Normal,
+            corner_radius: 1.0,
+            ui_font_size: None,
+        }
+    }
 }
 
 /// Keys of [`ColorOverrides`], in the order of the Customize page.
@@ -154,7 +200,11 @@ impl AppearanceConfig {
 
 /// The `appearance` object; a wrong color warns and is ignored.
 pub(super) fn parse(r: &mut Reader<'_>, obj: &Map<String, Value>) -> AppearanceConfig {
-    r.unknown_keys(obj, "appearance", &["dark", "light"]);
+    r.unknown_keys(
+        obj,
+        "appearance",
+        &["dark", "light", "density", "corner_radius", "ui_font_size"],
+    );
     let variant = |r: &mut Reader<'_>, key: &str| {
         let mut out = ColorOverrides::default();
         let Some(map) = r.section(obj, key, "appearance") else {
@@ -177,9 +227,39 @@ pub(super) fn parse(r: &mut Reader<'_>, obj: &Map<String, Value>) -> AppearanceC
         }
         out
     };
+    let dark = variant(r, "dark");
+    let light = variant(r, "light");
+    let d = AppearanceConfig::default();
+    let density = r.choice(
+        obj,
+        "density",
+        "appearance",
+        d.density,
+        &[("normal", Density::Normal), ("compact", Density::Compact)],
+    );
+    let corner_radius = r.float(
+        obj,
+        "corner_radius",
+        "appearance",
+        d.corner_radius,
+        CORNER_RADIUS_RANGE,
+    );
+    let ui_font_size = match obj.get("ui_font_size") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(r.float(
+            obj,
+            "ui_font_size",
+            "appearance",
+            UI_FONT_SIZE,
+            UI_FONT_SIZE_RANGE,
+        )),
+    };
     AppearanceConfig {
-        dark: variant(r, "dark"),
-        light: variant(r, "light"),
+        dark,
+        light,
+        density,
+        corner_radius,
+        ui_font_size,
     }
 }
 

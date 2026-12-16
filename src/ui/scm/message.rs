@@ -460,8 +460,8 @@ pub fn row_of(rows: &[VisualRow], byte: usize) -> usize {
 
 /// Font size and line height of the box's text (`BODY`, sans).
 fn metrics(p: &Painter) -> (f32, f32) {
-    let font_px = BODY.size * p.scale;
-    (font_px, (BODY.line_height * p.scale).round())
+    let font_px = BODY.size * crate::ui::design::shape().text_scale() * p.scale;
+    (font_px, (BODY.line() * p.scale).round())
 }
 
 /// Lays the text out for a box `box_w` wide (`right_pad` kept for the

@@ -6,7 +6,9 @@
 use serde::{Deserialize, Serialize};
 use winit::window::CursorIcon;
 
-use super::design::{CONTROL_H, Elevation, ICON_MD, ICON_SM, LABEL_STRONG, RADIUS_LG, SPACE};
+use super::design::{
+    Elevation, ICON_MD, ICON_SM, LABEL_STRONG, SPACE, metric_control_h, radius_lg,
+};
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::state::{HitRegion, UiState, WidgetId};
@@ -164,7 +166,7 @@ pub struct FloatDrag {
 
 /// Header height of a floating panel (physical).
 pub fn header_h(p: &Painter) -> f32 {
-    p.s(CONTROL_H + SPACE[3])
+    p.s(metric_control_h() + SPACE[3])
 }
 
 /// Draws a floating panel's frame (shadowed surface, header with icon,
@@ -185,7 +187,7 @@ pub fn render_frame(
 ) -> Rect {
     let t = *p.tokens();
     let style = p.design.elevation(Elevation::Floating);
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     p.surface(rect, &style, radius, clip);
     push(hits, kind, FloatPart::Body, rect, CursorIcon::Default, None);
 
@@ -200,7 +202,7 @@ pub fn render_frame(
         rect,
     );
     let pad = p.s(SPACE[3]);
-    let btn = p.s(CONTROL_H).min(hh);
+    let btn = p.s(metric_control_h()).min(hh);
     let by = header.y + ((hh - btn) * 0.5).floor();
     let close = Rect::new(header.right() - pad - btn, by, btn, btn);
     let dock = Rect::new(close.x - p.s(SPACE[1]) - btn, by, btn, btn);
@@ -224,7 +226,7 @@ pub fn render_frame(
         let hover = ui.hovered == Some(id);
         if hover {
             let tint = p.fg(0.08);
-            p.rect(r, tint, None, p.s(super::design::RADIUS_MD), rect);
+            p.rect(r, tint, None, p.s(super::design::radius_md()), rect);
         }
         let color = if hover {
             p.fg(1.0)

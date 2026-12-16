@@ -14,7 +14,7 @@ use winit::window::CursorIcon;
 use crate::event::TabId;
 
 use super::brands::Brand;
-use super::design::{ICON_SM, LABEL, LABEL_STRONG, RADIUS_LG, RADIUS_MD, SPACE, StateAlpha};
+use super::design::{ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha, radius_lg, radius_md};
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::state::{HitRegion, UiState, WidgetId};
@@ -347,7 +347,7 @@ pub fn render_backdrop(p: &mut Painter, area: Rect, frames: &[Rect]) {
     for part in uncovered(area, frames) {
         p.rect(part, chrome, None, 0.0, area);
     }
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     if radius <= 0.0 {
         return;
     }
@@ -388,7 +388,7 @@ pub fn render_frame(
     clip: Rect,
 ) {
     let t = *p.tokens();
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     let header_h = p.s(HEADER_H);
     // The windows are told apart by the surface between them (SPEC 27):
     // only the focused one has a border.
@@ -563,7 +563,7 @@ pub fn render_gutters(
 /// Tint of the slot a dragged window will drop into.
 pub fn render_drop_slot(p: &mut Painter, slot: Rect, clip: Rect) {
     let t = *p.tokens();
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     let fill = p.fg(StateAlpha::HOVER * 0.4);
     p.rect(
         slot,

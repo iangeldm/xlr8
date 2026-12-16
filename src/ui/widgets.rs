@@ -18,8 +18,8 @@ use crate::config::theme::{ResolvedUiTokens, Rgb, Theme, resolve_ui};
 use crate::renderer::Renderer;
 
 use super::design::{
-    self, BODY, BORDER_HAIRLINE, CAPTION, CONTROL_H, Design, ElevationStyle, ICON_LG, ICON_MD,
-    ICON_SM, LABEL, RADIUS_MD, RADIUS_SM, SPACE, StateAlpha, TITLE, TypeStyle,
+    self, BODY, BORDER_HAIRLINE, CAPTION, Design, ElevationStyle, ICON_LG, ICON_MD, ICON_SM, LABEL,
+    SPACE, StateAlpha, TITLE, TypeStyle, metric_control_h, radius_md, radius_sm,
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
@@ -87,7 +87,8 @@ impl<'a> Painter<'a> {
 
     /// Text in a step of the type scale.
     pub fn styled(&mut self, text: &str, style: TypeStyle, max_w: Option<f32>) -> ShapedText {
-        self.text(text, style.font, style.size, style.weight, max_w)
+        let size = style.size * design::shape().text_scale();
+        self.text(text, style.font, size, style.weight, max_w)
     }
 
     pub fn emit(&mut self, shaped: &ShapedText, x: f32, y: f32, color: [f32; 4], clip: Rect) {
@@ -378,7 +379,7 @@ pub enum ButtonKind {
     Danger,
 }
 
-/// Text button with an optional leading icon, [`CONTROL_H`] high and sized
+/// Text button with an optional leading icon, [`metric_control_h()`] high and sized
 /// to its label; `x`/`y` is its top-left corner. Returns its rectangle.
 #[allow(clippy::too_many_arguments)]
 pub fn button(
@@ -394,7 +395,7 @@ pub fn button(
     clip: Rect,
 ) -> Rect {
     let t = *p.tokens();
-    let h = p.s(CONTROL_H);
+    let h = p.s(metric_control_h());
     let pad = p.s(SPACE[4]);
     let icon_px = p.s(ICON_MD);
     let icon_w = if icon.is_some() {
@@ -415,7 +416,7 @@ pub fn button(
         ),
         ButtonKind::Ghost => ([0.0; 4], p.theme.foreground, None),
     };
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     p.rect(rect, fill, border, radius, clip);
     state_layer(p, state, kind, rect, text, radius, clip);
     let color = rgba(text, 1.0);
@@ -488,7 +489,7 @@ pub fn button_in_rect(
         ),
         ButtonKind::Ghost => ([0.0; 4], p.theme.foreground, None),
     };
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     p.rect(rect, fill, border, radius, clip);
     state_layer(p, state, kind, rect, text, radius, clip);
     let pad = p.s(SPACE[2]).min((rect.w * 0.15).floor());
@@ -524,7 +525,7 @@ pub fn icon_button(
     clip: Rect,
 ) {
     if let Some(tint) = Interaction::of(ui, id).tint(p.tokens()) {
-        let radius = p.s(RADIUS_MD);
+        let radius = p.s(radius_md());
         p.rect(rect, tint, None, radius, clip);
     }
     let size = p.s(ICON_MD);
@@ -564,7 +565,7 @@ pub fn bar_button(
 ) {
     let hovered = ui.hovered == Some(id);
     let hover = ui.hover_t(id, Instant::now());
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     if active {
         let tint = p.fg(StateAlpha::SELECTED);
         p.rect(rect, tint, None, radius, clip);
@@ -594,7 +595,7 @@ pub fn bar_button(
 /// Height of chips, badges and keycaps: a [`CAPTION`] line plus 2 px above
 /// and below.
 fn tag_h(p: &Painter) -> f32 {
-    p.s(CAPTION.line_height + SPACE[1] * 2.0)
+    p.s(CAPTION.line() + SPACE[1] * 2.0)
 }
 
 /// Pill with an optional [`ICON_SM`] icon and a [`CAPTION`] label (cwd,
@@ -621,7 +622,7 @@ pub fn chip(
         rect,
         rgba(t.chip_background, 1.0),
         Some(rgba(t.border, 1.0)),
-        p.s(design::RADIUS_SM),
+        p.s(design::radius_sm()),
         clip,
     );
     let mut tx = rect.x + pad;
@@ -664,7 +665,7 @@ pub fn badge(
     let h = tag_h(p);
     let w = badge_width(p, icon, label);
     let rect = Rect::new(x, y, w, h);
-    let radius = p.s(RADIUS_SM);
+    let radius = p.s(radius_sm());
     p.rect(rect, rgba(color, StateAlpha::SELECTED), None, radius, clip);
     let pad = p.s(SPACE[2] + SPACE[1]);
     let mut tx = rect.x + pad;
@@ -716,7 +717,7 @@ pub fn keycap(p: &mut Painter, x: f32, y: f32, label: &str, clip: Rect) -> Rect 
     let label_t = p.styled(label, style, None);
     let w = (label_t.width + pad * 2.0).ceil().max(h);
     let rect = Rect::new(x, y, w, h);
-    let radius = p.s(RADIUS_SM);
+    let radius = p.s(radius_sm());
     // A slightly deeper bottom edge, so it reads as a key.
     let depth = p.hairline();
     p.rect(
@@ -839,7 +840,7 @@ pub fn field_box(p: &mut Painter, rect: Rect, editing: bool, error: bool, clip: 
     } else {
         t.border
     };
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     p.rect(
         rect,
         rgba(p.theme.background, 1.0),
@@ -964,7 +965,7 @@ pub fn list_row(
     clip: Rect,
 ) {
     let t = *p.tokens();
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     if selected {
         p.rect(rect, rgba(t.accent_soft, 1.0), None, radius, clip);
     }
@@ -1005,7 +1006,7 @@ pub fn tooltip(
     if let Some(shadow) = &mut style.shadow {
         shadow.color[3] *= alpha;
     }
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     p.surface(rect, &style, radius, viewport);
     let fg = p.fg(alpha);
     p.emit(&shaped, rect.x + pad_x, rect.y + pad_y, fg, rect);

@@ -14,8 +14,8 @@ use crate::tabs::TabActivity;
 use super::anim::{AnimKey, BASE};
 use super::brands::Brand;
 use super::design::{
-    ACTIVITY_DOT, CAPTION, CONTROL_H, ICON_MD, ICON_SM, INDICATOR, LABEL, RADIUS_MD, RADIUS_SM,
-    SIDEBAR_ITEM_H, SPACE, StateAlpha,
+    ACTIVITY_DOT, CAPTION, ICON_MD, ICON_SM, INDICATOR, LABEL, SIDEBAR_ITEM_H, SPACE, StateAlpha,
+    metric_control_h, radius_md, radius_sm,
 };
 use super::files::panel::{self, FilesPanel};
 use super::icons::Icon;
@@ -400,10 +400,10 @@ pub fn render_panel(
         content.x + pad_x,
         content.y + p.s(SPACE[2]),
         (content.w - pad_x * 2.0).max(0.0),
-        p.s(CONTROL_H),
+        p.s(metric_control_h()),
     );
     let mut hrow = Row::new(header, p.s(SPACE[1]), Align::Center);
-    let btn = p.s(CONTROL_H).min(header.h);
+    let btn = p.s(metric_control_h()).min(header.h);
     let icon_px = p.s(ICON_SM);
     let close = hrow.next_right(btn, btn);
     widgets::bar_button(
@@ -548,7 +548,7 @@ pub fn render_panel(
                 params.changes_count.to_string()
             };
             let shaped = p.styled(&text, CAPTION, None);
-            let h = p.s(CAPTION.line_height);
+            let h = p.s(CAPTION.line());
             let w = (shaped.width + p.s(SPACE[3])).max(h);
             let x = title_x + title.width + p.s(SPACE[2]);
             if x + w < title_area.right() {
@@ -572,7 +572,7 @@ pub fn render_panel(
         header.x,
         header.bottom() + p.s(SPACE[2]),
         header.w,
-        p.s(CONTROL_H),
+        p.s(metric_control_h()),
     );
     let filter = state.filter_for(section).to_owned();
     if search_rect.w > p.s(SPACE[7]) {
@@ -710,7 +710,7 @@ fn render_tools_tabs(
         let id = WidgetId::ToolsTab(tab);
         let selected = tab == active;
         let hover = ui_state.hovered == Some(id);
-        let radius = p.s(RADIUS_MD);
+        let radius = p.s(radius_md());
         if selected {
             p.rect(rect, rgba(t.accent_soft, 1.0), None, radius, clip);
             let line = p.s(INDICATOR).max(1.0);
@@ -823,10 +823,15 @@ pub fn render_explorer_float(
         content.x + pad_x,
         content.y + p.s(SPACE[3]),
         (content.w - pad_x * 2.0).max(0.0),
-        p.s(CONTROL_H),
+        p.s(metric_control_h()),
     );
     render_section_switcher(p, params, state.section, ui_state, bar, panel, hits);
-    let search_rect = Rect::new(bar.x, bar.bottom() + p.s(SPACE[2]), bar.w, p.s(CONTROL_H));
+    let search_rect = Rect::new(
+        bar.x,
+        bar.bottom() + p.s(SPACE[2]),
+        bar.w,
+        p.s(metric_control_h()),
+    );
     let filter = state.active_filter().to_owned();
     if search_rect.w > p.s(SPACE[7]) {
         let edit = params.search_focused.then_some(EditView {
@@ -923,7 +928,7 @@ fn render_section_switcher(
     hits: &mut Vec<HitRegion>,
 ) {
     let t = *p.tokens();
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     p.rect(bar, p.fg(0.04), None, radius, panel);
     let n = params.sections.len().max(1) as f32;
     let inset = p.s(SPACE[1]);
@@ -943,14 +948,14 @@ fn render_section_switcher(
                 seg,
                 rgba(t.surface_elevated, 1.0),
                 Some(rgba(t.border, 1.0)),
-                p.s(RADIUS_SM),
+                p.s(radius_sm()),
                 panel,
             );
         } else {
             let hover = ui_state.hover_t(id, params.now);
             if hover > 0.001 {
                 let tint = p.hover_fill(hover);
-                p.rect(seg, tint, None, p.s(RADIUS_SM), panel);
+                p.rect(seg, tint, None, p.s(radius_sm()), panel);
             }
         }
         let fg = if is_active || ui_state.hovered == Some(id) {
@@ -1051,9 +1056,9 @@ fn render_sessions(
     state.scroll_y = state.scroll_y.clamp(0.0, state.max_scroll);
 
     let item_pad_x = p.s(SPACE[2]);
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     let icon_px = p.s(ICON_SM);
-    let close_size = p.s(LABEL.line_height + SPACE[1]);
+    let close_size = p.s(LABEL.line() + SPACE[1]);
     let row_w = (list_rect.w - item_pad_x * 2.0).max(0.0);
 
     let seen = std::mem::take(&mut state.seen);
@@ -1179,7 +1184,7 @@ fn render_sessions(
                 let close_hover = ui_state.hovered == Some(close_widget);
                 if close_hover {
                     let tint = p.pressed_fill(1.0);
-                    let r = p.s(RADIUS_SM);
+                    let r = p.s(radius_sm());
                     p.rect(close_slot, tint, None, r, clip);
                 }
                 let fg = widgets::state_color(p, close_hover, false);
@@ -1194,8 +1199,8 @@ fn render_sessions(
             }
         }
         let text_w = (text_right - text_x).max(0.0);
-        let top_h = p.s(LABEL.line_height);
-        let sub_h = p.s(CAPTION.line_height);
+        let top_h = p.s(LABEL.line());
+        let sub_h = p.s(CAPTION.line());
         let text_y = inner.y + ((inner.h - top_h - sub_h) * 0.5).floor();
         let top_rect = Rect::new(text_x, text_y, text_w, top_h);
         let bot_rect = Rect::new(text_x, text_y + top_h, text_w, sub_h);
@@ -1313,7 +1318,7 @@ fn render_group_head(
     // A chevron (the rows below belong to it), the name and the window
     // count in a pill; the group the mosaic shows sits on a soft tint.
     let pad = p.s(SPACE[2]);
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     if head.active || hovered {
         let tint = p.hover_fill(1.0);
         p.rect(rect, tint, None, radius, clip);
@@ -1327,7 +1332,7 @@ fn render_group_head(
     let name = p.styled(head.name, LABEL_STRONG, Some((rect.w * 0.6).max(8.0)));
     p.emit_centered_y(&name, x, rect.y, rect.h, color, clip);
     let count = p.styled(&head.count.to_string(), CAPTION, None);
-    let pill_h = p.s(CAPTION.line_height);
+    let pill_h = p.s(CAPTION.line());
     let pill_w = (count.width + p.s(SPACE[3])).max(pill_h);
     let pill = Rect::new(
         x + name.width + p.s(SPACE[2]),

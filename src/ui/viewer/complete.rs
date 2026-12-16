@@ -7,7 +7,7 @@ use winit::window::CursorIcon;
 
 use crate::files::complete::EditorCompletionPopup;
 
-use super::super::design::{CAPTION, Elevation, MONO, RADIUS_MD, ROW_COMPACT_H, SPACE};
+use super::super::design::{CAPTION, Elevation, MONO, SPACE, metric_row_compact_h, radius_md};
 use super::super::layout::{Rect, rgba};
 use super::super::state::{HitRegion, UiState, WidgetId};
 use super::super::widgets::Painter;
@@ -46,7 +46,7 @@ pub(super) fn render_completion_popup(
     let cursor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
 
     let visible_rows = popup.candidates.len().min(EDITOR_COMPLETION_MAX_VISIBLE);
-    let row_h = p.s(ROW_COMPACT_H);
+    let row_h = p.s(metric_row_compact_h());
     let pad_y = p.s(SPACE[1]);
     let pad_x = p.s(SPACE[3]);
     let popup_h = visible_rows as f32 * row_h + pad_y * 2.0;
@@ -77,7 +77,7 @@ pub(super) fn render_completion_popup(
     let rect = Rect::new(x.floor(), y.floor(), desired_w.ceil(), popup_h.ceil());
 
     let style = p.design.elevation(Elevation::Floating);
-    p.floating_surface(rect, &style, p.s(RADIUS_MD), body);
+    p.floating_surface(rect, &style, p.s(radius_md()), body);
 
     // Keep the selected row visible inside the 8-row window.
     let scroll = if popup.selected >= EDITOR_COMPLETION_MAX_VISIBLE {
@@ -104,7 +104,7 @@ pub(super) fn render_completion_popup(
         let selected = idx == popup.selected;
         let hovered = ui.hovered == Some(id);
         if selected || hovered {
-            p.rect(row_rect, rgba(t.fill, 1.0), None, p.s(RADIUS_MD), rect);
+            p.rect(row_rect, rgba(t.fill, 1.0), None, p.s(radius_md()), rect);
         }
 
         let badge_text = if cand.is_snippet {
@@ -214,7 +214,7 @@ pub(super) fn render_hover_card(
     );
     let rect = Rect::new(x.floor(), y.floor(), card_w.ceil(), card_h.ceil());
     let style = p.design.elevation(Elevation::Floating);
-    p.floating_surface(rect, &style, p.s(RADIUS_MD), body);
+    p.floating_surface(rect, &style, p.s(radius_md()), body);
 
     let inner_clip = Rect::new(
         rect.x + pad_x,
@@ -525,7 +525,7 @@ pub(super) fn render_signature_bar(
     );
     let rect = Rect::new(x.floor(), y.floor(), bar_w.ceil(), bar_h.ceil());
     let style = p.design.elevation(Elevation::Floating);
-    p.floating_surface(rect, &style, p.s(RADIUS_MD), body);
+    p.floating_surface(rect, &style, p.s(radius_md()), body);
     p.emit(
         &shaped,
         rect.x + pad_x,
@@ -559,7 +559,7 @@ pub(super) fn render_code_actions_popup(
     let cursor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
 
     let visible = popup.actions.len().min(6);
-    let row_h = p.s(ROW_COMPACT_H);
+    let row_h = p.s(metric_row_compact_h());
     let pad_y = p.s(SPACE[1]);
     let pad_x = p.s(SPACE[3]);
     let popup_h = visible as f32 * row_h + pad_y * 2.0;
@@ -577,7 +577,7 @@ pub(super) fn render_code_actions_popup(
     );
     let rect = Rect::new(x.floor(), y.floor(), desired_w.ceil(), popup_h.ceil());
     let style = p.design.elevation(Elevation::Floating);
-    p.floating_surface(rect, &style, p.s(RADIUS_MD), body);
+    p.floating_surface(rect, &style, p.s(radius_md()), body);
 
     for (i, action) in popup.actions.iter().take(visible).enumerate() {
         let ry = rect.y + pad_y + i as f32 * row_h;
@@ -588,7 +588,7 @@ pub(super) fn render_code_actions_popup(
             row_h,
         );
         if i == popup.selected {
-            p.rect(row_rect, rgba(t.fill, 1.0), None, p.s(RADIUS_MD), rect);
+            p.rect(row_rect, rgba(t.fill, 1.0), None, p.s(radius_md()), rect);
         }
         let shaped = p.styled(&action.title, CAPTION, None);
         p.emit_centered_y(&shaped, row_rect.x + pad_x, ry, row_h, p.fg(1.0), row_rect);

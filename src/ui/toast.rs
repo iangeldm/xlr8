@@ -12,7 +12,9 @@ use crate::config::theme::Theme;
 use crate::renderer::Renderer;
 
 use super::anim::{self, BASE, FAST, MotionKind, ease_out_cubic};
-use super::design::{BODY, CONTROL_H, Elevation, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM, SPACE};
+use super::design::{
+    BODY, Elevation, ICON_MD, ICON_SM, SPACE, metric_control_h, radius_lg, radius_sm,
+};
 use super::icons::Icon;
 use super::layout::{Align, Column, Padding, Rect, lerp_color, rgba};
 use super::primitives::UiDrawList;
@@ -349,11 +351,13 @@ pub fn render_toasts(
     let pad_x = p.s(SPACE[4]);
     let pad_y = p.s(SPACE[3] + SPACE[1]);
     let icon_px = p.s(ICON_MD);
-    let close_size = p.s(CONTROL_H - SPACE[2]);
+    let close_size = p.s(metric_control_h() - SPACE[2]);
     let item_gap = p.s(SPACE[3]);
-    let radius = p.s(RADIUS_LG);
-    let font_px = (BODY.size * scale).round().max(8.0);
-    let line_h = p.s(BODY.line_height);
+    let radius = p.s(radius_lg());
+    let font_px = (BODY.size * crate::ui::design::shape().text_scale() * scale)
+        .round()
+        .max(8.0);
+    let line_h = p.s(BODY.line());
     let rise = if manager.mode == Animations::On {
         p.s(SPACE[2])
     } else {
@@ -420,7 +424,7 @@ pub fn render_toasts(
         };
         if close_hover > 0.01 {
             let tint = p.pressed_fill(close_hover * alpha);
-            let r = p.s(RADIUS_SM);
+            let r = p.s(radius_sm());
             p.rect(close_slot, tint, None, r, card);
         }
         let close_color = lerp_color(rgba(t.text_muted, alpha), p.fg(alpha), close_hover);

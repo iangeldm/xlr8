@@ -9,7 +9,7 @@ use crate::renderer::Renderer;
 #[allow(unused_imports)]
 use crate::ui::design::*;
 
-use super::design::{CAPTION, Elevation, MONO, RADIUS_LG, ROW_COMPACT_H, SPACE};
+use super::design::{CAPTION, Elevation, MONO, SPACE, metric_row_compact_h, radius_lg};
 use super::layout::{Rect, rgba};
 use super::primitives::UiDrawList;
 use super::state::{HitRegion, UiState, WidgetId};
@@ -101,7 +101,7 @@ impl CompletionPopup {
 }
 
 /// Draws `popup` above `anchor` (the editor cursor rectangle), kept inside
-/// `bounds`: a level 2 popup with `ROW_COMPACT_H` rows, the selected one on
+/// `bounds`: a level 2 popup with `metric_row_compact_h()` rows, the selected one on
 /// `accent_soft`. Registers one hit region per visible row.
 #[allow(clippy::too_many_arguments)]
 pub fn render_completion_popup(
@@ -123,7 +123,7 @@ pub fn render_completion_popup(
     out.finish_layer();
     let mut p = Painter::new(renderer, text_cache, out, theme, scale);
     let t = *p.tokens();
-    let row_h = p.s(ROW_COMPACT_H);
+    let row_h = p.s(metric_row_compact_h());
     let pad = p.s(SPACE[2]);
     let text_pad = p.s(SPACE[3]);
     let gap = p.s(SPACE[4]);
@@ -154,7 +154,7 @@ pub fn render_completion_popup(
     let rect = Rect::new(x, y, w, h);
     popup.rect = rect;
     let style = p.design.elevation(Elevation::Floating);
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     p.surface(rect, &style, radius, bounds);
 
     for row in 0..visible {

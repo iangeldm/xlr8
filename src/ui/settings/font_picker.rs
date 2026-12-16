@@ -140,8 +140,8 @@ pub fn draw_font_picker(
     p.out.finish_layer();
     let options = picker.options(families);
     let pad = p.s(SPACE[3]);
-    let filter_h = p.s(INPUT_H);
-    let row_h = p.s(ROW_COMPACT_H);
+    let filter_h = p.s(metric_input_h());
+    let row_h = p.s(metric_row_compact_h());
     let preview_h = p.s(SPACE[7] + SPACE[5] + SPACE[2]);
     let rows = options.len().clamp(1, VISIBLE_ROWS);
     let w = picker.anchor.w.max(p.s(FONT_PICKER_MIN_W)).min(bounds.w);
@@ -156,7 +156,7 @@ pub fn draw_font_picker(
     let popup = Rect::new(x, y, w, h);
     picker.rect = popup;
     let style = p.design.elevation(Elevation::Floating);
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     p.surface(popup, &style, radius, bounds);
     // Whole popup first: clicks on its padding stay inside.
     hits.push(HitRegion {
@@ -170,7 +170,7 @@ pub fn draw_font_picker(
     // Filter field.
     let filter = Rect::new(popup.x + pad, popup.y + pad, popup.w - pad * 2.0, filter_h);
     let edge = rgba(theme.ui.accent, 1.0);
-    let r = p.s(RADIUS_MD);
+    let r = p.s(radius_md());
     p.rect(filter, rgba(theme.background, 1.0), Some(edge), r, popup);
     let inner_x = filter.x + p.s(SPACE[3]);
     let (label, color) = if picker.filter.text.is_empty() {
@@ -222,7 +222,7 @@ pub fn draw_font_picker(
             previewed = options[i].clone();
         }
         if i == picker.highlighted || hovered {
-            let rr = p.s(RADIUS_MD);
+            let rr = p.s(radius_md());
             p.rect(rect, rgba(theme.ui.accent, 0.18), None, rr, list);
         }
         let name = options[i].as_deref().unwrap_or(SYSTEM_DEFAULT);

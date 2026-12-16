@@ -338,7 +338,10 @@
     "appearance": {
       "default": {
         "dark": {},
-        "light": {}
+        "light": {},
+        "density": "normal",
+        "corner_radius": 1.0,
+        "ui_font_size": null
       },
       "description": "Colors on top of the active theme (SPEC 27).",
       "allOf": [
@@ -1531,6 +1534,34 @@
               "$ref": "#/definitions/ColorOverrides"
             }
           ]
+        },
+        "density": {
+          "default": "normal",
+          "description": "\"normal\" or \"compact\" row and bar heights.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Density"
+            }
+          ]
+        },
+        "corner_radius": {
+          "type": "number",
+          "format": "float",
+          "description": "Multiplier of the corner radii; 0 gives square corners.",
+          "minimum": 0.0,
+          "maximum": 2.0,
+          "default": 1.0
+        },
+        "ui_font_size": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "float",
+          "description": "Base size of the interface text in logical pixels; `null` is 13. The terminal and editor fonts are not affected.",
+          "minimum": 11.0,
+          "maximum": 18.0,
+          "default": null
         }
       },
       "description": "Look of the interface on top of the active theme."
@@ -1700,6 +1731,14 @@
       "description": "sRGB color \"#rrggbb\".",
       "type": "string",
       "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "Density": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "compact"
+      ],
+      "description": "Height of the rows and bars of the interface."
     },
     "KeybindingsConfig": {
       "type": "object",

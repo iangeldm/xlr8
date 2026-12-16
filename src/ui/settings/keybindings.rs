@@ -380,7 +380,7 @@ pub fn render_rows(
         let row = Rect::new(x, y, w, h);
         let rid = WidgetId::KeybindingRow(action);
         if ui.hovered == Some(rid) {
-            let r = p.s(RADIUS_MD);
+            let r = p.s(radius_md());
             p.rect(row, rgba(theme.foreground, 0.04), None, r, clip);
         }
         hits.push(HitRegion {
@@ -411,9 +411,9 @@ pub fn render_rows(
         if has_override(&state.values, action, state.kb_all, platform) {
             let slot = Rect::new(
                 bx - p.s(SPACE[7]),
-                by + (ch - p.s(ROW_COMPACT_H)) * 0.5,
-                p.s(ROW_COMPACT_H),
-                p.s(ROW_COMPACT_H),
+                by + (ch - p.s(metric_row_compact_h())) * 0.5,
+                p.s(metric_row_compact_h()),
+                p.s(metric_row_compact_h()),
             );
             controls::draw_icon_button(
                 p,
@@ -446,7 +446,7 @@ pub fn render_rows(
             .min(bx - x - p.s(NUMBER_FIELD_W))
             .max(p.s(MIN_TEXT_W));
         let combo_box = Rect::new(bx - box_w, by, box_w, ch);
-        let r = p.s(RADIUS_MD);
+        let r = p.s(radius_md());
         let edge = if capturing {
             theme.ui.accent
         } else {

@@ -344,7 +344,7 @@ pub fn draw_sliders(
     clip: Rect,
 ) -> ([Rect; 3], f32) {
     let theme = p.theme;
-    let row_h = p.s(ROW_COMPACT_H);
+    let row_h = p.s(metric_row_compact_h());
     let label_w = p.s(SPACE[6]);
     let value_w = p.s(SPACE[7] + SPACE[4]);
     let mut tracks = [Rect::default(); 3];

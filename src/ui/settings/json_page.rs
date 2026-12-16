@@ -453,7 +453,7 @@ fn bar(
     let ch = controls::control_height(p);
     let pad = p.s(SPACE[3]);
     let h = ch + pad * 2.0;
-    let r = p.s(RADIUS_MD);
+    let r = p.s(radius_md());
     p.rect(
         Rect::new(x, y, w, h),
         rgba(theme.ui.surface_elevated, 1.0),
@@ -628,7 +628,7 @@ pub fn render(
             error: d.severity == Severity::Error,
         })
         .collect();
-    let r = p.s(RADIUS_MD);
+    let r = p.s(radius_md());
     p.rect(area, [0.0; 4], Some(rgba(theme.ui.border, 1.0)), r, clip);
     p.out.finish_layer();
     let follow = json.follow;
@@ -671,7 +671,7 @@ pub fn render(
             );
             let id = WidgetId::JsonDiagnostic(i);
             if ui.hovered == Some(id) {
-                let rr = p.s(RADIUS_MD);
+                let rr = p.s(radius_md());
                 p.rect(row, rgba(theme.foreground, 0.06), None, rr, clip);
             }
             let color = if d.severity == Severity::Error {

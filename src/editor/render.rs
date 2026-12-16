@@ -16,7 +16,7 @@ use crate::renderer::Renderer;
 use crate::shell::profiles::{Profile, ShellKind};
 use crate::shell::record::CommandState;
 use crate::ui::anim::{self, AnimKey, AnimationMap};
-use crate::ui::design::{CAPTION, ICON_SM, SPACE, STATUSBAR_H, TypeStyle};
+use crate::ui::design::{CAPTION, ICON_SM, SPACE, TypeStyle, metric_statusbar_h};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::primitives::{RectInstance, UiDrawList};
@@ -31,12 +31,16 @@ use super::{CompletionProvider, InputEditor};
 /// Gap around the card: to the window sides, the blocks and the status bar.
 const MARGIN: f32 = SPACE[3];
 /// Prompt row: one chip high (a `CAPTION` line plus 2 px above and below).
-const PROMPT_ROW_H: f32 = SPACE[1] * 2.0 + CAPTION.line_height;
+fn prompt_row_h() -> f32 {
+    SPACE[1] * 2.0 + CAPTION.line()
+}
 const PAD_X: f32 = SPACE[4];
 const PAD_Y: f32 = SPACE[3];
 const PROMPT_GAP: f32 = SPACE[2];
 /// The strip that replaces the card while a command runs.
-const DIRECT_STRIP_H: f32 = STATUSBAR_H;
+fn direct_strip_h() -> f32 {
+    metric_statusbar_h()
+}
 
 /// Computed geometry of the rendered input editor panel (physical pixels).
 #[derive(Debug, Clone, Copy, Default)]
@@ -102,10 +106,10 @@ pub fn compute_editor_height_px(
 ) -> f32 {
     let margins = (MARGIN * scale).round() * 2.0;
     if dimmed_direct {
-        return (DIRECT_STRIP_H * scale).round() + margins;
+        return (direct_strip_h() * scale).round() + margins;
     }
     let pad_y = (PAD_Y * scale).round();
-    let prompt_h = (PROMPT_ROW_H * scale).round();
+    let prompt_h = (prompt_row_h() * scale).round();
     let prompt_gap = (PROMPT_GAP * scale).round();
     let visible = line_count.clamp(1, max_height_lines.max(1)) as f32;
     (margins + pad_y + prompt_h + prompt_gap + visible * line_height_px + pad_y).round()
@@ -277,7 +281,7 @@ pub fn render_editor(
 
     let pad_x = (PAD_X * ctx.scale).round();
     let pad_y = (PAD_Y * ctx.scale).round();
-    let prompt_h = (PROMPT_ROW_H * ctx.scale).round();
+    let prompt_h = (prompt_row_h() * ctx.scale).round();
     let prompt_gap = (PROMPT_GAP * ctx.scale).round();
 
     // 1. Prompt row: chips for the cwd, the branch and the last command.

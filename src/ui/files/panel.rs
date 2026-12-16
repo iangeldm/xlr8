@@ -15,8 +15,8 @@ use winit::window::CursorIcon;
 use crate::config::theme::ResolvedUiTokens;
 use crate::files::tree::{DirState, FileTree, FlatRow, GitBadge, NodeId, NodeKind, ROOT};
 use crate::ui::design::{
-    CAPTION, Elevation, ICON_SM, LABEL, LABEL_STRONG, RADIUS_MD, RADIUS_SM, ROW_COMPACT_H, SPACE,
-    StateAlpha,
+    CAPTION, Elevation, ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha, metric_row_compact_h,
+    radius_md, radius_sm,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -821,7 +821,7 @@ pub(crate) fn render_files(
 ) {
     let t = *p.tokens();
     state.list_rect = Rect::default();
-    state.row_h = p.s(ROW_COMPACT_H);
+    state.row_h = p.s(metric_row_compact_h());
     if area.h <= 0.0 || area.w <= 0.0 {
         return;
     }
@@ -839,7 +839,7 @@ pub(crate) fn render_files(
             area.x + ((area.w - link.width) * 0.5).floor(),
             bottom + p.s(SPACE[3]),
             link.width,
-            p.s(LABEL.line_height),
+            p.s(LABEL.line()),
         );
         let id = WidgetId::FilesDocsLink;
         let alpha = if ui_state.hovered == Some(id) {
@@ -867,7 +867,7 @@ pub(crate) fn render_files(
 
     // Section header: the root folder's name, CRUD action buttons and
     // «Go to repo root».
-    let header_h = p.s(ROW_COMPACT_H);
+    let header_h = p.s(metric_row_compact_h());
     let header = Rect::new(
         area.x + pad,
         area.y,
@@ -885,7 +885,7 @@ pub(crate) fn render_files(
         name_right = slot.x - btn_gap;
         if ui_state.hover_t(id, now) > 0.001 {
             let tint = p.hover_fill(1.0);
-            p.rect(slot, tint, None, p.s(RADIUS_MD), area);
+            p.rect(slot, tint, None, p.s(radius_md()), area);
         }
         let fg = if ui_state.hovered == Some(id) {
             p.fg(1.0)
@@ -1042,7 +1042,7 @@ pub(crate) fn render_files(
             inset,
             rgba(t.accent_soft, 0.35),
             Some(rgba(t.focus, 0.9)),
-            p.s(RADIUS_MD),
+            p.s(radius_md()),
             list,
         );
     }
@@ -1114,19 +1114,19 @@ pub(crate) fn render_files(
                 rect,
                 rgba(t.accent_soft, 0.9),
                 Some(rgba(t.focus, 1.0)),
-                p.s(RADIUS_MD),
+                p.s(radius_md()),
                 list,
             );
         } else if selected && focused {
-            p.rect(rect, rgba(t.accent_soft, 1.0), None, p.s(RADIUS_MD), list);
+            p.rect(rect, rgba(t.accent_soft, 1.0), None, p.s(radius_md()), list);
         } else if selected {
             let tint = p.fg(StateAlpha::SELECTED);
-            p.rect(rect, tint, None, p.s(RADIUS_MD), list);
+            p.rect(rect, tint, None, p.s(radius_md()), list);
         } else if active_drag.is_none() {
             let hover = ui_state.hover_t(id, now);
             if hover > 0.001 {
                 let tint = p.hover_fill(hover);
-                p.rect(rect, tint, None, p.s(RADIUS_MD), list);
+                p.rect(rect, tint, None, p.s(radius_md()), list);
             }
         }
         let row_alpha = if is_drag_source { 0.45 } else { 1.0 };
@@ -1233,7 +1233,7 @@ fn render_drag_ghost(
     if drag.target_dir.is_some() {
         style.border = rgba(t.focus, 0.9);
     }
-    p.surface(ghost, &style, p.s(RADIUS_MD), bounds);
+    p.surface(ghost, &style, p.s(radius_md()), bounds);
     let icon = if drag.is_dir {
         folder_icon_named(&drag.name, false)
     } else {
@@ -1296,7 +1296,7 @@ fn render_inline_edit_row(
         field,
         rgba(t.surface_elevated, 1.0),
         Some(border),
-        p.s(RADIUS_SM),
+        p.s(radius_sm()),
         clip,
     );
     let text_pad = p.s(SPACE[2]);
@@ -1330,7 +1330,7 @@ fn render_inline_edit_row(
             sel_rect,
             rgba(t.accent_soft, 1.0),
             None,
-            p.s(RADIUS_SM) * 0.5,
+            p.s(radius_sm()) * 0.5,
             inner_clip,
         );
     }
@@ -1439,12 +1439,12 @@ fn render_hits(
             } else {
                 p.fg(StateAlpha::SELECTED)
             };
-            p.rect(rect, color, None, p.s(RADIUS_MD), list);
+            p.rect(rect, color, None, p.s(radius_md()), list);
         } else {
             let hover = ui_state.hover_t(id, now);
             if hover > 0.001 {
                 let tint = p.hover_fill(hover);
-                p.rect(rect, tint, None, p.s(RADIUS_MD), list);
+                p.rect(rect, tint, None, p.s(radius_md()), list);
             }
         }
         let (dir, name) = path.rsplit_once('/').unwrap_or(("", path.as_str()));

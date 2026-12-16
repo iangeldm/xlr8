@@ -11,7 +11,7 @@
 use crate::ui::design::*;
 use winit::window::{CursorIcon, ResizeDirection};
 
-use super::design::{SPACE, TITLEBAR_H};
+use super::design::{SPACE, metric_titlebar_h};
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::state::{HitRegion, UiState, WidgetId};
@@ -60,7 +60,7 @@ impl WindowButton {
 /// Logical-to-physical factor of a title bar `titlebar_h` physical pixels
 /// high.
 fn scale_of(titlebar: Rect) -> f32 {
-    (titlebar.h / TITLEBAR_H).max(0.1)
+    (titlebar.h / metric_titlebar_h()).max(0.1)
 }
 
 /// Rectangles of the window buttons, left to right, flush with the right

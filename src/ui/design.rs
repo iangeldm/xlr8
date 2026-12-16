@@ -3,6 +3,8 @@
 //! Every surface reads its measures from here and its colors from
 //! [`ResolvedUiTokens`]; `docs/design.md` describes them.
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
 use crate::config::theme::{ResolvedUiTokens, Rgb};
 
 use super::layout::rgba;
@@ -16,9 +18,125 @@ pub const BLACK: Rgb = Rgb(0, 0, 0);
 /// Spacing in logical pixels (base 4). `SPACE[4]` is 12 px.
 pub const SPACE: [f32; 8] = [0.0, 2.0, 4.0, 8.0, 12.0, 16.0, 24.0, 32.0];
 
-pub const RADIUS_SM: f32 = 4.0;
-pub const RADIUS_MD: f32 = 6.0;
-pub const RADIUS_LG: f32 = 10.0;
+/// Base radii; `appearance.corner_radius` multiplies them ([`Shape`]).
+const RADIUS_SM: f32 = 4.0;
+const RADIUS_MD: f32 = 6.0;
+const RADIUS_LG: f32 = 10.0;
+
+/// Base size of the interface text (`appearance.ui_font_size`).
+pub const UI_FONT_SIZE: f32 = 13.0;
+
+/// Shape and density of the interface (SPEC 27), resolved when the
+/// configuration loads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shape {
+    pub compact: bool,
+    /// Multiplier of the radii.
+    pub radius: f32,
+    /// Base size of the interface text in logical pixels.
+    pub font_size: f32,
+}
+
+impl Default for Shape {
+    fn default() -> Self {
+        Self {
+            compact: false,
+            radius: 1.0,
+            font_size: UI_FONT_SIZE,
+        }
+    }
+}
+
+impl Shape {
+    const fn pick(self, normal: f32, compact: f32) -> f32 {
+        if self.compact { compact } else { normal }
+    }
+
+    pub const fn row_h(self) -> f32 {
+        self.pick(ROW_H, 28.0)
+    }
+
+    pub const fn row_compact_h(self) -> f32 {
+        self.pick(ROW_COMPACT_H, 24.0)
+    }
+
+    pub const fn control_h(self) -> f32 {
+        self.pick(CONTROL_H, 24.0)
+    }
+
+    pub const fn input_h(self) -> f32 {
+        self.pick(INPUT_H, 28.0)
+    }
+
+    pub const fn titlebar_h(self) -> f32 {
+        self.pick(TITLEBAR_H, 36.0)
+    }
+
+    pub const fn statusbar_h(self) -> f32 {
+        self.pick(STATUSBAR_H, 24.0)
+    }
+
+    /// Factor of every step of the type scale.
+    pub fn text_scale(self) -> f32 {
+        self.font_size / UI_FONT_SIZE
+    }
+}
+
+// The active shape: written by the event loop when the configuration loads,
+// read while drawing. Plain atomics, so a frame pays a load per measure.
+static COMPACT: AtomicBool = AtomicBool::new(false);
+static RADIUS_BITS: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static FONT_BITS: AtomicU32 = AtomicU32::new(UI_FONT_SIZE.to_bits());
+
+pub fn set_shape(shape: Shape) {
+    COMPACT.store(shape.compact, Ordering::Relaxed);
+    RADIUS_BITS.store(shape.radius.to_bits(), Ordering::Relaxed);
+    FONT_BITS.store(shape.font_size.to_bits(), Ordering::Relaxed);
+}
+
+pub fn shape() -> Shape {
+    Shape {
+        compact: COMPACT.load(Ordering::Relaxed),
+        radius: f32::from_bits(RADIUS_BITS.load(Ordering::Relaxed)),
+        font_size: f32::from_bits(FONT_BITS.load(Ordering::Relaxed)),
+    }
+}
+
+pub fn radius_sm() -> f32 {
+    RADIUS_SM * shape().radius
+}
+
+pub fn radius_md() -> f32 {
+    RADIUS_MD * shape().radius
+}
+
+pub fn radius_lg() -> f32 {
+    RADIUS_LG * shape().radius
+}
+
+pub fn metric_row_h() -> f32 {
+    shape().row_h()
+}
+
+pub fn metric_row_compact_h() -> f32 {
+    shape().row_compact_h()
+}
+
+pub fn metric_control_h() -> f32 {
+    shape().control_h()
+}
+
+pub fn metric_input_h() -> f32 {
+    shape().input_h()
+}
+
+pub fn metric_titlebar_h() -> f32 {
+    shape().titlebar_h()
+}
+
+pub fn metric_statusbar_h() -> f32 {
+    shape().statusbar_h()
+}
 
 /// Pill radius: half the height.
 #[allow(dead_code)] // Kept in the radius scale.
@@ -78,7 +196,7 @@ pub struct ElevationStyle {
     pub scrim: Option<[f32; 4]>,
 }
 
-/// A step of the type scale.
+/// A step of the type scale, at the base text size.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TypeStyle {
     pub font: UiFont,
@@ -87,6 +205,13 @@ pub struct TypeStyle {
     pub weight: u16,
     /// Line height in logical pixels (a multiple of 4).
     pub line_height: f32,
+}
+
+impl TypeStyle {
+    /// The line height at the active text size, in logical pixels.
+    pub fn line(self) -> f32 {
+        self.line_height * shape().text_scale()
+    }
 }
 
 pub const WEIGHT_REGULAR: u16 = 400;
@@ -160,13 +285,13 @@ pub const ICON_SM: f32 = 14.0;
 pub const ICON_MD: f32 = 18.0;
 pub const ICON_LG: f32 = 32.0;
 
-/// Chrome heights.
-pub const TITLEBAR_H: f32 = 40.0;
-pub const STATUSBAR_H: f32 = 28.0;
-pub const ROW_H: f32 = 32.0;
-pub const ROW_COMPACT_H: f32 = 28.0;
-pub const CONTROL_H: f32 = 28.0;
-pub const INPUT_H: f32 = 32.0;
+/// Base chrome heights (normal density); read them through `metric_*`.
+const TITLEBAR_H: f32 = 40.0;
+const STATUSBAR_H: f32 = 28.0;
+const ROW_H: f32 = 32.0;
+const ROW_COMPACT_H: f32 = 28.0;
+const CONTROL_H: f32 = 28.0;
+const INPUT_H: f32 = 32.0;
 
 /// Tabs of the title bar (compact, v0.17.0): narrowest, widest and height.
 pub const TAB_MIN_W: f32 = 84.0;
@@ -350,6 +475,30 @@ mod tests {
         }
         assert_eq!(MONO.font, UiFont::Mono);
         assert_eq!(radius_pill(CONTROL_H), 14.0);
+    }
+
+    #[test]
+    fn shape_picks_the_density_heights_and_scales_the_text() {
+        let normal = Shape::default();
+        let compact = Shape {
+            compact: true,
+            font_size: 15.0,
+            ..normal
+        };
+        let heights = |s: Shape| {
+            [
+                s.row_h(),
+                s.row_compact_h(),
+                s.control_h(),
+                s.input_h(),
+                s.titlebar_h(),
+                s.statusbar_h(),
+            ]
+        };
+        assert_eq!(heights(normal), [32.0, 28.0, 28.0, 32.0, 40.0, 28.0]);
+        assert_eq!(heights(compact), [28.0, 24.0, 24.0, 28.0, 36.0, 24.0]);
+        assert_eq!(normal.text_scale(), 1.0);
+        assert_eq!(compact.text_scale(), 15.0 / 13.0);
     }
 
     #[test]

@@ -7,8 +7,8 @@ use winit::window::CursorIcon;
 
 use crate::files::tree::GitBadge;
 use crate::ui::design::{
-    CAPTION, CONTROL_H, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, RADIUS_MD, ROW_COMPACT_H, SPACE,
-    StateAlpha, TITLE,
+    CAPTION, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha, TITLE, metric_control_h,
+    metric_row_compact_h, radius_md,
 };
 use crate::ui::files::file_icons::file_icon;
 use crate::ui::files::panel::badge_color;
@@ -51,7 +51,7 @@ fn stash_row(
     let hover = ui_state.hover_t(id, now);
     if hover > 0.001 {
         let tint = p.hover_fill(hover);
-        p.rect(rect, tint, None, p.s(RADIUS_MD), list);
+        p.rect(rect, tint, None, p.s(radius_md()), list);
     }
     let icon_px = p.s(ICON_SM);
     let x = rect.x + p.s(SPACE[1]);
@@ -144,7 +144,7 @@ fn render_banner(
     now: Instant,
 ) {
     let t = *p.tokens();
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     p.rect(
         rect,
         rgba(t.warning, 0.12),
@@ -185,7 +185,7 @@ fn render_banner(
             b,
             fill,
             Some(rgba(t.border, 1.0)),
-            p.s(crate::ui::design::RADIUS_SM),
+            p.s(crate::ui::design::radius_sm()),
             clip,
         );
         let color = if hovered {
@@ -261,7 +261,7 @@ fn ai_button(
     };
     if hovered && enabled {
         let tint = p.hover_fill(1.0);
-        p.rect(rect, tint, None, p.s(RADIUS_MD), clip);
+        p.rect(rect, tint, None, p.s(radius_md()), clip);
     }
     let color = if !enabled {
         rgba(t.text_muted, 0.45)
@@ -312,7 +312,7 @@ fn text_button(
     let hovered = ui_state.hovered == Some(id);
     if hovered {
         let tint = p.hover_fill(1.0);
-        p.rect(rect, tint, None, p.s(RADIUS_MD), clip);
+        p.rect(rect, tint, None, p.s(radius_md()), clip);
     }
     let color = if hovered {
         rgba(t.accent, 1.0)
@@ -452,7 +452,7 @@ fn commit_button(
     let enabled = main_button.enabled();
     let main_id = main_button.id();
     let t = *p.tokens();
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     let arrow_w = rect.h;
     let main = Rect::new(rect.x, rect.y, (rect.w - arrow_w - 1.0).max(0.0), rect.h);
     let arrow = Rect::new(main.right() + 1.0, rect.y, arrow_w, rect.h);
@@ -564,7 +564,7 @@ fn row_button(
     let hover = ui_state.hover_t(id, now);
     if hover > 0.001 {
         let tint = p.pressed_fill(hover);
-        p.rect(rect, tint, None, p.s(RADIUS_MD), clip);
+        p.rect(rect, tint, None, p.s(radius_md()), clip);
     }
     let color = if hover > 0.5 {
         p.fg(1.0)
@@ -602,7 +602,7 @@ pub(crate) fn render_scm(
 ) {
     let t = *p.tokens();
     state.list_rect = Rect::default();
-    state.row_h = p.s(ROW_COMPACT_H);
+    state.row_h = p.s(metric_row_compact_h());
     if area.h <= 0.0 || area.w <= 0.0 {
         return;
     }
@@ -647,7 +647,7 @@ pub(crate) fn render_scm(
             let total_w = w1 + gap + w2;
             let x = area.x + ((area.w - total_w) * 0.5).floor().max(pad_x);
             let y = bottom + p.s(SPACE[5]);
-            let h = p.s(CONTROL_H);
+            let h = p.s(metric_control_h());
             let r1 = Rect::new(x, y, w1, h);
             let r2 = Rect::new(r1.right() + gap, y, w2, h);
             widgets::button_in_rect(
@@ -683,7 +683,7 @@ pub(crate) fn render_scm(
         area.x + pad,
         area.y,
         (area.w - pad * 2.0).max(0.0),
-        p.s(CONTROL_H),
+        p.s(metric_control_h()),
     );
     let icon_px = p.s(ICON_SM);
     let btn = header.h;
@@ -761,7 +761,7 @@ pub(crate) fn render_scm(
             rect,
             if hovered { p.hover_fill(1.0) } else { [0.0; 4] },
             Some(rgba(t.border, 1.0)),
-            p.s(RADIUS_MD),
+            p.s(radius_md()),
             area,
         );
         let slot = Rect::new(rect.x + p.s(SPACE[2]), rect.y, icon_px, rect.h);
@@ -833,7 +833,7 @@ pub(crate) fn render_scm(
             HeadState::Branch(b) | HeadState::Unborn(b) => b.clone(),
             HeadState::Detached(h) => format!("{h} (detached)"),
         };
-        let chip_h = p.s(CAPTION.line_height) + p.s(SPACE[1]) * 2.0;
+        let chip_h = p.s(CAPTION.line()) + p.s(SPACE[1]) * 2.0;
         let avail = right - x - icon_px - p.s(SPACE[1]) * 3.0;
         if avail > p.s(SPACE[5]) {
             let shaped = p.styled(&label, CAPTION, Some(avail));
@@ -886,7 +886,7 @@ pub(crate) fn render_scm(
             header.x,
             top + p.s(SPACE[2]),
             header.w,
-            p.s(CONTROL_H) + p.s(SPACE[2]),
+            p.s(metric_control_h()) + p.s(SPACE[2]),
         );
         render_banner(p, ui_state, hits, banner, op, conflicts, busy, area, now);
         top = banner.bottom();
@@ -896,7 +896,7 @@ pub(crate) fn render_scm(
     let draft = state.drafts.entry(changes.repo_root.clone()).or_default();
     // The AI button inside the box, top right (a spinner while it runs).
     // A full control (v0.19.0): smaller, it was easy to miss.
-    let ai_btn = p.s(CONTROL_H);
+    let ai_btn = p.s(metric_control_h());
     message::layout(p, draft, header.w, ai_btn + p.s(SPACE[1]));
     let box_h = message::box_height(p, draft);
     let box_rect = Rect::new(header.x, top + p.s(SPACE[2]), header.w, box_h);
@@ -934,7 +934,12 @@ pub(crate) fn render_scm(
     }
     let main_button = MainButton::choose(draft.text(), changes.files.is_empty(), info);
     let main_busy = busy.contains(&ScmTarget::Commit) || busy.contains(&ScmTarget::Sync);
-    let commit_rect = Rect::new(header.x, y + p.s(SPACE[2]), header.w, p.s(CONTROL_H));
+    let commit_rect = Rect::new(
+        header.x,
+        y + p.s(SPACE[2]),
+        header.w,
+        p.s(metric_control_h()),
+    );
     commit_button(
         p,
         ui_state,
@@ -949,7 +954,7 @@ pub(crate) fn render_scm(
 
     let list_top = commit_rect.bottom() + p.s(SPACE[2]);
     // The Graph section at the bottom, resizable by its top edge.
-    let graph_header = p.s(CONTROL_H) + p.hairline();
+    let graph_header = p.s(metric_control_h()) + p.hairline();
     let graph_h =
         state
             .graph
@@ -1003,7 +1008,7 @@ pub(crate) fn render_scm(
     let row_w = (list.w - pad * 2.0).max(0.0);
     let gap = p.s(SPACE[2]);
     let badge_w = p.s(ICON_SM);
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     for (i, row) in rows.iter().enumerate().skip(first).take(visible) {
         let rect = Rect::new(
             list.x + pad,
@@ -1046,7 +1051,7 @@ pub(crate) fn render_scm(
                 // Count pill on the right.
                 let count_text = count.to_string();
                 let shaped = p.styled(&count_text, CAPTION, None);
-                let pill_h = p.s(CAPTION.line_height);
+                let pill_h = p.s(CAPTION.line());
                 let pill_w = (shaped.width + p.s(SPACE[3])).max(pill_h);
                 let pill = Rect::new(
                     rect.right() - p.s(SPACE[1]) - pill_w,

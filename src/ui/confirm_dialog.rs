@@ -7,7 +7,8 @@
 use winit::window::CursorIcon;
 
 use super::design::{
-    BODY, CONTROL_H, Elevation, ICON_SM, LABEL, MIN_DIALOG_W, RADIUS_LG, RADIUS_SM, SPACE, TITLE,
+    BODY, Elevation, ICON_SM, LABEL, MIN_DIALOG_W, SPACE, TITLE, metric_control_h, radius_lg,
+    radius_sm,
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
@@ -94,11 +95,11 @@ pub fn render<T>(
         .as_ref()
         .map(|m| p.styled(m, BODY, Some(inner_w)));
     let check_h = if dialog.dont_ask.is_some() {
-        p.s(CONTROL_H)
+        p.s(metric_control_h())
     } else {
         0.0
     };
-    let buttons_h = p.s(CONTROL_H);
+    let buttons_h = p.s(metric_control_h());
     let gap = p.s(SPACE[4]);
     let h = pad * 2.0
         + title.height
@@ -121,7 +122,7 @@ pub fn render<T>(
         tooltip: None,
         enabled: true,
     });
-    p.surface(modal, &style, p.s(RADIUS_LG), viewport);
+    p.surface(modal, &style, p.s(radius_lg()), viewport);
 
     let x = modal.x + pad;
     let mut y = modal.y + pad;
@@ -143,7 +144,7 @@ pub fn render<T>(
         y += gap;
         let box_px = p.s(ICON_SM + 2.0);
         let box_rect = Rect::new(x, y + (check_h - box_px) * 0.5, box_px, box_px);
-        let radius = p.s(RADIUS_SM);
+        let radius = p.s(radius_sm());
         if checked {
             p.rect(box_rect, rgba(t.accent, 1.0), None, radius, modal);
             p.icon(

@@ -5,7 +5,7 @@ use winit::window::CursorIcon;
 use crate::lint::{Diagnostic, Severity};
 
 use super::super::design::{
-    CAPTION, ICON_SM, LABEL, LABEL_STRONG, RADIUS_SM, ROW_COMPACT_H, SPACE,
+    CAPTION, ICON_SM, LABEL, LABEL_STRONG, SPACE, metric_row_compact_h, radius_sm,
 };
 use super::super::icons::Icon;
 use super::super::layout::{Rect, rgba};
@@ -158,13 +158,19 @@ pub(super) fn render_problems(
         let active = filter == f;
         let hovered = ui.hovered == Some(id);
         if active {
-            p.rect(rect, rgba(t.accent_soft, 0.9), None, p.s(RADIUS_SM), header);
+            p.rect(
+                rect,
+                rgba(t.accent_soft, 0.9),
+                None,
+                p.s(radius_sm()),
+                header,
+            );
         } else if hovered {
             p.rect(
                 rect,
                 rgba(t.accent_soft, 0.45),
                 None,
-                p.s(RADIUS_SM),
+                p.s(radius_sm()),
                 header,
             );
         }
@@ -192,7 +198,7 @@ pub(super) fn render_problems(
             close_rect,
             rgba(t.accent_soft, 0.7),
             None,
-            p.s(RADIUS_SM),
+            p.s(radius_sm()),
             header,
         );
     }
@@ -212,7 +218,7 @@ pub(super) fn render_problems(
             refresh_rect,
             rgba(t.accent_soft, 0.7),
             None,
-            p.s(RADIUS_SM),
+            p.s(radius_sm()),
             header,
         );
     }
@@ -250,7 +256,7 @@ pub(super) fn render_problems(
         return 0.0;
     }
 
-    let row_h = p.s(ROW_COMPACT_H);
+    let row_h = p.s(metric_row_compact_h());
     let content_h = rows.len() as f32 * row_h;
     let max_scroll = (content_h - list.h).max(0.0);
     let scroll = scroll_y.clamp(0.0, max_scroll);

@@ -680,6 +680,7 @@ impl App {
         ),
     ) -> Self {
         let (restored_session, restore_notice) = startup_session;
+        crate::ui::design::set_shape(settings.config.appearance.shape());
         let detect_ports = settings.config.browser.detect_ports;
         let max_entries = settings.config.history.max_entries;
         let nav_tooltips = NavTooltips::build(&settings.keymap);
@@ -2678,6 +2679,7 @@ impl App {
         let old_files = self.settings.config.files;
         let old_keybindings = self.settings.config.keybindings.clone();
         self.settings = settings;
+        crate::ui::design::set_shape(self.settings.config.appearance.shape());
         self.refresh_code_colors();
         if self.settings.config.keybindings != old_keybindings {
             self.nav_tooltips = NavTooltips::build(&self.settings.keymap);
@@ -2717,7 +2719,7 @@ impl App {
                 * r.scale();
             self.dock_px(r.surface_size()[0], eff, Instant::now())
         });
-        if diff.font || diff.theme {
+        if diff.font || diff.theme || diff.shape {
             self.renderers_changed();
         }
         let config = &self.settings.config;
@@ -2798,6 +2800,11 @@ impl App {
             }
             self.sync_watch();
             self.sync_layout_anims();
+        }
+        if diff.shape {
+            // Every measured text and every bar height may have changed.
+            self.text_cache.clear();
+            self.relayout();
         }
         // Keymap and behavior flags are read from `self.settings` directly.
         if resized && let Some(size) = self.window.as_ref().map(|window| window.inner_size()) {
@@ -3750,7 +3757,7 @@ impl App {
             ScrollTarget::Palette => {
                 if let Prompt::Palette(p) = &mut self.prompt {
                     let max = p.filtered.len().saturating_sub(palette::MAX_VISIBLE_ROWS);
-                    p.scroll = row_for_offset(offset, row(design::ROW_H), max);
+                    p.scroll = row_for_offset(offset, row(design::metric_row_h()), max);
                 }
             }
             ScrollTarget::HistorySearch => {
@@ -3758,7 +3765,7 @@ impl App {
                     let max = s
                         .results_len()
                         .saturating_sub(crate::ui::history_search::MAX_VISIBLE_ROWS);
-                    s.scroll = row_for_offset(offset, row(design::ROW_COMPACT_H), max);
+                    s.scroll = row_for_offset(offset, row(design::metric_row_compact_h()), max);
                 }
             }
             ScrollTarget::Completion => {
@@ -3767,7 +3774,7 @@ impl App {
                         .items
                         .len()
                         .saturating_sub(crate::ui::completion_popup::MAX_VISIBLE_ROWS);
-                    popup.scroll = row_for_offset(offset, row(design::ROW_COMPACT_H), max);
+                    popup.scroll = row_for_offset(offset, row(design::metric_row_compact_h()), max);
                 }
             }
             ScrollTarget::Settings => {
@@ -6795,6 +6802,8 @@ struct SettingsDiff {
     /// Cursor style, scrollback or word separators: `Term::set_options`.
     term: bool,
     option_as_meta: bool,
+    /// Density, corner radius or interface text size (SPEC 27).
+    shape: bool,
     /// Anything else (keymap, behavior flags, default_profile…):
     /// stored, no work and no frame.
     other: bool,
@@ -6812,6 +6821,7 @@ impl SettingsDiff {
             || a.scrollback_lines != b.scrollback_lines
             || a.behavior.word_separators != b.behavior.word_separators;
         let option_as_meta = a.behavior.option_as_meta != b.behavior.option_as_meta;
+        let shape = a.appearance.shape() != b.appearance.shape();
         Self {
             font,
             ui_scale,
@@ -6820,6 +6830,7 @@ impl SettingsDiff {
             theme,
             term,
             option_as_meta,
+            shape,
             other: old != new
                 && !(font
                     || ui_scale
@@ -6827,7 +6838,8 @@ impl SettingsDiff {
                     || blocks_or_editor
                     || theme
                     || term
-                    || option_as_meta),
+                    || option_as_meta
+                    || shape),
         }
     }
 
@@ -6843,6 +6855,7 @@ impl SettingsDiff {
             || self.blocks_or_editor
             || self.theme
             || self.term
+            || self.shape
     }
 }
 
@@ -8943,7 +8956,7 @@ impl App {
                                     &self.settings.theme,
                                     ui_scale,
                                 );
-                                let row_h = p.s(design::ROW_COMPACT_H);
+                                let row_h = p.s(design::metric_row_compact_h());
                                 let metrics = row_metrics(
                                     popup.items.len(),
                                     crate::ui::completion_popup::MAX_VISIBLE_ROWS,
@@ -10138,7 +10151,7 @@ impl App {
                             &self.settings.theme,
                             ui_scale,
                         );
-                        let row_h = p.s(design::ROW_COMPACT_H);
+                        let row_h = p.s(design::metric_row_compact_h());
                         let metrics = row_metrics(
                             state.results_len(),
                             crate::ui::history_search::MAX_VISIBLE_ROWS,
@@ -10242,7 +10255,7 @@ impl App {
                             &self.settings.theme,
                             ui_scale,
                         );
-                        let row_h = p.s(design::ROW_H);
+                        let row_h = p.s(design::metric_row_h());
                         let metrics = row_metrics(
                             palette.filtered.len(),
                             palette::MAX_VISIBLE_ROWS,
@@ -10369,7 +10382,7 @@ impl App {
                     } else {
                         crate::ui::layout::rgba(t.border, 1.0)
                     };
-                    let radius = p.s(crate::ui::design::RADIUS_LG);
+                    let radius = p.s(crate::ui::design::radius_lg());
                     p.rect(zone, fill, Some(line), radius, viewport);
                     let label = p.styled(
                         "Drop here to dock",

@@ -19,7 +19,7 @@ use crate::markdown::{
     AlertKind, Align, ImageKey, ImageRef, ImageSrc, Inline, MdBlock, MdBlockKind, MdDocument,
 };
 use crate::media::{DecodedImage, ImageId};
-use crate::ui::design::{BODY, CAPTION, RADIUS_SM};
+use crate::ui::design::{BODY, CAPTION, radius_sm};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState};
@@ -1635,7 +1635,7 @@ fn layout_block_into(
                 );
             }
             let total_h = (cy + pad_y).max(line_h + pad_y * 2.0);
-            let radius = p.s(RADIUS_SM);
+            let radius = p.s(radius_sm());
             ctx.decorations.push(BlockDecoration::Rect {
                 x: x_off,
                 y: y_off,
@@ -1677,7 +1677,7 @@ fn layout_block_into(
             let header_h = p.s(26.0);
             let font_size = (BASE_FONT_SIZE - 1.5).max(11.5);
             let line_h = (font_size * 1.48 * p.scale).round().max(14.0);
-            let radius = p.s(RADIUS_SM);
+            let radius = p.s(radius_sm());
 
             // Header bar with language label on the left and hover «Copy» button on the right.
             let label = lang.as_deref().unwrap_or("text");
@@ -1922,7 +1922,7 @@ fn layout_block_into(
         MdBlockKind::Details { summary, blocks } => {
             let pad_x = p.s(10.0);
             let pad_y = p.s(6.0);
-            let radius = p.s(RADIUS_SM);
+            let radius = p.s(radius_sm());
             let arrow = if details_open { "▾ " } else { "▸ " };
             let mut atoms = vec![InlineAtom {
                 text: arrow.to_owned(),
@@ -2024,7 +2024,7 @@ fn layout_block_into(
                 h: total_h,
                 fill: Some((DecorColor::Surface, 0.4)),
                 border: Some((DecorColor::Border, 0.4)),
-                radius: p.s(RADIUS_SM),
+                radius: p.s(radius_sm()),
             });
             total_h
         }
@@ -2119,7 +2119,7 @@ fn layout_mermaid_block(
             let header_h = p.s(26.0);
             let pad_x = p.s(12.0);
             let pad_y = p.s(10.0);
-            let radius = p.s(RADIUS_SM);
+            let radius = p.s(radius_sm());
             let shaped_lbl = p.text("mermaid", UiFont::Mono, CAPTION.size, 500, None);
             ctx.lines.push(LayoutLine {
                 y: y_off,
@@ -2183,7 +2183,7 @@ fn layout_mermaid_ready(
     let header_h = p.s(26.0);
     let pad_x = p.s(12.0);
     let pad_y = p.s(12.0);
-    let radius = p.s(RADIUS_SM);
+    let radius = p.s(radius_sm());
     let inner_w = (avail_w - pad_x * 2.0).max(64.0);
 
     let mut w = ((natural_w.max(1) as f32) * 0.5 * p.scale).round();
@@ -2424,7 +2424,7 @@ fn layout_image_block(
                 h: box_h,
                 fill: Some((DecorColor::Surface, 0.55)),
                 border: Some((DecorColor::Border, 0.7)),
-                radius: p.s(RADIUS_SM),
+                radius: p.s(radius_sm()),
             });
             ctx.lines.push(LayoutLine {
                 y: y_off + pad_y,
@@ -2476,7 +2476,7 @@ fn layout_image_block(
                     h,
                     fill: Some((DecorColor::Surface, 0.45)),
                     border: Some((DecorColor::Border, 0.5)),
-                    radius: p.s(RADIUS_SM),
+                    radius: p.s(radius_sm()),
                 });
                 let shaped = p.text(
                     &label,
@@ -2664,7 +2664,7 @@ fn layout_table(
         h: cy,
         fill: None,
         border: Some((DecorColor::Border, 0.7)),
-        radius: p.s(RADIUS_SM),
+        radius: p.s(radius_sm()),
     });
 
     if out_table_w.is_some() {
@@ -2996,7 +2996,7 @@ fn paint_block(
     let hairline = p.hairline();
     let code_pad_x = p.s(3.0);
     let code_pad_y = p.s(1.0);
-    let radius = p.s(RADIUS_SM);
+    let radius = p.s(radius_sm());
 
     // 1. Paint block decorations (backgrounds, borders, rules, bullets, checkboxes, images).
     for decor in &layout.decorations {
@@ -3269,7 +3269,7 @@ fn paint_block(
                 btn,
                 rgba(tokens.surface_elevated, 0.95),
                 Some(rgba(tokens.border, 0.8)),
-                p.s(RADIUS_SM),
+                p.s(radius_sm()),
                 clip,
             );
             let shaped = p.text(label, UiFont::Sans, CAPTION.size, 500, None);
@@ -3293,7 +3293,7 @@ fn paint_block(
                 btn,
                 rgba(tokens.surface_elevated, 0.95),
                 Some(rgba(tokens.border, 0.8)),
-                p.s(RADIUS_SM),
+                p.s(radius_sm()),
                 clip,
             );
             let shaped = p.text(label, UiFont::Sans, CAPTION.size, 500, None);

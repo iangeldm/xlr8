@@ -269,7 +269,7 @@ fn link(
         } else {
             rgba(theme.foreground, 0.08)
         };
-        let r = p.s(RADIUS_MD);
+        let r = p.s(radius_md());
         p.rect(rect, bg, None, r, clip);
     }
     let color = if danger {
@@ -292,7 +292,7 @@ fn link(
 /// colored output, a selection, the cursor and the 16 ANSI swatches.
 pub fn draw_preview(p: &mut Painter, t: &Theme, area: Rect, clip: Rect) {
     let clip = area.intersect(clip);
-    let r = p.s(RADIUS_MD);
+    let r = p.s(radius_md());
     p.rect(area, rgba(t.background, 1.0), None, r, clip);
     let ansi = t.ansi.to_array();
     let pad = p.s(SPACE[4]);
@@ -375,7 +375,7 @@ fn draw_code_preview(p: &mut Painter, card: &CodeTheme, area: Rect, clip: Rect) 
     let clip = area.intersect(clip);
     let c = card.resolve(p.theme).colors;
     let s = c.syntax;
-    let r = p.s(RADIUS_MD);
+    let r = p.s(radius_md());
     p.rect(area, rgba(c.background, 1.0), None, r, clip);
     let lines: [&[(&str, Rgb)]; 4] = [
         &[("// Greet someone", s.comment)],
@@ -483,7 +483,7 @@ fn render_code_themes(
         } else {
             rgba(theme.ui.border, 1.0)
         };
-        let radius = p.s(RADIUS_LG);
+        let radius = p.s(radius_lg());
         p.rect(
             rect,
             rgba(theme.ui.surface_elevated, 1.0),
@@ -583,7 +583,7 @@ pub fn render(
             card_w,
             card_h,
         );
-        let radius = p.s(RADIUS_LG);
+        let radius = p.s(radius_lg());
         let Some(card) = cards.get(i) else {
             p.rect(
                 rect,
@@ -641,7 +641,7 @@ pub fn render(
             .filter(|(e, _)| *e == rename_id)
             .map(|(_, e)| e);
         if let Some(edit) = rename_edit {
-            let fh = p.s(ROW_COMPACT_H);
+            let fh = p.s(metric_row_compact_h());
             controls::draw_text_field(
                 p,
                 hits,

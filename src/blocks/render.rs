@@ -15,8 +15,8 @@ use crate::localtime::local_time_string;
 use crate::renderer::{ProjectedRow, Renderer};
 use crate::shell::record::{CommandRecord, CommandState, RecordOrigin};
 use crate::ui::design::{
-    ACTION_BUTTON, CAPTION, Elevation, ICON_SM, LABEL, MONO, RADIUS_MD, RADIUS_SM, SPACE,
-    StateAlpha, TypeStyle, WEIGHT_MEDIUM,
+    ACTION_BUTTON, CAPTION, Elevation, ICON_SM, LABEL, MONO, SPACE, StateAlpha, TypeStyle,
+    WEIGHT_MEDIUM, radius_md, radius_sm,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -325,8 +325,8 @@ fn render_block_header(
     }
 
     let top = p.s(SPACE[3]);
-    let meta_h = p.s(CAPTION.line_height + SPACE[1] * 2.0);
-    let cmd_h = p.s(MONO.line_height);
+    let meta_h = p.s(CAPTION.line() + SPACE[1] * 2.0);
+    let cmd_h = p.s(MONO.line());
     let inner_x = rect.x + pad_x;
     let inner_w = (rect.w - 2.0 * pad_x).max(0.0);
     let meta = Rect::new(inner_x, rect.y + top, inner_w, meta_h);
@@ -528,7 +528,7 @@ fn render_actions(
         h,
     );
     let style = p.design.elevation(Elevation::Floating);
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     p.surface(capsule, &style, radius, ctx.area);
     let icon_px = p.s(ICON_SM);
     for (i, (wid, icon, tip)) in buttons.into_iter().enumerate() {
@@ -537,7 +537,7 @@ fn render_actions(
         let hovered = ctx.hovered == Some(wid);
         if hovered {
             let tint = p.hover_fill(1.0);
-            let r = p.s(RADIUS_SM);
+            let r = p.s(radius_sm());
             p.rect(slot, tint, None, r, ctx.area);
         }
         let (icon, color) = if copied {
@@ -569,7 +569,7 @@ pub fn render_restored_separator(p: &mut Painter, rect: Rect, clip: Rect, label:
         return;
     }
     let t = *p.tokens();
-    let radius = p.s(RADIUS_SM);
+    let radius = p.s(radius_sm());
     p.rect(
         rect,
         rgba(t.text_muted, StateAlpha::HOVER),
@@ -597,7 +597,7 @@ fn render_truncation_banner(p: &mut Painter, rect: Rect, area: Rect) {
         return;
     }
     let t = *p.tokens();
-    let radius = p.s(RADIUS_SM);
+    let radius = p.s(radius_sm());
     p.rect(
         rect,
         rgba(t.warning, StateAlpha::SELECTED),

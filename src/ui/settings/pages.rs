@@ -418,7 +418,7 @@ fn render_extensions(
             card_rect,
             rgba(t.surface, 0.7),
             Some(rgba(t.border, 0.6)),
-            p.s(RADIUS_MD),
+            p.s(radius_md()),
             clip,
         );
 

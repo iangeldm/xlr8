@@ -12,7 +12,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::CursorIcon;
 
 use crate::input::Mods;
-use crate::ui::design::{self, BODY, CAPTION, INPUT_H, ROW_COMPACT_H, SPACE};
+use crate::ui::design::{self, BODY, CAPTION, SPACE, metric_input_h, metric_row_compact_h};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState, WidgetId};
@@ -367,9 +367,9 @@ impl DropdownState {
 // ---------------------------------------------------------------------------
 // Drawing
 
-/// Height of every single-line control slot: a text field (`INPUT_H`).
+/// Height of every single-line control slot: a text field (`metric_input_h()`).
 pub fn control_height(p: &Painter) -> f32 {
-    p.s(INPUT_H)
+    p.s(metric_input_h())
 }
 
 fn push_hit(hits: &mut Vec<HitRegion>, id: WidgetId, rect: Rect, cursor: CursorIcon) {
@@ -416,7 +416,7 @@ pub fn draw_row(
     let muted = rgba(p.tokens().text_muted, 1.0);
     let gap = p.s(SPACE[5]);
     let control_w = p.s(SETTINGS_CONTROL_W).min((w * 0.45).floor());
-    let reset_w = p.s(design::CONTROL_H);
+    let reset_w = p.s(design::metric_control_h());
     let text_w = (w - control_w - reset_w - gap * 2.0).max(p.s(MIN_TEXT_W));
     let label_style = design::TypeStyle {
         weight: design::WEIGHT_MEDIUM,
@@ -678,7 +678,7 @@ pub fn draw_dropdown(
     let wid = WidgetId::SettingsField(id);
     field_box(p, rect, open, false, clip);
     if !open && let Some(tint) = widgets::Interaction::of(ui, wid).tint(p.tokens()) {
-        let r = p.s(design::RADIUS_MD);
+        let r = p.s(design::radius_md());
         p.rect(rect, tint, None, r, clip);
     }
     let pad = p.s(SPACE[3]);
@@ -718,7 +718,7 @@ pub fn draw_dropdown_menu(
 ) {
     let theme = p.theme;
     p.out.finish_layer();
-    let row_h = p.s(ROW_COMPACT_H);
+    let row_h = p.s(metric_row_compact_h());
     let pad = p.s(SPACE[2]);
     let max_rows = 10usize;
     let rows = state.options.len().min(max_rows).max(1);
@@ -732,7 +732,7 @@ pub fn draw_dropdown_menu(
     let menu = Rect::new(state.anchor.x, y, state.anchor.w, h);
     state.rect = menu;
     let style = p.design.elevation(design::Elevation::Floating);
-    let r = p.s(design::RADIUS_LG);
+    let r = p.s(design::radius_lg());
     p.surface(menu, &style, r, bounds);
     let first = state
         .highlighted
@@ -796,7 +796,7 @@ pub fn draw_button(
     id: WidgetId,
     clip: Rect,
 ) -> Rect {
-    let slack = ((control_height(p) - p.s(design::CONTROL_H)) * 0.5).floor();
+    let slack = ((control_height(p) - p.s(design::metric_control_h())) * 0.5).floor();
     widgets::button(
         p,
         ui,

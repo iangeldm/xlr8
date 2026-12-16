@@ -10,7 +10,8 @@ use winit::window::CursorIcon;
 
 use crate::scm::graph::{CommitFile, EdgeKind, GraphRow, GraphScope, LaneState, RefBadge};
 use crate::ui::design::{
-    CAPTION, CONTROL_H, ICON_SM, LABEL, LABEL_STRONG, RADIUS_MD, ROW_COMPACT_H, SPACE, StateAlpha,
+    CAPTION, ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha, metric_control_h,
+    metric_row_compact_h, radius_md,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -295,7 +296,7 @@ fn badge(p: &mut Painter, badge: &RefBadge, x: f32, row: Rect, max_w: f32, clip:
     let pad = p.s(SPACE[1]);
     let shaped = p.styled(&text, CAPTION, Some((max_w - pad * 2.0).max(0.0)));
     let w = (shaped.width + pad * 2.0 + if tag { icon_px + pad } else { 0.0 }).ceil();
-    let h = p.s(CAPTION.line_height) + p.s(2.0);
+    let h = p.s(CAPTION.line()) + p.s(2.0);
     let pill = Rect::new(x, row.y + ((row.h - h) * 0.5).floor(), w, h);
     p.rect(pill, fill, border, p.s(4.0), clip);
     let mut tx = pill.x + pad;
@@ -347,7 +348,7 @@ fn file_row(
     let hover = ui_state.hover_t(id, now);
     if hover > 0.001 {
         let tint = p.hover_fill(hover);
-        p.rect(rect, tint, None, p.s(RADIUS_MD), list);
+        p.rect(rect, tint, None, p.s(radius_md()), list);
     }
     // The lanes leaving the commit downwards keep going through its files.
     let lane_w = p.s(LANE_W);
@@ -444,7 +445,7 @@ pub fn render_graph(
     let t = *p.tokens();
     state.rect = rect;
     state.list_rect = Rect::default();
-    state.row_h = p.s(ROW_COMPACT_H);
+    state.row_h = p.s(metric_row_compact_h());
     if rect.h <= 0.0 {
         return;
     }
@@ -474,7 +475,7 @@ pub fn render_graph(
         rect.x + pad,
         rect.y + line,
         (rect.w - pad * 2.0).max(0.0),
-        p.s(CONTROL_H),
+        p.s(metric_control_h()),
     );
     let icon_px = p.s(ICON_SM);
     let btn = bar.h;
@@ -516,10 +517,10 @@ pub fn render_graph(
         let id = WidgetId::ScmGraphButton(GraphButton::Scope(scope));
         let selected = state.scope == scope;
         if selected {
-            p.rect(slot, rgba(t.accent_soft, 1.0), None, p.s(RADIUS_MD), rect);
+            p.rect(slot, rgba(t.accent_soft, 1.0), None, p.s(radius_md()), rect);
         } else if ui_state.hovered == Some(id) {
             let tint = p.hover_fill(1.0);
-            p.rect(slot, tint, None, p.s(RADIUS_MD), rect);
+            p.rect(slot, tint, None, p.s(radius_md()), rect);
         }
         let color = if selected {
             p.fg(1.0)
@@ -582,7 +583,7 @@ pub fn render_graph(
         if state.loading.is_some() {
             widgets::spinner(
                 p,
-                Rect::new(list.x, list.y, list.w, p.s(CONTROL_H) * 2.0),
+                Rect::new(list.x, list.y, list.w, p.s(metric_control_h()) * 2.0),
                 icon_px,
                 rgba(t.text_muted, 1.0),
                 list,
@@ -594,7 +595,7 @@ pub fn render_graph(
                 &shaped,
                 list.x + pad * 2.0,
                 list.y,
-                p.s(CONTROL_H),
+                p.s(metric_control_h()),
                 rgba(t.text_muted, 1.0),
                 list,
             );
@@ -674,7 +675,7 @@ pub fn render_graph(
                 rect_row,
                 rgba(t.accent_soft, 0.6),
                 None,
-                p.s(RADIUS_MD),
+                p.s(radius_md()),
                 list,
             );
         }
@@ -689,7 +690,7 @@ pub fn render_graph(
         let hover = ui_state.hover_t(id, now);
         if hover > 0.001 {
             let tint = p.hover_fill(hover);
-            p.rect(rect_row, tint, None, p.s(RADIUS_MD), list);
+            p.rect(rect_row, tint, None, p.s(radius_md()), list);
         }
         // Lanes fill the row's full height (no gaps between rows).
         let cell = Rect::new(rect_row.x, rect_row.y, graph_w, row_h);

@@ -7,7 +7,7 @@ use crate::shell::profiles::Profile;
 #[allow(unused_imports)]
 use crate::ui::design::*;
 
-use super::design::{BODY, Elevation, ICON_MD, RADIUS_LG, ROW_COMPACT_H, SPACE};
+use super::design::{BODY, Elevation, ICON_MD, SPACE, metric_row_compact_h, radius_lg};
 use super::layout::{Padding, Rect, rgba};
 use super::primitives::UiDrawList;
 use super::state::{HitRegion, UiState, WidgetId};
@@ -88,7 +88,7 @@ pub fn place_menu(anchor: Option<Rect>, w: f32, h: f32, margin: f32, viewport: R
     )
 }
 
-/// Renders the profile menu: a level 2 menu with `ROW_COMPACT_H` rows, the
+/// Renders the profile menu: a level 2 menu with `metric_row_compact_h()` rows, the
 /// selected one on `accent_soft`.
 #[allow(clippy::too_many_arguments)]
 pub fn render_profile_menu(
@@ -110,7 +110,7 @@ pub fn render_profile_menu(
     let mut p = Painter::new(renderer, text_cache, out, theme, scale);
     let t = *p.tokens();
     let pad = p.s(SPACE[2]);
-    let item_h = p.s(ROW_COMPACT_H);
+    let item_h = p.s(metric_row_compact_h());
     let width = p
         .s(MENU_W)
         .min((viewport.w - p.s(SPACE[5])).max(p.s(MIN_POPUP_W)));
@@ -120,7 +120,7 @@ pub fn render_profile_menu(
     let menu_rect = place_menu(state.anchor, width, height, margin, viewport);
     state.menu_rect = menu_rect;
     let style = p.design.elevation(Elevation::Floating);
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     p.surface(menu_rect, &style, radius, viewport);
 
     let inner = menu_rect.inset(Padding::all(pad));

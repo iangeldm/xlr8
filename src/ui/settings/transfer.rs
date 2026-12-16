@@ -363,7 +363,7 @@ fn render_preview(
     let text_h: f32 = shaped.iter().map(|(t, _)| t.height + p.s(SPACE[1])).sum();
     let h = pad * 2.0 + title.height + p.s(SPACE[3]) + text_h + p.s(SPACE[4]) + ch;
     let card = Rect::new(x, y0, w, h);
-    let r = p.s(RADIUS_LG);
+    let r = p.s(radius_lg());
     p.rect(
         card,
         rgba(theme.ui.surface_elevated, 1.0),

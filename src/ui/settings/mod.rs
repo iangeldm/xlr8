@@ -41,7 +41,9 @@ use crate::renderer::Renderer;
 use self::controls::{DropdownState, LineEdit};
 use self::fields::SettingsPage;
 use self::font_picker::FontPicker;
-use super::design::{self, BODY, CONTROL_H, HEADING, ICON_MD, INPUT_H, ROW_H, SPACE, TITLE};
+use super::design::{
+    self, BODY, HEADING, ICON_MD, SPACE, TITLE, metric_control_h, metric_input_h, metric_row_h,
+};
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::primitives::UiDrawList;
@@ -485,7 +487,7 @@ pub fn render_settings(
     let title = p.styled("Settings", TITLE, None);
     p.emit_centered_y(&title, header.x + pad, header.y, header.h, fg, header);
 
-    let btn = p.s(CONTROL_H);
+    let btn = p.s(metric_control_h());
     let close = Rect::new(
         header.right() - pad - btn,
         header.y + ((header.h - btn) * 0.5).floor(),
@@ -502,7 +504,7 @@ pub fn render_settings(
         header,
     );
 
-    let search_h = p.s(INPUT_H);
+    let search_h = p.s(metric_input_h());
     let search_w = p
         .s(SETTINGS_SEARCH_W)
         .min((close.x - header.x - title.width - pad * 3.0).max(0.0));
@@ -518,7 +520,7 @@ pub fn render_settings(
         let focused = state.focus == Some(WidgetId::SettingsSearch);
         widgets::field_box(&mut p, search, focused, false, header);
         if focused && state.focus_visible {
-            let r = p.s(design::RADIUS_MD);
+            let r = p.s(design::radius_md());
             widgets::focus_ring(&mut p, search, r, header);
         }
         let icon_px = p.s(ICON_MD);
@@ -563,7 +565,7 @@ pub fn render_settings(
         0.0,
         viewport,
     );
-    let row_h = p.s(ROW_H);
+    let row_h = p.s(metric_row_h());
     let inset = p.s(SPACE[3]);
     let mut y = column.y + p.s(SPACE[4]);
     for page in SettingsPage::ALL {

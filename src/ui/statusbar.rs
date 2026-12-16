@@ -15,7 +15,9 @@ use crate::renderer::Renderer;
 use crate::shell::profiles::{Profile, ShellKind};
 use crate::usage::AppUsage;
 
-use super::design::{ACTIVITY_DOT, CAPTION, ICON_SM, SPACE, STATUSBAR_H, TypeStyle, WEIGHT_MEDIUM};
+use super::design::{
+    ACTIVITY_DOT, CAPTION, ICON_SM, SPACE, TypeStyle, WEIGHT_MEDIUM, metric_statusbar_h,
+};
 use super::icons::Icon;
 use super::layout::{Padding, Rect, rgba};
 use super::primitives::UiDrawList;
@@ -26,7 +28,7 @@ use super::widgets::Painter;
 /// Physical pixel height of the status bar for effective scale `scale`
 /// (`ui_scale * window_scale`).
 pub fn height_px(scale: f32) -> f32 {
-    (STATUSBAR_H * scale).round().max(1.0)
+    (metric_statusbar_h() * scale).round().max(1.0)
 }
 
 /// Resolves the icon for the active shell profile.
@@ -381,7 +383,8 @@ pub fn render_statusbar(
                 bar,
             );
             x += icon_px + gap;
-            let char_w = (CAPTION.size * scale * 0.62).max(1.0);
+            let char_w =
+                (CAPTION.size * crate::ui::design::shape().text_scale() * scale * 0.62).max(1.0);
             let approx_chars = ((rem_w / char_w).floor() as usize).max(12);
             // Room for the «Open with» chevron after the path.
             let chevron_w = icon_px + gap * 2.0;
@@ -414,7 +417,7 @@ pub fn render_statusbar(
             if hover_menu {
                 let h = (icon_px + gap).min(inner.h);
                 let tint = p.hover_fill(1.0);
-                let r = p.s(super::design::RADIUS_SM);
+                let r = p.s(super::design::radius_sm());
                 p.rect(
                     Rect::new(
                         chevron.x,

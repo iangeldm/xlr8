@@ -801,7 +801,7 @@ fn hunk_buttons(
     let gap = p.s(SPACE[1]);
     let mut right = body.right() - p.s(super::super::design::SCROLLBAR_W) - p.s(SPACE[3]);
     let h = (line_h - 2.0).max(1.0);
-    let radius = p.s(super::super::design::RADIUS_SM);
+    let radius = p.s(super::super::design::radius_sm());
     for &(action, label) in actions.iter().rev() {
         let shaped = p.styled(label, style, None);
         let w = (shaped.width + pad * 2.0).ceil();

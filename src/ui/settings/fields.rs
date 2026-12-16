@@ -3,6 +3,7 @@
 //! against `config_schema()` so a new `Config` key cannot ship without its
 //! control.
 
+use crate::config::appearance::CORNER_RADIUS_RANGE;
 use crate::config::{
     AI_MAX_DIFF_KB_RANGE, AI_RECENT_COMMITS_RANGE, AUTO_FETCH_MINUTES_RANGE,
     CODE_EDITOR_AUTO_SAVE_DELAY_RANGE, CODE_EDITOR_FONT_SIZE_RANGE, CODE_EDITOR_TAB_SIZE_RANGE,
@@ -278,6 +279,31 @@ pub static FIELDS: &[FieldDesc] = &[
         label: "Light colors",
         help: "Color overrides applied to every light theme.",
         kind: Composite,
+    },
+    FieldDesc {
+        path: "appearance.density",
+        page: Customize,
+        label: "Density",
+        help: "\"normal\" or \"compact\" row and bar heights.",
+        kind: Choice(&["normal", "compact"]),
+    },
+    FieldDesc {
+        path: "appearance.corner_radius",
+        page: Customize,
+        label: "Corner radius",
+        help: "Multiplier of the corner radii; 0 gives square corners.",
+        kind: float(CORNER_RADIUS_RANGE, 0.1, true),
+    },
+    FieldDesc {
+        path: "appearance.ui_font_size",
+        page: Customize,
+        label: "Interface text size",
+        help: "Base size of the interface text in logical pixels; `null` is 13. The terminal and editor fonts are not affected.",
+        kind: OptFloat {
+            min: 11.0,
+            max: 18.0,
+            step: 0.5,
+        },
     },
     // Terminal
     FieldDesc {

@@ -11,8 +11,8 @@ use crate::browser::{BrowserPanel, Device, device_viewport};
 use crate::ui::float::{self, PanelKind, PanelMode};
 
 use super::design::{
-    BODY, CAPTION, CONTROL_H, ICON_MD, ICON_SM, INDICATOR, LABEL, RADIUS_MD, RADIUS_SM, SPACE,
-    TITLE,
+    BODY, CAPTION, ICON_MD, ICON_SM, INDICATOR, LABEL, SPACE, TITLE, metric_control_h, radius_md,
+    radius_sm,
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
@@ -108,7 +108,7 @@ fn tool(
 ) {
     let t = *p.tokens();
     let wid = id(part);
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     if active {
         p.rect(rect, rgba(t.accent, 0.16), None, radius, clip);
     }
@@ -190,9 +190,9 @@ pub fn render_browser(
 
     // Toolbar.
     let pad = p.s(SPACE[2]);
-    let bar_h = p.s(CONTROL_H + SPACE[3]);
+    let bar_h = p.s(metric_control_h() + SPACE[3]);
     let bar = Rect::new(content.x, content.y, content.w, bar_h.min(content.h));
-    let btn = p.s(CONTROL_H).min(bar.h);
+    let btn = p.s(metric_control_h()).min(bar.h);
     let by = bar.y + ((bar.h - btn) * 0.5).floor();
     let gap = p.s(SPACE[1]);
     let mut x = bar.x + pad;
@@ -340,7 +340,7 @@ pub fn render_browser(
         };
         let w = widgets::badge_width(p, Some(icon), &label);
         let r = right(w.max(btn));
-        let badge_h = p.s(CAPTION.line_height + SPACE[1] * 2.0);
+        let badge_h = p.s(CAPTION.line() + SPACE[1] * 2.0);
         widgets::badge(
             p,
             r.x + ((r.w - w) * 0.5).floor(),
@@ -438,10 +438,10 @@ pub fn render_browser(
     // Local servers strip.
     let mut top = bar.bottom();
     if !params.servers.is_empty() && has_page {
-        let strip_h = p.s(CONTROL_H);
+        let strip_h = p.s(metric_control_h());
         let strip = Rect::new(content.x, top, content.w, strip_h);
         let mut cx = strip.x + pad;
-        let chip_h = p.s(CAPTION.line_height + SPACE[1] * 2.0);
+        let chip_h = p.s(CAPTION.line() + SPACE[1] * 2.0);
         let cy = strip.y + ((strip_h - chip_h) * 0.5).floor();
         let current = st.local_port();
         for s in params.servers {
@@ -459,10 +459,10 @@ pub fn render_browser(
             } else {
                 rgba(t.chip_background, 1.0)
             };
-            p.rect(r, fill, Some(rgba(t.border, 1.0)), p.s(RADIUS_SM), clip_c);
+            p.rect(r, fill, Some(rgba(t.border, 1.0)), p.s(radius_sm()), clip_c);
             if ui.hovered == Some(wid) {
                 let tint = p.fg(0.08);
-                p.rect(r, tint, None, p.s(RADIUS_SM), clip_c);
+                p.rect(r, tint, None, p.s(radius_sm()), clip_c);
             }
             let dot = p.s(ICON_SM);
             let color = if on {
@@ -568,7 +568,7 @@ fn render_start(
     let icon_px = p.s(super::design::ICON_LG);
     let title_t = p.styled(&title, TITLE, Some(max_w));
     let hint_t = p.styled(&hint, BODY, Some(max_w));
-    let row_h = p.s(CONTROL_H + SPACE[2]);
+    let row_h = p.s(metric_control_h() + SPACE[2]);
     let rows = params.servers.len().min(6) as f32;
     let list_h = if rows > 0.0 {
         p.s(SPACE[5]) + rows * (row_h + p.s(SPACE[2]))
@@ -612,12 +612,12 @@ fn render_start(
             r,
             rgba(t.surface_elevated, 1.0),
             Some(rgba(t.border, 1.0)),
-            p.s(RADIUS_MD),
+            p.s(radius_md()),
             clip,
         );
         if ui.hovered == Some(wid) {
             let tint = p.fg(0.06);
-            p.rect(r, tint, None, p.s(RADIUS_MD), clip);
+            p.rect(r, tint, None, p.s(radius_md()), clip);
         }
         let icon_px = p.s(ICON_MD);
         p.icon(

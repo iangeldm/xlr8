@@ -33,8 +33,8 @@ use crate::files::tree::GitBadge;
 use crate::renderer::Renderer;
 
 use super::design::{
-    self, CAPTION, CONTROL_H, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, MONO, RADIUS_MD, RADIUS_SM,
-    ROW_COMPACT_H, SPACE, TITLEBAR_H, TypeStyle,
+    self, CAPTION, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, MONO, SPACE, TypeStyle, metric_control_h,
+    metric_row_compact_h, metric_titlebar_h, radius_md, radius_sm,
 };
 use super::files::file_icons::file_icon;
 use super::files::panel::badge_color;
@@ -1516,7 +1516,7 @@ pub fn render_viewer(
     let header_h = if params.window.is_some() {
         p.s(crate::ui::mosaic::HEADER_H)
     } else {
-        p.s(TITLEBAR_H)
+        p.s(metric_titlebar_h())
     };
     let header = Rect::new(area.x, area.y, area.w, header_h.min(area.h));
     let body = Rect::new(
@@ -1554,7 +1554,7 @@ pub fn render_viewer(
             let show_tabs = !editor.is_git_output();
             let pane_id = params.window.map_or(TabId(0), |w| w.id);
             let body = if show_tabs {
-                let tab_h = p.s(ROW_COMPACT_H + 2.0).min(body.h);
+                let tab_h = p.s(metric_row_compact_h() + 2.0).min(body.h);
                 let tab_bar = Rect::new(body.x, body.y, body.w, tab_h);
                 render_editor_tab_bar(&mut p, editor, pane_id, ui, hits, tab_bar);
                 Rect::new(
@@ -1613,7 +1613,7 @@ pub fn render_viewer(
                 if view.is_editable()
                     && let Some(search) = view.search.as_ref().filter(|s| s.replace_open)
                 {
-                    let bar_h = p.s(CONTROL_H + SPACE[2] * 2.0).min(body.h);
+                    let bar_h = p.s(metric_control_h() + SPACE[2] * 2.0).min(body.h);
                     let replace_bar = Rect::new(body.x, body.y, body.w, bar_h);
                     render_replace_bar(&mut p, search, ui, hits, replace_bar);
                     body = Rect::new(
@@ -1971,7 +1971,13 @@ fn render_editor_tab_bar(
             p.rect(dot_rect, rgba(t.accent, 1.0), None, dot * 0.5, clip);
         } else if show_close {
             if ui.hovered == Some(close_id) {
-                p.rect(close_rect, p.pressed_fill(1.0), None, p.s(RADIUS_SM), clip);
+                p.rect(
+                    close_rect,
+                    p.pressed_fill(1.0),
+                    None,
+                    p.s(radius_sm()),
+                    clip,
+                );
             }
             let close_color = if ui.hovered == Some(close_id) {
                 p.fg(1.0)
@@ -2052,7 +2058,7 @@ fn render_header(
     let button = if compact {
         (header.h - p.s(SPACE[3])).max(1.0)
     } else {
-        p.s(CONTROL_H)
+        p.s(metric_control_h())
     };
     let by = header.y + ((header.h - button) * 0.5).floor();
 
@@ -2300,7 +2306,7 @@ fn render_header(
         let rect = Rect::new(right, by, button, button);
         let id = WidgetId::ViewerAction(ViewerAction::SearchCase);
         let state = widgets::Interaction::of(ui, id);
-        let radius = p.s(design::RADIUS_MD);
+        let radius = p.s(design::radius_md());
         if search.case_sensitive {
             p.rect(rect, rgba(t.accent_soft, 1.0), None, radius, header);
         } else if let Some(tint) = state.tint(&t) {
@@ -2457,7 +2463,7 @@ fn render_header(
             pill,
             p.fg(0.06),
             Some(rgba(t.border, 0.9)),
-            p.s(RADIUS_MD),
+            p.s(radius_md()),
             header,
         );
         p.emit_centered_y(
@@ -2496,7 +2502,9 @@ fn render_replace_bar(
 
     let pad = p.s(SPACE[3]);
     let gap = p.s(SPACE[2]);
-    let ctrl_h = p.s(CONTROL_H).min((bar.h - p.s(SPACE[2])).max(1.0));
+    let ctrl_h = p
+        .s(metric_control_h())
+        .min((bar.h - p.s(SPACE[2])).max(1.0));
     let cy = bar.y + ((bar.h - ctrl_h) * 0.5).floor();
     let mut right = bar.right() - pad;
 
@@ -2520,7 +2528,7 @@ fn render_replace_bar(
         } else {
             p.fg(0.05)
         };
-        p.rect(rect, bg, Some(rgba(t.border, 1.0)), p.s(RADIUS_MD), bar);
+        p.rect(rect, bg, Some(rgba(t.border, 1.0)), p.s(radius_md()), bar);
         p.emit_centered_y(
             &shaped,
             rect.x + ((rect.w - shaped.width) * 0.5).floor(),
@@ -2612,7 +2620,7 @@ fn render_external_banner(
             } else {
                 Some(rgba(t.border, 1.0))
             };
-            p.rect(rect, bg, border, p.s(RADIUS_MD), banner);
+            p.rect(rect, bg, border, p.s(radius_md()), banner);
             let fg_color = if primary {
                 rgba(widgets::text_on(t.accent), 1.0)
             } else {
@@ -2709,7 +2717,7 @@ fn render_editor_footer(
             diag_rect,
             rgba(t.accent_soft, 0.7),
             None,
-            p.s(RADIUS_SM),
+            p.s(radius_sm()),
             footer,
         );
     }
@@ -2824,7 +2832,7 @@ fn render_editor_footer(
             let rect = Rect::new(x - p.s(4.0), footer.y, shaped.width + p.s(8.0), footer.h);
             let hovered = ui.hovered == Some(id);
             if hovered {
-                p.rect(rect, p.hover_fill(1.0), None, p.s(RADIUS_MD), footer);
+                p.rect(rect, p.hover_fill(1.0), None, p.s(radius_md()), footer);
             }
             hits.push(HitRegion {
                 id,

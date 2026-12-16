@@ -1,4 +1,4 @@
-//! Reusable context menu (SPEC 13): a level 2 popup of [`ROW_COMPACT_H`]
+//! Reusable context menu (SPEC 13): a level 2 popup of [`metric_row_compact_h()`]
 //! rows with an optional icon, separators between groups, keyboard
 //! navigation (`↑`/`↓`/`Home`/`End`, `Enter`, `Esc`) and hover selection.
 //! What each item does is the caller's `A`.
@@ -7,7 +7,7 @@ use crate::config::theme::Theme;
 use crate::renderer::Renderer;
 
 use super::design::{
-    BODY, CAPTION, Elevation, ICON_SM, MENU_W, MIN_POPUP_W, RADIUS_LG, ROW_COMPACT_H, SPACE,
+    BODY, CAPTION, Elevation, ICON_SM, MENU_W, MIN_POPUP_W, SPACE, metric_row_compact_h, radius_lg,
 };
 use super::icons::Icon;
 use super::layout::{Padding, Rect, rgba};
@@ -147,7 +147,7 @@ pub fn render_context_menu<A: Copy>(
     let mut p = Painter::new(renderer, text_cache, out, theme, scale);
     let t = *p.tokens();
     let pad = p.s(SPACE[2]);
-    let item_h = p.s(ROW_COMPACT_H);
+    let item_h = p.s(metric_row_compact_h());
     let sep_h = p.s(SPACE[3]);
     let icon_px = p.s(ICON_SM);
     let row_pad = p.s(SPACE[3]);
@@ -164,7 +164,7 @@ pub fn render_context_menu<A: Copy>(
     let rect = place_menu(Some(menu.anchor), width, height, p.s(SPACE[3]), viewport);
     menu.rect = rect;
     let style = p.design.elevation(Elevation::Floating);
-    p.surface(rect, &style, p.s(RADIUS_LG), viewport);
+    p.surface(rect, &style, p.s(radius_lg()), viewport);
 
     let inner = rect.inset(Padding::all(pad));
     let mut y = inner.y;

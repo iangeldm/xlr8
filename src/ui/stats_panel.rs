@@ -34,7 +34,7 @@ use crate::renderer::Renderer;
 
 use super::brands::Brand;
 use super::design::{
-    BODY, CAPTION, HEADING, MONO, RADIUS_MD, RADIUS_SM, SPACE, TITLE, TypeStyle, WEIGHT_SEMIBOLD,
+    BODY, CAPTION, HEADING, MONO, SPACE, TITLE, TypeStyle, WEIGHT_SEMIBOLD, radius_md, radius_sm,
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
@@ -283,7 +283,7 @@ pub fn render_stats_panel(
         nav,
     );
     let mut y = nav.y + pad + heading.height + sub.height + p.s(SPACE[5]);
-    let row_h = p.s(ROW_H);
+    let row_h = p.s(metric_row_h());
     let inset = p.s(SPACE[3]);
     for page in StatsPage::ALL {
         let row = Rect::new(nav.x + inset, y, (nav.w - inset * 2.0).max(0.0), row_h);
@@ -291,10 +291,10 @@ pub fn render_stats_panel(
         let active = state.page == page;
         let hovered = ui_hovered == Some(id);
         if active {
-            p.rect(row, rgba(t.accent_soft, 1.0), None, p.s(RADIUS_MD), nav);
+            p.rect(row, rgba(t.accent_soft, 1.0), None, p.s(radius_md()), nav);
         } else if hovered {
             let tint = p.hover_fill(1.0);
-            p.rect(row, tint, None, p.s(RADIUS_MD), nav);
+            p.rect(row, tint, None, p.s(radius_md()), nav);
         }
         let color = widgets::state_color(p, hovered, active);
         let icon_px = p.s(ICON_SM);
@@ -335,10 +335,10 @@ pub fn render_stats_panel(
     // The page.
     let page_rect = Rect::new(nav.right(), area.y, (area.w - nav_w).max(0.0), area.h);
     let close = Rect::new(
-        page_rect.right() - p.s(SPACE[4]) - p.s(CONTROL_H),
+        page_rect.right() - p.s(SPACE[4]) - p.s(metric_control_h()),
         page_rect.y + p.s(SPACE[4]),
-        p.s(CONTROL_H),
-        p.s(CONTROL_H),
+        p.s(metric_control_h()),
+        p.s(metric_control_h()),
     );
     state.body_rect = page_rect;
     let content_w = (page_rect.w - p.s(SPACE[7]) * 2.0)
@@ -406,7 +406,7 @@ pub fn render_stats_panel(
     let hovered = ui_hovered == Some(id);
     if hovered {
         let tint = ctx.p.hover_fill(1.0);
-        let r = ctx.p.s(RADIUS_MD);
+        let r = ctx.p.s(radius_md());
         ctx.p.rect(close, tint, None, r, area);
     }
     let color = widgets::state_color(ctx.p, hovered, true);
@@ -446,8 +446,8 @@ fn tiles(ctx: &mut Ctx, items: &[Tile], x0: f32, y: f32, w: f32) -> f32 {
     };
     let tile_h = ctx
         .p
-        .s(CAPTION.line_height * 2.0 + STATS_TILE_VALUE_LINE + SPACE[4] * 2.0 + SPACE[2] * 2.0);
-    let radius = ctx.p.s(RADIUS_MD);
+        .s(CAPTION.line() * 2.0 + STATS_TILE_VALUE_LINE + SPACE[4] * 2.0 + SPACE[2] * 2.0);
+    let radius = ctx.p.s(radius_md());
     let fg = ctx.p.fg(1.0);
     let muted = ctx.muted();
     for (i, item) in items.iter().enumerate() {
@@ -553,7 +553,7 @@ fn heatmap(
     );
     let max = values.iter().copied().max().unwrap_or(0).max(1);
     let muted = ctx.muted();
-    let month_h = ctx.p.s(CAPTION.line_height);
+    let month_h = ctx.p.s(CAPTION.line());
     let grid_y = y + month_h + ctx.p.s(SPACE[1]);
     let mut last_month = String::new();
     let mut last_label_x = f32::MIN;
@@ -581,7 +581,7 @@ fn heatmap(
             ctx.clip,
         );
     }
-    let r = ctx.p.s(RADIUS_SM * 0.5);
+    let r = ctx.p.s(radius_sm() * 0.5);
     for (i, v) in values.iter().enumerate() {
         let d = first + i as i64;
         if d > today {
@@ -666,7 +666,7 @@ fn columns(
     let bar_w = (col_w * 0.6).floor().max(2.0);
     let min_bar = ctx.p.s(SPACE[1]);
     let muted = ctx.muted();
-    let r = ctx.p.s(RADIUS_SM * 0.5);
+    let r = ctx.p.s(radius_sm() * 0.5);
     let line = ctx.p.hairline();
     ctx.p.rect(
         Rect::new(x0, y + chart_h, w, line),
@@ -708,7 +708,7 @@ fn columns(
             );
         }
     }
-    y + chart_h + ctx.p.s(SPACE[2] + CAPTION.line_height + SPACE[6])
+    y + chart_h + ctx.p.s(SPACE[2] + CAPTION.line() + SPACE[6])
 }
 
 /// What a list row starts with.
@@ -735,13 +735,13 @@ fn bar_row(
     w: f32,
 ) -> f32 {
     let t = *ctx.p.tokens();
-    let row_h = ctx.p.s(ROW_H + SPACE[2]);
+    let row_h = ctx.p.s(metric_row_h() + SPACE[2]);
     let row = Rect::new(x, y, w, row_h);
     let hovered = ctx.detail(row, tip);
     if hovered {
         let tint = ctx.p.hover_fill(1.0);
         let pad = ctx.p.s(SPACE[2]);
-        let radius = ctx.p.s(RADIUS_MD);
+        let radius = ctx.p.s(radius_md());
         ctx.p.rect(
             Rect::new(row.x - pad, row.y, row.w + pad * 2.0, row.h),
             tint,
@@ -751,7 +751,7 @@ fn bar_row(
         );
     }
     let icon_px = ctx.p.s(ICON_MD);
-    let text_h = ctx.p.s(BODY.line_height);
+    let text_h = ctx.p.s(BODY.line());
     let slot = Rect::new(row.x, row.y, icon_px, text_h);
     match lead {
         Lead::Brand(b) => ctx.p.brand(b, slot, icon_px, 1.0, ctx.clip),

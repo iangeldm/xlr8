@@ -684,7 +684,7 @@ pub fn render(
         let row = Rect::new(x, y, w, row_h);
         let id = WidgetId::ProfileRow(i);
         let selected = sel.is_some_and(|s| same(s, &r.name));
-        let radius = p.s(RADIUS_MD);
+        let radius = p.s(radius_md());
         let bg = if selected {
             rgba(theme.ui.accent, 0.15)
         } else if ui.hovered == Some(id) {

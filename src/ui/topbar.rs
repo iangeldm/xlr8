@@ -20,8 +20,8 @@ use crate::tabs::TabActivity;
 use super::anim::{AnimKey, BASE, SLOW};
 use super::chrome;
 use super::design::{
-    ACTIVITY_DOT, CONTROL_H, ICON_MD, ICON_SM, INDICATOR, LABEL, RADIUS_MD, RADIUS_SM, SPACE,
-    StateAlpha, TAB_H, TAB_MAX_W, TAB_MIN_W, TITLEBAR_H,
+    ACTIVITY_DOT, ICON_MD, ICON_SM, INDICATOR, LABEL, SPACE, StateAlpha, TAB_H, TAB_MAX_W,
+    TAB_MIN_W, metric_control_h, metric_titlebar_h, radius_md, radius_sm,
 };
 use super::icons::Icon;
 use super::layout::{Align, Padding, Rect, Row, rgba};
@@ -33,7 +33,7 @@ use super::widgets::{self, Painter};
 /// Physical pixel height of the top bar for effective scale `scale`
 /// (`ui_scale * window_scale`).
 pub fn height_px(scale: f32) -> f32 {
-    (TITLEBAR_H * scale).round().max(24.0)
+    (metric_titlebar_h() * scale).round().max(24.0)
 }
 
 /// Resolves the primary text shown in the top bar:
@@ -242,14 +242,14 @@ pub fn render_topbar(
     let gap = (SPACE[2] * scale).round();
     let mut row = Row::new(inner, gap, Align::Center);
 
-    let btn_size = (CONTROL_H * scale).round().min(inner.h);
+    let btn_size = (metric_control_h() * scale).round().min(inner.h);
     let icon_size = (ICON_MD * scale).round();
-    let radius = (RADIUS_MD * scale).round();
+    let radius = (radius_md() * scale).round();
 
     // Right: the navigation buttons, laid out right to left; Settings is
     // set apart by a divider.
     let nav_icon = (ICON_MD * scale).round();
-    let divider_h = (CONTROL_H * scale * 0.55).round();
+    let divider_h = (metric_control_h() * scale * 0.55).round();
     for (i, nav) in params.nav.iter().enumerate().rev() {
         let slot = row.next_right(btn_size, btn_size);
         let id = WidgetId::TopbarAction(nav.action);
@@ -320,7 +320,8 @@ pub fn render_topbar(
     // Title view (when tabs are hidden or fading out).
     if tab_alpha < 0.99 {
         let title_alpha = 1.0 - tab_alpha;
-        let font_size = (BODY_MEDIUM.size * scale).round();
+        let font_size =
+            (BODY_MEDIUM.size * crate::ui::design::shape().text_scale() * scale).round();
         let shaped = text_cache
             .shape(
                 renderer.fonts_mut(),
@@ -381,7 +382,7 @@ fn render_tab_strip(
     let t = *p.tokens();
     let now = params.now;
     let gap = p.s(TAB_GAP);
-    let split_h = p.s(CONTROL_H).min(center.h);
+    let split_h = p.s(metric_control_h()).min(center.h);
     let plus_w = split_h;
     let menu_w = p.s(ICON_MD + SPACE[1]);
     let sep_w = p.hairline();
@@ -404,7 +405,7 @@ fn render_tab_strip(
 
     let tab_h = p.s(TAB_H).min(center.h);
     let tab_y = center.y + ((center.h - tab_h) * 0.5).floor();
-    let radius = p.s(RADIUS_MD);
+    let radius = p.s(radius_md());
     let icon_px = p.s(ICON_SM);
     let close_size = (tab_h - p.s(SPACE[2])).max(1.0);
     let inner_pad = p.s(SPACE[2]);
@@ -507,7 +508,7 @@ fn render_tab_strip(
                 let close_hover = ui_state.hovered == Some(close_widget);
                 if close_hover {
                     let tint = fade(p.pressed_fill(1.0));
-                    let r = p.s(RADIUS_SM);
+                    let r = p.s(radius_sm());
                     p.rect(close_slot, tint, None, r, clip);
                 }
                 let close_fg = if close_hover {

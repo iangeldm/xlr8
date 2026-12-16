@@ -724,8 +724,8 @@ pub fn render_picker(
     let modal_w = p
         .s(PALETTE_W)
         .min((viewport.w - margin).max(p.s(MIN_DIALOG_W)));
-    let input_h = p.s(INPUT_H + SPACE[3]);
-    let row_h = p.s(ROW_H);
+    let input_h = p.s(metric_input_h() + SPACE[3]);
+    let row_h = p.s(metric_row_h());
     let list_pad = p.s(SPACE[2]);
     let line = p.hairline();
     let rows = picker.items.len().min(MAX_VISIBLE_ROWS);
@@ -750,7 +750,7 @@ pub fn render_picker(
         tooltip: None,
         enabled: true,
     });
-    p.surface(modal, &style, p.s(RADIUS_LG), viewport);
+    p.surface(modal, &style, p.s(radius_lg()), viewport);
 
     // The field.
     let input = Rect::new(modal.x, modal.y, modal.w, input_h);

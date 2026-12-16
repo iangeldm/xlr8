@@ -10,7 +10,7 @@ use crate::renderer::Renderer;
 #[allow(unused_imports)]
 use crate::ui::design::*;
 
-use super::design::{BODY, Elevation, RADIUS_LG, ROW_H, SPACE, TITLE};
+use super::design::{BODY, Elevation, SPACE, TITLE, metric_row_h, radius_lg};
 use super::layout::{Rect, rgba};
 use super::primitives::UiDrawList;
 use super::state::{HitRegion, UiState, WidgetId};
@@ -76,14 +76,14 @@ pub fn render_welcome(
     }
 
     let pad = p.s(SPACE[6]);
-    let row_h = p.s(ROW_H);
+    let row_h = p.s(metric_row_h());
     let title = p.styled("Welcome to xlr8", TITLE, None);
     let hint = p.styled(
         "A few shortcuts to get started. Change them in Settings → Keybindings.",
         BODY,
         Some(p.s(WELCOME_W) - pad * 2.0),
     );
-    let button_h = p.s(super::design::CONTROL_H);
+    let button_h = p.s(super::design::metric_control_h());
     let logo = p.s(super::design::LOGO_HERO).round();
     let h = pad
         + logo
@@ -108,7 +108,7 @@ pub fn render_welcome(
         h,
     );
     state.card_rect = card;
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     p.surface(card, &style, radius, viewport);
 
     let x = card.x + pad;
@@ -123,7 +123,7 @@ pub fn render_welcome(
     p.emit(&hint, x, y, muted, card);
     y += hint.height + p.s(SPACE[5]);
 
-    let cap_h = p.s(super::design::CAPTION.line_height + SPACE[1] * 2.0);
+    let cap_h = p.s(super::design::CAPTION.line() + SPACE[1] * 2.0);
     for (label, shortcut) in &state.rows {
         let row = Rect::new(x, y, inner_w, row_h);
         let shaped = p.styled(label, BODY, Some(inner_w * 0.6));

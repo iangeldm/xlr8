@@ -491,7 +491,7 @@ pub fn render(
         let color = color_picker::get(&editor.theme, i);
         // Swatch (opens the sliders), then the hex field.
         let swatch = Rect::new(row.control.x, row.control.y, sw, sw);
-        let r = p.s(RADIUS_MD);
+        let r = p.s(radius_md());
         let shown = color.or_else(|| color_picker::fallback(&editor.theme, i));
         let fill = shown.map_or(rgba(theme.background, 1.0), |c| rgba(c, 1.0));
         let edge = if editor.open == Some(i) {

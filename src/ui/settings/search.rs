@@ -130,7 +130,7 @@ pub fn render(
         );
         let id = WidgetId::SettingsPage(group.page);
         if ui.hovered == Some(id) {
-            let r = p.s(RADIUS_MD);
+            let r = p.s(radius_md());
             p.rect(header, rgba(theme.foreground, 0.06), None, r, clip);
         }
         p.emit(&t, x, y, rgba(theme.ui.accent, 1.0), clip);
@@ -165,7 +165,7 @@ pub fn render(
             let row = Rect::new(x, y, w.min(p.s(SEARCH_ROW_MAX_W)), row_h);
             let id = WidgetId::ThemeCard(i);
             if ui.hovered == Some(id) {
-                let r = p.s(RADIUS_MD);
+                let r = p.s(radius_md());
                 p.rect(row, rgba(theme.foreground, 0.05), None, r, clip);
             }
             let active = names[i].eq_ignore_ascii_case(&active_theme);

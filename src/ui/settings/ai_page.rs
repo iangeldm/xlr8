@@ -205,7 +205,7 @@ pub fn render_key_block(
     y += label.height + p.s(SPACE[2]);
     // Masked field: bullets for every character typed.
     let field_w = (w * 0.6).max(p.s(160.0)).min(w);
-    let field = Rect::new(x, y, field_w, p.s(CONTROL_H));
+    let field = Rect::new(x, y, field_w, p.s(metric_control_h()));
     let edit = state
         .edit
         .as_ref()
@@ -315,8 +315,8 @@ pub fn draw_model_picker(
     };
     let rows = picker.rows(list);
     let pad = p.s(SPACE[3]);
-    let filter_h = p.s(INPUT_H);
-    let row_h = p.s(ROW_H);
+    let filter_h = p.s(metric_input_h());
+    let row_h = p.s(metric_row_h());
     let shown = rows.len().clamp(1, VISIBLE_ROWS);
     let w = picker.anchor.w.max(p.s(420.0)).min(bounds.w);
     let h = pad * 3.0 + filter_h + row_h * shown as f32;
@@ -330,7 +330,7 @@ pub fn draw_model_picker(
     let popup = Rect::new(x, y, w, h);
     picker.rect = popup;
     let style = p.design.elevation(Elevation::Floating);
-    p.surface(popup, &style, p.s(RADIUS_LG), bounds);
+    p.surface(popup, &style, p.s(radius_lg()), bounds);
     hits.push(HitRegion {
         id: part(picker.field, ControlPart::Filter),
         rect: popup,
@@ -343,7 +343,7 @@ pub fn draw_model_picker(
         filter,
         rgba(theme.background, 1.0),
         Some(rgba(theme.ui.accent, 1.0)),
-        p.s(RADIUS_MD),
+        p.s(radius_md()),
         popup,
     );
     let inner_x = filter.x + p.s(SPACE[3]);
@@ -405,7 +405,7 @@ pub fn draw_model_picker(
                 rect,
                 rgba(theme.ui.accent, 0.18),
                 None,
-                p.s(RADIUS_MD),
+                p.s(radius_md()),
                 area,
             );
         }

@@ -15,7 +15,8 @@ use crate::renderer::Renderer;
 use crate::ui::design::*;
 
 use super::design::{
-    CAPTION, Elevation, INPUT_H, MONO, RADIUS_LG, ROW_COMPACT_H, SPACE, TypeStyle, WEIGHT_MEDIUM,
+    CAPTION, Elevation, MONO, SPACE, TypeStyle, WEIGHT_MEDIUM, metric_input_h,
+    metric_row_compact_h, radius_lg,
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
@@ -202,8 +203,8 @@ pub fn render_history_search(
     let line = p.hairline();
     let pad = p.s(SPACE[2]);
     let text_pad = p.s(SPACE[4]);
-    let row_h = p.s(ROW_COMPACT_H);
-    let input_h = p.s(INPUT_H);
+    let row_h = p.s(metric_row_compact_h());
+    let input_h = p.s(metric_input_h());
     let empty = state.results_len() == 0;
 
     let visible = state
@@ -228,7 +229,7 @@ pub fn render_history_search(
     let rect = Rect::new(x, y, w, h);
     state.rect = rect;
     let style = p.design.elevation(Elevation::Floating);
-    let radius = p.s(RADIUS_LG);
+    let radius = p.s(radius_lg());
     p.surface(rect, &style, radius, bounds);
 
     // Query.

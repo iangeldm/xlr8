@@ -3151,6 +3151,13 @@ mod tests {
         );
         assert_eq!(cfg.appearance.dark.surface, theme::Rgb::parse("#141414"));
         assert_eq!(cfg.appearance.dark.accent, None);
+        let (shaped, shape_warnings) = parse(
+            r#"{ "appearance": { "density": "compact", "corner_radius": 0, "ui_font_size": 30 } }"#,
+        );
+        let shape = shaped.appearance.shape();
+        assert!(shape.compact);
+        assert_eq!((shape.radius, shape.font_size), (0.0, 18.0));
+        assert!(warned(&shape_warnings, "appearance.ui_font_size"));
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(warned(&warnings, "appearance.dark.accent"));
     }
