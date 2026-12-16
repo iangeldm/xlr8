@@ -245,8 +245,12 @@ pub fn render_frame(
         rect,
     );
     let tx = ix + icon_px + p.s(SPACE[2]);
-    let label = p.styled(title, LABEL_STRONG, Some((dock.x - tx - pad).max(8.0)));
-    let fg = p.fg(1.0);
+    let label = p.styled(
+        &title.to_uppercase(),
+        LABEL_STRONG,
+        Some((dock.x - tx - pad).max(8.0)),
+    );
+    let fg = rgba(t.text_muted, 1.0);
     p.emit_centered_y(&label, tx, header.y, hh, fg, rect);
 
     Rect::new(rect.x, header.bottom(), rect.w, (rect.h - hh).max(0.0))

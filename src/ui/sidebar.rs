@@ -535,11 +535,11 @@ pub fn render_panel(
         );
         let title_x = title_icon.right() + p.s(SPACE[2]);
         let title = p.styled(
-            section.title(),
+            &section.title().to_uppercase(),
             LABEL_STRONG,
             Some((title_area.right() - title_x).max(8.0)),
         );
-        let fg = p.fg(1.0);
+        let fg = rgba(t.text_muted, 1.0);
         p.emit_centered_y(&title, title_x, title_area.y, title_area.h, fg, clip);
         if section == SidebarSection::Changes && params.changes_count > 0 {
             let text = if params.changes_count > 99 {

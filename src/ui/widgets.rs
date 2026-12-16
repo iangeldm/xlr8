@@ -142,6 +142,22 @@ impl<'a> Painter<'a> {
         });
     }
 
+    /// Only the border of a rounded rectangle, `width` pixels inwards.
+    pub fn ring(&mut self, rect: Rect, color: [f32; 4], width: f32, radius: f32, clip: Rect) {
+        self.out.push_rect(RectInstance {
+            pos: [rect.x, rect.y],
+            size: [rect.w, rect.h],
+            color: [0.0; 4],
+            border_color: color,
+            clip: clip.clip_array(),
+            radius: [radius; 4],
+            border_width: width,
+            shadow_blur: 0.0,
+            shadow_offset: [0.0; 2],
+            shadow_color: [0.0; 4],
+        });
+    }
+
     /// A surface of an elevation level: its fill, hairline border and
     /// shadow (the scrim is the caller's, it covers the whole window).
     pub fn surface(&mut self, rect: Rect, style: &ElevationStyle, radius: f32, clip: Rect) {

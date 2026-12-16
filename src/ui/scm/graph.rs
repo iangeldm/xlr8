@@ -561,11 +561,11 @@ pub fn render_graph(
     let slot = Rect::new(bar.x + p.s(SPACE[1]), bar.y, icon_px, bar.h);
     p.icon(chevron, slot, icon_px, rgba(t.text_muted, 1.0), rect);
     let title = p.styled(
-        "Graph",
+        "GRAPH",
         LABEL_STRONG,
         Some((title_rect.right() - slot.right()).max(0.0)),
     );
-    let fg = p.fg(0.85);
+    let fg = rgba(t.text_muted, 1.0);
     p.emit_centered_y(&title, slot.right() + p.s(SPACE[1]), bar.y, bar.h, fg, rect);
     if state.collapsed {
         return;

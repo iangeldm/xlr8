@@ -33,7 +33,7 @@ use crate::files::tree::GitBadge;
 use crate::renderer::Renderer;
 
 use super::design::{
-    self, CAPTION, CONTROL_H, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, MONO, RADIUS_SM,
+    self, CAPTION, CONTROL_H, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, MONO, RADIUS_MD, RADIUS_SM,
     ROW_COMPACT_H, SPACE, TITLEBAR_H, TypeStyle,
 };
 use super::files::file_icons::file_icon;
@@ -2457,7 +2457,7 @@ fn render_header(
             pill,
             p.fg(0.06),
             Some(rgba(t.border, 0.9)),
-            p.s(RADIUS_SM),
+            p.s(RADIUS_MD),
             header,
         );
         p.emit_centered_y(
@@ -2520,7 +2520,7 @@ fn render_replace_bar(
         } else {
             p.fg(0.05)
         };
-        p.rect(rect, bg, Some(rgba(t.border, 1.0)), p.s(RADIUS_SM), bar);
+        p.rect(rect, bg, Some(rgba(t.border, 1.0)), p.s(RADIUS_MD), bar);
         p.emit_centered_y(
             &shaped,
             rect.x + ((rect.w - shaped.width) * 0.5).floor(),
@@ -2612,7 +2612,7 @@ fn render_external_banner(
             } else {
                 Some(rgba(t.border, 1.0))
             };
-            p.rect(rect, bg, border, p.s(RADIUS_SM), banner);
+            p.rect(rect, bg, border, p.s(RADIUS_MD), banner);
             let fg_color = if primary {
                 rgba(widgets::text_on(t.accent), 1.0)
             } else {
@@ -2824,7 +2824,7 @@ fn render_editor_footer(
             let rect = Rect::new(x - p.s(4.0), footer.y, shaped.width + p.s(8.0), footer.h);
             let hovered = ui.hovered == Some(id);
             if hovered {
-                p.rect(rect, p.hover_fill(1.0), None, p.s(RADIUS_SM), footer);
+                p.rect(rect, p.hover_fill(1.0), None, p.s(RADIUS_MD), footer);
             }
             hits.push(HitRegion {
                 id,

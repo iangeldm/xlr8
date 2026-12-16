@@ -1,7 +1,7 @@
 //! Status line under the terminal (v0.16.0): the shell with its logo, the
 //! abbreviated cwd (with the full path as tooltip) and, right-aligned, the
-//! git block (hidden outside repos). It floats over the terminal's
-//! background between the side panels, without a surface or border.
+//! git block (hidden outside repos). It sits on the `chrome` surface between
+//! the side panels, under a hairline (SPEC 27).
 
 #[allow(unused_imports)]
 use crate::ui::design::*;
@@ -169,6 +169,15 @@ pub fn render_statusbar(
     }
     let mut p = Painter::new(renderer, text_cache, out, theme, scale);
     let t = *p.tokens();
+    p.rect(bar, rgba(t.chrome, 1.0), None, 0.0, bar);
+    let line = p.hairline();
+    p.rect(
+        Rect::new(bar.x, bar.y, bar.w, line),
+        rgba(t.border, 1.0),
+        None,
+        0.0,
+        bar,
+    );
     let pad_x = p.s(SPACE[4]);
     let inner = bar.inset(Padding {
         top: 0.0,

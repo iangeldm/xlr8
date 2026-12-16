@@ -274,8 +274,70 @@ pub struct PaneItem<'a> {
     pub detach: Option<bool>,
 }
 
-/// Draws the card of a window at `frame`: the border (`accent` when
-/// focused) and the header, and registers its hit regions (the header,
+/// The parts of `area` that no rectangle of `holes` covers.
+pub fn uncovered(area: Rect, holes: &[Rect]) -> Vec<Rect> {
+    let mut parts = vec![area];
+    for hole in holes {
+        let mut next = Vec::with_capacity(parts.len() + 3);
+        for part in parts {
+            let cut = part.intersect(*hole);
+            if cut.is_empty() {
+                next.push(part);
+                continue;
+            }
+            let above = Rect::new(part.x, part.y, part.w, cut.y - part.y);
+            let below = Rect::new(part.x, cut.bottom(), part.w, part.bottom() - cut.bottom());
+            let left = Rect::new(part.x, cut.y, cut.x - part.x, cut.h);
+            let right = Rect::new(cut.right(), cut.y, part.right() - cut.right(), cut.h);
+            next.extend(
+                [above, below, left, right]
+                    .into_iter()
+                    .filter(|r| !r.is_empty()),
+            );
+        }
+        parts = next;
+    }
+    parts
+}
+
+/// Paints the surface behind the windows (SPEC 27): `chrome` on everything
+/// of `area` outside `frames`, and on what their rounded corners leave out.
+/// The frames themselves keep the grid background.
+pub fn render_backdrop(p: &mut Painter, area: Rect, frames: &[Rect]) {
+    let chrome = rgba(p.tokens().chrome, 1.0);
+    for part in uncovered(area, frames) {
+        p.rect(part, chrome, None, 0.0, area);
+    }
+    let radius = p.s(RADIUS_LG);
+    if radius <= 0.0 {
+        return;
+    }
+    // A ring around each frame, wide enough to reach its corners, clipped
+    // to the corner squares.
+    let reach = (radius * 0.5).ceil();
+    for frame in frames {
+        let ring = Rect::new(
+            frame.x - reach,
+            frame.y - reach,
+            frame.w + reach * 2.0,
+            frame.h + reach * 2.0,
+        );
+        for (x, y) in [
+            (frame.x, frame.y),
+            (frame.right() - radius, frame.y),
+            (frame.x, frame.bottom() - radius),
+            (frame.right() - radius, frame.bottom() - radius),
+        ] {
+            let corner = Rect::new(x, y, radius, radius).intersect(area);
+            if !corner.is_empty() {
+                p.ring(ring, chrome, reach, radius + reach, corner);
+            }
+        }
+    }
+}
+
+/// Draws the card of a window at `frame`: the border (only when focused)
+/// and the header, and registers its hit regions (the header,
 /// maximize, close; `body` covers the content of a window that is not
 /// focused so a press there focuses it).
 pub fn render_frame(
@@ -289,13 +351,12 @@ pub fn render_frame(
     let t = *p.tokens();
     let radius = p.s(RADIUS_LG);
     let header_h = p.s(HEADER_H);
-    // Focused: a lighter grey than the other windows' border.
-    let border = if item.focused {
-        rgba(t.text_muted, FOCUS_ALPHA)
-    } else {
-        rgba(t.border, 1.0)
-    };
-    p.rect(frame, [0.0; 4], Some(border), radius, clip);
+    // The windows are told apart by the surface between them (SPEC 27):
+    // only the focused one has a border.
+    if item.focused {
+        let border = rgba(t.text_muted, FOCUS_ALPHA);
+        p.rect(frame, [0.0; 4], Some(border), radius, clip);
+    }
     if item.bare {
         // A file or diff window: its viewer bar is the header.
         if !item.focused {
@@ -477,6 +538,26 @@ pub fn render_drop_slot(p: &mut Painter, slot: Rect, clip: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uncovered_area_is_everything_outside_the_windows() {
+        let area = Rect::new(0.0, 0.0, 100.0, 50.0);
+        let holes = [
+            Rect::new(5.0, 5.0, 40.0, 40.0),
+            Rect::new(55.0, 5.0, 40.0, 40.0),
+        ];
+        let parts = uncovered(area, &holes);
+        let painted: f32 = parts.iter().map(|r| r.w * r.h).sum();
+        assert_eq!(painted, 100.0 * 50.0 - 2.0 * 40.0 * 40.0);
+        for part in &parts {
+            assert!(
+                holes.iter().all(|h| part.intersect(*h).is_empty()),
+                "{part:?}"
+            );
+        }
+        assert_eq!(uncovered(area, &[]), [area]);
+        assert!(uncovered(area, &[area]).is_empty());
+    }
 
     fn ids(n: u64) -> Vec<TabId> {
         (1..=n).map(TabId).collect()

@@ -1111,8 +1111,9 @@ pub(crate) fn render_scm(
                 }
                 let title_w = (title_right - title_x).max(0.0);
                 if title_w > 4.0 {
-                    let shaped = p.styled(section.title(), LABEL_STRONG, Some(title_w));
-                    let fg = p.fg(0.85);
+                    let title = section.title().to_uppercase();
+                    let shaped = p.styled(&title, LABEL_STRONG, Some(title_w));
+                    let fg = rgba(t.text_muted, 1.0);
                     p.emit_centered_y(&shaped, title_x, rect.y, rect.h, fg, clip);
                 }
                 continue;

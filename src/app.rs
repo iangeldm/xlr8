@@ -9134,6 +9134,23 @@ impl App {
                         border,
                     );
                     self.mosaic.panes = targets.clone();
+                    {
+                        let frames: Vec<_> = targets.iter().map(|p| p.frame).collect();
+                        let around = crate::ui::layout::Rect::new(
+                            area.x - gap,
+                            area.y - gap,
+                            area.w + gap * 2.0,
+                            area.h + gap * 2.0,
+                        );
+                        let mut p = Painter::new(
+                            renderer,
+                            &mut self.text_cache,
+                            &mut self.ui_draw,
+                            &self.settings.theme,
+                            ui_scale,
+                        );
+                        mosaic::render_backdrop(&mut p, around, &frames);
+                    }
                     let active_id = self.tabs.active_id();
                     let dragged = pane_drag.map(|d| d.id);
                     let mut order: Vec<&mosaic::PaneRect> =
