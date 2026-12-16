@@ -265,6 +265,20 @@ pub static FIELDS: &[FieldDesc] = &[
         help: "\"keep\" (default) keeps a maximized session maximized when another of its windows is focused or opened; \"restore\" goes back to the mosaic.",
         kind: Choice(&["keep", "restore"]),
     },
+    FieldDesc {
+        path: "appearance.dark",
+        page: Customize,
+        label: "Dark colors",
+        help: "Color overrides applied to every dark theme.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "appearance.light",
+        page: Customize,
+        label: "Light colors",
+        help: "Color overrides applied to every light theme.",
+        kind: Composite,
+    },
     // Terminal
     FieldDesc {
         path: "scrollback_lines",
@@ -889,7 +903,8 @@ mod tests {
             }
             let path = format!("{prefix}{key}");
             let resolved = resolve(defs, prop);
-            let composite = prefix.is_empty() && (key == "profiles" || key == "keybindings");
+            let composite = (prefix.is_empty() && (key == "profiles" || key == "keybindings"))
+                || (prefix == "appearance." && (key == "dark" || key == "light"));
             match resolved.get("properties").and_then(Value::as_object) {
                 Some(children) if !composite => walk(defs, children, &format!("{path}."), out),
                 _ => {

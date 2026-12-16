@@ -335,6 +335,18 @@
         }
       ]
     },
+    "appearance": {
+      "default": {
+        "dark": {},
+        "light": {}
+      },
+      "description": "Colors on top of the active theme (SPEC 27).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/AppearanceConfig"
+        }
+      ]
+    },
     "keybindings": {
       "default": {},
       "description": "Shortcut overrides: action → combination (`\"ctrl+shift+c\"`), `null` disables it. `windows`, `linux` and `macos` override the general map on their OS.",
@@ -1497,6 +1509,197 @@
         "high_performance"
       ],
       "description": "GPU adapter power preference (SPEC 25)."
+    },
+    "AppearanceConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dark": {
+          "default": {},
+          "description": "Color overrides applied to every dark theme.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ColorOverrides"
+            }
+          ]
+        },
+        "light": {
+          "default": {},
+          "description": "Color overrides applied to every light theme.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ColorOverrides"
+            }
+          ]
+        }
+      },
+      "description": "Look of the interface on top of the active theme."
+    },
+    "ColorOverrides": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stage": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Background of the terminal, the editor and the viewers."
+        },
+        "surface": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Bars, panels, the mosaic's background, dialogs and popups."
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Hover, chips and selected rows."
+        },
+        "border": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Borders, dividers and the pressed state."
+        },
+        "switch_off": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Track of a switch in the off state."
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Main text of the interface and the terminal."
+        },
+        "text_muted": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Secondary text."
+        },
+        "accent": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Accent (active items, primary buttons)."
+        },
+        "on_accent": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Text on the accent."
+        },
+        "focus": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Focus ring."
+        },
+        "selection": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Selection background."
+        },
+        "success": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Success state."
+        },
+        "warning": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Warnings."
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Errors."
+        }
+      },
+      "description": "Colors that replace the theme's; every one is optional."
+    },
+    "Color": {
+      "description": "sRGB color \"#rrggbb\".",
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
     },
     "KeybindingsConfig": {
       "type": "object",

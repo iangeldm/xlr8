@@ -1465,7 +1465,8 @@ impl App {
             }
             PaletteKind::Theme(name) => {
                 let mut warnings = Vec::new();
-                let resolved = theme::resolve(&name, self.themes_dir.as_deref(), &mut warnings);
+                let mut resolved = theme::resolve(&name, self.themes_dir.as_deref(), &mut warnings);
+                self.settings.config.appearance.apply(&mut resolved);
                 for w in &warnings {
                     log::warn!("theme: {w}");
                 }
@@ -1888,6 +1889,10 @@ impl App {
                 SettingsAction::PreviewTheme(theme) => {
                     if theme.name.eq_ignore_ascii_case(&self.settings.theme.name) {
                         self.settings.theme = *theme;
+                        self.settings
+                            .config
+                            .appearance
+                            .apply(&mut self.settings.theme);
                         self.refresh_code_colors();
                         if let Some(renderer) = &mut self.renderer {
                             renderer.set_theme(&self.settings.theme);

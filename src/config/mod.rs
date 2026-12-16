@@ -7,6 +7,7 @@
 //! unknown key is ignored; each correction becomes a [`ConfigWarning`] and the
 //! rest of the file still applies.
 
+pub mod appearance;
 pub mod code_theme;
 pub mod contrast;
 pub mod init;
@@ -26,6 +27,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+pub use self::appearance::AppearanceConfig;
 use self::paths::Paths;
 use self::theme::{Theme, Variant};
 use crate::bindings::{Keymap, Platform};
@@ -67,6 +69,7 @@ const CONFIG_KEYS: &[&str] = &[
     "source_control",
     "markdown",
     "gpu",
+    "appearance",
     "keybindings",
 ];
 
@@ -159,6 +162,8 @@ pub struct Config {
     pub markdown: MarkdownConfig,
     /// GPU adapter and rendering preferences (SPEC 25).
     pub gpu: GpuConfig,
+    /// Colors on top of the active theme (SPEC 27).
+    pub appearance: AppearanceConfig,
     /// Shortcut overrides: action → combination (`"ctrl+shift+c"`), `null`
     /// disables it. `windows`, `linux` and `macos` override the general map on
     /// their OS.
@@ -196,6 +201,7 @@ impl Default for Config {
             source_control: SourceControlConfig::default(),
             markdown: MarkdownConfig::default(),
             gpu: GpuConfig::default(),
+            appearance: AppearanceConfig::default(),
             keybindings: KeybindingsConfig::default(),
         }
     }
@@ -1139,7 +1145,8 @@ fn resolve(
     themes_dir: Option<&Path>,
     warnings: &mut Vec<ConfigWarning>,
 ) -> Settings {
-    let theme = theme::resolve(&config.theme, themes_dir, warnings);
+    let mut theme = theme::resolve(&config.theme, themes_dir, warnings);
+    config.appearance.apply(&mut theme);
     let keymap = Keymap::from_config(&config.keybindings, Platform::current(), warnings);
     Settings {
         config,
@@ -1770,6 +1777,11 @@ pub fn parse_config(
         None => d.gpu,
     };
 
+    let appearance = match r.section(root, "appearance", "") {
+        Some(obj) => appearance::parse(&mut r, obj),
+        None => d.appearance.clone(),
+    };
+
     let profiles = match root.get("profiles") {
         Some(value) => r.profiles(value),
         None => d.profiles.clone(),
@@ -1798,6 +1810,7 @@ pub fn parse_config(
         theme: r.string(root, "theme", "", d.theme.clone()),
         default_profile: r.opt_string(root, "default_profile", "", d.default_profile.clone()),
         profiles,
+        appearance,
         behavior,
         layout,
         blocks,
@@ -3128,6 +3141,18 @@ mod tests {
         assert_eq!(cfg.behavior.option_as_meta, OptionAsMeta::None);
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].message.contains("\"none\""), "{}", warnings[0]);
+    }
+
+    #[test]
+    fn appearance_overrides_parse_and_wrong_colors_warn() {
+        let (cfg, warnings) = parse(
+            r##"{ "appearance": { "dark": { "surface": "#141414", "accent": "azul", "fill": null },
+                  "light": {} } }"##,
+        );
+        assert_eq!(cfg.appearance.dark.surface, theme::Rgb::parse("#141414"));
+        assert_eq!(cfg.appearance.dark.accent, None);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warned(&warnings, "appearance.dark.accent"));
     }
 
     #[test]
