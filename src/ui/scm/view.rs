@@ -50,7 +50,7 @@ fn stash_row(
     });
     let hover = ui_state.hover_t(id, now);
     if hover > 0.001 {
-        let tint = p.fg(StateAlpha::HOVER * hover);
+        let tint = p.hover_fill(hover);
         p.rect(rect, tint, None, p.s(RADIUS_MD), list);
     }
     let icon_px = p.s(ICON_SM);
@@ -260,7 +260,7 @@ fn ai_button(
         AiButton::Generating => (true, "Generating\u{2026} Click to cancel".to_owned()),
     };
     if hovered && enabled {
-        let tint = p.fg(StateAlpha::HOVER);
+        let tint = p.hover_fill(1.0);
         p.rect(rect, tint, None, p.s(RADIUS_MD), clip);
     }
     let color = if !enabled {
@@ -311,7 +311,7 @@ fn text_button(
     let t = *p.tokens();
     let hovered = ui_state.hovered == Some(id);
     if hovered {
-        let tint = p.fg(StateAlpha::HOVER);
+        let tint = p.hover_fill(1.0);
         p.rect(rect, tint, None, p.s(RADIUS_MD), clip);
     }
     let color = if hovered {
@@ -563,7 +563,7 @@ fn row_button(
     }
     let hover = ui_state.hover_t(id, now);
     if hover > 0.001 {
-        let tint = p.fg(StateAlpha::PRESSED * hover);
+        let tint = p.pressed_fill(hover);
         p.rect(rect, tint, None, p.s(RADIUS_MD), clip);
     }
     let color = if hover > 0.5 {
@@ -759,11 +759,7 @@ pub(crate) fn render_scm(
         let spinning = busy.contains(&ScmTarget::Sync);
         p.rect(
             rect,
-            if hovered {
-                p.fg(StateAlpha::HOVER)
-            } else {
-                [0.0; 4]
-            },
+            if hovered { p.hover_fill(1.0) } else { [0.0; 4] },
             Some(rgba(t.border, 1.0)),
             p.s(RADIUS_MD),
             area,
@@ -1036,7 +1032,7 @@ pub(crate) fn render_scm(
                 });
                 let hover = ui_state.hover_t(id, now);
                 if hover > 0.001 {
-                    let tint = p.fg(StateAlpha::HOVER * hover);
+                    let tint = p.hover_fill(hover);
                     p.rect(rect, tint, None, radius, list);
                 }
                 let chevron = if collapsed {
@@ -1148,7 +1144,7 @@ pub(crate) fn render_scm(
                 });
                 let hover = ui_state.hover_t(id, now);
                 if hover > 0.001 {
-                    let tint = p.fg(StateAlpha::HOVER * hover);
+                    let tint = p.hover_fill(hover);
                     p.rect(rect, tint, None, radius, list);
                 }
                 let (dir, name) = path.rsplit_once('/').unwrap_or(("", path.as_str()));
@@ -1205,7 +1201,7 @@ pub(crate) fn render_scm(
         } else {
             let hover = ui_state.hover_t(id, now);
             if hover > 0.001 {
-                let tint = p.fg(StateAlpha::HOVER * hover);
+                let tint = p.hover_fill(hover);
                 p.rect(rect, tint, None, radius, list);
             }
         }

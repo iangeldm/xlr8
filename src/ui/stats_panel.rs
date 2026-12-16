@@ -293,7 +293,7 @@ pub fn render_stats_panel(
         if active {
             p.rect(row, rgba(t.accent_soft, 1.0), None, p.s(RADIUS_MD), nav);
         } else if hovered {
-            let tint = p.fg(StateAlpha::HOVER);
+            let tint = p.hover_fill(1.0);
             p.rect(row, tint, None, p.s(RADIUS_MD), nav);
         }
         let color = widgets::state_color(p, hovered, active);
@@ -405,7 +405,7 @@ pub fn render_stats_panel(
     let id = WidgetId::StatsClose;
     let hovered = ui_hovered == Some(id);
     if hovered {
-        let tint = ctx.p.fg(StateAlpha::HOVER);
+        let tint = ctx.p.hover_fill(1.0);
         let r = ctx.p.s(RADIUS_MD);
         ctx.p.rect(close, tint, None, r, area);
     }
@@ -679,7 +679,7 @@ fn columns(
         let col = Rect::new(x0 + i as f32 * col_w, y, col_w, chart_h);
         let hovered = ctx.detail(col, tip.clone());
         if hovered {
-            let tint = ctx.p.fg(StateAlpha::HOVER);
+            let tint = ctx.p.hover_fill(1.0);
             ctx.p.rect(col, tint, None, r, ctx.clip);
         }
         if *v > 0 {
@@ -739,7 +739,7 @@ fn bar_row(
     let row = Rect::new(x, y, w, row_h);
     let hovered = ctx.detail(row, tip);
     if hovered {
-        let tint = ctx.p.fg(StateAlpha::HOVER * 0.6);
+        let tint = ctx.p.hover_fill(1.0);
         let pad = ctx.p.s(SPACE[2]);
         let radius = ctx.p.s(RADIUS_MD);
         ctx.p.rect(

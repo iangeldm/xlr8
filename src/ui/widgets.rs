@@ -273,6 +273,17 @@ impl<'a> Painter<'a> {
     pub fn fg(&self, alpha: f32) -> [f32; 4] {
         rgba(self.theme.foreground, alpha)
     }
+
+    /// The solid hover fill (SPEC 27) at `progress` of the hover animation.
+    pub fn hover_fill(&self, progress: f32) -> [f32; 4] {
+        rgba(self.design.tokens.fill, progress)
+    }
+
+    /// The solid pressed fill (SPEC 27), also for a hovered control that
+    /// sits on a filled row.
+    pub fn pressed_fill(&self, progress: f32) -> [f32; 4] {
+        rgba(self.design.tokens.border, progress)
+    }
 }
 
 fn push_hit(hits: &mut Vec<HitRegion>, id: WidgetId, rect: Rect, cursor: CursorIcon) {
@@ -300,7 +311,19 @@ impl Interaction {
         }
     }
 
-    /// Opacity of the `foreground` overlay for this state (0 at rest).
+    /// Solid background of a control without a fill of its own (SPEC 27):
+    /// `fill` while hovered, `border` while pressed.
+    pub fn tint(self, t: &ResolvedUiTokens) -> Option<[f32; 4]> {
+        if self.pressed {
+            Some(rgba(t.border, 1.0))
+        } else if self.hovered {
+            Some(rgba(t.fill, 1.0))
+        } else {
+            None
+        }
+    }
+
+    /// Opacity of the overlay on a colored fill (0 at rest).
     pub fn overlay(self) -> f32 {
         if self.pressed {
             StateAlpha::PRESSED
@@ -378,16 +401,7 @@ pub fn button(
     };
     let radius = p.s(RADIUS_MD);
     p.rect(rect, fill, border, radius, clip);
-    let overlay = state.overlay();
-    if overlay > 0.0 {
-        // On a colored fill the overlay uses the text color, so it lightens
-        // a dark accent and darkens a light one.
-        let tint = match kind {
-            ButtonKind::Primary | ButtonKind::Danger => rgba(text, overlay * 2.0),
-            ButtonKind::Secondary | ButtonKind::Ghost => p.fg(overlay),
-        };
-        p.rect(rect, tint, None, radius, clip);
-    }
+    state_layer(p, state, kind, rect, text, radius, clip);
     let color = rgba(text, 1.0);
     let mut tx = rect.x + pad;
     if let Some(icon) = icon {
@@ -403,6 +417,30 @@ pub fn button(
     p.emit_centered_y(&label_t, tx, rect.y, h, color, clip);
     push_hit(hits, id, rect, CursorIcon::Pointer);
     rect
+}
+
+/// Hover and pressed layer of a text button.
+fn state_layer(
+    p: &mut Painter,
+    state: Interaction,
+    kind: ButtonKind,
+    rect: Rect,
+    text: Rgb,
+    radius: f32,
+    clip: Rect,
+) {
+    let tint = match kind {
+        // On a colored fill the overlay uses the text color, so it lightens
+        // a dark accent and darkens a light one.
+        ButtonKind::Primary | ButtonKind::Danger => {
+            let overlay = state.overlay();
+            (overlay > 0.0).then(|| rgba(text, overlay * 2.0))
+        }
+        ButtonKind::Secondary | ButtonKind::Ghost => state.tint(p.tokens()),
+    };
+    if let Some(tint) = tint {
+        p.rect(rect, tint, None, radius, clip);
+    }
 }
 
 /// Text button fitted into `rect`: centers its label (ellipsizing if it does
@@ -436,14 +474,7 @@ pub fn button_in_rect(
     };
     let radius = p.s(RADIUS_MD);
     p.rect(rect, fill, border, radius, clip);
-    let overlay = state.overlay();
-    if overlay > 0.0 {
-        let tint = match kind {
-            ButtonKind::Primary | ButtonKind::Danger => rgba(text, overlay * 2.0),
-            ButtonKind::Secondary | ButtonKind::Ghost => p.fg(overlay),
-        };
-        p.rect(rect, tint, None, radius, clip);
-    }
+    state_layer(p, state, kind, rect, text, radius, clip);
     let pad = p.s(SPACE[2]).min((rect.w * 0.15).floor());
     let text_w = (rect.w - pad * 2.0).max(0.0);
     if text_w > 0.0 {
@@ -476,10 +507,8 @@ pub fn icon_button(
     id: WidgetId,
     clip: Rect,
 ) {
-    let overlay = Interaction::of(ui, id).overlay();
-    if overlay > 0.0 {
+    if let Some(tint) = Interaction::of(ui, id).tint(p.tokens()) {
         let radius = p.s(RADIUS_MD);
-        let tint = p.fg(overlay);
         p.rect(rect, tint, None, radius, clip);
     }
     let size = p.s(ICON_MD);
@@ -520,10 +549,16 @@ pub fn bar_button(
     let hovered = ui.hovered == Some(id);
     let hover = ui.hover_t(id, Instant::now());
     let radius = p.s(RADIUS_MD);
-    let base = if active { StateAlpha::SELECTED } else { 0.0 };
-    let alpha = (base + StateAlpha::HOVER * hover).min(0.3);
-    if alpha > 0.001 {
-        let tint = p.fg(alpha);
+    if active {
+        let tint = p.fg(StateAlpha::SELECTED);
+        p.rect(rect, tint, None, radius, clip);
+    }
+    if hover > 0.001 {
+        let tint = if active {
+            p.pressed_fill(hover)
+        } else {
+            p.hover_fill(hover)
+        };
         p.rect(rect, tint, None, radius, clip);
     }
     let color = state_color(p, hovered, active);
@@ -739,7 +774,7 @@ pub fn switch(
         w,
         h,
     );
-    let fill = if on { t.accent } else { t.border };
+    let fill = if on { t.accent } else { t.switch_off };
     p.rect(track, rgba(fill, 1.0), None, h * 0.5, clip);
     let overlay = Interaction::of(ui, id).overlay();
     if overlay > 0.0 {
@@ -918,9 +953,9 @@ pub fn list_row(
         p.rect(rect, rgba(t.accent_soft, 1.0), None, radius, clip);
     }
     if let Some(id) = id {
-        let overlay = Interaction::of(ui, id).overlay();
-        if overlay > 0.0 && !selected {
-            let tint = p.fg(overlay);
+        if let Some(tint) = Interaction::of(ui, id).tint(&t)
+            && !selected
+        {
             p.rect(rect, tint, None, radius, clip);
         }
         push_hit(hits, id, rect, CursorIcon::Pointer);

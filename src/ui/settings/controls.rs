@@ -677,13 +677,9 @@ pub fn draw_dropdown(
     let theme = p.theme;
     let wid = WidgetId::SettingsField(id);
     field_box(p, rect, open, false, clip);
-    if !open {
-        let overlay = widgets::Interaction::of(ui, wid).overlay();
-        if overlay > 0.0 {
-            let r = p.s(design::RADIUS_MD);
-            let tint = p.fg(overlay);
-            p.rect(rect, tint, None, r, clip);
-        }
+    if !open && let Some(tint) = widgets::Interaction::of(ui, wid).tint(p.tokens()) {
+        let r = p.s(design::RADIUS_MD);
+        p.rect(rect, tint, None, r, clip);
     }
     let pad = p.s(SPACE[3]);
     let chevron = Rect::new(rect.right() - rect.h, rect.y, rect.h, rect.h);

@@ -12,9 +12,7 @@ use crate::config::theme::Theme;
 use crate::renderer::Renderer;
 
 use super::anim::{self, BASE, FAST, MotionKind, ease_out_cubic};
-use super::design::{
-    BODY, CONTROL_H, Elevation, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM, SPACE, StateAlpha,
-};
+use super::design::{BODY, CONTROL_H, Elevation, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM, SPACE};
 use super::icons::Icon;
 use super::layout::{Align, Column, Padding, Rect, lerp_color, rgba};
 use super::primitives::UiDrawList;
@@ -421,7 +419,7 @@ pub fn render_toasts(
             ui_state.hover_t(close_id, now)
         };
         if close_hover > 0.01 {
-            let tint = p.fg(StateAlpha::PRESSED * close_hover * alpha);
+            let tint = p.pressed_fill(close_hover * alpha);
             let r = p.s(RADIUS_SM);
             p.rect(close_slot, tint, None, r, card);
         }

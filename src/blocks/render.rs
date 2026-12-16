@@ -536,7 +536,7 @@ fn render_actions(
         let copied = ctx.copied_widget == Some(wid);
         let hovered = ctx.hovered == Some(wid);
         if hovered {
-            let tint = p.fg(StateAlpha::HOVER + StateAlpha::HOVER);
+            let tint = p.hover_fill(1.0);
             let r = p.s(RADIUS_SM);
             p.rect(slot, tint, None, r, ctx.area);
         }

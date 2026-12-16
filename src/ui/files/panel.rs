@@ -884,7 +884,7 @@ pub(crate) fn render_files(
         }
         name_right = slot.x - btn_gap;
         if ui_state.hover_t(id, now) > 0.001 {
-            let tint = p.fg(StateAlpha::HOVER);
+            let tint = p.hover_fill(1.0);
             p.rect(slot, tint, None, p.s(RADIUS_MD), area);
         }
         let fg = if ui_state.hovered == Some(id) {
@@ -1125,7 +1125,7 @@ pub(crate) fn render_files(
         } else if active_drag.is_none() {
             let hover = ui_state.hover_t(id, now);
             if hover > 0.001 {
-                let tint = p.fg(StateAlpha::HOVER * hover);
+                let tint = p.hover_fill(hover);
                 p.rect(rect, tint, None, p.s(RADIUS_MD), list);
             }
         }
@@ -1443,7 +1443,7 @@ fn render_hits(
         } else {
             let hover = ui_state.hover_t(id, now);
             if hover > 0.001 {
-                let tint = p.fg(StateAlpha::HOVER * hover);
+                let tint = p.hover_fill(hover);
                 p.rect(rect, tint, None, p.s(RADIUS_MD), list);
             }
         }

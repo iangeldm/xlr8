@@ -34,7 +34,7 @@ use crate::renderer::Renderer;
 
 use super::design::{
     self, CAPTION, CONTROL_H, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, MONO, RADIUS_SM,
-    ROW_COMPACT_H, SPACE, StateAlpha, TITLEBAR_H, TypeStyle,
+    ROW_COMPACT_H, SPACE, TITLEBAR_H, TypeStyle,
 };
 use super::files::file_icons::file_icon;
 use super::files::panel::badge_color;
@@ -1914,7 +1914,7 @@ fn render_editor_tab_bar(
                 clip,
             );
         } else if hovered || is_dragged {
-            p.rect(rect, p.fg(StateAlpha::HOVER), None, 0.0, clip);
+            p.rect(rect, p.hover_fill(1.0), None, 0.0, clip);
         }
         p.rect(
             Rect::new(
@@ -1971,13 +1971,7 @@ fn render_editor_tab_bar(
             p.rect(dot_rect, rgba(t.accent, 1.0), None, dot * 0.5, clip);
         } else if show_close {
             if ui.hovered == Some(close_id) {
-                p.rect(
-                    close_rect,
-                    p.fg(StateAlpha::HOVER * 1.3),
-                    None,
-                    p.s(RADIUS_SM),
-                    clip,
-                );
+                p.rect(close_rect, p.pressed_fill(1.0), None, p.s(RADIUS_SM), clip);
             }
             let close_color = if ui.hovered == Some(close_id) {
                 p.fg(1.0)
@@ -2305,12 +2299,11 @@ fn render_header(
         right -= button;
         let rect = Rect::new(right, by, button, button);
         let id = WidgetId::ViewerAction(ViewerAction::SearchCase);
-        let overlay = widgets::Interaction::of(ui, id).overlay();
+        let state = widgets::Interaction::of(ui, id);
         let radius = p.s(design::RADIUS_MD);
         if search.case_sensitive {
             p.rect(rect, rgba(t.accent_soft, 1.0), None, radius, header);
-        } else if overlay > 0.0 {
-            let tint = p.fg(overlay);
+        } else if let Some(tint) = state.tint(&t) {
             p.rect(rect, tint, None, radius, header);
         }
         let color = if search.case_sensitive {
@@ -2523,7 +2516,7 @@ fn render_replace_bar(
         let id = WidgetId::ViewerAction(action);
         let hovered = ui.hovered == Some(id);
         let bg = if hovered {
-            p.fg(StateAlpha::HOVER * 1.4)
+            p.hover_fill(1.0)
         } else {
             p.fg(0.05)
         };
@@ -2610,7 +2603,7 @@ fn render_external_banner(
             let bg = if primary {
                 rgba(t.accent, if hovered { 0.95 } else { 0.85 })
             } else if hovered {
-                p.fg(StateAlpha::HOVER * 1.4)
+                p.hover_fill(1.0)
             } else {
                 p.fg(0.06)
             };
@@ -2831,7 +2824,7 @@ fn render_editor_footer(
             let rect = Rect::new(x - p.s(4.0), footer.y, shaped.width + p.s(8.0), footer.h);
             let hovered = ui.hovered == Some(id);
             if hovered {
-                p.rect(rect, p.fg(StateAlpha::HOVER), None, p.s(RADIUS_SM), footer);
+                p.rect(rect, p.hover_fill(1.0), None, p.s(RADIUS_SM), footer);
             }
             hits.push(HitRegion {
                 id,

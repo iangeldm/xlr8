@@ -11,7 +11,7 @@
 use crate::ui::design::*;
 use winit::window::{CursorIcon, ResizeDirection};
 
-use super::design::{SPACE, StateAlpha, TITLEBAR_H};
+use super::design::{SPACE, TITLEBAR_H};
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::state::{HitRegion, UiState, WidgetId};
@@ -163,9 +163,7 @@ pub fn draw_window_buttons(
             p.rect(rect, rgba(t.error, alpha), None, 0.0, titlebar);
             fg = rgba(text_on(t.error), 1.0);
         } else {
-            let overlay = state.overlay();
-            if overlay > 0.0 {
-                let tint = p.fg(overlay + StateAlpha::HOVER);
+            if let Some(tint) = state.tint(&t) {
                 p.rect(rect, tint, None, 0.0, titlebar);
             }
         }

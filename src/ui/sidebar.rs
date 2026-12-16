@@ -727,7 +727,7 @@ fn render_tools_tabs(
                 clip,
             );
         } else if hover {
-            let tint = p.fg(StateAlpha::HOVER);
+            let tint = p.hover_fill(1.0);
             p.rect(rect, tint, None, radius, clip);
         }
         let color = if selected || hover {
@@ -949,7 +949,7 @@ fn render_section_switcher(
         } else {
             let hover = ui_state.hover_t(id, params.now);
             if hover > 0.001 {
-                let tint = p.fg(StateAlpha::HOVER * hover);
+                let tint = p.hover_fill(hover);
                 p.rect(seg, tint, None, p.s(RADIUS_SM), panel);
             }
         }
@@ -1104,12 +1104,11 @@ fn render_sessions(
         if tab.active {
             p.rect(row_rect, rgba(t.accent_soft, 1.0), None, radius, list_rect);
         } else if hover_t > 0.001 || is_dragged {
-            let a = if is_dragged {
-                StateAlpha::SELECTED
+            let tint = if is_dragged {
+                p.fg(StateAlpha::SELECTED)
             } else {
-                StateAlpha::HOVER * hover_t
+                p.hover_fill(hover_t)
             };
-            let tint = p.fg(a);
             p.rect(row_rect, tint, None, radius, list_rect);
         }
         hits.push(HitRegion {
@@ -1179,7 +1178,7 @@ fn render_sessions(
             if !close_clipped.is_empty() {
                 let close_hover = ui_state.hovered == Some(close_widget);
                 if close_hover {
-                    let tint = p.fg(StateAlpha::SELECTED);
+                    let tint = p.pressed_fill(1.0);
                     let r = p.s(RADIUS_SM);
                     p.rect(close_slot, tint, None, r, clip);
                 }
@@ -1315,11 +1314,8 @@ fn render_group_head(
     // count in a pill; the group the mosaic shows sits on a soft tint.
     let pad = p.s(SPACE[2]);
     let radius = p.s(RADIUS_MD);
-    if head.active {
-        let tint = p.fg(StateAlpha::HOVER * 0.6);
-        p.rect(rect, tint, None, radius, clip);
-    } else if hovered {
-        let tint = p.fg(StateAlpha::HOVER * 0.4);
+    if head.active || hovered {
+        let tint = p.hover_fill(1.0);
         p.rect(rect, tint, None, radius, clip);
     }
     let (fg, muted) = (p.fg(0.95), rgba(t.text_muted, 1.0));

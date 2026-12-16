@@ -346,7 +346,7 @@ fn file_row(
     });
     let hover = ui_state.hover_t(id, now);
     if hover > 0.001 {
-        let tint = p.fg(StateAlpha::HOVER * hover);
+        let tint = p.hover_fill(hover);
         p.rect(rect, tint, None, p.s(RADIUS_MD), list);
     }
     // The lanes leaving the commit downwards keep going through its files.
@@ -518,7 +518,7 @@ pub fn render_graph(
         if selected {
             p.rect(slot, rgba(t.accent_soft, 1.0), None, p.s(RADIUS_MD), rect);
         } else if ui_state.hovered == Some(id) {
-            let tint = p.fg(StateAlpha::HOVER);
+            let tint = p.hover_fill(1.0);
             p.rect(slot, tint, None, p.s(RADIUS_MD), rect);
         }
         let color = if selected {
@@ -688,7 +688,7 @@ pub fn render_graph(
         });
         let hover = ui_state.hover_t(id, now);
         if hover > 0.001 {
-            let tint = p.fg(StateAlpha::HOVER * hover);
+            let tint = p.hover_fill(hover);
             p.rect(rect_row, tint, None, p.s(RADIUS_MD), list);
         }
         // Lanes fill the row's full height (no gaps between rows).

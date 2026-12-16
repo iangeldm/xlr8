@@ -404,7 +404,7 @@ pub fn render_statusbar(
             };
             if hover_menu {
                 let h = (icon_px + gap).min(inner.h);
-                let tint = p.fg(super::design::StateAlpha::HOVER);
+                let tint = p.hover_fill(1.0);
                 let r = p.s(super::design::RADIUS_SM);
                 p.rect(
                     Rect::new(

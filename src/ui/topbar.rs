@@ -451,12 +451,11 @@ fn render_tab_strip(
         if tab.active {
             p.rect(rect, fade(rgba(t.accent_soft, 1.0)), None, radius, strip);
         } else if hover_t > 0.001 || is_dragged {
-            let a = if is_dragged {
-                StateAlpha::SELECTED
+            let tint = fade(if is_dragged {
+                p.fg(StateAlpha::SELECTED)
             } else {
-                StateAlpha::HOVER * hover_t
-            };
-            let tint = fade(p.fg(a));
+                p.hover_fill(hover_t)
+            });
             p.rect(rect, tint, None, radius, strip);
         }
 
@@ -507,7 +506,7 @@ fn render_tab_strip(
             if !close_clipped.is_empty() {
                 let close_hover = ui_state.hovered == Some(close_widget);
                 if close_hover {
-                    let tint = fade(p.fg(StateAlpha::SELECTED));
+                    let tint = fade(p.pressed_fill(1.0));
                     let r = p.s(RADIUS_SM);
                     p.rect(close_slot, tint, None, r, clip);
                 }
