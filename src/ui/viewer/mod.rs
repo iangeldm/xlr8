@@ -1907,7 +1907,7 @@ fn render_editor_tab_bar(
             p.rect(rect, rgba(p.theme.background, 1.0), None, 0.0, clip);
             let bar_h = p.s(2.0).max(2.0);
             p.rect(
-                Rect::new(rect.x, rect.bottom() - bar_h, rect.w, bar_h),
+                Rect::new(rect.x, rect.y, rect.w, bar_h),
                 rgba(t.accent, 1.0),
                 None,
                 0.0,

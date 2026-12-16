@@ -449,10 +449,16 @@ fn from_app_theme(app: &Theme) -> CodeThemeVariant {
         foreground: app.foreground,
         gutter_foreground: ui.text_muted,
         gutter_active_foreground: app.foreground,
-        current_line: toward(0.06),
+        // SPEC 27: the surface and border of the app theme; a theme whose
+        // surface is its background keeps a derived active line.
+        current_line: if ui.surface == app.background {
+            toward(0.06)
+        } else {
+            ui.surface
+        },
         selection: app.selection_background,
-        indent_guide: toward(0.12),
-        indent_guide_active: toward(0.30),
+        indent_guide: ui.border,
+        indent_guide_active: ui.text_muted,
         bracket_match: toward(0.20),
         syntax: ui.syntax,
     }
@@ -461,6 +467,22 @@ fn from_app_theme(app: &Theme) -> CodeThemeVariant {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_xlr8_code_theme_paints_with_the_app_surfaces() {
+        let app = Theme::base(Variant::Dark);
+        let ui = resolve_ui(&app);
+        let code = from_app_theme(&app);
+        assert_eq!(code.background, app.background);
+        assert_eq!(code.current_line, ui.surface);
+        assert_eq!(code.indent_guide, ui.border);
+        assert_eq!(code.indent_guide_active, ui.text_muted);
+        assert_eq!(code.gutter_foreground, ui.text_muted);
+        assert_eq!(code.gutter_active_foreground, app.foreground);
+        let mut flat = app.clone();
+        flat.ui.surface = flat.background;
+        assert_ne!(from_app_theme(&flat).current_line, flat.background);
+    }
 
     fn parsed(text: &str) -> (Option<CodeTheme>, Vec<ConfigWarning>) {
         let mut warnings = Vec::new();
