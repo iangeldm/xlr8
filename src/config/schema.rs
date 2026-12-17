@@ -43,6 +43,18 @@ pub fn config_schema() -> String {
     to_text(&schema)
 }
 
+/// File name of the API project files' schema (SPEC 28).
+#[cfg(test)]
+pub const API_PROJECT_SCHEMA_FILE: &str = "api-project.schema.json";
+
+/// Schema of an API project file (`.xlr8/api/*.json`).
+#[cfg(test)]
+pub fn api_project_schema() -> String {
+    let mut schema = root_schema::<crate::api::model::ApiProject>();
+    allow_schema_key(&mut schema);
+    to_text(&schema)
+}
+
 /// Schema of a theme file, as stable pretty-printed JSON.
 #[cfg(test)]
 pub fn theme_schema() -> String {
@@ -194,6 +206,7 @@ mod tests {
             (CONFIG_SCHEMA_FILE, config_schema()),
             (THEME_SCHEMA_FILE, theme_schema()),
             (CODE_THEME_SCHEMA_FILE, code_theme_schema()),
+            (API_PROJECT_SCHEMA_FILE, api_project_schema()),
         ] {
             let path = repo_schema(name);
             if update {
