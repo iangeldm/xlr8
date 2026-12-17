@@ -31,6 +31,8 @@ pub enum SettingsPage {
     Session,
     /// Source Control and AI commit messages (SPEC 17).
     SourceControl,
+    /// API client limits (SPEC 28).
+    Api,
     Keybindings,
     History,
     ConfigJson,
@@ -39,7 +41,7 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Pages in the order of the category column.
-    pub const ALL: [SettingsPage; 14] = [
+    pub const ALL: [SettingsPage; 15] = [
         SettingsPage::Appearance,
         SettingsPage::Themes,
         SettingsPage::Customize,
@@ -50,6 +52,7 @@ impl SettingsPage {
         SettingsPage::Extensions,
         SettingsPage::Session,
         SettingsPage::SourceControl,
+        SettingsPage::Api,
         SettingsPage::Keybindings,
         SettingsPage::History,
         SettingsPage::ConfigJson,
@@ -68,6 +71,7 @@ impl SettingsPage {
             SettingsPage::Extensions => "Extensions",
             SettingsPage::Session => "Session",
             SettingsPage::SourceControl => "Source Control",
+            SettingsPage::Api => "API",
             SettingsPage::Keybindings => "Keybindings",
             SettingsPage::History => "History",
             SettingsPage::ConfigJson => "config.json",
@@ -872,6 +876,49 @@ pub static FIELDS: &[FieldDesc] = &[
         label: "System prompt",
         help: "System prompt; `null` uses the bundled one.",
         kind: OptText,
+    },
+    // API (SPEC 28)
+    FieldDesc {
+        path: "api.timeout_secs",
+        page: Api,
+        label: "Time limit (s)",
+        help: "Seconds before a request is given up.",
+        kind: int((1, 600), 5),
+    },
+    FieldDesc {
+        path: "api.max_response_mb",
+        page: Api,
+        label: "Response limit (MB)",
+        help: "Megabytes of a response body kept; more is truncated.",
+        kind: int((1, 1024), 5),
+    },
+    FieldDesc {
+        path: "api.follow_redirects",
+        page: Api,
+        label: "Follow redirects",
+        help: "Follow redirects.",
+        kind: Bool,
+    },
+    FieldDesc {
+        path: "api.max_redirects",
+        page: Api,
+        label: "Max redirects",
+        help: "Redirects followed at most.",
+        kind: int((0, 50), 1),
+    },
+    FieldDesc {
+        path: "api.history_per_endpoint",
+        page: Api,
+        label: "Responses kept per endpoint",
+        help: "Responses kept per endpoint; 0 turns the history off.",
+        kind: int((0, 200), 5),
+    },
+    FieldDesc {
+        path: "api.use_system_certs",
+        page: Api,
+        label: "System certificates",
+        help: "Trust the operating system's certificates too.",
+        kind: Bool,
     },
     // Keybindings
     FieldDesc {

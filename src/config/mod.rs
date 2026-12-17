@@ -70,6 +70,7 @@ const CONFIG_KEYS: &[&str] = &[
     "markdown",
     "gpu",
     "appearance",
+    "api",
     "keybindings",
 ];
 
@@ -164,6 +165,8 @@ pub struct Config {
     pub gpu: GpuConfig,
     /// Colors on top of the active theme (SPEC 27).
     pub appearance: AppearanceConfig,
+    /// API client limits (SPEC 28).
+    pub api: ApiConfig,
     /// Shortcut overrides: action → combination (`"ctrl+shift+c"`), `null`
     /// disables it. `windows`, `linux` and `macos` override the general map on
     /// their OS.
@@ -202,7 +205,44 @@ impl Default for Config {
             markdown: MarkdownConfig::default(),
             gpu: GpuConfig::default(),
             appearance: AppearanceConfig::default(),
+            api: ApiConfig::default(),
             keybindings: KeybindingsConfig::default(),
+        }
+    }
+}
+
+/// API client limits (SPEC 28). Each endpoint can override the first four.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+pub struct ApiConfig {
+    /// Seconds before a request is given up.
+    #[cfg_attr(test, schemars(range(min = 1, max = 600)))]
+    pub timeout_secs: u32,
+    /// Megabytes of a response body kept; more is truncated.
+    #[cfg_attr(test, schemars(range(min = 1, max = 1024)))]
+    pub max_response_mb: u32,
+    /// Follow redirects.
+    pub follow_redirects: bool,
+    /// Redirects followed at most.
+    #[cfg_attr(test, schemars(range(min = 0, max = 50)))]
+    pub max_redirects: u32,
+    /// Responses kept per endpoint; 0 turns the history off.
+    #[cfg_attr(test, schemars(range(min = 0, max = 200)))]
+    pub history_per_endpoint: u32,
+    /// Trust the operating system's certificates too.
+    pub use_system_certs: bool,
+}
+
+impl Default for ApiConfig {
+    fn default() -> Self {
+        Self {
+            timeout_secs: 60,
+            max_response_mb: 50,
+            follow_redirects: true,
+            max_redirects: 10,
+            history_per_endpoint: 20,
+            use_system_certs: true,
         }
     }
 }
@@ -1747,6 +1787,46 @@ pub fn parse_config(
         None => d.code_editor,
     };
 
+    let api = match r.section(root, "api", "") {
+        Some(obj) => {
+            let p = "api";
+            r.unknown_keys(
+                obj,
+                p,
+                &[
+                    "timeout_secs",
+                    "max_response_mb",
+                    "follow_redirects",
+                    "max_redirects",
+                    "history_per_endpoint",
+                    "use_system_certs",
+                ],
+            );
+            let number = |r: &mut Reader, key: &str, default: u32, range: (u64, u64)| {
+                r.int(obj, key, p, u64::from(default), range) as u32
+            };
+            ApiConfig {
+                timeout_secs: number(&mut r, "timeout_secs", d.api.timeout_secs, (1, 600)),
+                max_response_mb: number(
+                    &mut r,
+                    "max_response_mb",
+                    d.api.max_response_mb,
+                    (1, 1024),
+                ),
+                follow_redirects: r.boolean(obj, "follow_redirects", p, d.api.follow_redirects),
+                max_redirects: number(&mut r, "max_redirects", d.api.max_redirects, (0, 50)),
+                history_per_endpoint: number(
+                    &mut r,
+                    "history_per_endpoint",
+                    d.api.history_per_endpoint,
+                    (0, 200),
+                ),
+                use_system_certs: r.boolean(obj, "use_system_certs", p, d.api.use_system_certs),
+            }
+        }
+        None => d.api,
+    };
+
     let diff = match r.section(root, "diff", "") {
         Some(obj) => {
             let p = "diff";
@@ -1927,6 +2007,7 @@ pub fn parse_config(
         default_profile: r.opt_string(root, "default_profile", "", d.default_profile.clone()),
         profiles,
         appearance,
+        api,
         behavior,
         layout,
         blocks,

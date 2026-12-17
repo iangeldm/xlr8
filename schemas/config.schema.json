@@ -369,6 +369,22 @@
         }
       ]
     },
+    "api": {
+      "default": {
+        "timeout_secs": 60,
+        "max_response_mb": 50,
+        "follow_redirects": true,
+        "max_redirects": 10,
+        "history_per_endpoint": 20,
+        "use_system_certs": true
+      },
+      "description": "API client limits (SPEC 28).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/ApiConfig"
+        }
+      ]
+    },
     "keybindings": {
       "default": {},
       "description": "Shortcut overrides: action → combination (`\"ctrl+shift+c\"`), `null` disables it. `windows`, `linux` and `macos` override the general map on their OS.",
@@ -1903,6 +1919,54 @@
         "compact"
       ],
       "description": "Height of the rows and bars of the interface."
+    },
+    "ApiConfig": {
+      "type": "object",
+      "properties": {
+        "timeout_secs": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "description": "Seconds before a request is given up.",
+          "maximum": 600,
+          "default": 60
+        },
+        "max_response_mb": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1,
+          "description": "Megabytes of a response body kept; more is truncated.",
+          "maximum": 1024,
+          "default": 50
+        },
+        "follow_redirects": {
+          "type": "boolean",
+          "description": "Follow redirects.",
+          "default": true
+        },
+        "max_redirects": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Redirects followed at most.",
+          "maximum": 50,
+          "default": 10
+        },
+        "history_per_endpoint": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Responses kept per endpoint; 0 turns the history off.",
+          "maximum": 200,
+          "default": 20
+        },
+        "use_system_certs": {
+          "type": "boolean",
+          "description": "Trust the operating system's certificates too.",
+          "default": true
+        }
+      },
+      "description": "API client limits (SPEC 28). Each endpoint can override the first four."
     },
     "KeybindingsConfig": {
       "type": "object",
