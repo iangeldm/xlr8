@@ -1,0 +1,133 @@
+//! `api-io` (SPEC 28): loading, saving, history and imports, off the UI
+//! thread. The thread starts with the first job and ends after 5 s without
+//! one, so an idle client has no threads.
+
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+/// How long `api-io` waits for more work.
+pub const IDLE: Duration = Duration::from_secs(5);
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Handle of the (possibly not running) `api-io` thread.
+#[derive(Clone)]
+pub struct IoHandle {
+    slot: Arc<Mutex<Option<Sender<Job>>>>,
+    idle: Duration,
+}
+
+impl std::fmt::Debug for IoHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IoHandle")
+            .field("running", &self.running())
+            .finish()
+    }
+}
+
+impl Default for IoHandle {
+    fn default() -> Self {
+        Self::new(IDLE)
+    }
+}
+
+impl IoHandle {
+    pub fn new(idle: Duration) -> Self {
+        Self {
+            slot: Arc::default(),
+            idle,
+        }
+    }
+
+    pub fn running(&self) -> bool {
+        self.slot
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
+    /// Queues `job`, starting the thread if needed. Jobs run in order.
+    pub fn submit(&self, job: impl FnOnce() + Send + 'static) {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut job: Job = Box::new(job);
+        if let Some(tx) = slot.as_ref() {
+            match tx.send(job) {
+                Ok(()) => return,
+                // The thread died (a job panicked): start another.
+                Err(back) => job = back.0,
+            }
+        }
+        let (tx, rx) = channel();
+        let shared = Arc::clone(&self.slot);
+        let idle = self.idle;
+        if tx.send(job).is_err() {
+            return;
+        }
+        match thread::Builder::new()
+            .name("api-io".to_owned())
+            .spawn(move || run(&rx, &shared, idle))
+        {
+            Ok(_) => *slot = Some(tx),
+            Err(err) => log::warn!("api: cannot start api-io: {err}"),
+        }
+    }
+}
+
+fn run(rx: &Receiver<Job>, slot: &Mutex<Option<Sender<Job>>>, idle: Duration) {
+    loop {
+        match rx.recv_timeout(idle) {
+            Ok(job) => job(),
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => {
+                let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                // A job queued between the timeout and the lock still runs.
+                match rx.try_recv() {
+                    Ok(job) => {
+                        drop(slot);
+                        job();
+                    }
+                    Err(_) => {
+                        *slot = None;
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jobs_run_in_order_and_the_thread_ends_when_idle() {
+        let io = IoHandle::new(Duration::from_millis(30));
+        assert!(!io.running());
+        let (tx, rx) = channel();
+        for n in 0..3 {
+            let tx = tx.clone();
+            io.submit(move || {
+                let name = thread::current().name().map(str::to_owned);
+                let _ = tx.send((n, name));
+            });
+        }
+        for n in 0..3 {
+            let got = rx.recv_timeout(Duration::from_secs(5)).expect("job");
+            assert_eq!(got, (n, Some("api-io".to_owned())));
+        }
+        for _ in 0..200 {
+            if !io.running() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!io.running(), "ends when idle");
+        io.submit(move || {
+            let _ = tx.send((9, None));
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).map(|g| g.0), Ok(9));
+    }
+}
