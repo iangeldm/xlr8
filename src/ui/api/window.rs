@@ -33,6 +33,8 @@ use super::{
 
 /// Above this size a JSON response has no block folding.
 pub const FOLD_LIMIT: usize = 5 << 20;
+/// Below this width (logical) the bars take two rows.
+const NARROW: f32 = 520.0;
 /// The keyring is slow: say so after this long.
 pub const KEYRING_HINT: Duration = Duration::from_millis(500);
 
@@ -1100,7 +1102,9 @@ impl Draw<'_, '_> {
         y
     }
 
-    fn url_bar(&mut self, win: &ApiWindow, area: Rect) {
+    /// Returns the rows' height: a narrow window puts the URL on its own.
+    fn url_bar(&mut self, win: &ApiWindow, area: Rect) -> f32 {
+        let narrow = area.w < self.p.s(NARROW);
         let t = *self.p.tokens();
         let y = area.y;
         let color = method_color(self.p, win.ep.method);
@@ -1163,7 +1167,8 @@ impl Draw<'_, '_> {
         for (widget, label, color) in &chips {
             let shaped = self.p.styled(label, CAPTION, None);
             let w = (shaped.width + self.p.s(SPACE[3]) * 2.0).ceil();
-            if right - w < method.right() + self.p.s(120.0) {
+            let reserved = if narrow { 0.0 } else { self.p.s(120.0) };
+            if right - w < method.right() + reserved {
                 break;
             }
             right -= w;
@@ -1188,18 +1193,23 @@ impl Draw<'_, '_> {
             }
             right -= self.gap;
         }
-        let url = Rect::new(
-            method.right() + self.gap,
-            y,
-            (right - method.right() - self.gap).max(0.0),
-            self.row_h,
-        );
+        let url = if narrow {
+            Rect::new(area.x, y + self.row_h + self.gap, area.w, self.row_h)
+        } else {
+            Rect::new(
+                method.right() + self.gap,
+                y,
+                (right - method.right() - self.gap).max(0.0),
+                self.row_h,
+            )
+        };
         self.field(
             win,
             Field::Url,
             url,
             "https://example.com/path  ·  paste a cURL command",
         );
+        url.bottom() - y
     }
 
     fn tabs<T: Copy + PartialEq>(
@@ -1602,8 +1612,7 @@ fn draw_content(
         gap,
         anchor: Rect::default(),
     };
-    d.url_bar(win, inner);
-    let mut y = inner.y + row_h + gap;
+    let mut y = inner.y + d.url_bar(win, inner) + gap;
     d.tabs(
         &RequestTab::ALL,
         win.request_tab,
@@ -1679,6 +1688,9 @@ fn draw_content(
         Run::Done(info) => Some(info.clone()),
         _ => None,
     };
+    // Narrow: the status on one row, the buttons under it.
+    let narrow = inner.w < d.p.s(NARROW);
+    let buttons_y = if narrow { y + row_h } else { y };
     let mut right = inner.right();
     let history_label = if win.history.is_some() {
         "Close history"
@@ -1714,11 +1726,12 @@ fn draw_content(
         }
         let shaped = d.p.styled(label, CAPTION, None);
         right -= (shaped.width + d.p.s(SPACE[3]) * 2.0).ceil();
-        d.pill(widget, right, y, label, t.text_muted);
+        d.pill(widget, right, buttons_y, label, t.text_muted);
         right -= gap;
     }
     let mut x = inner.x;
-    d.clip = Rect::new(inner.x, y, (right - inner.x).max(0.0), row_h);
+    let status_end = if narrow { inner.right() } else { right };
+    d.clip = Rect::new(inner.x, y, (status_end - inner.x).max(0.0), row_h);
     match &win.run {
         Run::Idle => {
             d.label("Press Send to see the response", x, y, t.text_muted);
@@ -1766,7 +1779,7 @@ fn draw_content(
         }
     }
     d.clip = inner;
-    y += row_h + gap;
+    y = buttons_y + row_h + gap;
 
     if win.history.is_some() {
         history_list(
