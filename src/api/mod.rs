@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 pub mod capture;
+pub mod curl;
 pub mod format;
 pub mod history;
 pub mod http;
