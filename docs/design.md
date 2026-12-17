@@ -45,7 +45,7 @@ Hover is a solid `fill` and pressed a solid `border` (`Painter::hover_fill`,
 `Interaction::tint`); only colored buttons still tint with their text color, and
 toggled or unfocused-selected rows with `foreground` at 14 %. A hovered button or icon also turns `accent` (`widgets::state_color`,
 `widgets::bar_button`), so the control in use reads at a glance. Selected list rows and blocks use `accent_soft` (a neutral grey in
-xlr8 Dark); disabled text is `foreground` at 38 %. A focus ring appears only when focus
+xlr8 Dark); disabled text is `foreground` at 38 %. Text fields are a `fill` well with a hairline. A focus ring appears only when focus
 came from the keyboard (`Ctrl+F` in settings), never on a click; the input editor has
 none.
 
@@ -81,7 +81,8 @@ header (icon, title, the move-to-other-side, float and close buttons), a search 
 and a hairline on its inner edge, which resizes it. They run from the top bar to the
 bottom of the window. The status line (shell logo and profile, folder and path, git)
 sits under the terminal, between the panels, on `surface` under a hairline. The
-mosaic's windows sit on `surface` too, with a border only on the focused one; panel
+mosaic's windows sit on `surface` too, each with a hairline `border` (a lighter
+gray on the focused one); panel
 section titles are uppercase, semibold, `text_muted`. Stats is
 a view in the terminal's place, like Settings: a navigation column and a scrolling
 page whose every value has a tooltip.
@@ -92,8 +93,9 @@ Each session is a 52 px row: the official logo of what runs (the agent or tool o
 running command, else the shell) at 20 px in a 28 px slot, in its own colors, with no
 disc or ring; the profile's icon when there is no logo. The activity dot sits on its
 corner; the title (`LABEL`, `LABEL_STRONG` when active) over a sublegend (the git
-branch with its icon, else the directory). The active row is `accent_soft`. `+` in
-the header opens the menu of every profile.
+branch with its icon, else the directory). `+` in
+the header opens the menu of every profile. The active row is
+`selection_background` (deep blue), with no border.
 
 ## Type
 

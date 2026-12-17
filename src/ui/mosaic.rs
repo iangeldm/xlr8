@@ -416,12 +416,13 @@ pub fn render_frame(
     let t = *p.tokens();
     let radius = p.s(radius_lg());
     let header_h = p.s(HEADER_H);
-    // The windows are told apart by the surface between them (SPEC 27):
-    // only the focused one has a border.
-    if item.focused && FOCUS_BORDER.load(Ordering::Relaxed) {
-        let border = rgba(t.text_muted, FOCUS_ALPHA);
-        p.rect(frame, [0.0; 4], Some(border), radius, clip);
-    }
+    // Every window has a hairline; the focused one a lighter gray.
+    let edge = if item.focused && FOCUS_BORDER.load(Ordering::Relaxed) {
+        p.selected_edge()
+    } else {
+        rgba(t.border, 1.0)
+    };
+    p.rect(frame, [0.0; 4], Some(edge), radius, clip);
     if item.bare {
         // A file or diff window: its viewer bar is the header.
         if !item.focused {

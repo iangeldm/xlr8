@@ -341,7 +341,7 @@ pub fn draw_model_picker(
     let filter = Rect::new(popup.x + pad, popup.y + pad, popup.w - pad * 2.0, filter_h);
     p.rect(
         filter,
-        rgba(theme.background, 1.0),
+        rgba(p.tokens().fill, 1.0),
         Some(rgba(theme.ui.accent, 1.0)),
         p.s(radius_md()),
         popup,

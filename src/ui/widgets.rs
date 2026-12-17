@@ -296,6 +296,14 @@ impl<'a> Painter<'a> {
         rgba(self.design.tokens.fill, progress)
     }
 
+    /// The hairline of what is selected or focused: a step lighter than
+    /// `border`, still a dark gray (light: a step darker).
+    pub fn selected_edge(&self) -> [f32; 4] {
+        let t = &self.design.tokens;
+        let (a, b) = (rgba(t.border, 1.0), rgba(t.switch_off, 1.0));
+        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * 0.35)
+    }
+
     /// The solid pressed fill (SPEC 27), also for a hovered control that
     /// sits on a filled row.
     pub fn pressed_fill(&self, progress: f32) -> [f32; 4] {
@@ -829,7 +837,7 @@ pub struct EditView<'a> {
     pub all_selected: bool,
 }
 
-/// Box of a text field: inset on the grid background, a hairline border in
+/// Box of a text field: a `fill` well with a hairline border, in
 /// `focus` while editing and in `error` when invalid.
 pub fn field_box(p: &mut Painter, rect: Rect, editing: bool, error: bool, clip: Rect) {
     let t = *p.tokens();
@@ -841,13 +849,7 @@ pub fn field_box(p: &mut Painter, rect: Rect, editing: bool, error: bool, clip: 
         t.border
     };
     let radius = p.s(radius_md());
-    p.rect(
-        rect,
-        rgba(p.theme.background, 1.0),
-        Some(rgba(edge, 1.0)),
-        radius,
-        clip,
-    );
+    p.rect(rect, rgba(t.fill, 1.0), Some(rgba(edge, 1.0)), radius, clip);
 }
 
 /// Text of a field (or the edit in progress, with its caret and select-all

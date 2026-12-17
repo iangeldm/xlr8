@@ -171,7 +171,7 @@ pub fn draw_font_picker(
     let filter = Rect::new(popup.x + pad, popup.y + pad, popup.w - pad * 2.0, filter_h);
     let edge = rgba(theme.ui.accent, 1.0);
     let r = p.s(radius_md());
-    p.rect(filter, rgba(theme.background, 1.0), Some(edge), r, popup);
+    p.rect(filter, rgba(p.tokens().fill, 1.0), Some(edge), r, popup);
     let inner_x = filter.x + p.s(SPACE[3]);
     let (label, color) = if picker.filter.text.is_empty() {
         ("Filter fonts", rgba(theme.ui.text_muted, 1.0))

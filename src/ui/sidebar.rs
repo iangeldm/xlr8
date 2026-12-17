@@ -1031,8 +1031,7 @@ fn render_section_switcher(
     }
 }
 
-/// The session rows: the active one on `accent_soft` with a sliding
-/// 2 px `accent` indicator on its left, activity dots, close on hover or on
+/// The session rows: the active one on deep blue, activity dots, close on hover or on
 /// the active row, and rows that slide when the list reorders.
 #[allow(clippy::too_many_arguments)]
 fn render_sessions(
@@ -1120,7 +1119,8 @@ fn render_sessions(
         if ui_state.pressed == Some(tab_widget) && !is_dragged {
             p.rect(row_rect, p.pressed_fill(1.0), None, radius, list_rect);
         } else if tab.active {
-            p.rect(row_rect, rgba(t.accent_soft, 1.0), None, radius, list_rect);
+            let fill = rgba(p.theme.selection_background, 1.0);
+            p.rect(row_rect, fill, None, radius, list_rect);
         } else if hover_t > 0.001 || is_dragged {
             let tint = if is_dragged {
                 p.fg(StateAlpha::SELECTED)
@@ -1175,7 +1175,11 @@ fn render_sessions(
                 outer,
                 outer,
             );
-            let under = if tab.active { t.accent_soft } else { t.chrome };
+            let under = if tab.active {
+                p.theme.selection_background
+            } else {
+                t.chrome
+            };
             p.rect(at, rgba(under, 1.0), None, outer * 0.5, clip);
             let dot_rect = Rect::new(at.x + ring, at.y + ring, dot, dot);
             p.rect(dot_rect, rgba(color, 1.0), None, dot * 0.5, clip);
@@ -1332,7 +1336,7 @@ fn render_group_head(
     // count in a pill; the group the mosaic shows sits on a soft tint.
     let pad = p.s(SPACE[2]);
     let radius = p.s(radius_md());
-    if head.active || hovered {
+    if hovered {
         let tint = p.hover_fill(1.0);
         p.rect(rect, tint, None, radius, clip);
     }

@@ -454,7 +454,7 @@ pub fn render_rows(
         };
         p.rect(
             combo_box,
-            rgba(theme.background, 1.0),
+            rgba(p.tokens().fill, 1.0),
             Some(rgba(edge, 1.0)),
             r,
             clip,
