@@ -806,3 +806,20 @@ added (Step 1 of SPEC 25).
 > **External LSP server note:** `typescript-language-server` and `astro-ls` are not pre-installed globally on the reference machine; live end-to-end metrics (time to `Ready`, completion latency, external process RSS) are recorded when those servers are present in `PATH` or project `node_modules/.bin`, while automated tests exercise the full JSON-RPC transport and lifecycle against an in-process/mock LSP server.
 
 
+
+## SPEC 28 — API client (`v1.5.0` baseline → `v1.6.0`)
+
+The API client must cost nothing while unused. Windows reference machine,
+release builds, the user configuration with `ui.show_app_usage: true` (its
+polling is what `idle_redraws` and `idle_cpu_pct` show), three runs each.
+
+| Benchmark | Metric | Before (`v1.5.0`) | After (`v1.6.0`) | Target |
+| --------- | ------ | ----------------- | ---------------- | ------ |
+| release build | binary size | `39,644,160` B | _pending_ | ≤ +1,048,576 B |
+| `--bench perf` | `idle_rss_bytes` | `307.3` (cold run) / `250.2` / `250.6` MB | _pending_ | ±2 % |
+| `--bench perf` | `idle_private_bytes` | `270.0` / `253.6` / `250.9` MB | _pending_ | ±2 % |
+| `--bench perf` | `idle_threads` | `29` / `29` / `29` | _pending_ | equal |
+| `--bench perf` | `idle_redraws` | `2` / `3` / `3` | _pending_ | `0` |
+| `--bench perf` | `idle_cpu_pct` | `1.87` / `2.19` / `1.25` | _pending_ | ≤ 0.1 |
+| `--bench` | `first_frame_ms` (mean) | `1,413` (`1,639` / `1,272` / `1,329`) | _pending_ | ±5 % |
+| `--bench typing` | `key_to_present_editor_ms_p99` | `5.15` | _pending_ | ±5 % |
