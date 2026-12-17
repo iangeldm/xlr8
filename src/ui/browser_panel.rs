@@ -511,7 +511,7 @@ pub fn render_browser(
         let panel = area;
         if floating {
             float::push_edges(p, hits, PanelKind::Browser, area);
-        } else {
+        } else if !params.embedded {
             push_resize(p, hits, area);
         }
         return BrowserLayout { panel, page: None };
@@ -521,7 +521,7 @@ pub fn render_browser(
     let page = device_viewport(body, st.device, p.scale);
     if floating {
         float::push_edges(p, hits, PanelKind::Browser, area);
-    } else {
+    } else if !params.embedded {
         push_resize(p, hits, area);
     }
     BrowserLayout {

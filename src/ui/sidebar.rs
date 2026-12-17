@@ -513,8 +513,19 @@ pub fn render_panel(
         if active == ToolsTab::Browser {
             // The browser fills the panel under its header.
             let top = header.bottom() + p.s(SPACE[2]);
-            state.tools_body =
-                Rect::new(content.x, top, content.w, (content.bottom() - top).max(0.0));
+            // The body stops short of the resize handle: the native web view
+            // and the browser's hit regions would cover it.
+            let grip = (handle_w * 0.5).ceil();
+            let x = match params.side {
+                DockSide::Left => content.x,
+                DockSide::Right => content.x + grip,
+            };
+            state.tools_body = Rect::new(
+                x,
+                top,
+                (content.w - grip).max(0.0),
+                (content.bottom() - top).max(0.0),
+            );
             hits.push(HitRegion {
                 id: resize_id,
                 rect: handle_rect.intersect(params.clip),
