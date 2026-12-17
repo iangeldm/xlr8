@@ -62,6 +62,14 @@ toml = { version = "0.8", default-features = false, features = ["parse"] }
 # OpenRouter over HTTPS (SPEC 17): blocking, on `ai-worker`; rustls with
 # ring (no OpenSSL, no aws-lc build), no async runtime.
 ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] }
+# The API client (SPEC 28): the system's certificates on top of the bundled
+# ones, read on the first HTTPS request. The only crate it adds to the tree;
+# the four below are the versions `ureq` already builds.
+rustls-native-certs = "0.8"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+url = "2"
+base64 = "0.22"
 wgpu = "25"
 winit = "0.30"
 # The built-in browser (SPEC 14): a native child webview over the window.
