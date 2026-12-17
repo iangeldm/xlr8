@@ -432,3 +432,12 @@ Cada una, si llega, va en su propia spec.
 6. **Selección no enfocada.** Las filas seleccionadas sin foco y los botones activos siguen usando el tinte de `foreground` al 14 %; la spec solo sustituye hover y pulsado.
 7. **Visores.** Con `pane_headers: false` las ventanas de archivo y diff conservan su barra propia.
 
+## Ajustes posteriores (misma versión v1.5.0)
+
+Pedidos por el usuario tras revisar la versión publicada:
+
+- **xlr8 Dark más oscuro:** `surface` `#080808`, `fill` `#141414`, `border` `#202020` (sustituyen a `#0C0C0C`, `#1F1F1F`, `#242424`).
+- **Sesión activa:** fondo `selection_background`, sin borde. La cabecera del grupo activo ya no lleva fondo.
+- **Ventanas del mosaico:** todas con línea `border`; la enfocada, un gris un paso más claro.
+- **Campos de texto:** fondo `fill` en lugar del fondo de la terminal.
+- **Corrección:** con la pestaña Browser abierta, el panel de herramientas no se podía agrandar (la vista web y el borde del navegador tapaban el tirador).

@@ -25,10 +25,12 @@ Total customization, a neutral redesign of xlr8 Dark and Light, and a maximized 
 - xlr8 Dark and xlr8 Light use neutral grays and the `#61A4FF` accent. ANSI, syntax and git colors are unchanged.
 - Hover is a solid `fill` and pressed a solid `border`; the mosaic sits on the `surface` color; the status bar has a surface and a divider; panel section titles are uppercase.
 - Code editor: active line, indent guides, tabs and popups follow the new tokens.
+- Darker xlr8 Dark grays. The active session is a deep blue fill, every window has a hairline (lighter gray on the focused one) and text fields sit on `fill`.
 
 ### Fixed
 
 - Maximizing a window no longer hides the other windows you select: each session keeps its own maximized mode.
+- The Source Control, Files and Browser panel can be resized while the browser is open.
 
 ## [1.4.0] - 2026-12-14
 
