@@ -125,9 +125,9 @@ mosaic's windows: the gap and the focus border still mark them.
 | Role | Dark | Light |
 | --- | --- | --- |
 | Stage (terminal, editor) | `#000000` | `#ffffff` |
-| Surface (bars, panels, popups) | `#0c0c0c` | `#f3f3f3` |
-| Fill (hover, chips, selected) | `#1f1f1f` | `#e0e0e0` |
-| Border (and pressed) | `#242424` | `#dbdbdb` |
+| Surface (bars, panels, popups) | `#080808` | `#f3f3f3` |
+| Fill (hover, chips, selected) | `#141414` | `#e0e0e0` |
+| Border (and pressed) | `#202020` | `#dbdbdb` |
 | Switch off | `#6b6b6b` | `#949494` |
 | Muted text | `#a3a3a3` | `#5c5c5c` |
 | Text | `#f5f5f5` | `#0a0a0a` |
