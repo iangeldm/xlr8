@@ -7,6 +7,7 @@
 //! size: closing the view shows the grid with whatever arrived meanwhile.
 
 pub mod code;
+pub(crate) use code::render_code;
 pub mod complete;
 pub mod details;
 pub mod diff;
@@ -16,6 +17,7 @@ pub mod pdf;
 pub mod pdf_text;
 pub mod problems;
 
+use crate::ui::api::window::ApiWindow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -66,6 +68,8 @@ pub enum TabView {
     Terminal,
     File(Box<EditorWindow>),
     Diff(Box<DiffView>),
+    /// An API endpoint window (SPEC 28).
+    Api(Box<ApiWindow>),
 }
 
 impl TabView {
@@ -95,6 +99,7 @@ impl TabView {
     pub fn file(&self) -> Option<&FileView> {
         match self {
             TabView::File(editor) => editor.active_view(),
+            TabView::Api(window) => window.editor(),
             _ => None,
         }
     }
@@ -102,6 +107,7 @@ impl TabView {
     pub fn file_mut(&mut self) -> Option<&mut FileView> {
         match self {
             TabView::File(editor) => editor.active_view_mut(),
+            TabView::Api(window) => window.editor_mut(),
             _ => None,
         }
     }
@@ -120,12 +126,22 @@ impl TabView {
         }
     }
 
+    /// Every text view of the tab: an editor's files, or an endpoint
+    /// window's body and response.
+    pub fn text_views_mut(&mut self) -> Vec<&mut FileView> {
+        match self {
+            TabView::File(editor) => editor.tabs.iter_mut().collect(),
+            TabView::Api(window) => vec![&mut window.body, &mut window.response],
+            TabView::Terminal | TabView::Diff(_) => Vec::new(),
+        }
+    }
+
     /// The file shown (by either view).
     pub fn path(&self) -> Option<&std::path::Path> {
         match self {
             TabView::File(ed) => ed.active_view().map(|v| v.path.as_path()),
             TabView::Diff(v) => Some(&v.path),
-            TabView::Terminal => None,
+            TabView::Terminal | TabView::Api(_) => None,
         }
     }
 
@@ -134,6 +150,7 @@ impl TabView {
         match self {
             TabView::File(ed) => ed.active_view().map_or(0.0, |v| v.scroll_line),
             TabView::Diff(v) => v.scroll_row,
+            TabView::Api(w) => w.editor().map_or(0.0, |v| v.scroll_line),
             TabView::Terminal => 0.0,
         }
     }
@@ -142,6 +159,7 @@ impl TabView {
         match self {
             TabView::File(ed) => ed.active_view().map_or(0.0, FileView::max_scroll_line),
             TabView::Diff(v) => v.max_scroll(),
+            TabView::Api(w) => w.editor().map_or(0.0, FileView::max_scroll_line),
             TabView::Terminal => 0.0,
         }
     }
@@ -156,6 +174,11 @@ impl TabView {
                 }
             }
             TabView::Diff(v) => v.scroll_row = target,
+            TabView::Api(w) => {
+                if let Some(view) = w.editor_mut() {
+                    view.scroll_line = target;
+                }
+            }
             TabView::Terminal => {}
         }
         target
@@ -167,6 +190,7 @@ impl TabView {
                 .active_view()
                 .map_or_else(ViewerLayout::default, |v| v.layout),
             TabView::Diff(v) => v.layout,
+            TabView::Api(w) => w.editor().map(|v| v.layout).unwrap_or_default(),
             TabView::Terminal => ViewerLayout::default(),
         }
     }
@@ -180,6 +204,11 @@ impl TabView {
                 }
             }
             TabView::Diff(v) => v.scroll_x = (v.scroll_x + dx).clamp(0.0, v.max_scroll_x()),
+            TabView::Api(w) => {
+                if let Some(view) = w.editor_mut() {
+                    view.scroll_x = (view.scroll_x + dx).clamp(0.0, view.max_scroll_x());
+                }
+            }
             TabView::Terminal => {}
         }
     }
@@ -189,6 +218,7 @@ impl TabView {
         match self {
             TabView::File(ed) => ed.active_view_mut().map(|v| &mut v.search),
             TabView::Diff(v) => Some(&mut v.search),
+            TabView::Api(w) => w.editor_mut().map(|v| &mut v.search),
             TabView::Terminal => None,
         }
     }
@@ -208,6 +238,15 @@ impl TabView {
                     .map(|d| (d.text.clone(), d.line_starts.clone()))
             }),
             TabView::Diff(v) => v.search_text.clone(),
+            TabView::Api(w) => w.editor().and_then(|v| {
+                if let Some(buf) = &v.buffer {
+                    Some(buf.to_arc_text_and_line_starts())
+                } else {
+                    v.doc
+                        .as_ref()
+                        .map(|d| (d.text.clone(), d.line_starts.clone()))
+                }
+            }),
             TabView::Terminal => None,
         }
     }
@@ -740,6 +779,7 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 /// Metadata handed to `highlight-worker` when [`FileView::apply_loaded`]
 /// accepts a new document (even after freeing [`FileView::doc`] for editable
 /// buffers).
+#[derive(Debug)]
 pub struct LoadedHighlight {
     pub doc: DocId,
     pub path: PathBuf,
@@ -798,6 +838,9 @@ pub struct FileView {
     /// The Git Output window (SPEC 17): an in-memory text, no file behind
     /// it. Holds the newest log entry shown.
     pub git_output: Option<u64>,
+    /// An editor with no file behind it (SPEC 28): never saved, linted or
+    /// sent to a language server.
+    pub scratch: bool,
     /// Text, or an image (SPEC 23).
     pub content: ViewContent,
     /// In-process syntax diagnostics (`json`, `toml`, `yaml`, `brackets`) (SPEC 19).
@@ -889,6 +932,7 @@ impl FileView {
             highlight: HighlightCache::default(),
             bracket_pair: BracketCache::default(),
             git_output: None,
+            scratch: false,
             content: ViewContent::Code,
             local_diagnostics: Vec::new(),
             cli_diagnostics: Vec::new(),
@@ -1413,6 +1457,7 @@ impl FileView {
 }
 
 /// What [`render_viewer`] needs besides the view.
+#[derive(Clone)]
 pub struct ViewerParams<'a> {
     /// The details panel of images and PDF is shown (SPEC 23).
     pub details_open: bool,
@@ -1550,6 +1595,31 @@ pub fn render_viewer(
     };
     match view {
         TabView::Terminal => {}
+        TabView::Api(window) => {
+            let info = HeaderInfo {
+                path: std::path::Path::new(""),
+                title: window.title(),
+                search: window.editor().and_then(|v| v.search.as_ref()),
+                goto: window.editor().and_then(|v| v.goto.as_deref()),
+                toggle: None,
+                diff: None,
+                in_memory: true,
+                read_only: window.read_only,
+                media: false,
+                searchable: true,
+                preview: None,
+                details: None,
+            };
+            let mut local = params.clone();
+            // An endpoint window stays in the main window.
+            if let Some(w) = &mut local.window {
+                w.detach = None;
+            }
+            render_header(&mut p, &info, &local, ui, hits, header);
+            drop(info);
+            window.content = body;
+            crate::ui::api::window::draw(&mut p, window, &local, ui, hits, body);
+        }
         TabView::File(editor) => {
             let show_tabs = !editor.is_git_output();
             let pane_id = params.window.map_or(TabId(0), |w| w.id);
@@ -1776,9 +1846,9 @@ pub fn render_viewer(
                 title: view.title(),
                 search: view.search.as_ref(),
                 goto: None,
-                toggle: Some(true),
-                diff: Some((view.mode, shown)),
-                in_memory: false,
+                toggle: (!view.texts).then_some(true),
+                diff: (!view.texts).then_some((view.mode, shown)),
+                in_memory: view.texts,
                 read_only: false,
                 media: false,
                 searchable: true,

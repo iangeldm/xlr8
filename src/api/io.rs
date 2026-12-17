@@ -76,6 +76,7 @@ impl IoHandle {
 }
 
 fn run(rx: &Receiver<Job>, slot: &Mutex<Option<Sender<Job>>>, idle: Duration) {
+    let _alive = super::Alive::new();
     loop {
         match rx.recv_timeout(idle) {
             Ok(job) => job(),

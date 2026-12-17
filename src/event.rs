@@ -22,6 +22,8 @@ pub struct TabId(pub u64);
 
 /// Custom winit user event.
 pub enum UserEvent {
+    /// The API client's threads (SPEC 28).
+    Api(Box<crate::api::ApiEvent>),
     /// New PTY bytes were processed into the terminal; request a redraw if active.
     PtyOutput(TabId),
     /// The child process exited; close the tab (or window if it was the last).
@@ -551,6 +553,7 @@ impl fmt::Debug for UserEvent {
                 .field("root", root)
                 .field("files", &changes.as_ref().map(|c| c.files.len()))
                 .finish(),
+            Self::Api(_) => f.write_str("Api"),
             Self::DiffReady { request, result } => f
                 .debug_struct("DiffReady")
                 .field("request", request)

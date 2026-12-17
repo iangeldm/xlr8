@@ -113,7 +113,7 @@ impl App {
             return;
         };
         let view_id = tab.id.0;
-        let Some(view) = tab.view.diff_mut() else {
+        let Some(view) = tab.view.diff_mut().filter(|v| !v.texts) else {
             return;
         };
         view.request = request;
@@ -138,7 +138,7 @@ impl App {
             .tabs()
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.view.diff().is_some())
+            .filter(|(_, t)| t.view.diff().is_some_and(|v| !v.texts))
             .map(|(i, _)| i)
             .collect();
         for i in open {
@@ -331,7 +331,7 @@ impl App {
                 let root = changes.repo_root.clone();
                 self.open_diff(root, file.path, file.old_path, DiffMode::All, Some(line));
             }
-            TabView::Terminal => {}
+            TabView::Api(_) | TabView::Terminal => {}
         }
     }
 

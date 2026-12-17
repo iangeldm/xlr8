@@ -140,11 +140,15 @@ pub enum Action {
     /// The focused window alone in its session, or all of them again
     /// (SPEC 27).
     ToggleMaximizePane,
+    /// Send the request of the focused endpoint window (SPEC 28).
+    ApiSend,
+    /// The API tab of the tools panel; no default combination.
+    ToggleApiPanel,
 }
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 75;
+    pub const COUNT: usize = 77;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -223,6 +227,8 @@ impl Action {
         Action::ViewerTogglePreview,
         Action::ViewerToggleDetails,
         Action::ToggleMaximizePane,
+        Action::ApiSend,
+        Action::ToggleApiPanel,
     ];
 
     /// Name in `config.json`.
@@ -303,6 +309,8 @@ impl Action {
             Action::ViewerTogglePreview => "viewer_toggle_preview",
             Action::ViewerToggleDetails => "viewer_toggle_details",
             Action::ToggleMaximizePane => "toggle_maximize_pane",
+            Action::ApiSend => "api_send",
+            Action::ToggleApiPanel => "toggle_api_panel",
         }
     }
 
@@ -385,6 +393,8 @@ impl Action {
             Action::ViewerTogglePreview => "Viewer: Toggle Preview",
             Action::ViewerToggleDetails => "Viewer: Toggle Details",
             Action::ToggleMaximizePane => "Maximize / Restore Window",
+            Action::ApiSend => "API: Send",
+            Action::ToggleApiPanel => "API: Open Panel",
         }
     }
 
@@ -773,6 +783,10 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         None,
         // SPEC 27: Ctrl+Shift+Enter (Cmd+Shift+Enter on macOS).
         Some((named(NamedKey::Enter), secondary)),
+        // SPEC 28: Ctrl+Enter (Cmd+Enter on macOS), only taken by an
+        // endpoint window; the panel has no combination.
+        Some((named(NamedKey::Enter), primary_single)),
+        None,
     ]
 }
 
@@ -1294,8 +1308,8 @@ mod tests {
             // editor_*/files_new_* actions (SPEC 18); nor the six editor
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
-            // viewer_* actions (SPEC 23).
-            let unbound = 30;
+            // viewer_* actions (SPEC 23); nor toggle_api_panel (SPEC 28).
+            let unbound = 31;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,
@@ -1447,6 +1461,20 @@ mod tests {
             map.combo_of(Action::ToggleMaximizePane),
             parse_combo("f9").ok()
         );
+    }
+
+    #[test]
+    fn api_send_has_ctrl_enter_to_itself() {
+        for (platform, combo) in [
+            (Platform::Windows, "ctrl+enter"),
+            (Platform::Linux, "ctrl+enter"),
+            (Platform::Macos, "cmd+enter"),
+        ] {
+            let map = Keymap::defaults(platform);
+            let combo = parse_combo(combo).expect("combo");
+            assert_eq!(map.action_for(combo), Some(Action::ApiSend));
+            assert_eq!(map.combo_of(Action::ToggleApiPanel), None);
+        }
     }
 
     #[test]

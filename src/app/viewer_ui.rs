@@ -347,6 +347,13 @@ impl App {
                 .into_iter()
                 .chain(v.hl_new.reset())
                 .collect(),
+            TabView::Api(w) => w
+                .body
+                .highlight
+                .reset()
+                .into_iter()
+                .chain(w.response.highlight.reset())
+                .collect(),
             TabView::Terminal => Vec::new(),
         };
         let md_images: Vec<crate::media::ImageId> = match &view {
@@ -436,6 +443,7 @@ impl App {
             .flat_map(|t| match &mut t.view {
                 TabView::File(ed) => ed.tabs.iter_mut().map(|v| &mut v.highlight).collect(),
                 TabView::Diff(v) => vec![&mut v.hl_old, &mut v.hl_new],
+                TabView::Api(w) => vec![&mut w.body.highlight, &mut w.response.highlight],
                 TabView::Terminal => Vec::new(),
             })
             .find(|c| c.doc == Some(doc));
@@ -515,8 +523,8 @@ impl App {
                         }
                     }
                 }
-                TabView::Diff(v) => push_parent(&v.path),
-                TabView::Terminal => {}
+                TabView::Diff(v) if !v.texts => push_parent(&v.path),
+                TabView::Diff(_) | TabView::Api(_) | TabView::Terminal => {}
             }
         }
         dirs
@@ -1201,6 +1209,10 @@ impl App {
         } else {
             mods.ctrl()
         };
+        // An endpoint window takes its own keys first (SPEC 28).
+        if let Some(handled) = self.api_window_key(event) {
+            return handled;
+        }
         // Image/code of an SVG or preview/code of a Markdown file; only a
         // file view takes it, so the terminal keeps pasting with these keys.
         if (self.drawing_active() || self.markdown_file_active())
@@ -1651,6 +1663,16 @@ impl App {
                     t.get(a..b).unwrap_or("").to_owned()
                 }),
             ),
+            TabView::Api(w) => {
+                let Some(v) = w.editor() else {
+                    return;
+                };
+                (
+                    v.folds.row_of(line as usize) as f32,
+                    ((line as usize) < v.line_count())
+                        .then(|| v.line_str(line as usize).to_owned()),
+                )
+            }
             TabView::Terminal => return,
         };
         let visible = layout.visible_lines().max(1.0);
@@ -1665,6 +1687,7 @@ impl App {
             let current = match &tab.view {
                 TabView::File(ed) => ed.active_view().map_or(0.0, |v| v.scroll_x),
                 TabView::Diff(v) => v.scroll_x,
+                TabView::Api(w) => w.editor().map_or(0.0, |v| v.scroll_x),
                 TabView::Terminal => 0.0,
             };
             if a < current || b > current + w {
@@ -2645,6 +2668,29 @@ impl App {
             usize,
         )> = None;
         let mut sig_trigger: Option<Option<String>> = None;
+        // An API body editor is not a file: no save, lint or language server.
+        let scratch = self.active_file_view().is_some_and(|v| v.scratch);
+        if scratch {
+            if let Some(view) = self.active_file_view_mut()
+                && let Some(buf) = &mut view.buffer
+            {
+                let version = buf.version;
+                let new_count = buf.line_count();
+                let _ = buf.take_lsp_deltas();
+                let line_delta = new_count as isize - view.prev_line_count as isize;
+                view.prev_line_count = new_count;
+                view.folds
+                    .shift(edited_from_line, new_count, |l| buf.line(l as usize));
+                view.highlight
+                    .invalidate_from(edited_from_line as u32, line_delta, version);
+                view.highlight_due = Some((now + HIGHLIGHT_DEBOUNCE, edited_from_line));
+                view.fold_due = Some(now + LOCAL_LINT_DEBOUNCE);
+            }
+            self.ensure_editor_cursor_visible();
+            self.api_body_edited();
+            self.schedule_redraw();
+            return;
+        }
         if let Some(view) = self.active_file_view_mut()
             && let Some(buf) = &mut view.buffer
         {
@@ -2769,10 +2815,7 @@ impl App {
 
         for tab in self.tabs.tabs_mut() {
             let pane_id = tab.id;
-            let Some(ed) = tab.view.editor_mut() else {
-                continue;
-            };
-            for (idx, view) in ed.tabs.iter_mut().enumerate() {
+            for (idx, view) in tab.view.text_views_mut().into_iter().enumerate() {
                 if let Some((deadline, from_line)) = view.highlight_due {
                     if now >= deadline {
                         view.highlight_due = None;
@@ -3574,10 +3617,7 @@ impl App {
             return;
         }
         for tab in self.tabs.tabs_mut() {
-            let Some(ed) = tab.view.editor_mut() else {
-                continue;
-            };
-            for view in &mut ed.tabs {
+            for view in tab.view.text_views_mut() {
                 if view.doc_id == Some(doc)
                     && let Some(lines) = view
                         .buffer

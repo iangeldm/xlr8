@@ -945,6 +945,14 @@ impl Renderer {
         self.sync_atlas_events();
     }
 
+    /// Starts the frame's clock for the benches whose frames draw no grid
+    /// (the grid restarts it in [`Renderer::update_grid`]).
+    pub fn mark_frame_start(&mut self) {
+        if self.stats.is_some() {
+            self.frame_start = Some(Instant::now());
+        }
+    }
+
     /// Rebuilds the cell instances of the lines `term` reports as damaged
     /// (all of them after a full-damage event) and resets its damage. Call
     /// with the terminal locked, then release the lock before

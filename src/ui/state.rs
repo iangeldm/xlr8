@@ -37,6 +37,8 @@ pub enum TopbarAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(dead_code)] // Variants used across topbar, sidebar, overlays, statusbar and toasts.
 pub enum WidgetId {
+    /// A part of the API client (SPEC 28).
+    Api(super::api::ApiWidget),
     TopbarAction(TopbarAction),
     /// `Get started` of the welcome screen (SPEC 12).
     WelcomeStart,

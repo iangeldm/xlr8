@@ -26,6 +26,8 @@ pub const MAX_VISIBLE_ROWS: usize = 10;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteKind {
     Action(Action),
+    /// A command of the API client that is not a shortcut (SPEC 28).
+    Api(crate::app::PaletteApi),
     Tab(TabId),
     Profile(String),
     Theme(String),

@@ -265,7 +265,7 @@ pub fn gutter_digits(count: usize) -> usize {
     count.max(1).to_string().len().max(3)
 }
 
-pub(super) fn render_code(
+pub(crate) fn render_code(
     p: &mut Painter,
     view: &mut FileView,
     params: &ViewerParams,

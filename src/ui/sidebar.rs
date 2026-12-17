@@ -90,16 +90,24 @@ pub enum ToolsTab {
     #[default]
     Files,
     Browser,
+    /// The API client (SPEC 28).
+    Api,
 }
 
 impl ToolsTab {
-    pub const ALL: [ToolsTab; 3] = [ToolsTab::Changes, ToolsTab::Files, ToolsTab::Browser];
+    pub const ALL: [ToolsTab; 4] = [
+        ToolsTab::Changes,
+        ToolsTab::Files,
+        ToolsTab::Browser,
+        ToolsTab::Api,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             ToolsTab::Changes => "Source Control",
             ToolsTab::Files => "Files",
             ToolsTab::Browser => "Browser",
+            ToolsTab::Api => "API",
         }
     }
 
@@ -108,15 +116,16 @@ impl ToolsTab {
             ToolsTab::Changes => Icon::GitCompare,
             ToolsTab::Files => Icon::ListTree,
             ToolsTab::Browser => Icon::Globe,
+            ToolsTab::Api => Icon::ArrowUp,
         }
     }
 
-    /// The section the tab shows (`None`: the browser).
+    /// The section the tab shows (`None`: the browser or the API client).
     pub fn section(self) -> Option<SidebarSection> {
         match self {
             ToolsTab::Changes => Some(SidebarSection::Changes),
             ToolsTab::Files => Some(SidebarSection::Files),
-            ToolsTab::Browser => None,
+            ToolsTab::Browser | ToolsTab::Api => None,
         }
     }
 }
@@ -130,6 +139,8 @@ pub struct SidebarState {
     pub files: FilesPanel,
     /// The Source Control panel (SPEC 17; Changes until v0.17.0).
     pub scm: ScmPanel,
+    /// The API tab (SPEC 28).
+    pub api: super::api::tree::ApiPanel,
     /// Text of the search field while Changes is the active section.
     pub changes_filter: String,
     /// Text of the search field in Sessions: sessions whose title, cwd or
@@ -270,6 +281,8 @@ const GROUP_HEAD_H: f32 = 26.0;
 
 /// Parameters for rendering one side panel (v0.16.0).
 pub struct SidebarParams<'a> {
+    /// The API tree has the keyboard (SPEC 28).
+    pub api_focused: bool,
     pub tabs: &'a [SidebarTabItem<'a>],
     /// The panel's section.
     pub section: SidebarSection,
@@ -311,7 +324,7 @@ pub struct SidebarParams<'a> {
     /// button brings it back, no move or detach button.
     pub detached: bool,
     /// Shortcut labels of the tools tabs, for their tooltips.
-    pub tools_tips: [&'a str; 3],
+    pub tools_tips: [&'a str; 4],
     /// Listening local servers: the badge of the Browser tab.
     pub servers_count: usize,
     /// Tooltip of the «New group» button (with its shortcut).
@@ -510,6 +523,31 @@ pub fn render_panel(
     let title_area = hrow.remaining_rect();
     if let Some(active) = params.tools {
         render_tools_tabs(p, params, ui_state, hits, title_area, active, clip);
+        if active == ToolsTab::Api {
+            let top = header.bottom() + p.s(SPACE[3]);
+            let area = Rect::new(
+                content.x,
+                top,
+                content.w,
+                (content.bottom() - top - p.s(SPACE[2])).max(0.0),
+            );
+            super::api::tree::draw(
+                p,
+                &mut state.api,
+                ui_state,
+                hits,
+                area.intersect(clip),
+                params.api_focused,
+            );
+            hits.push(HitRegion {
+                id: resize_id,
+                rect: handle_rect.intersect(params.clip),
+                cursor: CursorIcon::ColResize,
+                tooltip: None,
+                enabled: true,
+            });
+            return;
+        }
         if active == ToolsTab::Browser {
             // The browser fills the panel under its header.
             let top = header.bottom() + p.s(SPACE[2]);
@@ -702,7 +740,7 @@ fn render_tools_tabs(
     let gap = p.s(SPACE[1]);
     let h = area.h;
     // With titles when all three fit.
-    let mut widths = [0.0f32; 3];
+    let mut widths = [0.0f32; 4];
     let mut total = 0.0;
     for (i, tab) in ToolsTab::ALL.iter().enumerate() {
         let shaped = p.styled(tab.title(), LABEL, None);
@@ -764,7 +802,7 @@ fn render_tools_tabs(
         let count = match tab {
             ToolsTab::Changes => params.changes_count,
             ToolsTab::Browser => params.servers_count,
-            ToolsTab::Files => 0,
+            ToolsTab::Files | ToolsTab::Api => 0,
         };
         if count > 0 {
             let dot = p.s(ACTIVITY_DOT).max(4.0);

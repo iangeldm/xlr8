@@ -41,6 +41,8 @@ pub enum BenchKind {
     Session,
     /// `--bench perf` (SPEC 20): startup, idle RAM/CPU/threads and Tab latency.
     Perf,
+    /// `--bench api` (SPEC 28): the API client's cost in use and after.
+    Api,
 }
 
 impl BenchKind {
@@ -51,7 +53,7 @@ impl BenchKind {
             // The session bench dumps the throughput file too.
             Self::Throughput | Self::Session => Some("xlr8-bench-100mb.txt"),
             Self::Drawing => Some("xlr8-bench-drawing-100mb.txt"),
-            Self::Typing | Self::Files | Self::Perf => None,
+            Self::Typing | Self::Files | Self::Perf | Self::Api => None,
         }
     }
 }
@@ -129,6 +131,13 @@ impl FrameStats {
         self.samples.len()
     }
 
+    /// The samples after the first `mark`.
+    pub fn since(&self, mark: usize) -> Self {
+        Self {
+            samples: self.samples.get(mark..).unwrap_or_default().to_vec(),
+        }
+    }
+
     pub fn mean(&self) -> Duration {
         let count = u32::try_from(self.samples.len()).unwrap_or(u32::MAX);
         if count == 0 {
@@ -197,6 +206,9 @@ pub struct BenchReport {
     /// `--bench perf` only (SPEC 20).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub perf: Option<PerfMetrics>,
+    /// `--bench api` only (SPEC 28).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub api: Option<crate::bench_api::ApiBenchReport>,
 }
 
 impl BenchReport {
@@ -593,7 +605,9 @@ pub fn prepare_file(kind: BenchKind) -> io::Result<Option<PathBuf>> {
             match kind {
                 BenchKind::Throughput | BenchKind::Session => generate(&mut out, BENCH_BYTES)?,
                 BenchKind::Drawing => generate_drawing(&mut out, BENCH_BYTES)?,
-                BenchKind::Typing | BenchKind::Files | BenchKind::Perf => return Ok(None),
+                BenchKind::Typing | BenchKind::Files | BenchKind::Perf | BenchKind::Api => {
+                    return Ok(None);
+                }
             }
             out.flush()?;
         }

@@ -89,6 +89,9 @@ use crate::ui::sidebar::{self, SidebarParams, SidebarSection, SidebarState, Side
 use crate::ui::state::{FADE_ANIM_DURATION, TopbarAction, UiState, WidgetId};
 
 mod ai_ui;
+mod api_ui;
+mod bench_api_ui;
+pub use api_ui::PaletteApi;
 mod bench_files;
 mod bench_perf;
 mod browser_ui;
@@ -122,6 +125,21 @@ const DEFAULT_SIZE: LogicalSize<u32> = LogicalSize::new(1024, 640);
 const DEFAULT_REFRESH_MILLIHERTZ: u32 = 60_000;
 
 pub struct App {
+    /// The API client (SPEC 28): `None` until its tab or a window opens.
+    api: Option<Box<crate::api::ApiState>>,
+    /// Where the client's menus open: the last press.
+    api_menu_anchor: [f32; 2],
+    /// The environments dialog under its auth menu.
+    api_dialog_behind: Option<Box<api_ui::ApiDialog>>,
+    /// A shortcut pressed while the API tree had the keyboard.
+    api_pending_action: Option<Action>,
+    /// A palette command waiting for the projects.
+    api_pending_palette: Option<api_ui::PaletteApi>,
+    /// The highlight and lint workers started after the client did.
+    api_owns_highlighter: bool,
+    api_owns_linter: bool,
+    /// The request whose «waiting for the keyring» hint was drawn.
+    api_keyring_hinted: Option<Instant>,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
     tabs: TabManager,
@@ -569,6 +587,7 @@ pub struct BenchRun {
     session: Option<crate::bench_session::BenchSession>,
     /// `Some` in `--bench perf` (SPEC 20).
     perf: Option<bench_perf::PerfRun>,
+    api: Option<bench_api_ui::ApiRun>,
 }
 
 impl BenchRun {
@@ -581,10 +600,17 @@ impl BenchRun {
             files: None,
             session: None,
             perf: (kind == BenchKind::Perf).then(bench_perf::PerfRun::new),
+            api: None,
         }
     }
 
     /// `--bench session`: the synthetic session it restores.
+    /// `--bench api` (SPEC 28): the generated project and server.
+    pub fn with_api(mut self, data: crate::bench_api::ApiBench) -> Self {
+        self.api = Some(bench_api_ui::ApiRun::new(data));
+        self
+    }
+
     pub fn with_session(mut self, session: crate::bench_session::BenchSession) -> Self {
         self.session = Some(session);
         self
@@ -849,6 +875,14 @@ impl App {
             md_fetcher: None,
             mermaid_worker: None,
             media_details: false,
+            api: None,
+            api_menu_anchor: [0.0; 2],
+            api_dialog_behind: None,
+            api_pending_action: None,
+            api_pending_palette: None,
+            api_keyring_hinted: None,
+            api_owns_highlighter: false,
+            api_owns_linter: false,
             media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
             scm_message_dragging: false,
@@ -1288,6 +1322,9 @@ impl App {
             if action == Action::OpenPalette {
                 continue;
             }
+            if action == Action::ApiSend && self.api_active().is_none() {
+                continue;
+            }
             let icon = match action {
                 Action::NewTab | Action::NewTabWithProfile => Icon::Plus,
                 Action::CloseTab => Icon::Close,
@@ -1349,6 +1386,19 @@ impl App {
             });
         }
 
+        for (what, title) in [
+            (api_ui::PaletteApi::NewEndpoint, "API: New Endpoint"),
+            (api_ui::PaletteApi::Import, "API: Import\u{2026}"),
+            (api_ui::PaletteApi::Environment, "API: Change Environment"),
+        ] {
+            entries.push(PaletteEntry {
+                kind: PaletteKind::Api(what),
+                category: "Action",
+                title: title.to_owned(),
+                shortcut: None,
+                icon: Icon::ArrowUp,
+            });
+        }
         entries.push(PaletteEntry {
             kind: PaletteKind::SettingsPage(SettingsPage::Themes),
             category: "Action",
@@ -1461,6 +1511,7 @@ impl App {
             PaletteKind::Action(action) => {
                 self.perform(action, event_loop);
             }
+            PaletteKind::Api(what) => self.api_palette(what),
             PaletteKind::Tab(id) => {
                 if self.tabs.activate_id(id) {
                     self.on_active_tab_changed();
@@ -2652,6 +2703,7 @@ impl App {
                     session
                 }),
             perf: run.perf.as_ref().map(bench_perf::PerfRun::finished_report),
+            api: run.api.as_ref().map(|a| a.report.clone()),
         };
         match report.write() {
             Ok(path) => log::info!("bench report written to {}", path.display()),
@@ -3019,6 +3071,10 @@ impl App {
             self.files_confirm_key(event);
             return;
         }
+        if matches!(self.prompt, Prompt::ApiConfirm(_)) {
+            self.api_confirm_key(event);
+            return;
+        }
         if matches!(self.prompt, Prompt::EditorConfirm(_)) {
             self.editor_confirm_key(event);
             return;
@@ -3070,6 +3126,7 @@ impl App {
                 // A shortcut's release is swallowed with it, unless the
                 // press went to the PTY.
                 action != Action::CopyOrInterrupt
+                    && !(action == Action::ApiSend && self.api_active().is_none())
                     && !(action == Action::HistorySearch && mode != InputMode::Editor)
             } else {
                 self.perform(action, event_loop)
@@ -4026,6 +4083,9 @@ impl App {
         if self.files_drag_move([position.x as f32, position.y as f32], drag_threshold) {
             return;
         }
+        if self.api_drag([position.x as f32, position.y as f32]) {
+            return;
+        }
         if self.editor_problems_resize_move(position.y as f32) {
             return;
         }
@@ -4066,6 +4126,13 @@ impl App {
             .on_cursor_move([position.x as f32, position.y as f32], now);
         self.on_viewer_hover_move([position.x as f32, position.y as f32], now);
         if let Prompt::ContextMenu(menu) = &mut self.prompt
+            && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
+            && menu.menu.selected != usize::from(idx)
+        {
+            menu.menu.select(usize::from(idx));
+            self.schedule_redraw();
+        }
+        if let Prompt::ApiMenu(menu) = &mut self.prompt
             && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
             && menu.menu.selected != usize::from(idx)
         {
@@ -4381,6 +4448,42 @@ impl App {
             }
             return;
         }
+        if matches!(self.prompt, Prompt::ApiConfirm(_)) {
+            if pressed && button == MouseButton::Left {
+                let hit = self
+                    .ui_state
+                    .hit_test(pos[0], pos[1])
+                    .filter(|h| h.enabled)
+                    .map(|h| h.id);
+                if let Some(WidgetId::ConfirmButton(button)) = hit {
+                    self.api_confirm_button(button);
+                }
+            }
+            return;
+        }
+        if pressed && matches!(self.prompt, Prompt::ApiMenu(_)) {
+            self.api_menu_press(pos, button == MouseButton::Left);
+            return;
+        }
+        if matches!(self.prompt, Prompt::ApiDialog(_)) {
+            if pressed
+                && button == MouseButton::Left
+                && let Some(WidgetId::Api(widget)) =
+                    self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
+            {
+                self.api_press(widget, pos);
+                self.schedule_redraw();
+            }
+            return;
+        }
+        if pressed
+            && button == MouseButton::Right
+            && let Some(WidgetId::Api(widget)) =
+                self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
+            && self.api_right_press(widget, pos)
+        {
+            return;
+        }
         if matches!(self.prompt, Prompt::FilesConfirm(_)) {
             if pressed && button == MouseButton::Left {
                 let hit = self
@@ -4498,6 +4601,19 @@ impl App {
                 )
             )
         {
+            self.prompt = Prompt::None;
+            self.schedule_redraw();
+        }
+        // The API tree keeps the keyboard only for presses on the client.
+        if pressed
+            && matches!(self.prompt, Prompt::ApiTree)
+            && !matches!(
+                self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id),
+                Some(WidgetId::Api(_))
+            )
+        {
+            self.sidebar.api.rename = None;
+            self.sidebar.api.filter_focused = false;
             self.prompt = Prompt::None;
             self.schedule_redraw();
         }
@@ -4711,6 +4827,14 @@ impl App {
             self.open_row_menu(hit.id, anchor);
             return;
         }
+        // A value of an API response can become a variable.
+        if pressed
+            && button == MouseButton::Right
+            && self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id) == Some(WidgetId::ViewerText)
+            && self.api_response_menu(pos)
+        {
+            return;
+        }
         // Right-click on the viewer's text opens its menu.
         if pressed
             && button == MouseButton::Right
@@ -4853,7 +4977,9 @@ impl App {
                         Some(WidgetId::ProblemsResize) => {
                             self.editor_problems_resize_start(pos[1]);
                         }
+                        Some(WidgetId::Api(widget)) => self.api_press(widget, pos),
                         Some(WidgetId::ViewerText | WidgetId::ViewerImage) => {
+                            self.api_focus_editor(pos);
                             self.viewer_press(pos);
                         }
                         Some(WidgetId::InputEditor) => {
@@ -4898,6 +5024,7 @@ impl App {
                     return;
                 }
             } else {
+                self.api_release_drag();
                 if self.mosaic_drag_end() {
                     self.ui_state.pressed = None;
                     self.schedule_redraw();
@@ -5425,6 +5552,15 @@ impl App {
             }
             return;
         }
+        if self.api.is_some() {
+            let rows = match delta {
+                MouseScrollDelta::LineDelta(_, y) => -(y * 3.0).round() as i32,
+                MouseScrollDelta::PixelDelta(p) => -(p.y / 20.0).round() as i32,
+            };
+            if rows != 0 && self.api_wheel(rows, px, py) {
+                return;
+            }
+        }
         if self.viewer_wheel(delta, px, py) {
             return;
         }
@@ -5718,6 +5854,21 @@ impl App {
         }
         if matches!(self.prompt, Prompt::BrowserUrl) {
             self.browser_url_key(event);
+            return;
+        }
+        if matches!(self.prompt, Prompt::ApiTree) {
+            self.api_tree_key(event);
+            if let Some(action) = self.api_pending_action.take() {
+                self.perform(action, event_loop);
+            }
+            return;
+        }
+        if matches!(self.prompt, Prompt::ApiMenu(_)) {
+            self.api_menu_key(event);
+            return;
+        }
+        if matches!(self.prompt, Prompt::ApiDialog(_)) {
+            self.api_dialog_key(event);
             return;
         }
         if matches!(self.prompt, Prompt::FilesTree) {
@@ -6600,6 +6751,23 @@ impl App {
                 }
                 true
             }
+            // Only an endpoint window takes it: elsewhere the key goes on
+            // to the terminal or the input editor.
+            Action::ApiSend => match self.api_active() {
+                Some(tab) => {
+                    self.api_send(tab);
+                    true
+                }
+                None => false,
+            },
+            Action::ToggleApiPanel => {
+                if self.tools_visible() && self.tools_tab == crate::ui::sidebar::ToolsTab::Api {
+                    self.close_panel(SidebarSection::Files);
+                } else {
+                    self.api_open_panel();
+                }
+                true
+            }
             Action::OpenBrowser => {
                 self.toggle_browser_panel();
                 true
@@ -6968,6 +7136,14 @@ enum Prompt {
     BrowserUrl,
     /// The floating explorer's search field (SPEC 14).
     FloatSearch,
+    /// The API tree, its filter or a name in it has the keyboard (SPEC 28).
+    ApiTree,
+    /// A menu of the API client.
+    ApiMenu(Box<api_ui::ApiMenu>),
+    /// An API client question (delete, send again).
+    ApiConfirm(Box<crate::ui::confirm_dialog::ConfirmDialog<api_ui::ApiConfirm>>),
+    /// The environments dialog.
+    ApiDialog(Box<api_ui::ApiDialog>),
 }
 
 /// What a key in the search bar asks for.
@@ -7040,6 +7216,7 @@ impl ApplicationHandler<UserEvent> for App {
     /// Every exit path ends here: flush the history and statistics, waiting
     /// at most 1 s (SPEC 09).
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        self.api_shutdown();
         self.flush_active_time();
         if let Some(store) = &mut self.history_store {
             store.shutdown(Duration::from_secs(1));
@@ -7496,6 +7673,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Paste(PasteTarget::PtyOrLiteral, text) => self.request_paste(text),
             UserEvent::Paste(PasteTarget::ScmMessage, text) => self.scm_message_paste(&text),
             UserEvent::Paste(PasteTarget::CodeEditor, text) => self.editor_paste(&text),
+            UserEvent::Paste(PasteTarget::ApiField, text) => self.api_paste(&text),
             UserEvent::Paste(PasteTarget::ViewerSearch, text) => self.viewer_search_paste(&text),
             UserEvent::Paste(PasteTarget::SettingsJson, text) => {
                 if let Some(json) = self.settings_ui.as_mut().and_then(|s| s.json.as_mut()) {
@@ -7744,6 +7922,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Toast { kind, message } => self.push_toast(kind, message),
             UserEvent::EditorsDetected(editors) => self.on_editors_detected(editors),
+            UserEvent::Api(event) => {
+                self.on_api_event(*event);
+                self.api_after_load();
+            }
             UserEvent::FileLoaded { request, result } => self.on_file_loaded(request, result),
             UserEvent::Highlighted {
                 doc,
@@ -7946,6 +8128,12 @@ impl ApplicationHandler<UserEvent> for App {
         self.bench_typing_tick(now);
         self.bench_files_tick(now, event_loop);
         self.bench_perf_tick(now, event_loop);
+        self.bench_api_tick(now, event_loop);
+        let bench_api_at = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.api.as_ref())
+            .and_then(|a| a.deadline);
         let perf_at = self
             .bench
             .as_ref()
@@ -8053,6 +8241,7 @@ impl ApplicationHandler<UserEvent> for App {
         let auto_fetch_at = self.auto_fetch_tick(now);
         let files_drag_at = self.files_drag_tick(now);
         let editor_timers_at = self.editor_timers_tick(now);
+        let api_at = self.api_tick(now);
         // The copy check mark goes back with one wakeup, no frames between.
         let copy_at = self.copied_feedback.map(|(_, at)| at + COPY_FEEDBACK);
         let session_at = self.flush_session_meta(now);
@@ -8096,11 +8285,13 @@ impl ApplicationHandler<UserEvent> for App {
             pump_at,
             detached_at,
             perf_at,
+            bench_api_at,
             gutter_resize_at,
             session_at,
             auto_fetch_at,
             validate_at,
             editor_timers_at,
+            api_at,
             files_drag_at,
             background_at,
             shutdown_at,
@@ -8324,6 +8515,11 @@ impl App {
                 self.last_frame = Some(Instant::now());
                 self.redraw_at = None;
                 let now = Instant::now();
+                if self.bench.as_ref().is_some_and(|b| b.api.is_some())
+                    && let Some(renderer) = &mut self.renderer
+                {
+                    renderer.mark_frame_start();
+                }
                 if let Some((_, at)) = self.copied_feedback
                     && now.saturating_duration_since(at) >= COPY_FEEDBACK
                 {
@@ -9728,6 +9924,7 @@ impl App {
                     Action::OpenChanges,
                     Action::ToggleFiles,
                     Action::OpenBrowser,
+                    Action::ToggleApiPanel,
                 ]
                 .map(|a| {
                     self.settings
@@ -9851,7 +10048,9 @@ impl App {
                                     tools_tips[0].as_str(),
                                     tools_tips[1].as_str(),
                                     tools_tips[2].as_str(),
+                                    tools_tips[3].as_str(),
                                 ],
+                                api_focused: matches!(self.prompt, Prompt::ApiTree),
                                 servers_count: tools_servers,
                                 new_group_tip: &new_group_tip,
                                 now,
@@ -10015,7 +10214,8 @@ impl App {
                                 changes_count: self.changes.as_ref().map_or(0, |c| c.files.len()),
                                 tools: None,
                                 detached: false,
-                                tools_tips: ["", "", ""],
+                                tools_tips: ["", "", "", ""],
+                                api_focused: false,
                                 servers_count: 0,
                                 new_group_tip: "",
                                 now,
@@ -10373,6 +10573,60 @@ impl App {
                         viewport,
                         dialog,
                     );
+                }
+                if let Prompt::ApiConfirm(dialog) = &self.prompt {
+                    self.ui_draw.finish_layer();
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    crate::ui::confirm_dialog::render(
+                        &mut p,
+                        &self.ui_state,
+                        &mut hits,
+                        viewport,
+                        dialog,
+                    );
+                }
+                let api_dialog = match &mut self.prompt {
+                    Prompt::ApiDialog(d) => Some(d),
+                    _ => self.api_dialog_behind.as_mut(),
+                };
+                if let Some(d) = api_dialog {
+                    self.ui_draw.finish_layer();
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    crate::ui::api::environments::draw(
+                        &mut p,
+                        &mut d.dialog,
+                        &self.ui_state,
+                        &mut hits,
+                        viewport,
+                    );
+                }
+                if let Prompt::ApiMenu(menu) = &mut self.prompt {
+                    self.ui_draw.finish_layer();
+                    let from = self.ui_draw.mark();
+                    crate::ui::context_menu::render_context_menu(
+                        &mut menu.menu,
+                        &self.ui_state,
+                        &self.settings.theme,
+                        viewport,
+                        ui_scale,
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &mut hits,
+                    );
+                    overlay_drawn = Some((OverlayKind::ContextMenu, from, self.ui_draw.mark()));
                 }
                 if let Prompt::EditorConfirm(dialog) = &self.prompt {
                     self.ui_draw.finish_layer();

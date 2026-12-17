@@ -95,6 +95,8 @@ pub struct DiffView {
     max_columns: usize,
     /// Each hunk: its first changed inline row and what it changes.
     pub hunks: Vec<(usize, HunkKind)>,
+    /// Two texts with no file or repository behind them (SPEC 28).
+    pub texts: bool,
 }
 
 /// What a hunk changes (the color of its scrollbar mark).
@@ -139,7 +141,23 @@ impl DiffView {
             split_of_row: Vec::new(),
             max_columns: 0,
             hunks: Vec::new(),
+            texts: false,
         }
+    }
+
+    /// The diff of two texts, computed by the caller: no git, no file.
+    pub fn from_texts(title: &str, old_label: &str, new_label: &str) -> Self {
+        let title = format!("{title} ({old_label} → {new_label})");
+        let mut view = Self::new(
+            PathBuf::from("response.json"),
+            PathBuf::new(),
+            title,
+            None,
+            DiffMode::All,
+            0,
+        );
+        view.texts = true;
+        view
     }
 
     /// The header's title: the path, or «old → new» for a rename.

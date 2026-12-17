@@ -41,6 +41,8 @@ pub enum PasteTarget {
     CodeEditor,
     /// The viewer/editor Find or Replace field (SPEC 18).
     ViewerSearch,
+    /// A field of the API client (SPEC 28).
+    ApiField,
     /// `paste_or_literal` (Ctrl+V): the PTY, or `^V` when the clipboard
     /// has no text (an empty [`UserEvent::Paste`]).
     PtyOrLiteral,

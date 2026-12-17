@@ -577,7 +577,8 @@ fn tab_meta(
     group: Option<String>,
 ) -> TabMeta {
     let view = match &tab.view {
-        TabView::Terminal => None,
+        // Endpoint windows are never saved (and viewer tabs are filtered out).
+        TabView::Terminal | TabView::Api(_) => None,
         // The Git Output window has no file to reopen.
         TabView::File(ed) if ed.is_git_output() => None,
         TabView::File(ed) => ed.active_view().map(|active| {

@@ -560,7 +560,10 @@ impl App {
                 self.prompt = Prompt::None;
             }
             // The browser cannot leave the main window.
-            if self.tools_tab == crate::ui::sidebar::ToolsTab::Browser {
+            if matches!(
+                self.tools_tab,
+                crate::ui::sidebar::ToolsTab::Browser | crate::ui::sidebar::ToolsTab::Api
+            ) {
                 self.tools_tab = crate::ui::sidebar::ToolsTab::Changes;
                 self.sidebar.section = SidebarSection::Changes;
             }

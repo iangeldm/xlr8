@@ -256,6 +256,9 @@ impl App {
                     self.prompt,
                     Prompt::FilesTree | Prompt::ScmList | Prompt::ScmMessage
                 ));
+        if section == SidebarSection::Files && matches!(self.prompt, Prompt::ApiTree) {
+            self.prompt = Prompt::None;
+        }
         if focused_here
             && matches!(
                 self.prompt,
