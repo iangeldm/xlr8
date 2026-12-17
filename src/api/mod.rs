@@ -2,7 +2,9 @@
 
 #![allow(dead_code)]
 
+pub mod capture;
 pub mod format;
+pub mod history;
 pub mod http;
 pub mod io;
 pub mod model;
