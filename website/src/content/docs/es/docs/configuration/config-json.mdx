@@ -132,18 +132,18 @@ El valor por defecto de `behavior.word_separators` es el conjunto estándar de A
 
 Disposición inicial de pestañas y panel lateral.
 
-| Clave                  | Tipo      | Por defecto | Rango / Valores                 | Descripción                                                                                                                                                        |
-| ---------------------- | --------- | ----------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `layout.mode`          | `string`  | `"both"`    | `"both"`, `"tabs"`, `"sidebar"` | `"both"` muestra pestañas arriba solo cuando el panel Sessions está cerrado; `"tabs"` muestra siempre pestañas arriba; `"sidebar"` oculta las pestañas superiores. |
-| `layout.sidebar_width` | `number`  | `240.0`     | `160.0` – `480.0`               | Ancho inicial del panel lateral en píxeles lógicos (limitado al 45 % del ancho de ventana).                                                                        |
-| `layout.sidebar_open`  | `boolean` | `true`      | `true` / `false`                | Si el panel lateral arranca abierto (en modos `"both"` y `"sidebar"`).                                                                                             |
-| `layout.maximize_on_switch` | `string` | `"keep"` | `"keep"`, `"restore"` | Qué hace una sesión maximizada al elegir otra de sus ventanas. |
-| `layout.panels.sessions` / `files` / `changes` | `string` | `"left"` | `"left"`, `"right"` | Lado por defecto de los paneles. Files y Changes comparten el panel de herramientas, que toma el lado de la pestaña con la que se abre. |
-| `layout.status_bar.visible` | `boolean` | `true` | `true` / `false` | Muestra la barra de estado. |
-| `layout.status_bar.items` | `array` | los cuatro | `profile`, `cwd`, `branch`, `activity` | Piezas visibles, en orden. |
-| `layout.mosaic.gap` | `number` | `6` | `0` – `16` | Hueco entre ventanas. |
-| `layout.mosaic.pane_headers` | `boolean` | `true` | `true` / `false` | Cabeceras de las ventanas. |
-| `layout.mosaic.focus_border` | `boolean` | `true` | `true` / `false` | Borde de la ventana enfocada. |
+| Clave                                          | Tipo      | Por defecto | Rango / Valores                        | Descripción                                                                                                                                                        |
+| ---------------------------------------------- | --------- | ----------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `layout.mode`                                  | `string`  | `"both"`    | `"both"`, `"tabs"`, `"sidebar"`        | `"both"` muestra pestañas arriba solo cuando el panel Sessions está cerrado; `"tabs"` muestra siempre pestañas arriba; `"sidebar"` oculta las pestañas superiores. |
+| `layout.sidebar_width`                         | `number`  | `240.0`     | `160.0` – `480.0`                      | Ancho inicial del panel lateral en píxeles lógicos (limitado al 45 % del ancho de ventana).                                                                        |
+| `layout.sidebar_open`                          | `boolean` | `true`      | `true` / `false`                       | Si el panel lateral arranca abierto (en modos `"both"` y `"sidebar"`).                                                                                             |
+| `layout.maximize_on_switch`                    | `string`  | `"keep"`    | `"keep"`, `"restore"`                  | Qué hace una sesión maximizada al elegir otra de sus ventanas.                                                                                                     |
+| `layout.panels.sessions` / `files` / `changes` | `string`  | `"left"`    | `"left"`, `"right"`                    | Lado por defecto de los paneles. Files y Changes comparten el panel de herramientas, que toma el lado de la pestaña con la que se abre.                            |
+| `layout.status_bar.visible`                    | `boolean` | `true`      | `true` / `false`                       | Muestra la barra de estado.                                                                                                                                        |
+| `layout.status_bar.items`                      | `array`   | los cuatro  | `profile`, `cwd`, `branch`, `activity` | Piezas visibles, en orden.                                                                                                                                         |
+| `layout.mosaic.gap`                            | `number`  | `6`         | `0` – `16`                             | Hueco entre ventanas.                                                                                                                                              |
+| `layout.mosaic.pane_headers`                   | `boolean` | `true`      | `true` / `false`                       | Cabeceras de las ventanas.                                                                                                                                         |
+| `layout.mosaic.focus_border`                   | `boolean` | `true`      | `true` / `false`                       | Borde de la ventana enfocada.                                                                                                                                      |
 
 ---
 
@@ -151,12 +151,12 @@ Disposición inicial de pestañas y panel lateral.
 
 Cambios sobre el tema activo.
 
-| Clave | Tipo | Por defecto | Rango / Valores | Descripción |
-| ----- | ---- | ----------- | --------------- | ----------- |
-| `appearance.dark` / `appearance.light` | `object` | `{}` | `stage`, `surface`, `fill`, `border`, `switch_off`, `text`, `text_muted`, `accent`, `on_accent`, `focus`, `selection`, `success`, `warning`, `error` | Colores `"#rrggbb"` para todos los temas de esa variante. |
-| `appearance.density` | `string` | `"normal"` | `"normal"`, `"compact"` | Altura de filas y barras. |
-| `appearance.corner_radius` | `number` | `1.0` | `0` – `2` | Multiplicador del radio de las esquinas. |
-| `appearance.ui_font_size` | `number` | `null` (13) | `11` – `18` | Tamaño del texto de la interfaz; no afecta a terminal ni editor. |
+| Clave                                  | Tipo     | Por defecto | Rango / Valores                                                                                                                                      | Descripción                                                      |
+| -------------------------------------- | -------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `appearance.dark` / `appearance.light` | `object` | `{}`        | `stage`, `surface`, `fill`, `border`, `switch_off`, `text`, `text_muted`, `accent`, `on_accent`, `focus`, `selection`, `success`, `warning`, `error` | Colores `"#rrggbb"` para todos los temas de esa variante.        |
+| `appearance.density`                   | `string` | `"normal"`  | `"normal"`, `"compact"`                                                                                                                              | Altura de filas y barras.                                        |
+| `appearance.corner_radius`             | `number` | `1.0`       | `0` – `2`                                                                                                                                            | Multiplicador del radio de las esquinas.                         |
+| `appearance.ui_font_size`              | `number` | `null` (13) | `11` – `18`                                                                                                                                          | Tamaño del texto de la interfaz; no afecta a terminal ni editor. |
 
 ---
 

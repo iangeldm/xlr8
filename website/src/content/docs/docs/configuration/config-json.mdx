@@ -132,18 +132,18 @@ The default value of `behavior.word_separators` is the standard Alacritty set:
 
 Initial layout of tabs and the sidebar.
 
-| Key                    | Type      | Default  | Range / Values                  | Description                                                                                                                   |
-| ---------------------- | --------- | -------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `layout.mode`          | `string`  | `"both"` | `"both"`, `"tabs"`, `"sidebar"` | `"both"` shows top tabs only when the Sessions sidebar is closed; `"tabs"` always shows top tabs; `"sidebar"` hides top tabs. |
-| `layout.sidebar_width` | `number`  | `240.0`  | `160.0` – `480.0`               | Initial sidebar width in logical pixels (capped at 45% of window width).                                                      |
-| `layout.sidebar_open`  | `boolean` | `true`   | `true` / `false`                | Whether the sidebar starts open (in `"both"` and `"sidebar"` modes).                                                          |
-| `layout.maximize_on_switch` | `string` | `"keep"` | `"keep"`, `"restore"` | What a maximized session does when another of its windows is focused. |
-| `layout.panels.sessions` / `files` / `changes` | `string` | `"left"` | `"left"`, `"right"` | Default panel sides. Files and Changes share the tools panel, which takes the side of the tab it opens on. |
-| `layout.status_bar.visible` | `boolean` | `true` | `true` / `false` | Show the status bar. |
-| `layout.status_bar.items` | `array` | all four | `profile`, `cwd`, `branch`, `activity` | Pieces shown, in order. |
-| `layout.mosaic.gap` | `number` | `6` | `0` – `16` | Space between windows. |
-| `layout.mosaic.pane_headers` | `boolean` | `true` | `true` / `false` | Window headers. |
-| `layout.mosaic.focus_border` | `boolean` | `true` | `true` / `false` | Border of the focused window. |
+| Key                                            | Type      | Default  | Range / Values                         | Description                                                                                                                   |
+| ---------------------------------------------- | --------- | -------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `layout.mode`                                  | `string`  | `"both"` | `"both"`, `"tabs"`, `"sidebar"`        | `"both"` shows top tabs only when the Sessions sidebar is closed; `"tabs"` always shows top tabs; `"sidebar"` hides top tabs. |
+| `layout.sidebar_width`                         | `number`  | `240.0`  | `160.0` – `480.0`                      | Initial sidebar width in logical pixels (capped at 45% of window width).                                                      |
+| `layout.sidebar_open`                          | `boolean` | `true`   | `true` / `false`                       | Whether the sidebar starts open (in `"both"` and `"sidebar"` modes).                                                          |
+| `layout.maximize_on_switch`                    | `string`  | `"keep"` | `"keep"`, `"restore"`                  | What a maximized session does when another of its windows is focused.                                                         |
+| `layout.panels.sessions` / `files` / `changes` | `string`  | `"left"` | `"left"`, `"right"`                    | Default panel sides. Files and Changes share the tools panel, which takes the side of the tab it opens on.                    |
+| `layout.status_bar.visible`                    | `boolean` | `true`   | `true` / `false`                       | Show the status bar.                                                                                                          |
+| `layout.status_bar.items`                      | `array`   | all four | `profile`, `cwd`, `branch`, `activity` | Pieces shown, in order.                                                                                                       |
+| `layout.mosaic.gap`                            | `number`  | `6`      | `0` – `16`                             | Space between windows.                                                                                                        |
+| `layout.mosaic.pane_headers`                   | `boolean` | `true`   | `true` / `false`                       | Window headers.                                                                                                               |
+| `layout.mosaic.focus_border`                   | `boolean` | `true`   | `true` / `false`                       | Border of the focused window.                                                                                                 |
 
 ---
 
@@ -151,12 +151,12 @@ Initial layout of tabs and the sidebar.
 
 Changes on top of the active theme.
 
-| Key | Type | Default | Range / Values | Description |
-| --- | ---- | ------- | -------------- | ----------- |
-| `appearance.dark` / `appearance.light` | `object` | `{}` | `stage`, `surface`, `fill`, `border`, `switch_off`, `text`, `text_muted`, `accent`, `on_accent`, `focus`, `selection`, `success`, `warning`, `error` | `"#rrggbb"` overrides for every theme of that variant. |
-| `appearance.density` | `string` | `"normal"` | `"normal"`, `"compact"` | Height of rows and bars. |
-| `appearance.corner_radius` | `number` | `1.0` | `0` – `2` | Corner radius multiplier. |
-| `appearance.ui_font_size` | `number` | `null` (13) | `11` – `18` | Interface text size; terminal and editor are not affected. |
+| Key                                    | Type     | Default     | Range / Values                                                                                                                                       | Description                                                |
+| -------------------------------------- | -------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `appearance.dark` / `appearance.light` | `object` | `{}`        | `stage`, `surface`, `fill`, `border`, `switch_off`, `text`, `text_muted`, `accent`, `on_accent`, `focus`, `selection`, `success`, `warning`, `error` | `"#rrggbb"` overrides for every theme of that variant.     |
+| `appearance.density`                   | `string` | `"normal"`  | `"normal"`, `"compact"`                                                                                                                              | Height of rows and bars.                                   |
+| `appearance.corner_radius`             | `number` | `1.0`       | `0` – `2`                                                                                                                                            | Corner radius multiplier.                                  |
+| `appearance.ui_font_size`              | `number` | `null` (13) | `11` – `18`                                                                                                                                          | Interface text size; terminal and editor are not affected. |
 
 ---
 
