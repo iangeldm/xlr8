@@ -1,0 +1,88 @@
+{
+  "info": {
+    "name": "Shop",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [{ "key": "baseUrl", "value": "http://localhost:3000" }],
+  "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "collection-token" }] },
+  "event": [{ "listen": "prerequest", "script": { "exec": ["console.log(1)"] } }],
+  "item": [
+    {
+      "name": "Users",
+      "item": [
+        {
+          "name": "Get user",
+          "event": [{ "listen": "test", "script": { "exec": ["pm.test('ok')"] } }],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/users/:id?verbose=true",
+              "query": [{ "key": "verbose", "value": "true" }],
+              "variable": [{ "key": "id", "value": "7" }]
+            },
+            "header": [{ "key": "Accept", "value": "application/json" }]
+          }
+        },
+        {
+          "name": "Create user",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/users",
+            "body": { "mode": "raw", "raw": "{\"name\":\"a\"}", "options": { "raw": { "language": "json" } } },
+            "auth": {
+              "type": "basic",
+              "basic": [
+                { "key": "username", "value": "admin" },
+                { "key": "password", "value": "admin-password" }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Misc",
+      "item": [
+        {
+          "name": "Form",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/form",
+            "body": { "mode": "urlencoded", "urlencoded": [{ "key": "a", "value": "1" }] },
+            "auth": {
+              "type": "apikey",
+              "apikey": [
+                { "key": "key", "value": "X-Key" },
+                { "key": "value", "value": "k-123" },
+                { "key": "in", "value": "header" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Upload",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "title", "value": "x", "type": "text" },
+                { "key": "file", "type": "file", "src": "/tmp/a.png" }
+              ]
+            },
+            "auth": { "type": "noauth" }
+          }
+        },
+        {
+          "name": "Binary",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/blob",
+            "body": { "mode": "file", "file": { "src": "/tmp/a.bin" } }
+          }
+        }
+      ]
+    }
+  ]
+}

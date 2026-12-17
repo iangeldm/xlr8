@@ -7,6 +7,7 @@ pub mod curl;
 pub mod format;
 pub mod history;
 pub mod http;
+pub mod import;
 pub mod io;
 pub mod model;
 pub mod multipart;

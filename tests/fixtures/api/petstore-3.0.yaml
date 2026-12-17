@@ -1,0 +1,69 @@
+openapi: 3.0.3
+info:
+  title: Petstore
+  version: 1.0.0
+servers:
+  - url: https://petstore.example.com/{version}
+    variables:
+      version:
+        default: v2
+security:
+  - bearerAuth: []
+paths:
+  /pets:
+    get:
+      tags: [pets]
+      summary: List pets
+      parameters:
+        - name: limit
+          in: query
+          required: true
+          schema: { type: integer, example: 20 }
+        - name: X-Request-Id
+          in: header
+          schema: { type: string }
+    post:
+      tags: [pets]
+      summary: Add a pet
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Pet' }
+  /pets/{petId}:
+    parameters:
+      - $ref: '#/components/parameters/PetId'
+    get:
+      tags: [pets]
+      operationId: getPet
+    delete:
+      tags: [admin]
+      security:
+        - apiKey: []
+  /health:
+    get:
+      security: []
+components:
+  parameters:
+    PetId:
+      name: petId
+      in: path
+      required: true
+      schema: { type: string }
+  schemas:
+    Pet:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string, example: Rex }
+        tags:
+          type: array
+          items: { type: string }
+        parent: { $ref: '#/components/schemas/Pet' }
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    apiKey:
+      type: apiKey
+      name: X-API-Key
+      in: header

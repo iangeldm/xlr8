@@ -1,0 +1,31 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Petstore 3.1", "version": "1.0.0" },
+  "servers": [{ "url": "http://localhost:4010" }],
+  "paths": {
+    "/pets": {
+      "post": {
+        "tags": ["pets"],
+        "summary": "Add a pet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "examples": { "dog": { "value": { "name": "Rex" } } }
+            }
+          }
+        },
+        "security": [{ "basicAuth": [] }]
+      }
+    },
+    "/store/inventory": {
+      "get": {
+        "tags": ["store"],
+        "summary": "Inventory",
+        "parameters": [{ "name": "status", "in": "query", "schema": { "type": ["string", "null"], "default": "available" } }]
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "basicAuth": { "type": "http", "scheme": "basic" } }
+  }
+}
