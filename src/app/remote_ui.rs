@@ -583,6 +583,16 @@ impl App {
         self.schedule_redraw();
     }
 
+    /// The connected device's permission now.
+    fn remote_permission(&self) -> Option<Permission> {
+        let state = self.remote.as_ref()?;
+        let id = &state.client.as_ref()?.device_id;
+        state
+            .book
+            .as_ref()?
+            .read(|s| s.get(id).map(|d| d.permission))
+    }
+
     fn client_outbox(&self, conn: u64) -> Option<Arc<Outbox>> {
         self.remote
             .as_ref()?
@@ -885,6 +895,12 @@ impl App {
         let reject = |code: &str, message: &str| {
             outbox.send(&ServerMsg::error(seq, code, message));
         };
+        // Asked again here: a revoke or downgrade may have happened while the
+        // message waited for the UI thread.
+        if !msg.read_only_allowed() && self.remote_permission() != Some(Permission::Full) {
+            reject("read_only", "This device can only watch");
+            return;
+        }
         let gone = || reject("no_terminal", "That terminal is closed");
         match msg {
             ClientMsg::Pair { .. }

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::io::{self, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{self, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -318,6 +318,7 @@ fn deadline_read(reader: &mut Reader<TcpStream>, deadline: Instant) -> Result<Me
             .source()
             .set_read_timeout(Some(left))
             .map_err(|_| "socket error")?;
+        reader.set_deadline(Some(deadline));
         match reader.message().map_err(describe)? {
             Some(Message::Close) => return Err("closed by the device"),
             Some(Message::Ping(_) | Message::Pong(_)) => {}
@@ -360,6 +361,7 @@ fn session(
     let mut out = stream.try_clone().map_err(socket)?;
     let mut reader = Reader::new(stream.try_clone().map_err(socket)?);
 
+    reader.set_deadline(Some(deadline));
     let request = loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -418,6 +420,7 @@ fn session(
     });
     let device = authenticate(shared, &mut reader, outbox, &nonce, &origin, deadline)?;
     slot.free();
+    reader.set_deadline(None);
 
     // Registers as the only device, replacing the previous one.
     {
@@ -577,7 +580,7 @@ fn authenticate(
                     });
                     return Err(fail("bad_code", "Wrong or expired code", "bad code"));
                 }
-                pair(shared, outbox, &name, public_key)?;
+                pair(shared, reader, outbox, &name, public_key)?;
                 paired = true;
                 deadline = Instant::now() + AUTH_TIMEOUT;
             }
@@ -631,7 +634,13 @@ fn check_protocol(protocol: u32, outbox: &Outbox) -> Result<(), Ended> {
 }
 
 /// Asks the user and stores the device.
-fn pair(shared: &Shared, outbox: &Outbox, name: &str, public_key: String) -> Result<(), Ended> {
+fn pair(
+    shared: &Shared,
+    reader: &mut Reader<TcpStream>,
+    outbox: &Outbox,
+    name: &str,
+    public_key: String,
+) -> Result<(), Ended> {
     let name = clean_name(name);
     let (reply, answer) = mpsc::sync_channel(1);
     (shared.events)(ServerEvent::PairRequest {
@@ -640,13 +649,24 @@ fn pair(shared: &Shared, outbox: &Outbox, name: &str, public_key: String) -> Res
     });
     let until = Instant::now() + APPROVAL_TIMEOUT;
     let permission = loop {
-        match answer.recv_timeout(Duration::from_millis(200)) {
+        match answer.try_recv() {
             Ok(permission) => break permission,
-            Err(RecvTimeoutError::Disconnected) => break None,
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(TryRecvError::Disconnected) => break None,
+            Err(TryRecvError::Empty) => {}
         }
         if Instant::now() >= until || shared.stop.load(Ordering::Acquire) {
             break None;
+        }
+        // A phone that left must not end up paired.
+        let poll = Duration::from_millis(200);
+        reader.set_deadline(Some(Instant::now() + poll));
+        reader
+            .source()
+            .set_read_timeout(Some(poll))
+            .map_err(|_| "socket error")?;
+        match reader.message().map_err(describe)? {
+            None | Some(Message::Ping(_) | Message::Pong(_)) => {}
+            Some(_) => return Err("left while waiting"),
         }
     };
     (shared.events)(ServerEvent::Changed);

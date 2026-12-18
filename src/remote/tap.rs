@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 use super::protocol::{FRAME_DATA, FRAME_SNAPSHOT, ServerMsg, output_frame};
 use super::ws;
 
+/// Most queued control messages: a peer that floods without reading.
+const CONTROL_LIMIT: usize = 1024;
 /// Most queued terminal output.
 pub const QUEUE_LIMIT: usize = 1024 * 1024;
 /// At most this often a new snapshot.
@@ -131,7 +133,10 @@ impl Outbox {
 
     pub fn send_frame(&self, frame: Vec<u8>) {
         let mut state = self.state();
-        if !state.closing {
+        if state.control.len() >= CONTROL_LIMIT {
+            state.closing = true;
+            self.ready.notify_one();
+        } else if !state.closing {
             state.control.push_back(frame);
             self.ready.notify_one();
         }

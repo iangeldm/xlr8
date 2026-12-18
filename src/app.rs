@@ -4390,6 +4390,34 @@ impl App {
             }
             return;
         }
+        // Remote (SPEC 29), before Settings takes the clicks: a phone pairs
+        // while its page is open.
+        if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
+            if pressed && button == MouseButton::Left {
+                let hit = self
+                    .ui_state
+                    .hit_test(pos[0], pos[1])
+                    .filter(|h| h.enabled)
+                    .map(|h| h.id);
+                if let Some(WidgetId::ConfirmButton(button)) = hit {
+                    self.remote_confirm_button(button);
+                }
+            }
+            return;
+        }
+        if pressed
+            && button == MouseButton::Left
+            && matches!(self.prompt, Prompt::None)
+            && let Some(hit) = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
+            && matches!(hit, WidgetId::RemoteIndicator | WidgetId::RemoteTakeBack)
+        {
+            if hit == WidgetId::RemoteIndicator {
+                self.open_remote_indicator();
+            } else {
+                self.remote_release_size();
+            }
+            return;
+        }
         // The shared scrollbars (SPEC 12): the thumb drags, the track pages.
         if button == MouseButton::Left {
             if pressed {
@@ -4460,32 +4488,6 @@ impl App {
                 if let Some(WidgetId::CloseDialogButton(button)) = hit {
                     self.close_dialog_button(button, event_loop);
                 }
-            }
-            return;
-        }
-        if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
-            if pressed && button == MouseButton::Left {
-                let hit = self
-                    .ui_state
-                    .hit_test(pos[0], pos[1])
-                    .filter(|h| h.enabled)
-                    .map(|h| h.id);
-                if let Some(WidgetId::ConfirmButton(button)) = hit {
-                    self.remote_confirm_button(button);
-                }
-            }
-            return;
-        }
-        if pressed
-            && button == MouseButton::Left
-            && matches!(self.prompt, Prompt::None)
-            && let Some(hit) = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
-            && matches!(hit, WidgetId::RemoteIndicator | WidgetId::RemoteTakeBack)
-        {
-            if hit == WidgetId::RemoteIndicator {
-                self.open_remote_indicator();
-            } else {
-                self.remote_release_size();
             }
             return;
         }

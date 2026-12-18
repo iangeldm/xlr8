@@ -3,6 +3,7 @@
 //! close. No extensions, no compression, no runtime.
 
 use std::io::{ErrorKind, Read};
+use std::time::Instant;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -148,6 +149,8 @@ pub struct Reader<R> {
     buf: Vec<u8>,
     /// Opcode and payload of a fragmented message so far.
     partial: Option<(u8, Vec<u8>)>,
+    /// No read after this: a peer that trickles bytes cannot outlast it.
+    deadline: Option<Instant>,
 }
 
 impl<R: Read> Reader<R> {
@@ -156,7 +159,12 @@ impl<R: Read> Reader<R> {
             source,
             buf: Vec::new(),
             partial: None,
+            deadline: None,
         }
+    }
+
+    pub fn set_deadline(&mut self, deadline: Option<Instant>) {
+        self.deadline = deadline;
     }
 
     pub fn source(&self) -> &R {
@@ -165,6 +173,9 @@ impl<R: Read> Reader<R> {
 
     /// Reads once from the source. `Ok(false)` on a timeout.
     fn fill(&mut self) -> Result<bool, WsError> {
+        if self.deadline.is_some_and(|at| Instant::now() >= at) {
+            return Ok(false);
+        }
         let mut chunk = [0u8; READ_CHUNK];
         loop {
             match self.source.read(&mut chunk) {
@@ -425,6 +436,21 @@ pub(crate) mod tests {
         let mut bytes = client_frame(false, OP_BINARY, &half);
         bytes.extend(client_frame(true, OP_CONTINUATION, &half));
         assert!(matches!(read(&bytes), Err(WsError::TooBig)));
+    }
+
+    #[test]
+    fn a_deadline_stops_a_trickle() {
+        struct Endless;
+        impl Read for Endless {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                buf[0] = b'a';
+                Ok(1)
+            }
+        }
+        let mut reader = Reader::new(Endless);
+        reader.set_deadline(Some(Instant::now()));
+        assert!(matches!(reader.request(), Ok(None)));
+        assert!(matches!(reader.message(), Ok(None)));
     }
 
     #[test]
