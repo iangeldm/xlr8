@@ -25,6 +25,11 @@ A built-in API client ([SPEC 28](specs/28-cliente-de-apis.md), [guide](docs/api-
 - `xlr8 --bench api` and `schemas/api-project.schema.json`.
 - Dependency: `rustls-native-certs`.
 
+### Changed
+
+- Side panel tabs are ordered Files, Source Control, API, Browser.
+- The side panels share one empty state: a plain icon, centered text and full-width actions.
+
 ## [1.5.0] - 2026-12-16
 
 Total customization, a neutral redesign of xlr8 Dark and Light, and a maximized mode that belongs to the session ([SPEC 27](specs/27-personalizacion-rediseno-oscuro-claro-y-maximizado-por-sesion.md)).
