@@ -213,6 +213,11 @@ pub fn key_bytes(press: &KeyPress, mode: &KeyboardMode) -> Option<Vec<u8>> {
         state: KeyState::Press,
     };
     let mut bytes = encode_key(&input, mode)?;
+    // A phone's Alt is always Meta. On macOS the keyboard's Option composes
+    // characters instead, so the encoder leaves the prefix out there.
+    if press.alt && !bytes.starts_with(b"\x1b") {
+        bytes.insert(0, 0x1b);
+    }
     // Programs that asked for key releases get one too.
     if let Some(release) = encode_key(
         &KeyInput {
