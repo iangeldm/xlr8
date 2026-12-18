@@ -510,3 +510,4 @@ Cada una, si llega, va en su propia spec.
 - **Bench:** el guion vive en `src/app/bench_api_ui.rs`; `src/bench_api.rs` tiene los datos, el servidor y el informe.
 - **Commits:** uno por bloque de pasos que compila (no uno por paso), porque los módulos se desarrollaron en paralelo.
 - **Criterios sin cumplir (pendientes de tu aprobación):** tamaño del binario (+1,31 MB frente a +1 MB) y RSS tras cerrar el cliente (+17,3 MB frente a +3 MB). Detalle en `docs/PERFORMANCE.md`.
+- **Rediseño de la interfaz (aprobado tras la implementación):** aside con tarjeta de proyecto, entornos en botones y «New request» en azul; ventana con petición y respuesta lado a lado en ancho y apiladas en estrecho (§39 decía respuesta siempre abajo); el historial es una pestaña de la respuesta; auth y tipo de body se eligen en la propia ventana, sin menús.

@@ -16,7 +16,8 @@ use crate::config::theme::Rgb;
 use crate::files::document::{self, DocId};
 use crate::lint::{Diagnostic, DiagnosticSource, Severity};
 use crate::ui::design::{
-    BODY, CAPTION, ICON_SM, LABEL, SPACE, metric_control_h, metric_row_compact_h, radius_md,
+    BODY, CAPTION, ICON_SM, LABEL, SPACE, TITLE, TypeStyle, metric_control_h, metric_row_compact_h,
+    radius_lg, radius_md,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -33,8 +34,8 @@ use super::{
 
 /// Above this size a JSON response has no block folding.
 pub const FOLD_LIMIT: usize = 5 << 20;
-/// Below this width (logical) the bars take two rows.
-const NARROW: f32 = 520.0;
+/// From this width (logical) the response sits beside the request.
+const SIDE_BY_SIDE: f32 = 880.0;
 /// The keyring is slow: say so after this long.
 pub const KEYRING_HINT: Duration = Duration::from_millis(500);
 
@@ -62,6 +63,8 @@ pub struct WindowContext {
     pub default_max_mb: u32,
     pub default_follow: bool,
     pub default_redirects: u32,
+    /// The folders the endpoint is in, outermost first.
+    pub folders: Vec<String>,
 }
 
 /// A response on screen.
@@ -123,8 +126,11 @@ pub enum WindowAction {
     /// The auth secret of the field was typed.
     SetSecret(String),
     MethodMenu,
-    BodyKindMenu,
-    AuthMenu,
+    SetBody(u8),
+    SetAuth(u8),
+    CopyCurl,
+    CopyBody,
+    Find,
     PortMenu,
     WindowMenu,
     ToggleHistory,
@@ -164,11 +170,16 @@ pub struct ApiWindow {
     /// The history list while open.
     pub history: Option<Vec<HistoryEntry>>,
     pub checked: Vec<u16>,
-    /// Share of the height the request takes.
+    /// Share of the height the request takes when stacked, and of the width
+    /// when side by side.
     pub split: f32,
+    pub split_x: f32,
+    pub wide: bool,
     pub dragging_split: bool,
-    /// First row shown of the request tables and the response lists.
-    pub scroll: u16,
+    /// The request tab's scroll (physical pixels) and its limit.
+    pub request_scroll: f32,
+    pub request_max: f32,
+    /// First row shown of the response lists.
     pub list_scroll: u16,
     /// Highlighting to open in the worker.
     pub pending_highlight: Vec<LoadedHighlight>,
@@ -219,8 +230,11 @@ impl ApiWindow {
             history: None,
             checked: Vec::new(),
             split: 0.45,
+            split_x: 0.55,
+            wide: false,
             dragging_split: false,
-            scroll: 0,
+            request_scroll: 0.0,
+            request_max: 0.0,
             list_scroll: 0,
             pending_highlight: Vec::new(),
             content: Rect::default(),
@@ -282,6 +296,9 @@ impl ApiWindow {
         }
         self.pending_highlight.extend(loaded);
         self.list_scroll = 0;
+        if self.response_tab == ResponseTab::History {
+            self.response_tab = ResponseTab::Body;
+        }
         self.run = Run::Done(Box::new(info));
     }
 
@@ -361,6 +378,15 @@ impl ApiWindow {
         self.ep.body = Body::Json { text: pretty };
         self.load_body(id);
         true
+    }
+
+    /// The URL as it will go out, secrets kept as `{{name}}`.
+    pub fn preview(&self) -> String {
+        let vars = &self.ctx.resolver;
+        let filled = crate::api::url::fill_path(&self.ep.url, &self.ep.path_params, |v| {
+            vars.resolve_masked(v)
+        });
+        vars.resolve_masked(&filled.replace("%7B%7B", "{{").replace("%7D%7D", "}}"))
     }
 
     pub fn unresolved(&self) -> Vec<String> {
@@ -736,12 +762,21 @@ impl ApiWindow {
             ApiWidget::WindowMenu => out.push(A::WindowMenu),
             ApiWidget::Tab(tab) => {
                 self.request_tab = tab;
-                self.scroll = 0;
+                self.request_scroll = 0.0;
             }
             ApiWidget::ResponseTab(tab) => {
-                self.response_tab = tab;
                 self.list_scroll = 0;
-                self.history = None;
+                // The history is read when its tab opens and dropped on
+                // leaving it.
+                if (tab == ResponseTab::History) != (self.response_tab == ResponseTab::History) {
+                    if tab == ResponseTab::History {
+                        out.push(A::ToggleHistory);
+                    } else {
+                        self.history = None;
+                        self.checked.clear();
+                    }
+                }
+                self.response_tab = tab;
             }
             ApiWidget::Toggle(t, i) => {
                 self.toggle_row(t, usize::from(i));
@@ -768,9 +803,12 @@ impl ApiWindow {
                     out.push(A::Edited);
                 }
             }
-            ApiWidget::BodyKind => out.push(A::BodyKindMenu),
+            ApiWidget::BodyPick(kind) => out.push(A::SetBody(kind)),
             ApiWidget::ChooseBinary => out.push(A::ChooseBinary),
-            ApiWidget::AuthKind => out.push(A::AuthMenu),
+            ApiWidget::AuthCard(kind) => out.push(A::SetAuth(kind)),
+            ApiWidget::CopyCurl => out.push(A::CopyCurl),
+            ApiWidget::CopyBody => out.push(A::CopyBody),
+            ApiWidget::Find => out.push(A::Find),
             ApiWidget::KeyLocation => {
                 if let Auth::ApiKey { location, .. } = &mut self.ep.auth {
                     *location = match location {
@@ -808,8 +846,7 @@ impl ApiWindow {
                 };
                 out.push(A::Edited);
             }
-            ApiWidget::Splitter => self.dragging_split = true,
-            ApiWidget::History => out.push(A::ToggleHistory),
+            ApiWidget::Splitter | ApiWidget::SplitterX => self.dragging_split = true,
             ApiWidget::HistoryRow(i) => out.push(A::HistoryPick(i)),
             ApiWidget::HistoryCheck(i) => {
                 if let Some(at) = self.checked.iter().position(|&c| c == i) {
@@ -830,37 +867,33 @@ impl ApiWindow {
         out
     }
 
-    /// Drags the divider to `y`.
-    pub fn drag_split(&mut self, y: f32) {
-        if self.content.h > 0.0 {
-            self.split = ((y - self.request_rect.y) / self.content.h).clamp(0.15, 0.8);
+    /// Drags the divider to the pointer.
+    pub fn drag_split(&mut self, x: f32, y: f32) {
+        let area = self.content;
+        if self.wide && area.w > 0.0 {
+            self.split_x = ((x - area.x) / area.w).clamp(0.3, 0.7);
+        } else if area.h > 0.0 {
+            self.split = ((y - area.y) / area.h).clamp(0.2, 0.8);
         }
     }
 
-    /// The wheel over the tables or the lists; `false` elsewhere.
+    /// The wheel over the request or the response's lists; `false` elsewhere.
     pub fn wheel(&mut self, x: f32, y: f32, rows: i32) -> bool {
-        let step = |value: &mut u16, max: usize| {
-            let next = (i64::from(*value) + i64::from(rows)).clamp(0, max as i64);
-            *value = next as u16;
-        };
         if self.list_rect.contains(x, y) {
             let max = match (&self.history, &self.run) {
                 (Some(h), _) => h.len(),
                 (None, Run::Done(r)) => r.headers.len().max(r.captures.len()),
                 _ => 0,
             };
-            step(&mut self.list_scroll, max.saturating_sub(1));
+            let next = (i64::from(self.list_scroll) + i64::from(rows))
+                .clamp(0, max.saturating_sub(1) as i64);
+            self.list_scroll = next as u16;
             return true;
         }
         if self.request_rect.contains(x, y) && !self.body_rect.contains(x, y) {
-            let max = match self.request_tab {
-                RequestTab::Params => self.ep.query.len() + self.ep.path_params.len(),
-                RequestTab::Headers => self.ep.headers.len(),
-                RequestTab::Body => self.rows(Table::Form).len(),
-                RequestTab::Captures => self.ep.captures.len(),
-                _ => 0,
-            };
-            step(&mut self.scroll, max);
+            let step = self.body.layout.line_h.max(20.0);
+            self.request_scroll =
+                (self.request_scroll + rows as f32 * step).clamp(0.0, self.request_max);
             return true;
         }
         false
@@ -901,6 +934,47 @@ impl Draw<'_, '_> {
         x + shaped.width
     }
 
+    fn text(&mut self, text: &str, style: TypeStyle, x: f32, y: f32, h: f32, color: Rgb) -> f32 {
+        let shaped = self.p.styled(text, style, None);
+        self.p
+            .emit_centered_y(&shaped, x, y, h, rgba(color, 1.0), self.clip);
+        x + shaped.width
+    }
+
+    fn width(&mut self, text: &str, style: TypeStyle) -> f32 {
+        self.p.styled(text, style, None).width
+    }
+
+    fn card(&mut self, rect: Rect, fill: Rgb, edge: Rgb) {
+        let radius = self.p.s(radius_lg());
+        self.p.rect(
+            rect,
+            rgba(fill, 1.0),
+            Some(rgba(edge, 1.0)),
+            radius,
+            self.clip,
+        );
+    }
+
+    fn line(&mut self, x: f32, y: f32, w: f32) {
+        let color = rgba(self.p.tokens().border, 1.0);
+        let h = self.p.hairline();
+        self.p
+            .rect(Rect::new(x, y, w, h), color, None, 0.0, self.clip);
+    }
+
+    fn hovered(&self, widget: ApiWidget) -> bool {
+        self.ui.hovered == Some(WidgetId::Api(widget))
+    }
+
+    fn hover(&mut self, widget: ApiWidget, rect: Rect) {
+        if self.hovered(widget) {
+            let tint = self.p.hover_fill(1.0);
+            let radius = self.p.s(radius_md());
+            self.p.rect(rect, tint, None, radius, self.clip);
+        }
+    }
+
     fn pill(&mut self, widget: ApiWidget, x: f32, y: f32, label: &str, color: Rgb) -> Rect {
         let fill = self.p.tokens().surface_elevated;
         let radius = self.p.s(radius_md());
@@ -928,16 +1002,34 @@ impl Draw<'_, '_> {
         )
     }
 
-    fn icon_button(&mut self, widget: ApiWidget, rect: Rect, icon: Icon) {
-        if self.ui.hovered == Some(WidgetId::Api(widget)) {
-            let tint = self.p.hover_fill(1.0);
-            let radius = self.p.s(radius_md());
-            self.p.rect(rect, tint, None, radius, self.clip);
-        }
+    /// A labeled button of the app's set, `rect` wide.
+    fn button(&mut self, widget: ApiWidget, rect: Rect, label: &str, kind: ButtonKind) {
+        widgets::button_in_rect(
+            self.p,
+            self.ui,
+            self.hits,
+            rect,
+            label,
+            kind,
+            WidgetId::Api(widget),
+            None,
+            self.clip,
+        );
+    }
+
+    fn icon_button(&mut self, widget: ApiWidget, rect: Rect, icon: Icon, tip: &str) {
+        self.hover(widget, rect);
         let size = self.p.s(ICON_SM);
         let color = rgba(self.p.tokens().text_muted, 1.0);
         self.p.icon(icon, rect, size, color, self.clip);
-        hit(self.hits, widget, rect.intersect(self.clip));
+        let clipped = rect.intersect(self.clip);
+        hit(self.hits, widget, clipped);
+        if !tip.is_empty()
+            && let Some(last) = self.hits.last_mut()
+            && last.id == WidgetId::Api(widget)
+        {
+            last.tooltip = Some(tip.to_owned());
+        }
     }
 
     fn checkbox(&mut self, widget: ApiWidget, x: f32, y: f32, on: bool) -> f32 {
@@ -951,12 +1043,12 @@ impl Draw<'_, '_> {
             side,
         );
         let t = *self.p.tokens();
-        let radius = self.p.s(SPACE[1]);
+        let radius = self.p.s(SPACE[2]);
         let fill = if on { t.accent } else { t.fill };
         self.p.rect(
             inner,
             rgba(fill, 1.0),
-            Some(rgba(t.border, 1.0)),
+            Some(rgba(if on { t.accent } else { t.border }, 1.0)),
             radius,
             self.clip,
         );
@@ -965,11 +1057,13 @@ impl Draw<'_, '_> {
                 .icon(Icon::Check, inner, side, rgba(t.on_accent, 1.0), self.clip);
         }
         hit(self.hits, widget, rect.intersect(self.clip));
-        x + size + self.gap
+        x + size
     }
 
-    /// A text field, with a red underline under unresolved variables.
-    fn field(&mut self, win: &ApiWindow, field: Field, rect: Rect, placeholder: &str) {
+    /// A text field. `{{variables}}` and `:params` get a tinted chip, and
+    /// unresolved ones a red underline. Without `boxed` the box only shows
+    /// while editing (the cells of a table, the URL bar).
+    fn field(&mut self, win: &ApiWindow, field: Field, rect: Rect, placeholder: &str, boxed: bool) {
         let editing = win.focus == Focus::Field(field);
         if editing {
             self.anchor = rect.intersect(self.clip);
@@ -990,7 +1084,56 @@ impl Draw<'_, '_> {
             edit = Some(view);
             text = view.text.to_owned();
         }
-        widgets::field_box(self.p, rect, editing, false, self.clip);
+        if boxed || editing {
+            widgets::field_box(self.p, rect, editing, false, self.clip);
+        }
+        let pad = self.p.s(SPACE[3]);
+        let style = TypeStyle {
+            font: UiFont::Mono,
+            ..BODY
+        };
+        let inner = (rect.w - pad * 2.0).max(0.0);
+        // The same scroll `field_text` applies.
+        let shift = edit.map_or(0.0, |e| {
+            let end = e.cursor.min(e.text.len());
+            let at = self.width(&e.text[..end], style);
+            (at - inner + self.p.s(SPACE[1])).max(0.0)
+        });
+        let clip = Rect::new(rect.x + pad, rect.y, inner, rect.h).intersect(self.clip);
+        let t = *self.p.tokens();
+        let spans = |d: &mut Self, from: usize, to: usize| {
+            let x0 = d.width(&text[..from], style);
+            let x1 = d.width(&text[..to], style);
+            (rect.x + pad + x0 - shift, x1 - x0)
+        };
+        if !secret && !text.is_empty() {
+            let height = (rect.h * 0.62).floor();
+            let top = rect.y + ((rect.h - height) * 0.5).floor();
+            let radius = self.p.s(radius_md());
+            let mut marks: Vec<(usize, usize, Rgb)> = crate::api::vars::tokens(&text)
+                .into_iter()
+                .filter(|token| token.name.is_some())
+                .map(|token| (token.range.start, token.range.end, t.accent))
+                .collect();
+            if field == Field::Url {
+                for name in crate::api::url::path_names(&text) {
+                    let param = format!(":{name}");
+                    if let Some(at) = text.find(&param) {
+                        marks.push((at, at + param.len(), t.warning));
+                    }
+                }
+            }
+            for (from, to, color) in marks {
+                let (x, w) = spans(self, from, to);
+                self.p.rect(
+                    Rect::new(x, top, w, height),
+                    rgba(color, 0.18),
+                    None,
+                    radius,
+                    clip,
+                );
+            }
+        }
         widgets::field_text(
             self.p,
             rect,
@@ -1001,33 +1144,18 @@ impl Draw<'_, '_> {
             self.clip,
         );
         if !secret && !text.is_empty() {
-            let pad = self.p.s(SPACE[3]);
-            let style = crate::ui::design::TypeStyle {
-                font: UiFont::Mono,
-                ..BODY
-            };
-            let full = self.p.styled(&text, style, None).width;
-            let inner = (rect.w - pad * 2.0).max(0.0);
-            // The same scroll `field_text` applies.
-            let shift = edit.map_or(0.0, |e| {
-                let end = e.cursor.min(e.text.len());
-                let at = self.p.styled(&e.text[..end], style, None).width;
-                (at - inner + self.p.s(SPACE[1])).max(0.0)
-            });
-            let t = *self.p.tokens();
             let line = self.p.hairline().max(2.0);
-            let clip =
-                Rect::new(rect.x + pad, rect.y, inner.min(full), rect.h).intersect(self.clip);
-            for (range, _) in win.ctx.resolver.unresolved(&text) {
-                let x0 = self.p.styled(&text[..range.start], style, None).width;
-                let x1 = self.p.styled(&text[..range.end], style, None).width;
+            let unresolved: Vec<_> = win
+                .ctx
+                .resolver
+                .unresolved(&text)
+                .into_iter()
+                .map(|(range, _)| range)
+                .collect();
+            for range in unresolved {
+                let (x, w) = spans(self, range.start, range.end);
                 self.p.rect(
-                    Rect::new(
-                        rect.x + pad + x0 - shift,
-                        rect.bottom() - line * 2.0,
-                        x1 - x0,
-                        line,
-                    ),
+                    Rect::new(x, rect.bottom() - line * 2.0, w, line),
                     rgba(t.error, 1.0),
                     None,
                     0.0,
@@ -1042,103 +1170,172 @@ impl Draw<'_, '_> {
         );
     }
 
-    /// Rows of `table`; returns the y after them.
-    #[allow(clippy::too_many_arguments)]
-    fn table(&mut self, win: &ApiWindow, table: Table, area: Rect, y: f32, skip: usize) -> f32 {
+    /// A bordered key/value card of `table`; returns the y after it.
+    fn table(&mut self, win: &ApiWindow, table: Table, area: Rect, y: f32) -> f32 {
         let rows = win.rows(table);
         let form_data = table == Table::Form && matches!(win.ep.body, Body::FormData { .. });
         let fixed = table == Table::Path;
-        let mut y = y;
-        let step = self.row_h + self.gap;
-        for (i, (_, _, enabled)) in rows.iter().enumerate().skip(skip) {
-            if y + self.row_h > area.bottom() {
-                return y;
-            }
+        let t = *self.p.tokens();
+        let head_h = self.row_h;
+        let step = self.row_h + self.p.hairline();
+        let add = usize::from(!fixed);
+        let card = Rect::new(area.x, y, area.w, head_h + step * (rows.len() + add) as f32);
+        self.card(card, t.surface, t.border);
+        let check_w = if fixed { self.gap } else { self.row_h };
+        let kind_w = if form_data { self.p.s(56.0) } else { 0.0 };
+        let remove_w = if fixed { self.gap } else { self.row_h };
+        let free = (area.w - check_w - kind_w - remove_w).max(0.0);
+        let key_w = (free * 0.38).floor();
+        let key_x = area.x + check_w;
+        let value_x = key_x + key_w + kind_w;
+        let pad = self.p.s(SPACE[3]);
+        self.text("KEY", CAPTION, key_x + pad, y, head_h, t.text_muted);
+        self.text("VALUE", CAPTION, value_x + pad, y, head_h, t.text_muted);
+        let mut y = y + head_h;
+        for (i, (_, _, enabled)) in rows.iter().enumerate() {
             let index = i as u16;
-            let mut x = area.x;
+            self.line(area.x, y, area.w);
+            let inner_y = y + self.p.hairline();
             if !fixed {
-                x = self.checkbox(ApiWidget::Toggle(table, index), x, y, *enabled);
+                self.checkbox(ApiWidget::Toggle(table, index), area.x, inner_y, *enabled);
             }
-            let kind_w = if form_data { self.p.s(56.0) } else { 0.0 };
-            let remove_w = if fixed { 0.0 } else { self.row_h };
-            let free = (area.right() - x - remove_w - kind_w - self.gap * 3.0).max(0.0);
-            let key_w = (free * 0.35).floor();
-            self.field(
-                win,
-                Field::Key(table, index),
-                Rect::new(x, y, key_w, self.row_h),
-                "key",
-            );
-            x += key_w + self.gap;
+            let key = Rect::new(key_x, inner_y, key_w, self.row_h);
+            self.field(win, Field::Key(table, index), key, "key", false);
             if form_data {
                 let file = matches!(
                     &win.ep.body,
                     Body::FormData { fields }
                         if matches!(fields.get(i).map(|f| &f.value), Some(FormValue::File(_)))
                 );
-                let muted = self.p.tokens().text_muted;
                 self.pill(
                     ApiWidget::FormKind(index),
-                    x,
-                    y,
+                    key.right(),
+                    inner_y,
                     if file { "File" } else { "Text" },
-                    muted,
+                    t.text_muted,
                 );
-                x += kind_w + self.gap;
             }
-            let value = Rect::new(x, y, (free - key_w).max(0.0), self.row_h);
-            self.field(win, Field::Value(table, index), value, "value");
+            let value = Rect::new(value_x, inner_y, free - key_w, self.row_h);
+            self.field(win, Field::Value(table, index), value, "value", false);
             if !fixed {
-                let remove = Rect::new(value.right() + self.gap, y, self.row_h, self.row_h);
-                self.icon_button(ApiWidget::Remove(table, index), remove, Icon::Close);
+                let remove = Rect::new(value.right(), inner_y, self.row_h, self.row_h);
+                self.icon_button(ApiWidget::Remove(table, index), remove, Icon::Close, "");
             }
             y += step;
         }
-        if !fixed && y + self.row_h <= area.bottom() {
-            let muted = self.p.tokens().text_muted;
-            self.pill(ApiWidget::AddRow(table), area.x, y, "+ Add", muted);
+        if !fixed {
+            self.line(area.x, y, area.w);
+            let row = Rect::new(area.x, y + self.p.hairline(), area.w, self.row_h);
+            let widget = ApiWidget::AddRow(table);
+            self.hover(widget, row);
+            let icon = self.p.s(ICON_SM);
+            let slot = Rect::new(row.x + pad, row.y, icon, row.h);
+            self.p
+                .icon(Icon::Plus, slot, icon, rgba(t.accent, 1.0), self.clip);
+            self.text(
+                "Add row",
+                LABEL,
+                slot.right() + self.gap,
+                row.y,
+                row.h,
+                t.accent,
+            );
+            hit(self.hits, widget, row.intersect(self.clip));
             y += step;
         }
         y
     }
 
-    /// Returns the rows' height: a narrow window puts the URL on its own.
-    fn url_bar(&mut self, win: &ApiWindow, area: Rect) -> f32 {
-        let narrow = area.w < self.p.s(NARROW);
+    fn section(&mut self, title: &str, x: f32, y: f32) -> f32 {
+        let muted = self.p.tokens().text_muted;
+        self.label(title, x, y, muted);
+        y + self.row_h
+    }
+
+    /// Where the request is, its name and the window's actions.
+    fn heading(&mut self, win: &ApiWindow, area: Rect) {
         let t = *self.p.tokens();
-        let y = area.y;
-        let color = method_color(self.p, win.ep.method);
-        let method = self.pill(
-            ApiWidget::Method,
-            area.x,
-            y,
-            &format!("{} ▾", win.ep.method.as_str()),
-            color,
+        let foreground = self.p.theme.foreground;
+        let h = self.row_h;
+        let menu = Rect::new(area.right() - h, area.y, h, h);
+        self.icon_button(ApiWidget::WindowMenu, menu, Icon::Settings, "More actions");
+        let copy_w = (self.width("Copy as cURL", LABEL) + self.p.s(SPACE[5]) * 2.0).ceil();
+        let copy = Rect::new(menu.x - self.gap - copy_w, area.y, copy_w, h);
+        self.button(
+            ApiWidget::CopyCurl,
+            copy,
+            "Copy as cURL",
+            ButtonKind::Secondary,
         );
-        // Right to left.
-        let mut right = area.right();
-        let menu = Rect::new(right - self.row_h, y, self.row_h, self.row_h);
-        self.icon_button(ApiWidget::WindowMenu, menu, Icon::Settings);
-        right = menu.x - self.gap;
+        let outer = self.clip;
+        self.clip = Rect::new(area.x, area.y, (copy.x - area.x - self.gap).max(0.0), h);
+        let mut x = area.x;
+        if !win.ctx.folders.is_empty() {
+            let path = format!("{}  ›", win.ctx.folders.join("  ›  "));
+            x = self.text(&path, CAPTION, x, area.y, h, t.text_muted) + self.gap;
+        }
+        x = self.text(&win.ep.name, TITLE, x, area.y, h, foreground) + self.p.s(SPACE[4]);
+        let saved = if win.read_only {
+            "Read-only"
+        } else if win.dirty {
+            "Saving…"
+        } else {
+            "Saved"
+        };
+        self.text(saved, CAPTION, x, area.y, h, t.text_muted);
+        self.clip = outer;
+    }
+
+    /// Method, URL and Send, then what will be sent. Returns the y after.
+    fn composer(&mut self, win: &ApiWindow, area: Rect) -> f32 {
+        let t = *self.p.tokens();
+        let h = (self.row_h * 1.35).floor();
+        let y = area.y;
+        let send_w = self.p.s(96.0).min(area.w * 0.3);
+        let send = Rect::new(area.right() - send_w, y, send_w, h);
         let (label, kind) = if win.run.in_flight().is_some() {
             ("Cancel", ButtonKind::Secondary)
         } else {
             ("Send", ButtonKind::Primary)
         };
-        let width = self.p.s(84.0);
-        let send = Rect::new(right - width, y, width, self.row_h);
-        widgets::button_in_rect(
-            self.p,
-            self.ui,
-            self.hits,
-            send,
-            label,
-            kind,
-            WidgetId::Api(ApiWidget::Send),
-            None,
-            self.clip,
+        self.button(ApiWidget::Send, send, label, kind);
+        let bar = Rect::new(area.x, y, (send.x - self.gap - area.x).max(0.0), h);
+        self.card(bar, t.fill, t.border);
+        let color = method_color(self.p, win.ep.method);
+        let method_text = format!("{}  ▾", win.ep.method.as_str());
+        let method_w = (self.width(&method_text, LABEL) + self.p.s(SPACE[4]) * 2.0).ceil();
+        let method = Rect::new(bar.x, bar.y, method_w, h);
+        let radius = self.p.s(radius_lg());
+        self.p
+            .rect(method, rgba(color, 0.14), None, radius, self.clip);
+        self.hover(ApiWidget::Method, method);
+        self.text(
+            &method_text,
+            LABEL,
+            method.x + self.p.s(SPACE[4]),
+            y,
+            h,
+            color,
         );
-        right = send.x - self.gap;
+        hit(self.hits, ApiWidget::Method, method.intersect(self.clip));
+        let line = self.p.hairline();
+        let url = Rect::new(
+            method.right() + line,
+            y + line,
+            (bar.right() - method.right() - line * 2.0).max(0.0),
+            h - line * 2.0,
+        );
+        self.field(
+            win,
+            Field::Url,
+            url,
+            "https://example.com/path  ·  paste a cURL command",
+            false,
+        );
+
+        // The URL as it goes out, and what needs attention.
+        let y = bar.bottom() + self.p.s(SPACE[2]);
+        let mut right = area.right();
         let mut chips: Vec<(ApiWidget, String, Rgb)> = Vec::new();
         if win.ep.options.insecure_tls {
             chips.push((ApiWidget::TlsChip, "TLS not verified".to_owned(), t.warning));
@@ -1165,14 +1362,9 @@ impl Draw<'_, '_> {
             chips.push((ApiWidget::PortChip, format!("Port: {port} ▾"), t.accent));
         }
         for (widget, label, color) in &chips {
-            let shaped = self.p.styled(label, CAPTION, None);
-            let w = (shaped.width + self.p.s(SPACE[3]) * 2.0).ceil();
-            let reserved = if narrow { 0.0 } else { self.p.s(120.0) };
-            if right - w < method.right() + reserved {
-                break;
-            }
+            let w = (self.width(label, CAPTION) + self.p.s(SPACE[3]) * 2.0).ceil();
             right -= w;
-            let rect = pill(
+            pill(
                 self.p,
                 self.hits,
                 *widget,
@@ -1187,137 +1379,189 @@ impl Draw<'_, '_> {
             );
             if *widget == ApiWidget::VarsChip
                 && let Some(last) = self.hits.last_mut()
-                && last.rect == rect.intersect(self.clip)
+                && last.id == WidgetId::Api(ApiWidget::VarsChip)
             {
                 last.tooltip = Some(unresolved.join(", "));
             }
             right -= self.gap;
         }
-        let url = if narrow {
-            Rect::new(area.x, y + self.row_h + self.gap, area.w, self.row_h)
-        } else {
-            Rect::new(
-                method.right() + self.gap,
-                y,
-                (right - method.right() - self.gap).max(0.0),
-                self.row_h,
-            )
-        };
-        self.field(
-            win,
-            Field::Url,
-            url,
-            "https://example.com/path  ·  paste a cURL command",
-        );
-        url.bottom() - y
+        if !win.ep.url.trim().is_empty() {
+            let outer = self.clip;
+            self.clip = Rect::new(area.x, y, (right - area.x).max(0.0), self.row_h);
+            let x = self.label("Will send", area.x, y, t.text_muted) + self.gap * 2.0;
+            let style = TypeStyle {
+                font: UiFont::Mono,
+                ..CAPTION
+            };
+            let foreground = self.p.theme.foreground;
+            self.text(&win.preview(), style, x, y, self.row_h, foreground);
+            self.clip = outer;
+        }
+        y + self.row_h
     }
 
+    /// Underlined tabs with their counts.
     fn tabs<T: Copy + PartialEq>(
         &mut self,
         all: &[T],
         current: T,
         x: f32,
         y: f32,
-        title: impl Fn(T) -> String,
+        title: impl Fn(T) -> (&'static str, usize),
         widget: impl Fn(T) -> ApiWidget,
     ) -> f32 {
         let mut x = x;
         for &tab in all {
             let selected = tab == current;
-            let shaped = self.p.styled(&title(tab), LABEL, None);
-            let pad = self.p.s(SPACE[3]);
-            let rect = Rect::new(x, y, (shaped.width + pad * 2.0).ceil(), self.row_h);
+            let (name, count) = title(tab);
             let t = *self.p.tokens();
-            if self.ui.hovered == Some(WidgetId::Api(widget(tab))) {
-                let tint = self.p.hover_fill(1.0);
-                let radius = self.p.s(radius_md());
-                self.p.rect(rect, tint, None, radius, self.clip);
+            let pad = self.p.s(SPACE[3]);
+            let name_w = self.width(name, LABEL);
+            let number = count.to_string();
+            let badge_w = if count > 0 {
+                self.width(&number, CAPTION) + self.p.s(SPACE[3]) + self.gap
+            } else {
+                0.0
+            };
+            let rect = Rect::new(x, y, (name_w + badge_w + pad * 2.0).ceil(), self.row_h);
+            self.hover(widget(tab), rect);
+            let color = if selected {
+                self.p.theme.foreground
+            } else {
+                t.text_muted
+            };
+            let mut at = self.text(name, LABEL, rect.x + pad, y, rect.h, color) + self.gap;
+            if count > 0 {
+                let h = (rect.h * 0.62).floor();
+                let badge = Rect::new(at, y + ((rect.h - h) * 0.5).floor(), badge_w - self.gap, h);
+                let fill = if selected { t.accent_soft } else { t.fill };
+                self.p
+                    .rect(badge, rgba(fill, 1.0), None, h * 0.5, self.clip);
+                at += self.p.s(SPACE[2]) * 0.75;
+                let tint = if selected { t.accent } else { t.text_muted };
+                self.text(&number, CAPTION, at, y, rect.h, tint);
             }
             if selected {
                 let line = self.p.s(2.0);
                 self.p.rect(
-                    Rect::new(rect.x + pad, rect.bottom() - line, shaped.width, line),
+                    Rect::new(rect.x + pad, rect.bottom() - line, rect.w - pad * 2.0, line),
                     rgba(t.accent, 1.0),
                     None,
                     0.0,
                     self.clip,
                 );
             }
-            let color = if selected {
-                self.p.fg(1.0)
-            } else {
-                rgba(t.text_muted, 1.0)
-            };
-            self.p
-                .emit_centered_y(&shaped, rect.x + pad, rect.y, rect.h, color, self.clip);
             hit(self.hits, widget(tab), rect.intersect(self.clip));
-            x = rect.right() + self.gap;
+            x = rect.right() + self.p.s(SPACE[1]);
         }
         x
     }
 
-    fn auth_tab(&mut self, win: &ApiWindow, area: Rect) {
+    fn auth_tab(&mut self, win: &ApiWindow, area: Rect, y: f32) -> f32 {
         let t = *self.p.tokens();
-        let kind = match &win.ep.auth {
-            Auth::Inherit => "Inherit",
-            Auth::None => "No auth",
+        let foreground = self.p.theme.foreground;
+        let inherited = match win.ctx.auth {
             Auth::Bearer => "Bearer token",
             Auth::Basic { .. } => "Basic",
             Auth::ApiKey { .. } => "API key",
+            _ => "No auth",
         };
-        let mut y = area.y;
-        let step = self.row_h + self.gap;
-        let chosen = self.pill(
-            ApiWidget::AuthKind,
-            area.x,
-            y,
-            &format!("{kind} ▾"),
-            self.p.theme.foreground,
-        );
-        if win.ep.auth.is_inherit() {
-            let what = match win.ctx.auth {
-                Auth::Bearer => "Bearer token",
-                Auth::Basic { .. } => "Basic",
-                Auth::ApiKey { .. } => "API key",
-                _ => "no auth",
-            };
-            self.label(
-                &format!("Inherited from: {} ({what})", win.ctx.auth_from),
-                chosen.right() + self.gap,
-                y,
+        let from = format!("{inherited} from {}", win.ctx.auth_from);
+        let cards: [(&str, &str); 5] = [
+            ("Inherit", &from),
+            ("No auth", "Without credentials"),
+            ("Bearer token", "Authorization header"),
+            ("Basic", "User and password"),
+            ("API key", "Header or query param"),
+        ];
+        let chosen = match win.ep.auth {
+            Auth::Inherit => 0,
+            Auth::None => 1,
+            Auth::Bearer => 2,
+            Auth::Basic { .. } => 3,
+            Auth::ApiKey { .. } => 4,
+        };
+        let columns = if area.w < self.p.s(420.0) { 2 } else { 3 };
+        let w = ((area.w - self.gap * (columns - 1) as f32) / columns as f32).floor();
+        let h = (self.row_h * 1.9).floor();
+        let pad = self.p.s(SPACE[4]);
+        for (i, (name, detail)) in cards.iter().enumerate() {
+            let card = Rect::new(
+                area.x + (i % columns) as f32 * (w + self.gap),
+                y + (i / columns) as f32 * (h + self.gap),
+                w,
+                h,
+            );
+            let widget = ApiWidget::AuthCard(i as u8);
+            if i == chosen {
+                self.card(card, t.accent_soft, t.accent);
+            } else {
+                self.card(card, t.surface, t.border);
+                self.hover(widget, card);
+            }
+            let outer = self.clip;
+            self.clip =
+                Rect::new(card.x + pad, card.y, card.w - pad * 2.0, card.h).intersect(outer);
+            let half = (h * 0.5).floor();
+            self.text(
+                name,
+                LABEL,
+                card.x + pad,
+                card.y + self.gap * 0.5,
+                half,
+                foreground,
+            );
+            self.text(
+                detail,
+                CAPTION,
+                card.x + pad,
+                card.y + half - self.gap * 0.5,
+                half,
                 t.text_muted,
             );
-            return;
+            self.clip = outer;
+            hit(self.hits, widget, card.intersect(outer));
         }
-        y += step;
-        let width = (area.w * 0.7).floor();
-        let row = |y: f32| Rect::new(area.x, y, width, self.row_h);
+        let mut y = y + (cards.len().div_ceil(columns)) as f32 * (h + self.gap) + self.gap;
+        let step = self.row_h + self.gap;
+        let width = area.w.min(self.p.s(460.0));
         match &win.ep.auth {
             Auth::Basic { .. } => {
-                let user = row(y);
-                self.field(win, Field::AuthUser, user, "username");
+                y = self.section("Username", area.x, y);
+                self.field(
+                    win,
+                    Field::AuthUser,
+                    Rect::new(area.x, y, width, self.row_h),
+                    "username",
+                    true,
+                );
                 y += step;
-                let secret = Rect::new(area.x, y, width, self.row_h);
+                y = self.section("Password", area.x, y);
                 self.field(
                     win,
                     Field::AuthSecret,
-                    secret,
-                    "password (stored in the keyring)",
+                    Rect::new(area.x, y, width, self.row_h),
+                    "stored in the keyring",
+                    true,
                 );
+                y += step;
             }
             Auth::Bearer => {
-                let secret = row(y);
+                y = self.section("Token", area.x, y);
                 self.field(
                     win,
                     Field::AuthSecret,
-                    secret,
+                    Rect::new(area.x, y, width, self.row_h),
                     "token or {{variable}} (stored in the keyring)",
+                    true,
                 );
+                y += step;
             }
             Auth::ApiKey { location, .. } => {
                 let location = *location;
-                let name = row(y);
-                self.field(win, Field::AuthKeyName, name, "header or param name");
+                y = self.section("Name", area.x, y);
+                let name = Rect::new(area.x, y, width * 0.7, self.row_h);
+                self.field(win, Field::AuthKeyName, name, "header or param name", true);
                 let text = match location {
                     KeyLocation::Header => "In header",
                     KeyLocation::Query => "In query",
@@ -1330,24 +1574,27 @@ impl Draw<'_, '_> {
                     t.text_muted,
                 );
                 y += step;
-                let secret = Rect::new(area.x, y, width, self.row_h);
+                y = self.section("Value", area.x, y);
                 self.field(
                     win,
                     Field::AuthSecret,
-                    secret,
-                    "value (stored in the keyring)",
+                    Rect::new(area.x, y, width, self.row_h),
+                    "stored in the keyring",
+                    true,
                 );
+                y += step;
             }
             Auth::Inherit | Auth::None => {}
         }
+        y
     }
 
-    fn options_tab(&mut self, win: &ApiWindow, area: Rect) {
+    fn options_tab(&mut self, win: &ApiWindow, area: Rect, y: f32) -> f32 {
         let t = *self.p.tokens();
         let step = self.row_h + self.gap;
-        let label_w = self.p.s(180.0);
-        let field_w = self.p.s(120.0);
-        let mut y = area.y;
+        let label_w = self.p.s(200.0).min(area.w * 0.6);
+        let field_w = self.p.s(120.0).min(area.w - label_w);
+        let mut y = y;
         let x = area.x + label_w;
         for (label, field, fallback) in [
             ("Time limit (s)", Field::Timeout, win.ctx.default_timeout),
@@ -1360,7 +1607,7 @@ impl Draw<'_, '_> {
         ] {
             self.label(label, area.x, y, t.text_muted);
             let rect = Rect::new(x, y, field_w, self.row_h);
-            self.field(win, field, rect, &format!("global: {fallback}"));
+            self.field(win, field, rect, &format!("global: {fallback}"), true);
             y += step;
         }
         self.label("Follow redirects", area.x, y, t.text_muted);
@@ -1376,98 +1623,97 @@ impl Draw<'_, '_> {
         y += step;
         self.label("Accept unverified certificates", area.x, y, t.text_muted);
         self.checkbox(ApiWidget::Insecure, x, y, win.ep.options.insecure_tls);
+        y + step
     }
 
-    fn captures_tab(&mut self, win: &ApiWindow, area: Rect) {
+    fn captures_tab(&mut self, win: &ApiWindow, area: Rect, y: f32) -> f32 {
         let step = self.row_h + self.gap;
-        let mut y = area.y;
-        let muted = self.p.tokens().text_muted;
-        for i in usize::from(win.scroll).min(win.ep.captures.len())..win.ep.captures.len() {
-            if y + self.row_h > area.bottom() {
-                return;
-            }
+        let t = *self.p.tokens();
+        let mut y = self.section("Save values of the response: variable ← source", area.x, y);
+        for i in 0..win.ep.captures.len() {
             let index = i as u16;
-            let free = (area.w - self.row_h - self.gap * 4.0 - self.p.s(16.0)).max(0.0);
+            let free = (area.w - self.row_h - self.gap * 2.0).max(0.0);
             let name = Rect::new(area.x, y, (free * 0.35).floor(), self.row_h);
-            self.field(win, Field::CaptureVariable(index), name, "variable");
-            self.label("←", name.right() + self.gap, y, muted);
-            let source = Rect::new(
-                name.right() + self.gap * 2.0 + self.p.s(16.0),
-                y,
-                free - name.w,
-                self.row_h,
-            );
+            self.field(win, Field::CaptureVariable(index), name, "variable", true);
+            let source = Rect::new(name.right() + self.gap, y, free - name.w, self.row_h);
             self.field(
                 win,
                 Field::CaptureSource(index),
                 source,
                 "$.data.token or header:Name",
+                true,
             );
             let remove = Rect::new(source.right() + self.gap, y, self.row_h, self.row_h);
-            self.icon_button(ApiWidget::CaptureRemove(index), remove, Icon::Close);
+            self.icon_button(ApiWidget::CaptureRemove(index), remove, Icon::Close, "");
             y += step;
         }
-        if y + self.row_h <= area.bottom() {
-            self.pill(ApiWidget::CaptureAdd, area.x, y, "+ Add capture", muted);
-        }
+        self.pill(ApiWidget::CaptureAdd, area.x, y, "+ Add capture", t.accent);
+        y + step
     }
 
-    fn body_tab(&mut self, win: &mut ApiWindow, params: &ViewerParams, area: Rect) {
+    /// The body's kind as a segmented control, then its editor, table or
+    /// file. Editors fill what is left of `area`.
+    fn body_tab(&mut self, win: &mut ApiWindow, params: &ViewerParams, area: Rect, y: f32) -> f32 {
         let t = *self.p.tokens();
-        let kind = match &win.ep.body {
-            Body::None => "none",
-            Body::Json { .. } => "json",
-            Body::Text { .. } => "text",
-            Body::Urlencoded { .. } => "urlencoded",
-            Body::FormData { .. } => "form-data",
-            Body::Binary { .. } => "binary",
+        let chosen = match &win.ep.body {
+            Body::None => 0,
+            Body::Json { .. } => 1,
+            Body::Text { .. } => 2,
+            Body::Urlencoded { .. } => 3,
+            Body::FormData { .. } => 4,
+            Body::Binary { .. } => 5,
         };
-        let chosen = self.pill(
-            ApiWidget::BodyKind,
-            area.x,
-            area.y,
-            &format!("{kind} ▾"),
-            self.p.theme.foreground,
-        );
-        let below = Rect::new(
-            area.x,
-            area.y + self.row_h + self.gap,
-            area.w,
-            (area.h - self.row_h - self.gap).max(0.0),
-        );
-        match &win.ep.body {
-            Body::None => {}
-            Body::Json { .. } => {
-                let format = self.pill(
-                    ApiWidget::Format,
-                    chosen.right() + self.gap,
-                    area.y,
-                    "Format",
-                    t.text_muted,
-                );
-                if let Some(error) = win
-                    .body
-                    .local_diagnostics
-                    .iter()
-                    .find(|d| !d.message.starts_with("Unresolved"))
-                {
-                    let text = format!("Line {}: {}", error.start_line + 1, error.message);
-                    self.label(&text, format.right() + self.gap, area.y, t.error);
-                }
-                self.editor(win, params, below);
+        let names = ["None", "JSON", "Text", "Form", "Multipart", "File"];
+        let pad = self.p.s(SPACE[3]);
+        let mut x = area.x;
+        let mut y = y;
+        for (i, name) in names.iter().enumerate() {
+            let w = (self.width(name, LABEL) + pad * 2.0).ceil();
+            if x + w > area.right() && x > area.x {
+                x = area.x;
+                y += self.row_h + self.gap;
             }
-            Body::Text { .. } => {
-                let rect = Rect::new(
-                    chosen.right() + self.gap,
-                    area.y,
-                    self.p.s(220.0),
-                    self.row_h,
-                );
-                self.field(win, Field::ContentType, rect, "text/plain");
-                self.editor(win, params, below);
+            let rect = Rect::new(x, y, w, self.row_h);
+            let widget = ApiWidget::BodyPick(i as u8);
+            if i == chosen {
+                let radius = self.p.s(radius_md());
+                self.p
+                    .rect(rect, rgba(t.accent_soft, 1.0), None, radius, self.clip);
+            } else {
+                self.hover(widget, rect);
+            }
+            let color = if i == chosen { t.accent } else { t.text_muted };
+            self.text(name, LABEL, x + pad, y, self.row_h, color);
+            hit(self.hits, widget, rect.intersect(self.clip));
+            x += w + self.p.s(SPACE[1]);
+        }
+        let mut top = y + self.row_h + self.gap;
+        match &win.ep.body {
+            Body::None => top,
+            Body::Json { .. } | Body::Text { .. } => {
+                if matches!(win.ep.body, Body::Json { .. }) {
+                    let format = self.pill(ApiWidget::Format, area.x, top, "Format", t.text_muted);
+                    let error = win
+                        .body
+                        .local_diagnostics
+                        .iter()
+                        .find(|d| !d.message.starts_with("Unresolved"));
+                    let (text, color) = match error {
+                        Some(e) => (format!("Line {}: {}", e.start_line + 1, e.message), t.error),
+                        None => ("Valid JSON".to_owned(), t.success),
+                    };
+                    self.label(&text, format.right() + self.gap, top, color);
+                } else {
+                    let rect = Rect::new(area.x, top, self.p.s(220.0).min(area.w), self.row_h);
+                    self.field(win, Field::ContentType, rect, "text/plain", true);
+                }
+                top += self.row_h + self.gap;
+                let rest = Rect::new(area.x, top, area.w, (area.bottom() - top).max(0.0));
+                self.editor(win, params, rest);
+                area.bottom()
             }
             Body::Urlencoded { .. } | Body::FormData { .. } => {
-                self.table(win, Table::Form, below, below.y, usize::from(win.scroll));
+                self.table(win, Table::Form, area, top)
             }
             Body::Binary { path } => {
                 let shown = path
@@ -1475,12 +1721,13 @@ impl Draw<'_, '_> {
                     .map_or_else(|| "No file chosen".to_owned(), |p| p.display().to_string());
                 let button = self.pill(
                     ApiWidget::ChooseBinary,
-                    below.x,
-                    below.y,
+                    area.x,
+                    top,
                     "Choose file…",
                     self.p.theme.foreground,
                 );
-                self.label(&shown, button.right() + self.gap, below.y, t.text_muted);
+                self.label(&shown, button.right() + self.gap, top, t.text_muted);
+                top + self.row_h
             }
         }
     }
@@ -1506,6 +1753,392 @@ impl Draw<'_, '_> {
             self.hits,
             area,
         );
+    }
+
+    /// The request half: heading, URL, tabs and the tab's content, which
+    /// scrolls on its own.
+    fn request(&mut self, win: &mut ApiWindow, params: &ViewerParams, area: Rect) {
+        let t = *self.p.tokens();
+        self.clip = area;
+        let mut y = area.y;
+        // A short pane keeps the room for the URL.
+        if area.h >= self.p.s(260.0) {
+            self.heading(win, area);
+            y += self.row_h + self.gap;
+        }
+        y = self.composer(win, Rect::new(area.x, y, area.w, area.bottom() - y)) + self.gap;
+        let (params_n, headers_n, captures_n) = (
+            win.ep.query.len() + win.ep.path_params.len(),
+            win.ep.headers.len(),
+            win.ep.captures.len(),
+        );
+        self.tabs(
+            &RequestTab::ALL,
+            win.request_tab,
+            area.x,
+            y,
+            |tab| {
+                let count = match tab {
+                    RequestTab::Params => params_n,
+                    RequestTab::Headers => headers_n,
+                    RequestTab::Captures => captures_n,
+                    _ => 0,
+                };
+                (tab.title(), count)
+            },
+            ApiWidget::Tab,
+        );
+        y += self.row_h;
+        self.line(area.x, y, area.w);
+        y += self.p.s(SPACE[4]);
+
+        let view = Rect::new(area.x, y, area.w, (area.bottom() - y).max(0.0));
+        win.request_rect = view;
+        self.clip = view;
+        win.request_scroll = win.request_scroll.min(win.request_max);
+        let start = view.y - win.request_scroll;
+        let end = match win.request_tab {
+            RequestTab::Params => {
+                let mut y = start;
+                if !win.ep.path_params.is_empty() {
+                    y = self.section("Path params", view.x, y);
+                    y = self.table(win, Table::Path, view, y) + self.gap * 2.0;
+                    y = self.section("Query params", view.x, y);
+                }
+                self.table(win, Table::Query, view, y)
+            }
+            RequestTab::Headers => self.table(win, Table::Headers, view, start),
+            RequestTab::Body => self.body_tab(win, params, view, start),
+            RequestTab::Auth => self.auth_tab(win, view, start),
+            RequestTab::Captures => self.captures_tab(win, view, start),
+            RequestTab::Options => self.options_tab(win, view, start),
+        };
+        win.request_max = (end + win.request_scroll - view.bottom()).max(0.0);
+        if win.request_max > 0.0 && view.h > 0.0 {
+            let total = view.h + win.request_max;
+            let h = (view.h * view.h / total).max(self.p.s(24.0));
+            let top = view.y + (view.h - h) * (win.request_scroll / win.request_max);
+            let w = self.p.s(4.0);
+            self.p.rect(
+                Rect::new(view.right() - w, top, w, h),
+                rgba(t.text_muted, 0.4),
+                None,
+                w * 0.5,
+                view,
+            );
+        }
+    }
+
+    /// `TIME` over `84 ms`; returns the right edge.
+    fn stat(&mut self, label: &str, value: &str, x: f32, y: f32, h: f32) -> f32 {
+        let t = *self.p.tokens();
+        let line = self.p.hairline();
+        self.p.rect(
+            Rect::new(x, y + self.gap, line, h - self.gap * 2.0),
+            rgba(t.border, 1.0),
+            None,
+            0.0,
+            self.clip,
+        );
+        let x = x + self.p.s(SPACE[4]);
+        let half = (h * 0.5).floor();
+        let foreground = self.p.theme.foreground;
+        let a = self.text(label, CAPTION, x, y, half, t.text_muted);
+        let b = self.text(value, LABEL, x, y + half, half, foreground);
+        a.max(b) + self.p.s(SPACE[4])
+    }
+
+    /// The status, time and size; or what the request is doing.
+    fn summary(&mut self, win: &ApiWindow, area: Rect) {
+        let t = *self.p.tokens();
+        let h = area.h;
+        let y = area.y;
+        match &win.run {
+            Run::Idle => {
+                self.text(
+                    "Press Send to see the response",
+                    BODY,
+                    area.x,
+                    y,
+                    h,
+                    t.text_muted,
+                );
+            }
+            Run::Queued(_) => {
+                self.text("Queued", BODY, area.x, y, h, t.text_muted);
+            }
+            Run::Running {
+                started, keyring, ..
+            } => {
+                let text = if *keyring && started.elapsed() >= KEYRING_HINT {
+                    "Waiting for the keyring…"
+                } else {
+                    "Sending…"
+                };
+                self.text(text, BODY, area.x, y, h, t.accent);
+            }
+            Run::Failed(error) => {
+                self.text(error, BODY, area.x, y, h, t.error);
+            }
+            Run::Done(info) => {
+                let color = match info.status / 100 {
+                    2 => t.success,
+                    3 => t.accent,
+                    4 => t.warning,
+                    _ => t.error,
+                };
+                let status = format!("{} {}", info.status, info.status_text);
+                let pad = self.p.s(SPACE[4]);
+                let w = self.width(status.trim(), TITLE) + pad * 2.0;
+                let badge = Rect::new(area.x, y, w.ceil(), h);
+                let radius = self.p.s(radius_lg());
+                self.p
+                    .rect(badge, rgba(color, 0.14), None, radius, self.clip);
+                self.text(status.trim(), TITLE, badge.x + pad, y, h, color);
+                let mut x = badge.right() + self.p.s(SPACE[4]);
+                x = self.stat("TIME", &format!("{} ms", info.elapsed_ms), x, y, h);
+                let size = crate::ui::viewer::size_label(info.size);
+                x = self.stat("SIZE", &size, x, y, h);
+                if !info.redirects.is_empty() {
+                    x = self.stat("REDIRECTS", &info.redirects.len().to_string(), x, y, h);
+                }
+                if info.from_history {
+                    x = self.stat("SOURCE", "History", x, y, h);
+                }
+                if info.insecure_tls {
+                    x = self.text("TLS not verified", CAPTION, x, y, h, t.warning) + pad;
+                }
+                if let Some(mb) = info.truncated_at {
+                    self.text(
+                        &format!("Truncated at {mb} MB"),
+                        CAPTION,
+                        x,
+                        y,
+                        h,
+                        t.warning,
+                    );
+                }
+            }
+        }
+    }
+
+    /// The response half. Only the body, the lists and the history scroll.
+    fn response(&mut self, win: &mut ApiWindow, params: &ViewerParams, area: Rect, wide: bool) {
+        let t = *self.p.tokens();
+        self.clip = area;
+        let head = Rect::new(area.x, area.y, area.w, (self.row_h * 1.5).floor());
+        self.summary(win, head);
+        let mut y = head.bottom() + self.gap;
+        let info = match &win.run {
+            Run::Done(info) => Some(info.clone()),
+            _ => None,
+        };
+        let headers_n = info.as_ref().map_or(0, |i| i.headers.len());
+        let captures_n = info.as_ref().map_or(0, |i| i.captures.len());
+        let history_n = win.history.as_ref().map_or(0, Vec::len);
+        let tabs_end = self.tabs(
+            &ResponseTab::ALL,
+            win.response_tab,
+            area.x,
+            y,
+            |tab| {
+                let count = match tab {
+                    ResponseTab::Body => 0,
+                    ResponseTab::Headers => headers_n,
+                    ResponseTab::Captures => captures_n,
+                    ResponseTab::History => history_n,
+                };
+                (tab.title(), count)
+            },
+            ApiWidget::ResponseTab,
+        );
+
+        // The body's actions: beside the tabs when stacked, else a toolbar.
+        let actions: Vec<(ApiWidget, Icon, &str)> = info
+            .as_ref()
+            .filter(|_| win.response_tab == ResponseTab::Body)
+            .map(|i| {
+                let mut out = Vec::new();
+                if !i.raw.is_empty() {
+                    out.push((ApiWidget::SaveBody, Icon::Download, "Save to file"));
+                }
+                if !i.text.is_empty() {
+                    out.push((ApiWidget::CopyBody, Icon::Copy, "Copy body"));
+                    out.push((ApiWidget::Find, Icon::Search, "Find in response (Ctrl+F)"));
+                }
+                out
+            })
+            .unwrap_or_default();
+        let toolbar = wide && !actions.is_empty();
+        if !toolbar {
+            let mut right = area.right();
+            for (widget, icon, tip) in &actions {
+                right -= self.row_h;
+                if right < tabs_end {
+                    break;
+                }
+                let rect = Rect::new(right, y, self.row_h, self.row_h);
+                self.icon_button(*widget, rect, *icon, tip);
+            }
+        }
+        y += self.row_h;
+        self.line(area.x, y, area.w);
+        y += self.gap;
+        if toolbar {
+            let mut right = area.right();
+            for (widget, icon, tip) in actions.iter().filter(|a| a.0 != ApiWidget::Find) {
+                right -= self.row_h;
+                let rect = Rect::new(right, y, self.row_h, self.row_h);
+                self.icon_button(*widget, rect, *icon, tip);
+            }
+            if actions.iter().any(|a| a.0 == ApiWidget::Find) {
+                let find = Rect::new(area.x, y, (right - self.gap - area.x).max(0.0), self.row_h);
+                self.card(find, t.fill, t.border);
+                self.hover(ApiWidget::Find, find);
+                let icon = self.p.s(ICON_SM);
+                let slot = Rect::new(find.x + self.p.s(SPACE[3]), y, icon, find.h);
+                self.p
+                    .icon(Icon::Search, slot, icon, rgba(t.text_muted, 1.0), self.clip);
+                self.text(
+                    "Find in response",
+                    CAPTION,
+                    slot.right() + self.gap,
+                    y,
+                    find.h,
+                    t.text_muted,
+                );
+                hit(self.hits, ApiWidget::Find, find.intersect(self.clip));
+            }
+            y += self.row_h + self.gap;
+        }
+
+        let mut body = Rect::new(area.x, y, area.w, (area.bottom() - y).max(0.0));
+        self.clip = body;
+        if win.response_tab == ResponseTab::History {
+            history_list(self, win, body);
+            return;
+        }
+        let Some(info) = info else {
+            return;
+        };
+        if let Some(mb) = info.truncated_at {
+            let w = self.width("Save full to file", LABEL) + self.p.s(SPACE[5]) * 2.0;
+            let rect = Rect::new(body.x, body.y, w.ceil(), self.row_h);
+            self.button(
+                ApiWidget::SaveFull,
+                rect,
+                "Save full to file",
+                ButtonKind::Primary,
+            );
+            self.label(
+                &format!("The body passed {mb} MB"),
+                rect.right() + self.gap,
+                body.y,
+                t.warning,
+            );
+            let used = self.row_h + self.gap;
+            body = Rect::new(body.x, body.y + used, body.w, (body.h - used).max(0.0));
+            self.clip = body;
+        }
+        match win.response_tab {
+            ResponseTab::Body => {
+                for (i, url) in info.redirects.iter().enumerate().take(5) {
+                    self.label(&format!("{}. → {url}", i + 1), body.x, body.y, t.text_muted);
+                    body = Rect::new(
+                        body.x,
+                        body.y + self.row_h,
+                        body.w,
+                        (body.h - self.row_h).max(0.0),
+                    );
+                }
+                if info.text.len() > FOLD_LIMIT {
+                    self.label(
+                        "Folding is off for a response this large",
+                        body.x,
+                        body.y,
+                        t.warning,
+                    );
+                    body = Rect::new(
+                        body.x,
+                        body.y + self.row_h,
+                        body.w,
+                        (body.h - self.row_h).max(0.0),
+                    );
+                }
+                self.clip = body;
+                if let Some(kind) = &info.binary {
+                    let size = crate::ui::viewer::size_label(info.size);
+                    self.label(
+                        &format!("Binary body: {kind}, {size}"),
+                        body.x,
+                        body.y,
+                        t.text_muted,
+                    );
+                } else if !info.text.is_empty() {
+                    win.response_rect = body;
+                    let focused = params.focused && win.focus == Focus::Response;
+                    code(
+                        self.p,
+                        &mut win.response,
+                        params,
+                        focused,
+                        self.ui,
+                        self.hits,
+                        body,
+                    );
+                } else {
+                    self.label("Empty body", body.x, body.y, t.text_muted);
+                }
+            }
+            ResponseTab::Headers => {
+                win.list_rect = body;
+                let copy = self.pill(
+                    ApiWidget::CopyHeaders,
+                    body.x,
+                    body.y,
+                    "Copy headers",
+                    t.text_muted,
+                );
+                let mut y = copy.bottom() + self.gap;
+                self.clip = Rect::new(body.x, y, body.w, (body.bottom() - y).max(0.0));
+                let name_w = (body.w * 0.34).floor();
+                let foreground = self.p.theme.foreground;
+                for (name, value) in info.headers.iter().skip(usize::from(win.list_scroll)) {
+                    if y > body.bottom() {
+                        break;
+                    }
+                    let outer = self.clip;
+                    self.clip =
+                        Rect::new(body.x, y, name_w - self.gap, self.row_h).intersect(outer);
+                    self.label(name, body.x, y, t.text_muted);
+                    self.clip = outer;
+                    self.label(value, body.x + name_w, y, foreground);
+                    y += self.row_h;
+                    self.line(body.x, y, body.w);
+                }
+            }
+            ResponseTab::Captures => {
+                win.list_rect = body;
+                let mut y = body.y;
+                let foreground = self.p.theme.foreground;
+                if info.captures.is_empty() {
+                    self.label("No captures ran for this response", body.x, y, t.text_muted);
+                }
+                for (name, value) in info.captures.iter().skip(usize::from(win.list_scroll)) {
+                    let card = Rect::new(body.x, y, body.w, self.row_h);
+                    self.card(card, t.fill, t.border);
+                    let x = body.x + self.p.s(SPACE[4]);
+                    let end =
+                        self.text(name, LABEL, x, y, self.row_h, t.accent) + self.p.s(SPACE[4]);
+                    match value {
+                        Ok(value) => self.label(value, end, y, foreground),
+                        Err(why) => self.label(why, end, y, t.warning),
+                    };
+                    y += self.row_h + self.gap;
+                }
+            }
+            ResponseTab::History => {}
+        }
     }
 }
 
@@ -1581,6 +2214,8 @@ pub fn draw(
     }
 }
 
+/// Side by side when wide; else the request above and the response taking
+/// the rest. The divider resizes either way.
 fn draw_content(
     p: &mut Painter,
     win: &mut ApiWindow,
@@ -1591,282 +2226,63 @@ fn draw_content(
 ) {
     let row_h = p.s(metric_control_h()).max(p.s(metric_row_compact_h()));
     let gap = p.s(SPACE[2]);
-    let pad = p.s(SPACE[3]);
-    let inner = Rect::new(
-        area.x + pad,
-        area.y + pad,
-        (area.w - pad * 2.0).max(0.0),
-        (area.h - pad * 2.0).max(0.0),
-    );
-    win.content = inner;
+    let pad = p.s(SPACE[4]);
+    win.content = area;
+    win.wide = area.w >= p.s(SIDE_BY_SIDE);
     win.body_rect = Rect::default();
     win.response_rect = Rect::default();
+    win.request_rect = Rect::default();
     win.list_rect = Rect::default();
     let t = *p.tokens();
     let mut d = Draw {
         p,
         ui,
         hits,
-        clip: inner,
+        clip: area,
         row_h,
         gap,
         anchor: Rect::default(),
     };
-    let mut y = inner.y + d.url_bar(win, inner) + gap;
-    d.tabs(
-        &RequestTab::ALL,
-        win.request_tab,
-        inner.x,
-        y,
-        |tab| {
-            let count = match tab {
-                RequestTab::Params => win.ep.query.len() + win.ep.path_params.len(),
-                RequestTab::Headers => win.ep.headers.len(),
-                RequestTab::Captures => win.ep.captures.len(),
-                _ => 0,
-            };
-            if count > 0 {
-                format!("{} ({count})", tab.title())
-            } else {
-                tab.title().to_owned()
-            }
-        },
-        ApiWidget::Tab,
-    );
-    y += row_h + gap;
-    let request_h = (inner.h * win.split - (y - inner.y)).max(row_h);
-    let request = Rect::new(
-        inner.x,
-        y,
-        inner.w,
-        request_h.min((inner.bottom() - y).max(0.0)),
-    );
-    win.request_rect = Rect::new(inner.x, inner.y, inner.w, request.bottom() - inner.y);
-    d.clip = request;
-    let skip = usize::from(win.scroll);
-    match win.request_tab {
-        RequestTab::Params => {
-            let mut y = request.y;
-            if !win.ep.path_params.is_empty() {
-                d.label("Path params", request.x, y, t.text_muted);
-                y += row_h;
-                y = d.table(win, Table::Path, request, y, 0);
-                d.label("Query params", request.x, y, t.text_muted);
-                y += row_h;
-            }
-            d.table(win, Table::Query, request, y, skip);
-        }
-        RequestTab::Headers => {
-            d.table(win, Table::Headers, request, request.y, skip);
-        }
-        RequestTab::Body => d.body_tab(win, params, request),
-        RequestTab::Auth => d.auth_tab(win, request),
-        RequestTab::Captures => d.captures_tab(win, request),
-        RequestTab::Options => d.options_tab(win, request),
-    }
-    d.clip = inner;
-
-    // The divider.
-    let split = Rect::new(inner.x, request.bottom() + gap, inner.w, gap.max(6.0));
     let line = d.p.hairline();
-    d.p.rect(
-        Rect::new(area.x, split.y + (split.h * 0.5).floor(), area.w, line),
-        rgba(t.border, 1.0),
-        None,
-        0.0,
-        area,
-    );
-    hit(d.hits, ApiWidget::Splitter, split);
-    win.completion_anchor = d.anchor;
-
-    // The response.
-    let mut y = split.bottom() + gap;
-    if y + row_h > inner.bottom() {
-        return;
-    }
-    let info = match &win.run {
-        Run::Done(info) => Some(info.clone()),
-        _ => None,
+    let grab = gap.max(6.0);
+    let inside = |r: Rect| {
+        Rect::new(
+            r.x + pad,
+            r.y + pad,
+            (r.w - pad * 2.0).max(0.0),
+            (r.h - pad * 2.0).max(0.0),
+        )
     };
-    // Narrow: the status on one row, the buttons under it.
-    let narrow = inner.w < d.p.s(NARROW);
-    let buttons_y = if narrow { y + row_h } else { y };
-    let mut right = inner.right();
-    let history_label = if win.history.is_some() {
-        "Close history"
+    let (request, response, divider, handle, widget) = if win.wide {
+        let w = (area.w * win.split_x).floor();
+        (
+            Rect::new(area.x, area.y, w, area.h),
+            Rect::new(area.x + w + line, area.y, area.w - w - line, area.h),
+            Rect::new(area.x + w, area.y, line, area.h),
+            Rect::new(area.x + w - grab * 0.5, area.y, grab, area.h),
+            ApiWidget::SplitterX,
+        )
     } else {
-        "History"
+        let h = (area.h * win.split).floor();
+        (
+            Rect::new(area.x, area.y, area.w, h),
+            Rect::new(area.x, area.y + h + line, area.w, area.h - h - line),
+            Rect::new(area.x, area.y + h, area.w, line),
+            Rect::new(area.x, area.y + h - grab * 0.5, area.w, grab),
+            ApiWidget::Splitter,
+        )
     };
-    let buttons: &[(ApiWidget, &str, bool)] = &[
-        (ApiWidget::History, history_label, true),
-        (
-            ApiWidget::SaveBody,
-            "Save to file",
-            info.as_ref().is_some_and(|i| !i.raw.is_empty()),
-        ),
-        (
-            ApiWidget::SaveFull,
-            "Save full to file",
-            info.as_ref().is_some_and(|i| i.truncated_at.is_some()),
-        ),
-        (
-            ApiWidget::Compare,
-            "Compare",
-            win.history.is_some() && win.checked.len() == 2,
-        ),
-        (
-            ApiWidget::CopyHeaders,
-            "Copy headers",
-            info.is_some() && win.response_tab == ResponseTab::Headers,
-        ),
-    ];
-    for &(widget, label, shown) in buttons {
-        if !shown {
-            continue;
-        }
-        let shaped = d.p.styled(label, CAPTION, None);
-        right -= (shaped.width + d.p.s(SPACE[3]) * 2.0).ceil();
-        d.pill(widget, right, buttons_y, label, t.text_muted);
-        right -= gap;
-    }
-    let mut x = inner.x;
-    let status_end = if narrow { inner.right() } else { right };
-    d.clip = Rect::new(inner.x, y, (status_end - inner.x).max(0.0), row_h);
-    match &win.run {
-        Run::Idle => {
-            d.label("Press Send to see the response", x, y, t.text_muted);
-        }
-        Run::Queued(_) => {
-            d.label("Queued", x, y, t.text_muted);
-        }
-        Run::Running {
-            started, keyring, ..
-        } => {
-            let text = if *keyring && started.elapsed() >= KEYRING_HINT {
-                "Waiting for the keyring…"
-            } else {
-                "Sending…"
-            };
-            d.label(text, x, y, t.text_muted);
-        }
-        Run::Failed(error) => {
-            d.label(error, x, y, t.error);
-        }
-        Run::Done(info) => {
-            let color = match info.status / 100 {
-                2 => t.success,
-                3 => t.accent,
-                4 => t.warning,
-                _ => t.error,
-            };
-            let status = format!("{} {}", info.status, info.status_text);
-            x = d.label(&status, x, y, color) + gap * 2.0;
-            let size = crate::ui::viewer::size_label(info.size);
-            let mut meta = format!("{} ms  ·  {size}", info.elapsed_ms);
-            if !info.redirects.is_empty() {
-                meta.push_str(&format!("  ·  {} redirects", info.redirects.len()));
-            }
-            if info.from_history {
-                meta.push_str("  ·  from history");
-            }
-            x = d.label(&meta, x, y, t.text_muted) + gap * 2.0;
-            if info.insecure_tls {
-                x = d.label("TLS not verified", x, y, t.warning) + gap * 2.0;
-            }
-            if let Some(mb) = info.truncated_at {
-                d.label(&format!("Truncated at {mb} MB"), x, y, t.warning);
-            }
-        }
-    }
-    d.clip = inner;
-    y = buttons_y + row_h + gap;
-
-    if win.history.is_some() {
-        history_list(
-            &mut d,
-            win,
-            Rect::new(inner.x, y, inner.w, (inner.bottom() - y).max(0.0)),
-        );
-        return;
-    }
-    let Some(info) = info else {
-        return;
+    d.p.rect(response, rgba(t.surface, 1.0), None, 0.0, area);
+    d.request(win, params, inside(request));
+    d.response(win, params, inside(response), win.wide);
+    win.completion_anchor = d.anchor;
+    let color = if d.hovered(widget) || win.dragging_split {
+        t.accent
+    } else {
+        t.border
     };
-    d.tabs(
-        &ResponseTab::ALL,
-        win.response_tab,
-        inner.x,
-        y,
-        |tab| tab.title().to_owned(),
-        ApiWidget::ResponseTab,
-    );
-    y += row_h + gap;
-    let mut body = Rect::new(inner.x, y, inner.w, (inner.bottom() - y).max(0.0));
-    d.clip = body;
-    match win.response_tab {
-        ResponseTab::Body => {
-            for (i, url) in info.redirects.iter().enumerate() {
-                let line = Rect::new(body.x, body.y, body.w, row_h);
-                d.label(&format!("{}. → {url}", i + 1), line.x, line.y, t.text_muted);
-                body = Rect::new(body.x, body.y + row_h, body.w, (body.h - row_h).max(0.0));
-                if i >= 4 {
-                    break;
-                }
-            }
-            if info.text.len() > FOLD_LIMIT {
-                d.label(
-                    "Folding is off for a response this large",
-                    body.x,
-                    body.y,
-                    t.warning,
-                );
-                body = Rect::new(body.x, body.y + row_h, body.w, (body.h - row_h).max(0.0));
-            }
-            d.clip = body;
-            if let Some(kind) = &info.binary {
-                let size = crate::ui::viewer::size_label(info.size);
-                d.label(
-                    &format!("Binary body: {kind}, {size}"),
-                    body.x,
-                    body.y,
-                    t.text_muted,
-                );
-            } else if !info.text.is_empty() {
-                win.response_rect = body;
-                let focused = params.focused && win.focus == Focus::Response;
-                code(d.p, &mut win.response, params, focused, d.ui, d.hits, body);
-            } else {
-                d.label("Empty body", body.x, body.y, t.text_muted);
-            }
-        }
-        ResponseTab::Headers => {
-            win.list_rect = body;
-            let mut y = body.y;
-            for (name, value) in info.headers.iter().skip(usize::from(win.list_scroll)) {
-                if y > body.bottom() {
-                    break;
-                }
-                let end = d.label(&format!("{name}: "), body.x, y, t.text_muted);
-                d.label(value, end, y, d.p.theme.foreground);
-                y += row_h;
-            }
-        }
-        ResponseTab::Captures => {
-            win.list_rect = body;
-            let mut y = body.y;
-            if info.captures.is_empty() {
-                d.label("No captures ran for this response", body.x, y, t.text_muted);
-            }
-            for (name, value) in info.captures.iter().skip(usize::from(win.list_scroll)) {
-                let end = d.label(&format!("{name} = "), body.x, y, t.text_muted);
-                match value {
-                    Ok(value) => d.label(value, end, y, d.p.theme.foreground),
-                    Err(why) => d.label(why, end, y, t.warning),
-                };
-                y += row_h;
-            }
-        }
-    }
+    d.p.rect(divider, rgba(color, 1.0), None, 0.0, area);
+    hit(d.hits, widget, handle);
 }
 
 fn history_list(d: &mut Draw, win: &mut ApiWindow, area: Rect) {
@@ -1874,6 +2290,7 @@ fn history_list(d: &mut Draw, win: &mut ApiWindow, area: Rect) {
     d.clip = area;
     let t = *d.p.tokens();
     let Some(entries) = &win.history else {
+        d.label("Loading…", area.x, area.y, t.text_muted);
         return;
     };
     if entries.is_empty() {
@@ -1884,6 +2301,25 @@ fn history_list(d: &mut Draw, win: &mut ApiWindow, area: Rect) {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
     let mut y = area.y;
+    if win.checked.len() == 2 {
+        let w = d.width("Compare two responses", LABEL) + d.p.s(SPACE[5]) * 2.0;
+        let rect = Rect::new(area.x, y, w.ceil(), d.row_h);
+        d.button(
+            ApiWidget::Compare,
+            rect,
+            "Compare two responses",
+            ButtonKind::Primary,
+        );
+        y += d.row_h + d.gap;
+    } else {
+        d.label(
+            "Check two responses to compare them",
+            area.x,
+            y,
+            t.text_muted,
+        );
+        y += d.row_h;
+    }
     for (i, entry) in entries
         .iter()
         .enumerate()
@@ -1893,25 +2329,24 @@ fn history_list(d: &mut Draw, win: &mut ApiWindow, area: Rect) {
             break;
         }
         let index = i as u16;
+        let row = Rect::new(area.x, y, area.w, d.row_h);
+        d.card(row, t.fill, t.border);
         let x = d.checkbox(
             ApiWidget::HistoryCheck(index),
             area.x,
             y,
             win.checked.contains(&index),
         );
-        let row = Rect::new(x, y, (area.right() - x).max(0.0), d.row_h);
-        if d.ui.hovered == Some(WidgetId::Api(ApiWidget::HistoryRow(index))) {
-            let tint = d.p.hover_fill(1.0);
-            d.p.rect(row, tint, None, 0.0, area);
-        }
-        hit(d.hits, ApiWidget::HistoryRow(index), row.intersect(area));
+        let open = Rect::new(x, y, (area.right() - x).max(0.0), d.row_h);
+        d.hover(ApiWidget::HistoryRow(index), open);
+        hit(d.hits, ApiWidget::HistoryRow(index), open.intersect(area));
         let color = match entry.status / 100 {
             2 => t.success,
             3 => t.accent,
             4 => t.warning,
             _ => t.error,
         };
-        let mut x = d.label(&entry.status.to_string(), x, y, color) + d.gap * 2.0;
+        let mut x = d.text(&entry.status.to_string(), LABEL, x, y, d.row_h, color) + d.gap * 2.0;
         let age = age(now - entry.at_unix_ms);
         x = d.label(
             &format!("{age}  ·  {} ms", entry.elapsed_ms),
@@ -1922,8 +2357,9 @@ fn history_list(d: &mut Draw, win: &mut ApiWindow, area: Rect) {
         if entry.insecure_tls {
             x = d.label("TLS not verified", x, y, t.warning) + d.gap * 2.0;
         }
-        d.label(&entry.url, x, y, d.p.theme.foreground);
-        y += d.row_h;
+        let foreground = d.p.theme.foreground;
+        d.label(&entry.url, x, y, foreground);
+        y += d.row_h + d.gap;
     }
 }
 

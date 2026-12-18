@@ -24,6 +24,13 @@ Clicking an endpoint opens its own window in the mosaic. Changes are saved
 0.5 s after you stop typing; the title shows `●` until then. Endpoint windows
 are not restored when xlr8 restarts.
 
+## Layout
+
+In a wide window the request sits on the left and the response on the right.
+In a narrow one (several windows open) the response goes below and takes the
+rest of the height. Drag the divider to resize either way. Each part scrolls on
+its own, so scrolling the response never moves the request.
+
 ## Where projects are stored
 
 One JSON file per project ([schema](../schemas/api-project.schema.json)):

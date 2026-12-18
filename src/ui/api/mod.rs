@@ -90,13 +90,15 @@ pub enum ResponseTab {
     Body,
     Headers,
     Captures,
+    History,
 }
 
 impl ResponseTab {
-    pub const ALL: [ResponseTab; 3] = [
+    pub const ALL: [ResponseTab; 4] = [
         ResponseTab::Body,
         ResponseTab::Headers,
         ResponseTab::Captures,
+        ResponseTab::History,
     ];
 
     pub fn title(self) -> &'static str {
@@ -104,6 +106,7 @@ impl ResponseTab {
             ResponseTab::Body => "Body",
             ResponseTab::Headers => "Headers",
             ResponseTab::Captures => "Captures",
+            ResponseTab::History => "History",
         }
     }
 }
@@ -120,6 +123,11 @@ pub enum ApiWidget {
     Filter,
     NewEndpoint,
     NewFolder,
+    NewProject,
+    Import,
+    EnvPill(u16),
+    EnvEdit,
+    UsePort,
     Row(u16),
     RowMenu(u16),
     // Window.
@@ -136,17 +144,20 @@ pub enum ApiWidget {
     Remove(Table, u16),
     AddRow(Table),
     FormKind(u16),
-    BodyKind,
+    BodyPick(u8),
     Format,
     ChooseBinary,
-    AuthKind,
+    AuthCard(u8),
+    CopyCurl,
+    CopyBody,
+    Find,
     KeyLocation,
     CaptureRemove(u16),
     CaptureAdd,
     Insecure,
     Follow,
     Splitter,
-    History,
+    SplitterX,
     HistoryRow(u16),
     HistoryCheck(u16),
     Compare,
@@ -185,6 +196,7 @@ pub(crate) fn hit(hits: &mut Vec<HitRegion>, widget: ApiWidget, rect: Rect) {
     let cursor = match widget {
         ApiWidget::Field(_) | ApiWidget::Filter => CursorIcon::Text,
         ApiWidget::Splitter => CursorIcon::RowResize,
+        ApiWidget::SplitterX => CursorIcon::ColResize,
         ApiWidget::Scrim | ApiWidget::Dialog => CursorIcon::Default,
         _ => CursorIcon::Pointer,
     };

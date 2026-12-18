@@ -32,7 +32,7 @@ use crate::ui::api::tree::{self, ApiPanel, Renaming, RowDrag, RowKind};
 use crate::ui::api::window::{
     ApiWindow, Focus, ResponseInfo, Run, WindowAction, WindowContext, method_labels,
 };
-use crate::ui::api::{ApiWidget, Field, RequestTab};
+use crate::ui::api::{ApiWidget, Field, RequestTab, ResponseTab};
 use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::icons::Icon;
@@ -63,8 +63,6 @@ pub(super) enum ApiMenuAction {
     Duplicate,
     Delete,
     Method(Method),
-    BodyKind(u8),
-    Auth(u8),
     ProjectAuth(u8),
     FolderAuth(u8),
     Port(u16),
@@ -154,6 +152,11 @@ impl App {
             }
         } else if self.api.is_some() {
             self.api_release();
+        }
+        let port = self.api_ports().first().copied();
+        if self.api.is_some() && self.sidebar.api.port != port {
+            self.sidebar.api.port = port;
+            self.schedule_redraw();
         }
         let cwd = self.active_cwd();
         let state = self.api.as_mut()?;
@@ -441,24 +444,25 @@ impl App {
         let panel = &mut self.sidebar.api;
         let Some(loaded) = state.current_project() else {
             panel.project = None;
-            panel.environment = None;
+            panel.environments.clear();
             panel.rows.clear();
             return;
         };
         let project = &loaded.project;
         panel.read_only = loaded.read_only;
-        let repo = if loaded.location == Location::Repo {
-            " (repo)"
-        } else {
-            ""
-        };
-        panel.project = Some(format!("{}{repo}", project.name));
-        panel.environment = loaded
+        panel.project = Some(project.name.clone());
+        panel.repo = loaded.location == Location::Repo;
+        panel.requests = project.endpoint_ids().len();
+        panel.environments = project
+            .environments
+            .iter()
+            .map(|e| e.name.clone())
+            .collect();
+        panel.active_env = loaded
             .local
             .active_environment
             .as_deref()
-            .and_then(|id| project.environment(id))
-            .map(|e| e.name.clone());
+            .and_then(|id| project.environments.iter().position(|e| e.id == id));
         let expanded = loaded.local.expanded.iter().cloned().collect();
         panel.rows = tree::rows(project, &expanded, &panel.filter);
         if loaded.read_only {
@@ -510,6 +514,12 @@ impl App {
             default_max_mb: config.max_response_mb,
             default_follow: config.follow_redirects,
             default_redirects: config.max_redirects,
+            folders: loaded
+                .project
+                .ancestors(endpoint)
+                .iter()
+                .map(|f| f.name().to_owned())
+                .collect(),
         })
     }
 
@@ -703,17 +713,30 @@ impl App {
                     .collect();
                 self.api_show_menu(items, None, Some(tab));
             }
-            WindowAction::BodyKindMenu => {
-                let items = ["none", "json", "text", "urlencoded", "form-data", "binary"]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, label)| MenuItem::new(label, None, ApiMenuAction::BodyKind(i as u8)))
-                    .collect();
-                self.api_show_menu(items, None, Some(tab));
+            WindowAction::SetBody(kind) => self.api_set_body(tab, kind),
+            WindowAction::SetAuth(kind) => {
+                if let Some(w) = self.api_window_mut(tab) {
+                    let next = auth_of(kind);
+                    // Picking the current kind keeps what was typed.
+                    if std::mem::discriminant(&w.ep.auth) != std::mem::discriminant(&next) {
+                        w.ep.auth = next;
+                        self.api_commit(tab);
+                    }
+                }
             }
-            WindowAction::AuthMenu => {
-                let items = auth_items(true, ApiMenuAction::Auth);
-                self.api_show_menu(items, None, Some(tab));
+            WindowAction::CopyCurl => self.api_copy_curl(tab, false),
+            WindowAction::CopyBody => {
+                if let Run::Done(info) = &window.run {
+                    let text = info.text.to_string();
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                    self.push_toast(ToastKind::Info, "Response copied".to_owned());
+                }
+            }
+            WindowAction::Find => {
+                if let Some(w) = self.api_window_mut(tab) {
+                    w.focus = Focus::Response;
+                    self.open_viewer_search();
+                }
             }
             WindowAction::PortMenu => {
                 let ports = window.ctx.ports.clone();
@@ -1628,6 +1651,34 @@ impl App {
         self.api_show_menu(items, None, None);
     }
 
+    /// Picks an environment; the active one is let go.
+    fn api_toggle_env(&mut self, index: u16) {
+        let id = self
+            .api
+            .as_ref()
+            .and_then(|s| s.current_project())
+            .and_then(|p| p.project.environments.get(usize::from(index)))
+            .map(|e| e.id.clone());
+        self.api_edit_local(|l| {
+            l.active_environment = id.filter(|id| l.active_environment.as_ref() != Some(id));
+        });
+    }
+
+    /// A new request to the server detected in the terminals.
+    fn api_use_port(&mut self) {
+        let Some(port) = self.sidebar.api.port else {
+            return;
+        };
+        let mut endpoint = Endpoint::new(&format!("localhost:{port}"));
+        endpoint.url = format!("http://localhost:{port}/");
+        let id = endpoint.id.clone();
+        self.api_edit_project(|p| {
+            p.insert(None, usize::MAX, Item::Endpoint(Box::new(endpoint)));
+        });
+        self.sidebar.api.cursor = Some(id.clone());
+        self.api_open_endpoint(&id);
+    }
+
     fn api_open_environments(&mut self) {
         let Some(loaded) = self.api.as_ref().and_then(|s| s.current_project()) else {
             return;
@@ -1813,19 +1864,6 @@ impl App {
                     self.api_commit(tab);
                 }
             }
-            ApiMenuAction::BodyKind(kind) => {
-                if let Some(tab) = window {
-                    self.api_set_body(tab, kind);
-                }
-            }
-            ApiMenuAction::Auth(kind) => {
-                if let Some(tab) = window
-                    && let Some(w) = self.api_window_mut(tab)
-                {
-                    w.ep.auth = auth_of(kind);
-                    self.api_commit(tab);
-                }
-            }
             ApiMenuAction::FolderAuth(kind) => {
                 if let Some(id) = row {
                     self.api_edit_project(|p| {
@@ -1931,7 +1969,7 @@ impl App {
             _ => Body::None,
         };
         w.load_body(doc);
-        w.scroll = 0;
+
         self.api_commit(tab);
         self.api_open_highlights();
     }
@@ -2013,6 +2051,11 @@ impl App {
             ApiWidget::PanelMenu => return self.api_panel_menu(),
             ApiWidget::NewEndpoint => return self.api_new_item(false),
             ApiWidget::NewFolder => return self.api_new_item(true),
+            ApiWidget::NewProject => return self.api_new_project(),
+            ApiWidget::Import => return self.api_pick_open(Pick::Import),
+            ApiWidget::EnvEdit => return self.api_open_environments(),
+            ApiWidget::EnvPill(i) => return self.api_toggle_env(i),
+            ApiWidget::UsePort => return self.api_use_port(),
             ApiWidget::Filter => {
                 self.api_commit_rename();
                 self.sidebar.api.filter_focused = true;
@@ -2183,7 +2226,7 @@ impl App {
             && let Some(w) = self.api_window_mut(tab)
             && w.dragging_split
         {
-            w.drag_split(pos[1]);
+            w.drag_split(pos[0], pos[1]);
             self.schedule_redraw();
             return true;
         }
@@ -2406,6 +2449,7 @@ impl App {
             if window.history.is_some() {
                 if let Some(w) = self.api_window_mut(tab) {
                     w.history = None;
+                    w.response_tab = ResponseTab::Body;
                 }
                 self.schedule_redraw();
                 return Some(true);
@@ -2668,7 +2712,7 @@ mod tests {
 
     #[test]
     fn auth_menus() {
-        assert_eq!(auth_items(true, ApiMenuAction::Auth).len(), 5);
+        assert_eq!(auth_items(true, ApiMenuAction::FolderAuth).len(), 5);
         assert_eq!(auth_items(false, ApiMenuAction::ProjectAuth).len(), 4);
         assert_eq!(auth_of(2), Auth::Bearer);
         assert_eq!(auth_of(0), Auth::Inherit);

@@ -4,16 +4,20 @@
 use std::collections::HashSet;
 
 use crate::api::model::{ApiProject, Item, Method};
-use crate::ui::design::{BODY, CAPTION, ICON_SM, LABEL, SPACE, metric_row_compact_h, radius_md};
+use crate::config::theme::Rgb;
+use crate::ui::design::{
+    BODY, BODY_MEDIUM, CAPTION, ICON_LG, ICON_SM, LABEL, SPACE, TITLE, TypeStyle, metric_control_h,
+    metric_row_compact_h, radius_lg, radius_md,
+};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::palette::fuzzy_score;
 use crate::ui::settings::controls::LineEdit;
 use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::text::UiFont;
-use crate::ui::widgets::{self, Painter};
+use crate::ui::widgets::{self, ButtonKind, Painter};
 
-use super::{ApiWidget, hit, method_color, pill};
+use super::{ApiWidget, hit, method_color};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowKind {
@@ -27,6 +31,18 @@ pub struct TreeRow {
     pub depth: u16,
     pub kind: RowKind,
     pub name: String,
+    /// Endpoints under a folder.
+    pub count: usize,
+}
+
+fn endpoints(items: &[Item]) -> usize {
+    items
+        .iter()
+        .map(|i| match i {
+            Item::Folder { items, .. } => endpoints(items),
+            Item::Endpoint(_) => 1,
+        })
+        .sum()
 }
 
 /// The visible rows of `project`. With a filter, matching endpoints (by name
@@ -51,6 +67,7 @@ pub fn rows(project: &ApiProject, expanded: &HashSet<String>, filter: &str) -> V
                         depth,
                         kind: RowKind::Folder { expanded: open },
                         name: name.clone(),
+                        count: endpoints(items),
                     });
                     if open {
                         walk(items, depth + 1, expanded, filter, out);
@@ -73,6 +90,7 @@ pub fn rows(project: &ApiProject, expanded: &HashSet<String>, filter: &str) -> V
                             depth,
                             kind: RowKind::Endpoint(e.method),
                             name: e.name.clone(),
+                            count: 0,
                         });
                     }
                 }
@@ -116,7 +134,14 @@ pub struct ApiPanel {
     pub rows: Vec<TreeRow>,
     /// The selected project's name; `None` without one.
     pub project: Option<String>,
-    pub environment: Option<String>,
+    pub environments: Vec<String>,
+    pub active_env: Option<usize>,
+    /// The project is a file of the repository.
+    pub repo: bool,
+    /// Its endpoints.
+    pub requests: usize,
+    /// The latest port listening in the session.
+    pub port: Option<u16>,
     /// Loading, or why the project cannot be shown.
     pub message: Option<String>,
     pub read_only: bool,
@@ -193,6 +218,139 @@ impl ApiPanel {
     }
 }
 
+/// A labeled button of the app's set, filling `rect`.
+fn button(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    widget: ApiWidget,
+    rect: Rect,
+    label: &str,
+    kind: ButtonKind,
+) {
+    widgets::button_in_rect(
+        p,
+        ui,
+        hits,
+        rect,
+        label,
+        kind,
+        WidgetId::Api(widget),
+        None,
+        rect,
+    );
+}
+
+fn icon_button(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    widget: ApiWidget,
+    rect: Rect,
+    icon: Icon,
+    tip: &str,
+) {
+    let t = *p.tokens();
+    let radius = p.s(radius_md());
+    p.rect(
+        rect,
+        rgba(t.fill, 1.0),
+        Some(rgba(t.border, 1.0)),
+        radius,
+        rect,
+    );
+    if ui.hovered == Some(WidgetId::Api(widget)) {
+        let tint = p.hover_fill(1.0);
+        p.rect(rect, tint, None, radius, rect);
+    }
+    let size = p.s(ICON_SM);
+    p.icon(icon, rect, size, rgba(t.text_muted, 1.0), rect);
+    hit(hits, widget, rect);
+    if let Some(last) = hits.last_mut() {
+        last.tooltip = Some(tip.to_owned());
+    }
+}
+
+/// The color of an environment by the usual names.
+fn environment_color(p: &Painter, name: &str) -> Rgb {
+    let t = p.tokens();
+    let name = name.to_lowercase();
+    if name.starts_with("prod") {
+        t.error
+    } else if name.starts_with("stag") || name.starts_with("test") || name.starts_with("qa") {
+        t.warning
+    } else if name.starts_with("local") || name.starts_with("dev") {
+        t.success
+    } else {
+        t.accent
+    }
+}
+
+/// One line of centered text; returns the y after it.
+fn centered(p: &mut Painter, text: &str, style: TypeStyle, area: Rect, y: f32, color: Rgb) -> f32 {
+    let shaped = p.styled(text, style, Some(area.w));
+    let x = area.x + ((area.w - shaped.width) * 0.5).floor().max(0.0);
+    p.emit(&shaped, x, y, rgba(color, 1.0), area);
+    y + shaped.height
+}
+
+/// No project yet: what it is, and the two ways to get one.
+fn empty(p: &mut Painter, ui: &UiState, hits: &mut Vec<HitRegion>, area: Rect, y: f32) {
+    let t = *p.tokens();
+    let foreground = p.theme.foreground;
+    let gap = p.s(SPACE[3]);
+    let h = p.s(metric_control_h());
+    let side = p.s(52.0);
+    let tile = Rect::new(
+        area.x + ((area.w - side) * 0.5).floor(),
+        y + p.s(SPACE[6]),
+        side,
+        side,
+    );
+    let radius = p.s(radius_lg());
+    p.rect(tile, rgba(t.accent_soft, 1.0), None, radius, area);
+    let icon = p.s(ICON_LG * 0.75);
+    p.icon(Icon::FileCode, tile, icon, rgba(t.accent, 1.0), area);
+    let mut y = tile.bottom() + gap * 2.0;
+    y = centered(p, "No API projects yet", TITLE, area, y, foreground) + gap;
+    y = centered(
+        p,
+        "A project keeps requests, folders",
+        CAPTION,
+        area,
+        y,
+        t.text_muted,
+    );
+    y = centered(
+        p,
+        "and environments together.",
+        CAPTION,
+        area,
+        y,
+        t.text_muted,
+    ) + gap * 2.0;
+    let new = Rect::new(area.x, y, area.w, h);
+    button(
+        p,
+        ui,
+        hits,
+        ApiWidget::NewProject,
+        new,
+        "New project",
+        ButtonKind::Primary,
+    );
+    let import = Rect::new(area.x, new.bottom() + gap, area.w, h);
+    button(
+        p,
+        ui,
+        hits,
+        ApiWidget::Import,
+        import,
+        "Import a collection",
+        ButtonKind::Secondary,
+    );
+}
+
 /// Draws the tab's body in `area`.
 pub fn draw(
     p: &mut Painter,
@@ -204,63 +362,13 @@ pub fn draw(
 ) {
     let t = *p.tokens();
     let h = p.s(metric_row_compact_h());
+    let control = p.s(metric_control_h()).max(h);
     let gap = p.s(SPACE[2]);
     let pad = p.s(SPACE[3]);
     let foreground = p.theme.foreground;
     let area = Rect::new(area.x + pad, area.y, (area.w - pad * 2.0).max(0.0), area.h);
     let mut y = area.y;
-
-    // Selectors and the menu.
-    let menu = Rect::new(area.right() - h, y, h, h);
-    if ui.hovered == Some(WidgetId::Api(ApiWidget::PanelMenu)) {
-        let tint = p.hover_fill(1.0);
-        p.rect(menu, tint, None, p.s(radius_md()), area);
-    }
     let icon = p.s(ICON_SM);
-    p.icon(Icon::Settings, menu, icon, rgba(t.text_muted, 1.0), area);
-    hit(hits, ApiWidget::PanelMenu, menu);
-    let name = panel
-        .project
-        .clone()
-        .unwrap_or_else(|| "No project".to_owned());
-    if let Some((Renaming::Project, edit)) = &panel.rename {
-        let rect = Rect::new(area.x, y, (menu.x - area.x - gap).max(0.0), h);
-        widgets::field_box(p, rect, true, false, area);
-        widgets::field_text(p, rect, "", Some(edit.view()), "name", UiFont::Sans, area);
-    } else {
-        let width = (menu.x - area.x - gap).max(0.0);
-        let clip = Rect::new(area.x, y, width, h);
-        let project = pill(
-            p,
-            hits,
-            ApiWidget::ProjectSelect,
-            area.x,
-            y,
-            h,
-            &format!("{name} ▾"),
-            foreground,
-            Some(t.text_muted),
-            ui.hovered,
-            clip,
-        );
-        if panel.project.is_some() {
-            let env = panel.environment.as_deref().unwrap_or("No environment");
-            pill(
-                p,
-                hits,
-                ApiWidget::EnvSelect,
-                project.right() + gap,
-                y,
-                h,
-                &format!("{env} ▾"),
-                t.text_muted,
-                Some(t.text_muted),
-                ui.hovered,
-                clip,
-            );
-        }
-    }
-    y += h + gap;
 
     if let Some((Renaming::Secret(..), edit)) = &panel.rename {
         let dots = "*".repeat(edit.text.chars().count());
@@ -269,47 +377,211 @@ pub fn draw(
             cursor: dots.len(),
             all_selected: false,
         };
-        let rect = Rect::new(area.x, y, area.w, h);
+        let rect = Rect::new(area.x, y, area.w, control);
         widgets::field_box(p, rect, true, false, area);
         widgets::field_text(p, rect, "", Some(view), "secret", UiFont::Mono, area);
-        y += h + gap;
+        y += control + gap;
     }
-
     if let Some(message) = &panel.message {
         let shaped = p.styled(message, CAPTION, Some(area.w));
         p.emit(&shaped, area.x, y, rgba(t.warning, 1.0), area);
         y += shaped.height + gap;
     }
-    if panel.project.is_none() {
+    let Some(name) = panel.project.clone() else {
         panel.list = Rect::default();
-        let shaped = p.styled(
-            "Create or import a project from the menu.",
-            CAPTION,
-            Some(area.w),
-        );
-        p.emit(&shaped, area.x, y, rgba(t.text_muted, 1.0), area);
+        empty(p, ui, hits, area, y);
         return;
-    }
+    };
 
-    // Filter and «new».
-    let folder = Rect::new(area.right() - h, y, h, h);
-    let endpoint = Rect::new(folder.x - h, y, h, h);
-    for (widget, rect, icon_kind, tip) in [
-        (ApiWidget::NewEndpoint, endpoint, Icon::Plus, "New endpoint"),
-        (ApiWidget::NewFolder, folder, Icon::Folder, "New folder"),
-    ] {
-        if ui.hovered == Some(WidgetId::Api(widget)) {
+    // The project.
+    let card_h = (control * 1.7).floor();
+    let card = Rect::new(area.x, y, area.w, card_h);
+    let radius = p.s(radius_lg());
+    p.rect(
+        card,
+        rgba(t.fill, 1.0),
+        Some(rgba(t.border, 1.0)),
+        radius,
+        area,
+    );
+    let side = (card_h - pad * 2.0).floor();
+    let tile = Rect::new(card.x + pad, card.y + pad, side, side);
+    p.rect(tile, rgba(t.accent, 1.0), None, p.s(radius_md()), area);
+    let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
+    let letter = p.styled(&initial, TITLE, None);
+    p.emit_centered_y(
+        &letter,
+        tile.x + ((tile.w - letter.width) * 0.5).floor(),
+        tile.y,
+        tile.h,
+        rgba(t.on_accent, 1.0),
+        area,
+    );
+    let text_x = tile.right() + pad;
+    let menu = Rect::new(card.right() - h - gap, card.y + (card_h - h) * 0.5, h, h);
+    let text_clip = Rect::new(text_x, card.y, (menu.x - text_x).max(0.0), card_h);
+    if let Some((Renaming::Project, edit)) = &panel.rename {
+        let rect = Rect::new(
+            text_x,
+            card.y + (card_h - control) * 0.5,
+            text_clip.w,
+            control,
+        );
+        widgets::field_box(p, rect, true, false, area);
+        widgets::field_text(p, rect, "", Some(edit.view()), "name", UiFont::Sans, area);
+    } else {
+        hit(hits, ApiWidget::ProjectSelect, card);
+        if ui.hovered == Some(WidgetId::Api(ApiWidget::ProjectSelect)) {
             let tint = p.hover_fill(1.0);
-            p.rect(rect, tint, None, p.s(radius_md()), area);
+            p.rect(card, tint, None, radius, area);
         }
-        p.icon(icon_kind, rect, icon, rgba(t.text_muted, 1.0), area);
-        hit(hits, widget, rect);
-        if let Some(last) = hits.last_mut() {
-            last.tooltip = Some(tip.to_owned());
-        }
+        let half = (card_h * 0.5).floor();
+        let shaped = p.styled(&name, BODY_MEDIUM, Some(text_clip.w));
+        p.emit_centered_y(
+            &shaped,
+            text_x,
+            card.y + gap,
+            half - gap * 0.5,
+            rgba(foreground, 1.0),
+            text_clip,
+        );
+        let where_ = if panel.repo { "In repo" } else { "Local" };
+        let plural = if panel.requests == 1 { "" } else { "s" };
+        let detail = p.styled(
+            &format!("{where_} · {} request{plural}", panel.requests),
+            CAPTION,
+            None,
+        );
+        p.emit_centered_y(
+            &detail,
+            text_x,
+            card.y + half,
+            half - gap,
+            rgba(t.text_muted, 1.0),
+            text_clip,
+        );
     }
-    let filter = Rect::new(area.x, y, (endpoint.x - area.x - gap).max(0.0), h);
+    p.icon(Icon::ChevronDown, menu, icon, rgba(t.text_muted, 1.0), area);
+    hit(hits, ApiWidget::PanelMenu, menu);
+    if let Some(last) = hits.last_mut() {
+        last.tooltip = Some("Project actions".to_owned());
+    }
+    y = card.bottom() + gap;
+
+    // Environments: one button each while they fit.
+    let edit = Rect::new(area.right() - control, y, control, control);
+    icon_button(
+        p,
+        ui,
+        hits,
+        ApiWidget::EnvEdit,
+        edit,
+        Icon::Settings,
+        "Environments",
+    );
+    let strip = Rect::new(area.x, y, (edit.x - area.x - gap).max(0.0), control);
+    let count = panel.environments.len();
+    let each = strip.w / count.max(1) as f32;
+    if count > 0 && each >= p.s(64.0) {
+        p.rect(
+            strip,
+            rgba(p.theme.background, 1.0),
+            Some(rgba(t.border, 1.0)),
+            radius,
+            area,
+        );
+        let inset = p.s(SPACE[1]);
+        for (i, env) in panel.environments.iter().enumerate() {
+            let item = Rect::new(
+                strip.x + i as f32 * each + inset,
+                strip.y + inset,
+                each - inset * 2.0,
+                strip.h - inset * 2.0,
+            );
+            let widget = ApiWidget::EnvPill(i as u16);
+            let active = panel.active_env == Some(i);
+            if active {
+                p.rect(
+                    item,
+                    rgba(t.accent_soft, 1.0),
+                    None,
+                    p.s(radius_md()),
+                    strip,
+                );
+            } else if ui.hovered == Some(WidgetId::Api(widget)) {
+                let tint = p.hover_fill(1.0);
+                p.rect(item, tint, None, p.s(radius_md()), strip);
+            }
+            let dot = p.s(7.0);
+            let label = p.styled(env, LABEL, Some((item.w - dot - gap * 2.0).max(0.0)));
+            let x = item.x + ((item.w - dot - gap - label.width) * 0.5).floor().max(0.0);
+            let color = environment_color(p, env);
+            p.rect(
+                Rect::new(x, item.y + ((item.h - dot) * 0.5).floor(), dot, dot),
+                rgba(color, 1.0),
+                None,
+                dot * 0.5,
+                strip,
+            );
+            let text = if active { foreground } else { t.text_muted };
+            p.emit_centered_y(&label, x + dot + gap, item.y, item.h, rgba(text, 1.0), item);
+            hit(hits, widget, item);
+        }
+    } else {
+        let label = match panel.active_env.and_then(|i| panel.environments.get(i)) {
+            Some(env) => format!("{env}  ▾"),
+            None => "No environment  ▾".to_owned(),
+        };
+        button(
+            p,
+            ui,
+            hits,
+            ApiWidget::EnvSelect,
+            strip,
+            &label,
+            ButtonKind::Secondary,
+        );
+    }
+    y += control + gap;
+
+    // New request (the primary action), folder and import.
+    let import = Rect::new(area.right() - control, y, control, control);
+    icon_button(
+        p,
+        ui,
+        hits,
+        ApiWidget::Import,
+        import,
+        Icon::Download,
+        "Import…",
+    );
+    let folder = Rect::new(import.x - gap - control, y, control, control);
+    icon_button(
+        p,
+        ui,
+        hits,
+        ApiWidget::NewFolder,
+        folder,
+        Icon::Folder,
+        "New folder",
+    );
+    let new = Rect::new(area.x, y, (folder.x - gap - area.x).max(0.0), control);
+    button(
+        p,
+        ui,
+        hits,
+        ApiWidget::NewEndpoint,
+        new,
+        "+  New request",
+        ButtonKind::Primary,
+    );
+    y += control + gap;
+
+    let filter = Rect::new(area.x, y, area.w, control);
     widgets::field_box(p, filter, panel.filter_focused, false, area);
+    let slot = Rect::new(filter.x + pad, y, icon, control);
+    p.icon(Icon::Search, slot, icon, rgba(t.text_muted, 1.0), area);
+    let inner = Rect::new(slot.right(), y, filter.right() - slot.right(), control);
     let edit = panel.filter_focused.then(|| widgets::EditView {
         text: &panel.filter,
         cursor: panel.filter.len(),
@@ -317,29 +589,77 @@ pub fn draw(
     });
     widgets::field_text(
         p,
-        filter,
+        inner,
         &panel.filter,
         edit,
-        "Filter endpoints",
+        "Search requests",
         UiFont::Sans,
         area,
     );
     hit(hits, ApiWidget::Filter, filter);
-    y += h + gap;
+    y += control + gap;
+
+    // The detected server, at the bottom.
+    let mut bottom = area.bottom();
+    if let Some(port) = panel.port {
+        let foot = Rect::new(area.x, bottom - control, area.w, control);
+        bottom = foot.y - gap;
+        p.rect(
+            Rect::new(area.x, foot.y - p.hairline(), area.w, p.hairline()),
+            rgba(t.border, 1.0),
+            None,
+            0.0,
+            area,
+        );
+        let dot = p.s(8.0);
+        p.rect(
+            Rect::new(foot.x, foot.y + ((foot.h - dot) * 0.5).floor(), dot, dot),
+            rgba(t.success, 1.0),
+            None,
+            dot * 0.5,
+            area,
+        );
+        let label = p.styled(&format!("Server detected on :{port}"), CAPTION, None);
+        p.emit_centered_y(
+            &label,
+            foot.x + dot + gap,
+            foot.y,
+            foot.h,
+            rgba(t.text_muted, 1.0),
+            area,
+        );
+        let link = p.styled("Use it", LABEL, None);
+        let use_it = Rect::new(
+            foot.right() - link.width - pad,
+            foot.y,
+            link.width + pad,
+            foot.h,
+        );
+        p.emit_centered_y(
+            &link,
+            use_it.x + pad,
+            foot.y,
+            foot.h,
+            rgba(t.accent, 1.0),
+            area,
+        );
+        hit(hits, ApiWidget::UsePort, use_it);
+    }
 
     // The tree.
-    let list = Rect::new(area.x, y, area.w, (area.bottom() - y).max(0.0));
+    let list = Rect::new(area.x, y, area.w, (bottom - y).max(0.0));
     panel.list = list;
-    panel.row_h = h;
+    let row_h = (h * 1.15).floor();
+    panel.row_h = row_h;
     panel.scroll_by(0);
-    let indent = p.s(SPACE[4]);
-    let method_w = p.s(52.0);
+    let indent = p.s(SPACE[5]);
+    let method_w = p.s(46.0);
     for (i, row) in panel.rows.iter().enumerate().skip(panel.first) {
-        let ry = list.y + (i - panel.first) as f32 * h;
+        let ry = list.y + (i - panel.first) as f32 * row_h;
         if ry >= list.bottom() {
             break;
         }
-        let rect = Rect::new(list.x, ry, list.w, h);
+        let rect = Rect::new(list.x, ry, list.w, row_h);
         let index = u16::try_from(i).unwrap_or(u16::MAX);
         let widget = ApiWidget::Row(index);
         let selected = panel.cursor.as_deref() == Some(row.id.as_str());
@@ -355,7 +675,8 @@ pub fn draw(
             p.rect(rect, tint, None, p.s(radius_md()), list);
         }
         hit(hits, widget, rect.intersect(list));
-        let mut x = list.x + f32::from(row.depth) * indent;
+        let mut x = list.x + gap + f32::from(row.depth) * indent;
+        let mut right = list.right() - gap;
         match row.kind {
             RowKind::Folder { expanded } => {
                 let chevron = if expanded {
@@ -363,55 +684,89 @@ pub fn draw(
                 } else {
                     Icon::ChevronRight
                 };
-                p.icon(
-                    chevron,
-                    Rect::new(x, ry, icon, h),
-                    icon,
-                    rgba(t.text_muted, 1.0),
+                let muted = rgba(t.text_muted, 1.0);
+                p.icon(chevron, Rect::new(x, ry, icon, row_h), icon, muted, list);
+                x += icon + gap;
+                let open = if expanded {
+                    Icon::FolderOpen
+                } else {
+                    Icon::Folder
+                };
+                let accent = rgba(t.accent, 1.0);
+                p.icon(open, Rect::new(x, ry, icon, row_h), icon, accent, list);
+                x += icon + gap;
+                let number = p.styled(&row.count.to_string(), CAPTION, None);
+                let badge_h = (row_h * 0.6).floor();
+                let badge_w = (number.width + pad).max(badge_h);
+                let badge = Rect::new(
+                    right - badge_w,
+                    ry + ((row_h - badge_h) * 0.5).floor(),
+                    badge_w,
+                    badge_h,
+                );
+                p.rect(badge, rgba(t.fill, 1.0), None, badge_h * 0.5, list);
+                p.emit_centered_y(
+                    &number,
+                    badge.x + ((badge.w - number.width) * 0.5).floor(),
+                    ry,
+                    row_h,
+                    muted,
                     list,
                 );
-                x += icon + gap;
-                p.icon(
-                    if expanded {
-                        Icon::FolderOpen
-                    } else {
-                        Icon::Folder
-                    },
-                    Rect::new(x, ry, icon, h),
-                    icon,
-                    rgba(t.text_muted, 1.0),
-                    list,
-                );
-                x += icon + gap;
+                right = badge.x - gap;
             }
             RowKind::Endpoint(method) => {
                 let color = method_color(p, method);
-                let shaped = p.styled(method.as_str(), CAPTION, None);
-                p.emit_centered_y(&shaped, x, ry, h, rgba(color, 1.0), list);
-                x += method_w;
+                let tag_h = (row_h * 0.62).floor();
+                let tag = Rect::new(x, ry + ((row_h - tag_h) * 0.5).floor(), method_w, tag_h);
+                p.rect(tag, rgba(color, 0.16), None, p.s(radius_md()), list);
+                let name = match method.as_str() {
+                    "DELETE" => "DEL",
+                    "OPTIONS" => "OPT",
+                    other => other,
+                };
+                let shaped = p.styled(name, CAPTION, None);
+                p.emit_centered_y(
+                    &shaped,
+                    tag.x + ((tag.w - shaped.width) * 0.5).floor().max(0.0),
+                    ry,
+                    row_h,
+                    rgba(color, 1.0),
+                    list,
+                );
+                x += method_w + gap * 2.0;
             }
         }
-        let text_w = (list.right() - x - h).max(0.0);
+        let more = selected || ui.hovered == Some(WidgetId::Api(ApiWidget::RowMenu(index)));
+        if more {
+            let dots = Rect::new(right - h, ry, h, row_h);
+            let shaped = p.styled("⋯", BODY, None);
+            p.emit_centered_y(
+                &shaped,
+                dots.x + gap,
+                ry,
+                row_h,
+                rgba(t.text_muted, 1.0),
+                list,
+            );
+            hit(hits, ApiWidget::RowMenu(index), dots.intersect(list));
+            right = dots.x;
+        }
+        let text_w = (right - x).max(0.0);
         if let Some((Renaming::Item(id), edit)) = &panel.rename
             && *id == row.id
         {
-            let field = Rect::new(x, ry, text_w + h, h);
+            let field = Rect::new(x, ry, list.right() - x, row_h);
             widgets::field_box(p, field, true, false, list);
             widgets::field_text(p, field, "", Some(edit.view()), "name", UiFont::Sans, list);
         } else {
             let style = if matches!(row.kind, RowKind::Folder { .. }) {
-                LABEL
+                BODY_MEDIUM
             } else {
                 BODY
             };
             let shaped = p.styled(&row.name, style, Some(text_w));
-            p.emit_centered_y(&shaped, x, ry, h, rgba(foreground, 1.0), list);
-            if selected || ui.hovered == Some(WidgetId::Api(ApiWidget::RowMenu(index))) {
-                let more = Rect::new(rect.right() - h, ry, h, h);
-                let dots = p.styled("⋯", BODY, None);
-                p.emit_centered_y(&dots, more.x + pad, ry, h, rgba(t.text_muted, 1.0), list);
-                hit(hits, ApiWidget::RowMenu(index), more.intersect(list));
-            }
+            p.emit_centered_y(&shaped, x, ry, row_h, rgba(foreground, 1.0), list);
         }
     }
     // The drop line of a drag.
@@ -419,10 +774,10 @@ pub fn draw(
         && drag.active
         && list.contains(list.x + 1.0, drag.y)
     {
-        let slot = ((drag.y - list.y) / h).round();
+        let slot = ((drag.y - list.y) / row_h).round();
         let line = p.s(2.0);
         p.rect(
-            Rect::new(list.x, list.y + slot * h - line * 0.5, list.w, line),
+            Rect::new(list.x, list.y + slot * row_h - line * 0.5, list.w, line),
             rgba(t.accent, 1.0),
             None,
             0.0,
