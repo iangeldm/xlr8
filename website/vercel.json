@@ -1,4 +1,12 @@
 {
+  "ignoreCommand": "git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- .",
+  "redirects": [
+    {
+      "source": "/es/remote",
+      "destination": "/remote",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/remote",
