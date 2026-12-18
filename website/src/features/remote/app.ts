@@ -1,7 +1,13 @@
 /** Wires the connection to the screen. */
-import { $ } from "@/libs/dom"
+import { $, $$ } from "@/libs/dom"
 import { Client, type ConnectionState } from "./client"
-import type { ServerMessage, ThemeColors } from "./protocol"
+import { installView, needsInstall, pairView } from "./pair"
+import {
+  type PairTarget,
+  type ServerMessage,
+  type ThemeColors,
+  parsePairLink
+} from "./protocol"
 import { loadIdentity } from "./store"
 import { button, el, toast } from "./ui"
 
@@ -73,10 +79,24 @@ export async function start(): Promise<void> {
     await loadIdentity()
   )
 
+  // A link from the camera app; the fragment never leaves the browser.
+  const linked: PairTarget | null = parsePairLink(location.hash)
+  if (location.hash)
+    history.replaceState(null, "", location.pathname + location.search)
+
+  if (needsInstall()) {
+    // The code is left unused for the installed app.
+    screen.replaceChildren(...installView())
+    return
+  }
   if (client.paired) client.connect()
   else {
-    screen.replaceChildren(
-      el("p", { textContent: "This device is not paired with a computer." })
-    )
+    const pair = pairView((request) => client.pair(request))
+    screen.replaceChildren(...pair)
+    if (linked) {
+      const [address, code] = $$<HTMLInputElement>("input[placeholder]", screen)
+      address.value = linked.host
+      code.value = linked.code
+    }
   }
 }
