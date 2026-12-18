@@ -336,7 +336,7 @@ Se usan 6 ejecuciones alternadas por binario y se compara la mediana.
 ### Uso
 
 - [ ] En un iPhone con la app instalada, escanear el QR y aprobar en el PC abre la lista de sesiones.
-- [ ] El emparejamiento también funciona escribiendo dirección y código.
+- [x] El emparejamiento también funciona escribiendo dirección y código. — *Probado en el PC (Windows, navegador, `localhost:4321`) con Tailscale real.*
 - [ ] La app instalada abre a pantalla completa, con icono y pantalla de inicio, y nada queda bajo el notch ni bajo el indicador inferior.
 - [ ] `npm run dev` lanzado desde el teléfono se ve a la vez en el PC, y Ctrl+C lo corta.
 - [ ] `vim` y Claude Code se ven y responden a Esc, Tab, flechas y Ctrl desde la barra de teclas.
@@ -372,7 +372,11 @@ Se usan 6 ejecuciones alternadas por binario y se compara la mediana.
 
 ## Verificación y desviaciones (implementación, 2026-12-18)
 
-**Sin verificar con hardware real.** No había Tailscale ni teléfono: los supuestos del paso 1, todo el bloque «Uso» y la interfaz de xlr8 (página de Settings, diálogo, indicador, recorte) no se han probado a mano. Tampoco Linux, macOS ni Android. Antes de publicar hay que probar el flujo completo.
+**Probado en el PC con Tailscale 1.106.6 (Windows):** la sintaxis de `tailscale serve`, el JSON de estado y el paso de WebSocket (tres de los cuatro supuestos de red del paso 1); `101` para el origen permitido y `403` para otro; y el emparejamiento escribiendo dirección y código desde un navegador.
+
+**Sin probar:** la cabecera que marca Funnel, todo lo que pide un iPhone (cámara, WebCrypto y WebAuthn en la app instalada, el resto del bloque «Uso»), la web servida desde Vercel con sus cabeceras, y Linux, macOS y Android.
+
+**Pendiente, último trabajo antes de publicar:** mejoras de UI, en otra sesión.
 
 **Criterios no cumplidos:** tamaño del binario (+601 088 B frente a 409 600) y RSS tras parar Remote (+4,2 MB frente a 2).
 
@@ -380,6 +384,8 @@ Se usan 6 ejecuciones alternadas por binario y se compara la mediana.
 
 **Desviaciones:**
 
+- La web está en `xlr8-terminal-website.vercel.app`; la spec decía `xlr8-website.vercel.app`.
+- Botones **Copy** para la dirección y el código de emparejamiento, pedidos al probar.
 - `auth` admite un `name` opcional para renombrar el dispositivo desde el teléfono.
 - El indicador de la title bar abre un diálogo (no un menú) y su icono se dibuja con rectángulos, porque la fuente de iconos es un subconjunto sin teléfono.
 - Un socket atascado se cierra a los 45 s, el mismo plazo que el silencio.
