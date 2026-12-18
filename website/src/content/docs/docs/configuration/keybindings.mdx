@@ -7,7 +7,7 @@ import { Aside } from "@astrojs/starlight/components"
 
 All primary shortcuts in xlr8 have platform-specific defaults designed to avoid collisions with shells and TUIs, and can be rebound or disabled (`null`) in `config.json` → `keybindings` or from **Settings → Keybindings**.
 
-## The 44 Configurable Actions (`keybindings`)
+## The Configurable Actions (`keybindings`)
 
 ### Clipboard, Search, and Scrolling
 
@@ -42,6 +42,13 @@ All primary shortcuts in xlr8 have platform-specific defaults designed to avoid 
 | `zoom_out`                       | `ctrl+-`             | `cmd+-`            | Decrease font size for this session.                                                         |
 | `zoom_reset`                     | `ctrl+0`             | `cmd+0`            | Reset to `font.size`.                                                                        |
 | `toggle_maximize_pane`           | `ctrl+shift+enter`   | `cmd+shift+enter`  | Maximize or restore the focused window of the session.                                       |
+
+### API client
+
+| Action in `config.json` | Windows / Linux | macOS       | Description                                                             |
+| ----------------------- | --------------- | ----------- | ----------------------------------------------------------------------- |
+| `api_send`              | `ctrl+enter`    | `cmd+enter` | Send the request; only with the focus in an endpoint window.            |
+| `toggle_api_panel`      | _(unbound)_     | _(unbound)_ | Show/hide the **API** tab of the tools panel.                           |
 
 ### Blocks, History, and Statistics
 

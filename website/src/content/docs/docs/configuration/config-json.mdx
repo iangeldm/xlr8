@@ -272,6 +272,19 @@ Native desktop notifications for tabs you are not currently viewing.
 
 ---
 
+## `api`
+
+Limits of the [API client](/docs/daily-use/api-client/), also in Settings › **API**. An endpoint can override the first four.
+
+| Key                        | Type      | Default | Values       | Description                                 |
+| -------------------------- | --------- | ------- | ------------ | ------------------------------------------- |
+| `api.timeout_secs`         | `number`  | `60`    | `1` – `600`  | Seconds before a request is given up.       |
+| `api.max_response_mb`      | `number`  | `50`    | `1` – `1024` | Megabytes of a response body kept.          |
+| `api.follow_redirects`     | `boolean` | `true`  |              | Follow redirects.                           |
+| `api.max_redirects`        | `number`  | `10`    | `0` – `50`   | Redirects followed at most.                 |
+| `api.history_per_endpoint` | `number`  | `20`    | `0` – `200`  | Responses kept per endpoint; `0` turns off. |
+| `api.use_system_certs`     | `boolean` | `true`  |              | Trust the system's certificates too.        |
+
 ## `profiles` and `keybindings`
 
 These two sections have dedicated documentation due to their size:

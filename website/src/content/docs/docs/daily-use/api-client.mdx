@@ -1,0 +1,65 @@
+---
+title: API client
+description: Save and send HTTP requests inside xlr8 with projects, environments, variables, keyring secrets, captures, history and cURL, Postman and OpenAPI import.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.6 includes a **Postman-style API client** next to the terminal that runs your server. It reuses the code editor, the viewer and the diff, and **costs nothing until you open it**: no state, no threads, no redraws.
+
+## Open it
+
+- The **API** tab of the tools panel.
+- Command palette: `API: Open Panel`, `API: New Endpoint`, `API: Import…`, `API: Change Environment`, `API: Send`.
+- `toggle_api_panel`, without a default shortcut.
+
+## Projects and endpoints
+
+A project holds nested folders, endpoints, environments and project variables. Create, rename (`F2`), duplicate, delete (`Del`), drag and filter in the tree; the project menu in the panel header creates, imports, moves and deletes projects.
+
+Each endpoint opens as a window of the mosaic, saved 0.5 s after you stop typing (`●` marks unsaved changes). Endpoint windows are not restored after a restart.
+
+### Local or in the repository
+
+| Location        | Path                                       |
+| --------------- | ------------------------------------------ |
+| Local (default) | `<data_dir>/api/projects/<project_id>.json` |
+| Repository      | `<repo>/.xlr8/api/<slug>.json`             |
+
+**Move to repo** shares a project with your team through git. The active environment, captured values, the pinned port and the history stay on your machine.
+
+## Requests
+
+- `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`.
+- `:name` path params and a query table that stays in step with the URL.
+- Bodies: JSON with checking and **Format**, text, urlencoded, form-data with files, or a binary file.
+- Auth: inherit, none, Bearer, Basic or API key; `inherit` walks up to the project.
+- Per endpoint: time limit, response limit, redirects and unverified certificates.
+
+Send with `Ctrl+Enter` (`Cmd+Enter` on macOS); `Esc` cancels.
+
+## Variables and secrets
+
+Type `{{` in any field to complete a variable. The active environment wins over the project's variables. `{{$port}}` is the port your terminals are serving, `{{$timestamp}}` Unix seconds and `{{$uuid}}` a new UUID. `\{{` writes a literal `{{`.
+
+<Aside type="tip" title="Secrets stay out of your files">
+  Tokens, passwords, API keys and variables marked `secret` are stored in the system keyring, never in the project file. Without a keyring they live in memory until xlr8 closes.
+</Aside>
+
+## Responses
+
+Status, time, size and redirects, with a formatted body you can fold and search (`Ctrl+F`), the headers and the captures.
+
+- **Captures:** rules such as `token ← $.data.token` or `header:Location` run on every 2xx answer. Right-click a JSON value and choose **Save as variable…**.
+- **History:** the last 20 responses per endpoint, without `Authorization` or cookies. Check two and **Compare**.
+- **Large bodies:** cut at 50 MB; **Save full to file** streams the whole answer to disk.
+
+## cURL, Postman and OpenAPI
+
+**Copy as cURL** keeps secrets as `{{name}}` unless you ask for them. Paste a `curl` command (bash or cmd) in the URL bar to build an endpoint. **Import…** reads Postman v2.1 collections and OpenAPI 3.0/3.1 in JSON or YAML.
+
+## Network
+
+HTTP/1.1 with certificate verification against the bundled and system roots, `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`/`NO_PROXY` or a manual proxy per project.
+
+Not included: WebSocket, GraphQL, gRPC, scripts, cloud sync, cookie jar, HTTP/2, SOCKS, client certificates and OAuth 2.0.

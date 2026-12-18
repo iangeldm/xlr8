@@ -272,6 +272,19 @@ Notificaciones nativas de escritorio para pestañas que no estás mirando.
 
 ---
 
+## `api`
+
+Límites del [cliente de APIs](/es/docs/daily-use/api-client/), también en Settings › **API**. Cada endpoint puede sobrescribir los cuatro primeros.
+
+| Clave                      | Tipo      | Defecto | Valores      | Descripción                                       |
+| -------------------------- | --------- | ------- | ------------ | ------------------------------------------------- |
+| `api.timeout_secs`         | `number`  | `60`    | `1` – `600`  | Segundos antes de abandonar una petición.         |
+| `api.max_response_mb`      | `number`  | `50`    | `1` – `1024` | Megabytes del cuerpo de respuesta que se guardan. |
+| `api.follow_redirects`     | `boolean` | `true`  |              | Seguir redirecciones.                             |
+| `api.max_redirects`        | `number`  | `10`    | `0` – `50`   | Máximo de redirecciones seguidas.                 |
+| `api.history_per_endpoint` | `number`  | `20`    | `0` – `200`  | Respuestas por endpoint; `0` lo desactiva.        |
+| `api.use_system_certs`     | `boolean` | `true`  |              | Confiar también en los certificados del sistema.  |
+
 ## `profiles` y `keybindings`
 
 Estas dos secciones tienen documentación dedicada por su amplitud:

@@ -7,7 +7,7 @@ import { Aside } from "@astrojs/starlight/components"
 
 Todos los atajos principales de xlr8 tienen valores por defecto diseñados por plataforma para evitar colisiones con shells y TUIs, y pueden redefinirse o deshabilitarse (`null`) en `config.json` → `keybindings` o desde **Settings → Keybindings**.
 
-## Las 44 acciones configurables (`keybindings`)
+## Las acciones configurables (`keybindings`)
 
 ### Portapapeles, búsqueda y scroll
 
@@ -42,6 +42,13 @@ Todos los atajos principales de xlr8 tienen valores por defecto diseñados por p
 | `zoom_out`                       | `ctrl+-`             | `cmd+-`            | Reducir fuente en esta sesión.                                                                 |
 | `zoom_reset`                     | `ctrl+0`             | `cmd+0`            | Restaurar `font.size`.                                                                         |
 | `toggle_maximize_pane`           | `ctrl+shift+enter`   | `cmd+shift+enter`  | Maximiza o restaura la ventana enfocada de la sesión.                                          |
+
+### Cliente de APIs
+
+| Acción en `config.json` | Windows / Linux | macOS       | Descripción                                                        |
+| ----------------------- | --------------- | ----------- | ------------------------------------------------------------------ |
+| `api_send`              | `ctrl+enter`    | `cmd+enter` | Envía la petición; solo con el foco en una ventana de endpoint.    |
+| `toggle_api_panel`      | _(sin atajo)_   | _(sin atajo)_ | Muestra u oculta la pestaña **API** del panel de herramientas.    |
 
 ### Bloques, historial y estadísticas
 

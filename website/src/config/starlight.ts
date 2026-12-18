@@ -129,6 +129,11 @@ export const STARLIGHT_CONFIG: StarlightUserConfig = {
           slug: "docs/daily-use/integrated-browser"
         },
         {
+          label: "API Client",
+          translations: { es: "Cliente de APIs" },
+          slug: "docs/daily-use/api-client"
+        },
+        {
           label: "Stats & AI Agents",
           translations: { es: "Estadísticas y agentes de IA" },
           slug: "docs/daily-use/stats-and-ai-agents"

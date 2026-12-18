@@ -5,7 +5,7 @@
 
 const REPO_URL = "https://github.com/iangelmanuel/xlr8"
 
-export const RELEASE_VERSION = "1.5.0"
+export const RELEASE_VERSION = "1.6.0"
 
 export type Platform = "windows" | "macos" | "linux"
 
