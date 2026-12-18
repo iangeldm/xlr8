@@ -34,7 +34,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 25 | Pulido visual, optimización de consumo (GPU/RAM/VRAM/binario) y Live Preview HTML | v1.3.0 | Implementado |
 | 26 | Inteligencia de código (LSP multilenguaje, Astro, integración con linters) y Snippets por lenguaje | v1.4.0 | Implementado |
 | 27 | Personalización total (colores, forma, densidad, paneles, status bar, mosaico), rediseño de xlr8 Dark/Light y maximizado por sesión | v1.5.0 | Implementado |
-| 28 | Cliente de APIs: proyectos, carpetas, endpoints, entornos, `{{variables}}`, auth, importar cURL/Postman/OpenAPI | v1.6.0 | Pendiente |
+| 28 | Cliente de APIs: proyectos, carpetas, endpoints, entornos, `{{variables}}`, auth, importar cURL/Postman/OpenAPI | v1.6.0 | Implementado |
 | 29 | Remote: terminales desde el teléfono o PC con una PWA en `website/` | v1.7.0 | Pendiente |
 | 30 | Panel de proyecto: comandos guardados, tareas, puertos y procesos, `.env` | v1.8.0 | Pendiente |
 | 31 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.9.0 | Pendiente |

@@ -165,6 +165,17 @@ and dragging a row moves files or folders into another folder or the root.
 The command palette also has `Open Folder in Editor`, `Reveal Current Folder`,
 `Diff: Toggle Inline/Side by Side`, `Editor: …`, and `Files: New File` / `Files: New Folder`.
 
+### API client
+
+| Action | Windows / Linux | macOS | Notes |
+| ------ | --------------- | ----- | ----- |
+| `api_send` | `Ctrl+Enter` | `Cmd+Enter` | Only with the focus in an endpoint window; elsewhere the key is not taken. |
+| `toggle_api_panel` | (none) | (none) | The API tab of the tools panel. |
+
+In an endpoint window `Esc` cancels the request in flight, closes the history
+or leaves the field. In the API tree: arrows, `Enter` opens, `F2` renames,
+`Del` deletes.
+
 ### Session
 
 | Action (`config.json`) | Windows / Linux | macOS | Description |

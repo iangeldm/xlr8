@@ -365,6 +365,33 @@ release builds, pipe through `Out-Default` as shown in
 Editing `profiles` or `default_profile` in `config.json` does not restart the
 running shell and triggers no redraw; changes take effect in new sessions.
 
+## API client
+
+Limits of the [API client](api-client.md) (Settings › **API**). Each endpoint
+can override the first four.
+
+```json
+{
+  "api": {
+    "timeout_secs": 60,
+    "max_response_mb": 50,
+    "follow_redirects": true,
+    "max_redirects": 10,
+    "history_per_endpoint": 20,
+    "use_system_certs": true
+  }
+}
+```
+
+| Key | Type | Default | Values | Description |
+| --- | ---- | ------- | ------ | ----------- |
+| `api.timeout_secs` | number | `60` | `1`–`600` | Seconds before a request is given up. |
+| `api.max_response_mb` | number | `50` | `1`–`1024` | Megabytes of a response body kept. |
+| `api.follow_redirects` | boolean | `true` | | Follow redirects. |
+| `api.max_redirects` | number | `10` | `0`–`50` | Redirects followed at most. |
+| `api.history_per_endpoint` | number | `20` | `0`–`200` | Responses kept per endpoint; `0` turns the history off. |
+| `api.use_system_certs` | boolean | `true` | | Trust the system's certificates too. |
+
 ## Keyboard shortcuts
 
 `keybindings` maps an action to a key combination. Only your changes are stored:

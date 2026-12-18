@@ -4,7 +4,7 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 
 | Orden | Spec | Versión | Esfuerzo | Estado |
 | ----- | ---- | ------- | -------- | ------ |
-| 28 | [Cliente de APIs](#28--cliente-de-apis) | v1.6.0 | Alto | Pendiente |
+| 28 | [Cliente de APIs](#28--cliente-de-apis) | v1.6.0 | Alto | Hecha |
 | 29 | [Remote: terminal desde el teléfono](#29--remote-terminal-desde-el-teléfono) | v1.7.0 | Alto | Pendiente |
 | 30 | [Panel de proyecto](#30--panel-de-proyecto) | v1.8.0 | Medio | Pendiente |
 | 31 | [Búsqueda, mosaico y utilidades](#31--búsqueda-mosaico-y-utilidades) | v1.9.0 | Medio | Pendiente |

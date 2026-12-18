@@ -1,6 +1,6 @@
 # SPEC 28 — Cliente de APIs integrado
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 04 (config.json), SPEC 10 (centro de configuración), SPEC 13 (visor y diff), SPEC 14 (detección de puertos), SPEC 16 (mosaico y panel de herramientas), SPEC 17 (keyring y `ureq`), SPEC 18 (editor de código), SPEC 20 (`--bench perf`)
 > **Fecha:** 2026-12-17
 > **Versión:** v1.6.0
@@ -366,67 +366,67 @@ Con `#[serde(default)]`, igual que el resto de `Config`. `CONFIG_VERSION` no cam
 
 ### Sin coste cuando no se usa (frente a la columna «Antes (v1.5.0)», misma máquina)
 
-- [ ] Binario release: crece **≤ 1 MB** (1 048 576 bytes) en Windows.
-- [ ] `--bench perf` sin abrir la API: `idle_rss_bytes` e `idle_private_bytes` dentro de **±2 %**, `idle_threads` **igual**, `idle_redraws` **= 0** e `idle_cpu_pct` **≤ 0,1 %**.
-- [ ] `--bench`: `first_frame_ms` dentro de **±5 %** de la media de 3 ejecuciones.
-- [ ] `--bench typing`: `key_to_present_editor_ms_p99` dentro de **±5 %**.
-- [ ] Con el panel API cerrado no existe ningún hilo `api-*` (lo comprueba un test).
+- [ ] Binario release: crece **≤ 1 MB** (1 048 576 bytes) en Windows. _(+1 376 256 B.)_
+- [ ] `--bench perf` sin abrir la API: `idle_rss_bytes` e `idle_private_bytes` dentro de **±2 %**, `idle_threads` **igual**, `idle_redraws` **= 0** e `idle_cpu_pct` **≤ 0,1 %**. _(RSS, memoria privada, hilos y redibujados (0) cumplen; `idle_cpu_pct` 1,56 % (1,25 % en v1.5.0).)_
+- [ ] `--bench`: `first_frame_ms` dentro de **±5 %** de la media de 3 ejecuciones. _(+5,4 %; medida bimodal, no concluyente.)_
+- [x] `--bench typing`: `key_to_present_editor_ms_p99` dentro de **±5 %**. _(4,43 ms frente a 5,15 ms.)_
+- [x] Con el panel API cerrado no existe ningún hilo `api-*` (lo comprueba un test).
 
 ### Uso y liberación (`--bench api`)
 
-- [ ] Abrir un proyecto de 200 endpoints muestra el árbol sin ningún frame de UI **> 8 ms**.
-- [ ] Una respuesta JSON de 5 MB se muestra formateada y desplazable con `api_json_frame_p99_ms` **< 8 ms**. El formateo no ocurre en el hilo de UI.
-- [ ] Tras cerrar el panel y todas las ventanas de endpoint y esperar 10 s: RSS **≤ +3 MB** respecto al paso 1 y **0** hilos `api-*`.
-- [ ] Con la ventana de endpoint abierta, sin petición en curso, durante 5 s: **0** redibujados.
+- [x] Abrir un proyecto de 200 endpoints muestra el árbol sin ningún frame de UI **> 8 ms**. _(4,2 ms.)_
+- [x] Una respuesta JSON de 5 MB se muestra formateada y desplazable con `api_json_frame_p99_ms` **< 8 ms**. El formateo no ocurre en el hilo de UI. _(p99 2,7 ms.)_
+- [ ] Tras cerrar el panel y todas las ventanas de endpoint y esperar 10 s: RSS **≤ +3 MB** respecto al paso 1 y **0** hilos `api-*`. _(0 hilos `api-*`, pero RSS +17,3 MB.)_
+- [x] Con la ventana de endpoint abierta, sin petición en curso, durante 5 s: **0** redibujados.
 
 ### Petición y red
 
-- [ ] `GET https://api.github.com/zen` devuelve 200 y muestra status, tiempo y tamaño.
-- [ ] `https://self-signed.badssl.com/` falla con un error de certificado legible. Con **aceptar certificados no verificados** responde 200 y se ve el chip «TLS sin verificar» en la barra de URL y en la respuesta.
-- [ ] Un servidor local con certificado de `mkcert` (CA instalada en el sistema) responde sin activar la opción insegura.
-- [ ] `https://httpbin.org/redirect/3` termina en 200 y muestra 3 saltos. Con redirecciones desactivadas devuelve 302.
-- [ ] Con `HTTPS_PROXY` apuntando a un proxy local, la petición pasa por él. Con un proxy manual en el proyecto, el manual tiene prioridad.
-- [ ] Una petición a un servidor que no responde se corta a los 60 s (por defecto) o al tiempo del endpoint, con el error «Tiempo límite».
-- [ ] **Cancelar** durante la descarga de un body grande detiene la lectura en menos de 200 ms y la UI vuelve a «Enviar» al instante.
-- [ ] Una respuesta de 80 MB se trunca a 50 MB con el aviso, y **Guardar completo en archivo** escribe los 80 MB sin que el RSS del proceso suba más de 10 MB.
-- [ ] Bodies `json`, `text`, `urlencoded`, `form-data` (con un archivo) y `binary` llegan correctos a `https://httpbin.org/anything` (verificado en el eco).
-- [ ] Bearer, Basic y API key (header y query) llegan correctos a `httpbin.org/anything`. Un endpoint con `inherit` usa la auth de su carpeta o, si no la hay, la del proyecto.
-- [ ] Mientras corre una petición lenta, escribir en una terminal no pierde fluidez (la UI no se bloquea).
+- [x] `GET https://api.github.com/zen` devuelve 200 y muestra status, tiempo y tamaño. _(Comprobado a nivel de transporte.)_
+- [ ] `https://self-signed.badssl.com/` falla con un error de certificado legible. Con **aceptar certificados no verificados** responde 200 y se ve el chip «TLS sin verificar» en la barra de URL y en la respuesta. _(Error y 200 comprobados; el chip no se ha revisado en pantalla.)_
+- [ ] Un servidor local con certificado de `mkcert` (CA instalada en el sistema) responde sin activar la opción insegura. _(Sin probar: requiere instalar una CA en el sistema.)_
+- [x] `https://httpbin.org/redirect/3` termina en 200 y muestra 3 saltos. Con redirecciones desactivadas devuelve 302.
+- [ ] Con `HTTPS_PROXY` apuntando a un proxy local, la petición pasa por él. Con un proxy manual en el proyecto, el manual tiene prioridad. _(Proxy manual y resolución de variables cubiertos por tests; falta probar con un proxy HTTPS real.)_
+- [x] Una petición a un servidor que no responde se corta a los 60 s (por defecto) o al tiempo del endpoint, con el error «Tiempo límite».
+- [x] **Cancelar** durante la descarga de un body grande detiene la lectura en menos de 200 ms y la UI vuelve a «Enviar» al instante. _(Lectura detenida en < 1 ms.)_
+- [x] Una respuesta de 80 MB se trunca a 50 MB con el aviso, y **Guardar completo en archivo** escribe los 80 MB sin que el RSS del proceso suba más de 10 MB. _(+24 KB de RSS; el aviso no se ha revisado en pantalla.)_
+- [x] Bodies `json`, `text`, `urlencoded`, `form-data` (con un archivo) y `binary` llegan correctos a `https://httpbin.org/anything` (verificado en el eco).
+- [x] Bearer, Basic y API key (header y query) llegan correctos a `httpbin.org/anything`. Un endpoint con `inherit` usa la auth de su carpeta o, si no la hay, la del proyecto.
+- [ ] Mientras corre una petición lenta, escribir en una terminal no pierde fluidez (la UI no se bloquea). _(La petición corre en su hilo; sin comprobar a mano.)_
 
 ### Variables y secretos
 
-- [ ] `{{baseUrl}}/users/:id` con `baseUrl` en el entorno `local` y `id = 7` envía a `http://localhost:3000/users/7`. Al cambiar a `staging`, usa la URL de staging.
-- [ ] Una variable de entorno tiene prioridad sobre la de proyecto con el mismo nombre.
-- [ ] Una variable inexistente se subraya en rojo y el chip dice «1 variable sin resolver».
-- [ ] Escribir `{{` abre el autocompletado con las variables del entorno, del proyecto y dinámicas.
-- [ ] Con `npm run dev` escuchando en 5173 en una terminal, `http://localhost:{{$port}}/` envía a 5173.
-- [ ] Una regla `token ← $.token` en el endpoint de login actualiza `{{token}}`, y el siguiente endpoint con `Bearer {{token}}` se autentica.
-- [ ] Clic derecho en un valor del JSON → **Guardar como variable…** crea la regla con la ruta correcta.
-- [ ] Ningún archivo de proyecto, estado local ni historial contiene el token Bearer, la contraseña Basic, el valor de API key ni el valor de una variable `secret` (comprobado con un test que busca los valores en los archivos).
-- [ ] Un proyecto en `.xlr8/api/` cambia en git solo cuando se edita su estructura, no al enviar peticiones ni al capturar variables.
+- [x] `{{baseUrl}}/users/:id` con `baseUrl` en el entorno `local` y `id = 7` envía a `http://localhost:3000/users/7`. Al cambiar a `staging`, usa la URL de staging. _(Test.)_
+- [x] Una variable de entorno tiene prioridad sobre la de proyecto con el mismo nombre. _(Test.)_
+- [ ] Una variable inexistente se subraya en rojo y el chip dice «1 variable sin resolver». _(Lógica con tests; falta verlo en pantalla.)_
+- [ ] Escribir `{{` abre el autocompletado con las variables del entorno, del proyecto y dinámicas. _(Implementado; falta verlo en pantalla.)_
+- [ ] Con `npm run dev` escuchando en 5173 en una terminal, `http://localhost:{{$port}}/` envía a 5173. _(Sin probar.)_
+- [ ] Una regla `token ← $.token` en el endpoint de login actualiza `{{token}}`, y el siguiente endpoint con `Bearer {{token}}` se autentica. _(Piezas con tests; falta el recorrido completo.)_
+- [ ] Clic derecho en un valor del JSON → **Guardar como variable…** crea la regla con la ruta correcta. _(La ruta tiene tests; falta probar el menú.)_
+- [x] Ningún archivo de proyecto, estado local ni historial contiene el token Bearer, la contraseña Basic, el valor de API key ni el valor de una variable `secret` (comprobado con un test que busca los valores en los archivos). _(Test `no_file_ever_holds_a_secret`.)_
+- [x] Un proyecto en `.xlr8/api/` cambia en git solo cuando se edita su estructura, no al enviar peticiones ni al capturar variables.
 
 ### Respuesta, historial y diff
 
-- [ ] El body JSON se ve formateado, con resaltado, plegado por bloques y búsqueda.
-- [ ] El historial guarda como máximo 20 entradas por endpoint y no contiene `Authorization`, `Cookie` ni `Set-Cookie`.
-- [ ] Seleccionar dos entradas y pulsar **Comparar** abre el diff de los dos bodies en una ventana del mosaico.
+- [ ] El body JSON se ve formateado, con resaltado, plegado por bloques y búsqueda. _(Formato, resaltado y plegado vistos; falta probar la búsqueda.)_
+- [x] El historial guarda como máximo 20 entradas por endpoint y no contiene `Authorization`, `Cookie` ni `Set-Cookie`. _(Test.)_
+- [ ] Seleccionar dos entradas y pulsar **Comparar** abre el diff de los dos bodies en una ventana del mosaico. _(Implementado; sin probar en pantalla.)_
 
 ### Importar y exportar
 
-- [ ] **Copiar como cURL** de un endpoint con Bearer secreto produce `-H 'Authorization: Bearer {{token}}'`. **Con secretos** incluye el valor y muestra el aviso.
-- [ ] Pegar en la URL un cURL copiado de Chrome DevTools (bash) crea el endpoint con método, URL, headers y body. Lo mismo con la variante cmd (`^`).
-- [ ] Importar `tests/fixtures/api/postman-v21.json` crea las carpetas, los endpoints y las variables esperadas, y envía los secretos al keyring.
-- [ ] Importar `tests/fixtures/api/petstore-3.0.yaml` y `petstore-3.1.json` crea una carpeta por tag, `{{baseUrl}}` y bodies de ejemplo.
+- [ ] **Copiar como cURL** de un endpoint con Bearer secreto produce `-H 'Authorization: Bearer {{token}}'`. **Con secretos** incluye el valor y muestra el aviso. _(La versión sin secretos tiene test; falta probar «con secretos».)_
+- [x] Pegar en la URL un cURL copiado de Chrome DevTools (bash) crea el endpoint con método, URL, headers y body. Lo mismo con la variante cmd (`^`). _(Parser con tests (bash y cmd); falta el pegado a mano.)_
+- [x] Importar `tests/fixtures/api/postman-v21.json` crea las carpetas, los endpoints y las variables esperadas, y envía los secretos al keyring. _(Test.)_
+- [x] Importar `tests/fixtures/api/petstore-3.0.yaml` y `petstore-3.1.json` crea una carpeta por tag, `{{baseUrl}}` y bodies de ejemplo. _(Test.)_
 
 ### Integridad y release
 
-- [ ] Ninguna función existente cambia de comportamiento: la suite de tests existente pasa sin modificar sus aserciones.
-- [ ] Un `config.json` de v1.5.0 carga sin avisos.
-- [ ] `ctrl+enter` (`cmd+enter` en macOS) envía solo con el foco en una ventana de endpoint. En la terminal y en el editor de entrada mantiene su comportamiento actual.
-- [ ] La página **API** de Settings edita todas las claves de `api` y la búsqueda «timeout» la encuentra.
-- [ ] CI en verde en Windows, Ubuntu y macOS, incluido `cargo check --no-default-features`.
-- [ ] `Cargo.toml` en `1.6.0`, `CHANGELOG.md` con `[1.6.0]`, y docs del repo y del website (en y es) de la sección H actualizadas.
-- [ ] `docs/PERFORMANCE.md` tiene las columnas «Antes (v1.5.0)» y «Después (v1.6.0)» con las métricas de este bloque.
+- [ ] Ninguna función existente cambia de comportamiento: la suite de tests existente pasa sin modificar sus aserciones. _(Suite en verde; cambió una constante de un test de atajos (ver desviaciones).)_
+- [x] Un `config.json` de v1.5.0 carga sin avisos.
+- [ ] `ctrl+enter` (`cmd+enter` en macOS) envía solo con el foco en una ventana de endpoint. En la terminal y en el editor de entrada mantiene su comportamiento actual. _(Atajo con test; falta comprobar el foco a mano.)_
+- [ ] La página **API** de Settings edita todas las claves de `api` y la búsqueda «timeout» la encuentra. _(Campos con tests; falta verla en pantalla.)_
+- [ ] CI en verde en Windows, Ubuntu y macOS, incluido `cargo check --no-default-features`. _(Pendiente del push.)_
+- [x] `Cargo.toml` en `1.6.0`, `CHANGELOG.md` con `[1.6.0]`, y docs del repo y del website (en y es) de la sección H actualizadas.
+- [x] `docs/PERFORMANCE.md` tiene las columnas «Antes (v1.5.0)» y «Después (v1.6.0)» con las métricas de este bloque.
 
 ---
 
@@ -496,3 +496,17 @@ Con `#[serde(default)]`, igual que el resto de `Config`. `CONFIG_VERSION` no cam
 - Restaurar las ventanas de endpoint al reiniciar.
 
 Cada una, si llega, va en su propia spec.
+
+---
+
+## Desviaciones de la implementación (v1.6.0)
+
+- **Textos de la interfaz en inglés**, como el resto de la app («Send», «TLS not verified», «1 unresolved variable», «Save full to file»).
+- **Tamaño de la respuesta:** solo se muestra el tamaño descomprimido. `ureq` 2 descomprime gzip y retira `Content-Length`, así que el tamaño en la red no se conoce.
+- **Dependencias directas:** además de `rustls-native-certs` se declaran `rustls`, `webpki-roots`, `url` y `base64`, en las versiones que ya compilaba `ureq` (no añaden código nuevo).
+- **Menú del proyecto:** añade «Rename project».
+- **Auth de carpeta:** se elige en el menú de la fila de la carpeta; su secreto se escribe en un campo del panel.
+- **Test existente:** `default_keymaps_have_zero_conflicts_on_all_platforms` cuenta una acción sin atajo más (`toggle_api_panel`).
+- **Bench:** el guion vive en `src/app/bench_api_ui.rs`; `src/bench_api.rs` tiene los datos, el servidor y el informe.
+- **Commits:** uno por bloque de pasos que compila (no uno por paso), porque los módulos se desarrollaron en paralelo.
+- **Criterios sin cumplir (pendientes de tu aprobación):** tamaño del binario (+1,31 MB frente a +1 MB) y RSS tras cerrar el cliente (+17,3 MB frente a +3 MB). Detalle en `docs/PERFORMANCE.md`.

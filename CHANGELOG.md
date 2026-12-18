@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-17
+
+A built-in API client ([SPEC 28](specs/28-cliente-de-apis.md), [guide](docs/api-client.md)).
+
+### Added
+
+- **API** tab in the tools panel: projects, nested folders, endpoints and environments, one JSON file per project, local or in `<repo>/.xlr8/api/`.
+- Endpoint windows in the mosaic: params, headers, bodies (JSON, text, urlencoded, form-data, binary), Bearer/Basic/API key auth with inheritance, per-endpoint options.
+- `{{variables}}` with environments, `{{$port}}`, `{{$timestamp}}`, `{{$uuid}}` and completion; secrets in the system keyring.
+- Response viewer with highlighting, folding and search, captures, history and response diff.
+- Redirect chain, proxies, system certificates and an opt-in per endpoint for unverified certificates.
+- Copy and paste cURL; import Postman v2.1 and OpenAPI 3.0/3.1.
+- `api` block in `config.json`, Settings › **API**, `api_send` (`Ctrl+Enter`) and `toggle_api_panel`.
+- `xlr8 --bench api` and `schemas/api-project.schema.json`.
+- Dependency: `rustls-native-certs`.
+
 ## [1.5.0] - 2026-12-16
 
 Total customization, a neutral redesign of xlr8 Dark and Light, and a maximized mode that belongs to the session ([SPEC 27](specs/27-personalizacion-rediseno-oscuro-claro-y-maximizado-por-sesion.md)).
@@ -803,7 +819,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/iangelmanuel/xlr8/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/iangelmanuel/xlr8/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/iangelmanuel/xlr8/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/iangelmanuel/xlr8/compare/v1.2.0...v1.3.0

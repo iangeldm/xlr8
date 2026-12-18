@@ -810,16 +810,33 @@ added (Step 1 of SPEC 25).
 ## SPEC 28 — API client (`v1.5.0` baseline → `v1.6.0`)
 
 The API client must cost nothing while unused. Windows reference machine,
-release builds, the user configuration with `ui.show_app_usage: true` (its
-polling is what `idle_redraws` and `idle_cpu_pct` show), three runs each.
+release builds, the user configuration with `ui.show_app_usage: true` unless
+noted (its polling is what `idle_redraws` and `idle_cpu_pct` show), three runs
+each.
 
-| Benchmark | Metric | Before (`v1.5.0`) | After (`v1.6.0`) | Target |
-| --------- | ------ | ----------------- | ---------------- | ------ |
-| release build | binary size | `39,644,160` B | _pending_ | ≤ +1,048,576 B |
-| `--bench perf` | `idle_rss_bytes` | `307.3` (cold run) / `250.2` / `250.6` MB | _pending_ | ±2 % |
-| `--bench perf` | `idle_private_bytes` | `270.0` / `253.6` / `250.9` MB | _pending_ | ±2 % |
-| `--bench perf` | `idle_threads` | `29` / `29` / `29` | _pending_ | equal |
-| `--bench perf` | `idle_redraws` | `2` / `3` / `3` | _pending_ | `0` |
-| `--bench perf` | `idle_cpu_pct` | `1.87` / `2.19` / `1.25` | _pending_ | ≤ 0.1 |
-| `--bench` | `first_frame_ms` (mean) | `1,413` (`1,639` / `1,272` / `1,329`) | _pending_ | ±5 % |
-| `--bench typing` | `key_to_present_editor_ms_p99` | `5.15` | _pending_ | ±5 % |
+| Benchmark | Metric | Before (`v1.5.0`) | After (`v1.6.0`) | Target | Met |
+| --------- | ------ | ----------------- | ---------------- | ------ | --- |
+| release build | binary size | `39,644,160` B | `41,020,416` B (+`1,376,256`) | ≤ +1,048,576 B | **No** |
+| `--bench perf` | `idle_rss_bytes` | `307.3` (cold) / `250.2` / `250.6` MB | `307.2` (cold) / `252.1` / `251.5` MB | ±2 % | Yes |
+| `--bench perf` | `idle_private_bytes` | `270.0` / `253.6` / `250.9` MB | `271.7` / `250.9` / `253.1` MB | ±2 % | Yes |
+| `--bench perf` | `idle_threads` | `29` / `29` / `29` | `29` / `29` / `29` | equal | Yes |
+| `--bench perf` | `idle_redraws` (default config, one run) | `0` | `0` | `0` | Yes |
+| `--bench perf` | `idle_cpu_pct` (default config, one run) | `1.25` | `1.56` | ≤ 0.1 | **No** (nor before) |
+| `--bench` | `first_frame_ms` (mean) | `1,413` | `1,490` (+5.4 %) | ±5 % | Inconclusive |
+| `--bench typing` | `key_to_present_editor_ms_p99` | `5.15` | `4.43` | ±5 % | Yes (lower) |
+
+`first_frame_ms` is bimodal on this machine (about 1.5 s or 2.4 s for either
+binary). Six alternated `--bench perf` runs gave medians of `1,535` ms before
+and `1,745` ms after, the difference coming from how many slow runs each had.
+Nothing of the client runs at startup.
+
+### `--bench api` (`v1.6.0`)
+
+| Metric | Result | Target | Met |
+| ------ | ------ | ------ | --- |
+| Longest frame while a 200 endpoint tree appears | `4.2` ms | ≤ 8 ms | Yes |
+| `api_json_frame_p99_ms`, 5 MB formatted answer | `2.7` ms (one frame of `20.5` ms) | < 8 ms | Yes |
+| Redraws in 5 s with the window open and idle | `0` | 0 | Yes |
+| RSS 10 s after closing, over idle | +`17.3` MB | ≤ +3 MB | **No** |
+| `api-*` threads after closing | `0` | 0 | Yes |
+| Saving an 80 MB answer to a file (test) | +`24` KB RSS | < 10 MB | Yes |
