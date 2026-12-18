@@ -717,7 +717,22 @@ impl App {
     }
 
     /// Gives the sized terminal back its PC size, with one resize.
-    pub(super) fn remote_release_size(&mut self) {}
+    pub(super) fn remote_release_size(&mut self) {
+        let Some(id) = self.remote.as_mut().and_then(|r| r.sized.take()) else {
+            return;
+        };
+        if let Some(tab) = self.tabs.get_mut(id) {
+            tab.session.release_remote_size();
+        }
+        if let Some(client) = self.remote.as_ref().and_then(|r| r.client.as_ref()) {
+            client.outbox.set_fitted(false);
+            client.outbox.refresh();
+        }
+        if let Some(renderer) = &mut self.renderer {
+            renderer.damage_all();
+        }
+        self.schedule_redraw();
+    }
 
     /// Housekeeping after each batch of events. Returns when to run again.
     pub(super) fn remote_tick(&mut self, now: Instant) -> Option<Instant> {
@@ -748,6 +763,16 @@ impl App {
             } else {
                 wake = [wake, Some(offer.expires)].into_iter().flatten().min();
             }
+        }
+        // Typed in from the PC: the size is the PC's again.
+        let sized = self.remote.as_ref()?.sized;
+        if let Some(id) = sized
+            && self
+                .tabs
+                .get(id)
+                .is_none_or(|t| t.session.take_local_input())
+        {
+            self.remote_release_size();
         }
         let again = self.remote_publish(now);
         [wake, again].into_iter().flatten().min()
@@ -900,8 +925,35 @@ impl App {
                     .write_remote_in_background(paste_bytes(&text, bracketed));
                 self.remote_note_typed(tab, true);
             }
-            ClientMsg::Fit { .. } => {}
-            ClientMsg::Unfit { .. } => {}
+            ClientMsg::Fit {
+                tab, cols, rows, ..
+            } => {
+                if self.remote_terminal(tab).is_none() {
+                    gone();
+                    return;
+                }
+                if self.remote_sized_tab().is_some_and(|id| id.0 != tab) {
+                    self.remote_release_size();
+                }
+                let size = TermSize {
+                    cols: cols.clamp(COLS_RANGE.0, COLS_RANGE.1),
+                    rows: rows.clamp(ROWS_RANGE.0, ROWS_RANGE.1),
+                };
+                if let Some(t) = self.tabs.get_mut(TabId(tab)) {
+                    t.session.set_remote_size(size);
+                }
+                if let Some(state) = &mut self.remote {
+                    state.sized = Some(TabId(tab));
+                    state.size_sent = Some(size);
+                }
+                outbox.set_fitted(true);
+                outbox.refresh();
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.damage_all();
+                }
+                self.schedule_redraw();
+            }
+            ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {
                 let Some(profile) = self
                     .visible_profiles()
@@ -1136,6 +1188,99 @@ impl App {
         }
         self.schedule_redraw();
     }
+}
+
+/// The visible rows of a terminal sized by the phone: aligned to the bottom
+/// left of its window and clipped to it.
+pub(super) fn phone_rows<T>(
+    term: &Term<T>,
+    lines_to_history: u64,
+    content: Rect,
+    padding: f32,
+    cell_h: f32,
+) -> Vec<ProjectedRow> {
+    let screen = term.screen_lines();
+    let display = term.grid().display_offset().min(term.grid().history_size()) as i64;
+    let top = content.bottom() - padding - screen as f32 * cell_h;
+    (0..screen)
+        .filter_map(|r| {
+            let abs = i64::try_from(lines_to_history).ok()? + r as i64 - display;
+            let y_px = top + r as f32 * cell_h;
+            (y_px + cell_h > content.y).then_some(ProjectedRow {
+                abs_line: AbsLine(u64::try_from(abs).ok()?),
+                x_px: content.x + padding,
+                y_px,
+                clip: content.clip_array(),
+            })
+        })
+        .collect()
+}
+
+/// The cursor of a terminal drawn with [`phone_rows`].
+pub(super) fn phone_cursor<T>(
+    term: &Term<T>,
+    content: Rect,
+    padding: f32,
+    cell_w: f32,
+    cell_h: f32,
+) -> Option<Rect> {
+    if !term.mode().contains(TermMode::SHOW_CURSOR) || term.grid().display_offset() > 0 {
+        return None;
+    }
+    let point = term.grid().cursor.point;
+    let top = content.bottom() - padding - term.screen_lines() as f32 * cell_h;
+    let rect = Rect::new(
+        content.x + padding + point.column.0 as f32 * cell_w,
+        top + point.line.0 as f32 * cell_h,
+        cell_w,
+        cell_h,
+    );
+    (rect.y >= content.y && rect.right() <= content.right()).then_some(rect)
+}
+
+/// A chip in the top right corner of `area`: a label and one button.
+pub(super) fn draw_chip(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    area: Rect,
+    label: &str,
+    action: &str,
+    id: WidgetId,
+) {
+    let t = *p.tokens();
+    let text = p.styled(label, LABEL, None);
+    let pad = p.s(SPACE[3]);
+    let height = p.s(metric_control_h()) + 2.0 * pad;
+    let button_w = p.styled(action, LABEL, None).width + p.s(SPACE[4]) * 2.0;
+    let width = text.width + button_w + 3.0 * pad;
+    let rect = Rect::new(
+        (area.right() - width - pad).max(area.x),
+        area.y + pad,
+        width,
+        height,
+    );
+    p.rect(
+        rect,
+        rgba(t.surface_elevated, 1.0),
+        Some(rgba(t.accent, 1.0)),
+        p.s(8.0),
+        area,
+    );
+    let color = rgba(p.theme.foreground, 1.0);
+    p.emit_centered_y(&text, rect.x + pad, rect.y, rect.h, color, area);
+    widgets::button(
+        p,
+        ui,
+        hits,
+        rect.x + 2.0 * pad + text.width,
+        rect.y + pad,
+        action,
+        None,
+        ButtonKind::Secondary,
+        id,
+        area,
+    );
 }
 
 #[cfg(test)]

@@ -8608,6 +8608,8 @@ impl App {
                 {
                     self.copied_feedback = None;
                 }
+                let phone_sized = self.remote_sized_tab();
+                let phone_active = phone_sized.is_some() && phone_sized == self.tabs.active_id();
                 let remote_name = self.remote_client_name().map(str::to_owned);
                 let mode = self.sync_active_input_mode();
                 let blocks_active = matches!(mode, InputMode::Editor | InputMode::DirectCommand);
@@ -8844,7 +8846,7 @@ impl App {
                     return;
                 };
                 renderer.set_suppress_native_grid(
-                    blocks_active || viewer_on || drag_active || tools_solo,
+                    blocks_active || viewer_on || drag_active || tools_solo || phone_active,
                 );
                 let bell_visible = self.tabs.active().is_some_and(|tab| tab.bell.visible(now));
                 renderer.set_bell(bell_visible);
@@ -8979,6 +8981,54 @@ impl App {
                                     );
                                 }
                             }
+                        }
+                    }
+                    self.ui_draw.finish_layer();
+                } else if phone_active {
+                    // Sized by the phone: its rows, clipped to the window.
+                    let layout = renderer.layout();
+                    let cell = layout.cell;
+                    let padding = layout.origin[0] - insets.left;
+                    let content = Rect::new(
+                        insets.left,
+                        insets.top,
+                        (viewport.w - insets.left - insets.right).max(0.0),
+                        (viewport.h - insets.top - insets.bottom + editor_h_px).max(0.0),
+                    );
+                    if let Some(tab) = self.tabs.active_mut() {
+                        let lth = tab
+                            .session
+                            .command_log()
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .lines_to_history();
+                        let mut term = tab.session.term().lock();
+                        term.reset_damage();
+                        let rows = remote_ui::phone_rows(&term, lth, content, padding, cell.height);
+                        let cursor = remote_ui::phone_cursor(
+                            &term,
+                            content,
+                            padding,
+                            cell.width,
+                            cell.height,
+                        );
+                        let snap = crate::renderer::snapshot_projected_rows(&term, &rows, lth);
+                        drop(term);
+                        renderer.emit_projected_snapshot(
+                            &snap,
+                            &Highlights::default(),
+                            &mut self.ui_draw,
+                        );
+                        if let Some(cursor) = cursor {
+                            let color = crate::ui::layout::rgba(self.settings.theme.cursor, 0.6);
+                            let mut p = Painter::new(
+                                renderer,
+                                &mut self.text_cache,
+                                &mut self.ui_draw,
+                                &self.settings.theme,
+                                ui_scale,
+                            );
+                            p.rect(cursor, color, None, 0.0, content);
                         }
                     }
                     self.ui_draw.finish_layer();
@@ -9550,6 +9600,25 @@ impl App {
                                 )
                         });
                         if !native
+                            && phone_sized == Some(id)
+                            && let Some(tab) = self.tabs.get_mut(id)
+                        {
+                            let lth = tab
+                                .session
+                                .command_log()
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .lines_to_history();
+                            let term = tab.session.term().lock();
+                            let rows = remote_ui::phone_rows(&term, lth, content, padding, line_h);
+                            let snap = crate::renderer::snapshot_projected_rows(&term, &rows, lth);
+                            drop(term);
+                            renderer.emit_projected_snapshot(
+                                &snap,
+                                &Highlights::default(),
+                                &mut self.ui_draw,
+                            );
+                        } else if !native
                             && blocks_mode
                             && let Some(tab) = self.tabs.get_mut(id)
                         {
@@ -10624,6 +10693,57 @@ impl App {
                         viewport,
                         dialog,
                     );
+                }
+                // «Sized for iPhone», and the indicator of a window without
+                // a title bar.
+                if let Some(name) = &remote_name
+                    && (self.solo.is_some() || phone_sized.is_some())
+                {
+                    self.ui_draw.finish_layer();
+                    let fallback = Rect::new(
+                        insets.left,
+                        insets.top,
+                        (viewport.w - insets.left - insets.right).max(0.0),
+                        (viewport.h - insets.top - insets.bottom).max(0.0),
+                    );
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    let shown = self.tabs.active().map(|t| t.group);
+                    let sized = phone_sized
+                        .and_then(|id| self.tabs.get(id))
+                        .filter(|t| Some(t.group) == shown);
+                    if let Some(tab) = sized {
+                        let area = self
+                            .mosaic
+                            .panes
+                            .iter()
+                            .find(|pane| pane.id == tab.id)
+                            .map_or(fallback, |pane| pane.content);
+                        remote_ui::draw_chip(
+                            &mut p,
+                            &self.ui_state,
+                            &mut hits,
+                            area,
+                            &format!("Sized for {name}"),
+                            "Take back",
+                            WidgetId::RemoteTakeBack,
+                        );
+                    } else if self.solo.is_some() {
+                        remote_ui::draw_chip(
+                            &mut p,
+                            &self.ui_state,
+                            &mut hits,
+                            fallback,
+                            name,
+                            "Remote",
+                            WidgetId::RemoteIndicator,
+                        );
+                    }
                 }
                 if let Prompt::RemoteConfirm(dialog) = &self.prompt {
                     self.ui_draw.finish_layer();
