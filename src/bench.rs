@@ -43,6 +43,8 @@ pub enum BenchKind {
     Perf,
     /// `--bench api` (SPEC 28): the API client's cost in use and after.
     Api,
+    /// `--bench remote` (SPEC 29): Remote's cost in use and after.
+    Remote,
 }
 
 impl BenchKind {
@@ -51,7 +53,7 @@ impl BenchKind {
     fn file_name(self) -> Option<&'static str> {
         match self {
             // The session bench dumps the throughput file too.
-            Self::Throughput | Self::Session => Some("xlr8-bench-100mb.txt"),
+            Self::Throughput | Self::Session | Self::Remote => Some("xlr8-bench-100mb.txt"),
             Self::Drawing => Some("xlr8-bench-drawing-100mb.txt"),
             Self::Typing | Self::Files | Self::Perf | Self::Api => None,
         }
@@ -209,6 +211,9 @@ pub struct BenchReport {
     /// `--bench api` only (SPEC 28).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api: Option<crate::bench_api::ApiBenchReport>,
+    /// `--bench remote` (SPEC 29).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote: Option<crate::bench_remote::RemoteBenchReport>,
 }
 
 impl BenchReport {
@@ -603,7 +608,9 @@ pub fn prepare_file(kind: BenchKind) -> io::Result<Option<PathBuf>> {
             log::info!("bench: generating {}", path.display());
             let mut out = BufWriter::with_capacity(1 << 20, File::create(&path)?);
             match kind {
-                BenchKind::Throughput | BenchKind::Session => generate(&mut out, BENCH_BYTES)?,
+                BenchKind::Throughput | BenchKind::Session | BenchKind::Remote => {
+                    generate(&mut out, BENCH_BYTES)?
+                }
                 BenchKind::Drawing => generate_drawing(&mut out, BENCH_BYTES)?,
                 BenchKind::Typing | BenchKind::Files | BenchKind::Perf | BenchKind::Api => {
                     return Ok(None);

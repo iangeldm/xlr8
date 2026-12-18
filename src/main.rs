@@ -17,6 +17,7 @@ mod app;
 mod app_state;
 mod bench;
 mod bench_api;
+mod bench_remote;
 mod bench_session;
 mod bindings;
 mod blocks;
@@ -379,6 +380,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     Some("api") => {
                         args.next();
                         BenchKind::Api
+                    }
+                    Some("remote") => {
+                        args.next();
+                        BenchKind::Remote
                     }
                     _ => BenchKind::Throughput,
                 });

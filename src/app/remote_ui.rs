@@ -391,6 +391,24 @@ impl App {
         }
     }
 
+    /// `--bench remote`: a server on a free port, without Tailscale.
+    pub(super) fn remote_bench_server(&mut self, book: DeviceBook) -> Option<u16> {
+        let mut state = self.new_remote_state(self.settings.config.remote);
+        state.config.local_port = 0;
+        let ready = Ready {
+            book,
+            host: crate::bench_remote::HOST.to_owned(),
+        };
+        let generation = state.generation;
+        self.remote = Some(Box::new(state));
+        self.on_remote_ready(generation, Ok(ready));
+        self.remote
+            .as_ref()?
+            .server
+            .as_ref()
+            .map(ServerHandle::port)
+    }
+
     fn remote_start(&mut self, config: RemoteConfig) {
         let mut state = self.new_remote_state(config);
         let generation = state.generation;

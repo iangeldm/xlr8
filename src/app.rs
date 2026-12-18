@@ -91,6 +91,7 @@ use crate::ui::state::{FADE_ANIM_DURATION, TopbarAction, UiState, WidgetId};
 mod ai_ui;
 mod api_ui;
 mod bench_api_ui;
+mod bench_remote_ui;
 pub use api_ui::PaletteApi;
 mod bench_files;
 mod bench_perf;
@@ -596,6 +597,8 @@ pub struct BenchRun {
     /// `Some` in `--bench perf` (SPEC 20).
     perf: Option<bench_perf::PerfRun>,
     api: Option<bench_api_ui::ApiRun>,
+    /// `--bench remote` (SPEC 29).
+    remote: Option<bench_remote_ui::RemoteRun>,
 }
 
 impl BenchRun {
@@ -608,6 +611,7 @@ impl BenchRun {
             files: None,
             session: None,
             perf: (kind == BenchKind::Perf).then(bench_perf::PerfRun::new),
+            remote: (kind == BenchKind::Remote).then(bench_remote_ui::RemoteRun::new),
             api: None,
         }
     }
@@ -2716,6 +2720,7 @@ impl App {
                 }),
             perf: run.perf.as_ref().map(bench_perf::PerfRun::finished_report),
             api: run.api.as_ref().map(|a| a.report.clone()),
+            remote: run.remote.as_ref().map(|r| r.report.clone()),
         };
         match report.write() {
             Ok(path) => log::info!("bench report written to {}", path.display()),
@@ -7690,7 +7695,12 @@ impl ApplicationHandler<UserEvent> for App {
                 log::info!("bench: dump command exited, waiting for the sentinel");
             }
             UserEvent::PtyExited(tab_id) => self.close_tab(tab_id, event_loop),
-            UserEvent::BenchDone if self.bench.is_some() => self.finish_bench(event_loop),
+            UserEvent::BenchDone if self.bench.is_some() => {
+                // `--bench remote` dumps three times before it ends.
+                if !self.bench_remote_dump_done() {
+                    self.finish_bench(event_loop);
+                }
+            }
             UserEvent::BenchDone => log::debug!("bench sentinel title outside --bench"),
             UserEvent::Title(tab_id, title) => {
                 let is_active = self.tabs.active_id() == Some(tab_id);
@@ -8333,6 +8343,7 @@ impl ApplicationHandler<UserEvent> for App {
         let detached_at = self.detached_tick(now);
         let gutter_resize_at = self.flush_gutter_resize(now);
         let remote_at = self.remote_tick(now);
+        let bench_remote_at = self.bench_remote_tick(now, event_loop);
         let next = [
             self.redraw_at,
             blink_at,
@@ -8370,6 +8381,7 @@ impl ApplicationHandler<UserEvent> for App {
             bench_api_at,
             gutter_resize_at,
             remote_at,
+            bench_remote_at,
             session_at,
             auto_fetch_at,
             validate_at,
