@@ -197,3 +197,144 @@ pub fn shown_text(body: &[u8], media: &str) -> (String, &'static str) {
         (text.into_owned(), "txt")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::path::Path;
+
+    use super::*;
+    use crate::api::model::{Auth, Capture, Endpoint, Environment, Item, KeyLocation, Variable};
+    use crate::api::secrets::{FakeVault, auth_account};
+    use crate::api::store::{self, Store, TempDir};
+
+    /// Every file under `dir`, gzip ones unpacked.
+    fn contents(dir: &Path, out: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).expect("dir").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                contents(&path, out);
+                continue;
+            }
+            let bytes = std::fs::read(&path).expect("file");
+            let mut text = String::new();
+            if path.extension().is_some_and(|e| e == "gz") {
+                flate2::read::GzDecoder::new(bytes.as_slice())
+                    .read_to_string(&mut text)
+                    .expect("gzip");
+            } else {
+                text = String::from_utf8_lossy(&bytes).into_owned();
+            }
+            out.push(text);
+        }
+    }
+
+    #[test]
+    fn no_file_ever_holds_a_secret() {
+        // A server that echoes the whole request, headers included.
+        let base = http::test_server(|head, _, stream| {
+            let body = serde_json::json!({ "head": head, "token": "fresh-captured-token" });
+            let body = body.to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                 Set-Cookie: s=1\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        });
+        let dir = TempDir::new("secrets");
+        let store = Store::new(&dir.0);
+        let secrets = Secrets::new(FakeVault::default());
+        let mut project = ApiProject::new("x");
+        project.environments.push(Environment {
+            id: "env_1".to_owned(),
+            name: "local".to_owned(),
+            variables: ["hidden", "token"]
+                .into_iter()
+                .map(|name| Variable {
+                    name: name.to_owned(),
+                    value: None,
+                    secret: true,
+                })
+                .collect(),
+        });
+        secrets.set(
+            &variable_account(&project.id, "env:env_1", "hidden"),
+            "variable-secret-value",
+        );
+        let local = ProjectLocalState {
+            active_environment: Some("env_1".to_owned()),
+            ..ProjectLocalState::default()
+        };
+        let auths = [
+            (Auth::Bearer, "token", "bearer-secret-value"),
+            (
+                Auth::Basic {
+                    username: "u".to_owned(),
+                },
+                "password",
+                "basic-secret-value",
+            ),
+            (
+                Auth::ApiKey {
+                    name: "k".to_owned(),
+                    location: KeyLocation::Query,
+                },
+                "key",
+                "apikey-secret-value",
+            ),
+        ];
+        let mut ids = Vec::new();
+        for (auth, field, value) in auths {
+            let mut e = Endpoint::new(field);
+            e.url = format!("{base}/?v={{{{hidden}}}}");
+            e.auth = auth;
+            e.captures.push(Capture {
+                variable: "token".to_owned(),
+                source: "$.token".to_owned(),
+            });
+            secrets.set(&auth_account(&project.id, &e.id, field), value);
+            ids.push(e.id.clone());
+            project.items.push(Item::Endpoint(Box::new(e)));
+        }
+        let file = store.new_local_path(&project.id);
+        store::save(&file, &project).expect("save");
+        let saved = std::fs::read(&file).expect("project");
+        let sink: Sink = Arc::new(|_| {});
+        for (n, id) in ids.iter().enumerate() {
+            let job = Job {
+                id: n as u64,
+                project: project.clone(),
+                local: local.clone(),
+                port: None,
+                endpoint: id.clone(),
+                config: ApiConfig::default(),
+                secrets: secrets.clone(),
+                roots: Roots::default(),
+                cancel: Arc::default(),
+                save_to: None,
+            };
+            let outcome = run(&job, &sink).expect("sent");
+            assert!(outcome.captured.is_empty(), "a secret went to the state");
+            history::push(&store.history_dir(&project.id), id, outcome.history, 20)
+                .expect("history");
+        }
+        store
+            .save_local_state(&project.id, &local)
+            .expect("local state");
+        assert_eq!(std::fs::read(&file).expect("project"), saved);
+        let mut files = Vec::new();
+        contents(&dir.0, &mut files);
+        assert_eq!(files.len(), 5, "project, state and three histories");
+        for secret in [
+            "variable-secret-value",
+            "bearer-secret-value",
+            "basic-secret-value",
+            "apikey-secret-value",
+            "fresh-captured-token",
+            "dTpiYXNpYy1zZWNyZXQtdmFsdWU=",
+        ] {
+            assert!(files.iter().all(|f| !f.contains(secret)), "{secret}");
+        }
+    }
+}

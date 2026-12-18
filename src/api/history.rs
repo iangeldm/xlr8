@@ -63,8 +63,19 @@ pub fn push(dir: &Path, endpoint: &str, entry: HistoryEntry, keep: u32) -> io::R
 pub fn redact(text: &str, secrets: &[(String, String)]) -> String {
     let mut out = text.to_owned();
     for (name, value) in secrets {
-        if !value.is_empty() && out.contains(value.as_str()) {
-            out = out.replace(value.as_str(), &format!("{{{{{name}}}}}"));
+        if value.is_empty() {
+            continue;
+        }
+        let shown = format!("{{{{{name}}}}}");
+        // An echo in JSON writes quotes and backslashes escaped.
+        let escaped = serde_json::to_string(value).unwrap_or_default();
+        let escaped = escaped
+            .get(1..escaped.len().saturating_sub(1))
+            .unwrap_or("");
+        for form in [value.as_str(), escaped] {
+            if !form.is_empty() && out.contains(form) {
+                out = out.replace(form, &shown);
+            }
         }
     }
     out
@@ -145,6 +156,13 @@ mod tests {
         assert_eq!((entries[0].status, entries[19].status), (24, 5));
         push(&dir.0, "e_2", entry(1), 0).expect("off");
         assert!(!path(&dir.0, "e_2").exists());
+    }
+
+    #[test]
+    fn escaped_secrets_are_removed_too() {
+        let secrets = vec![("p".to_owned(), "a\"b\\c".to_owned())];
+        let echo = serde_json::json!({ "got": "a\"b\\c" }).to_string();
+        assert_eq!(redact(&echo, &secrets), r#"{"got":"{{p}}"}"#);
     }
 
     #[test]
