@@ -865,3 +865,35 @@ pass-through and the Funnel header) and about the iPhone (camera, WebCrypto and
 WebAuthn in the installed app) could **not** be checked against real hardware:
 the reference machine has no Tailscale and no iPhone was available. They follow
 Tailscale's documentation and source and stay to be confirmed.
+
+### After (`v1.7.0`)
+
+Both binaries alternated on the same machine; medians.
+
+| Benchmark | Metric | `v1.6.0` | `v1.7.0` | Target | Met |
+| --------- | ------ | -------- | -------- | ------ | --- |
+| release build | binary size | `41,099,776` B | `41,700,864` B (+`601,088`) | ≤ +409,600 B | **No** |
+| `--bench perf` ×6 | `idle_rss_bytes` | `256.7` MB | `256.5` MB | ±2 % | Yes |
+| `--bench perf` ×6 | `idle_private_bytes` | `252.4` MB | `252.1` MB | ±2 % | Yes |
+| `--bench perf` ×6 | `idle_threads` | `29` | `29` | equal | Yes |
+| `--bench perf` ×6 | `idle_redraws` (user config, usage meters on) | `2.5` | `2` | `0` on defaults | Not measured |
+| `--bench perf` ×6 | `idle_cpu_pct` | `2.19` | `1.87` | ≤ +0.3 | Yes |
+| `--bench` ×4 / ×3 | `mb_per_s` | `0.656` | `0.708` | ≥ −2 % | Yes |
+| `--bench` ×4 / ×3 | `first_frame_ms` | `1,629` | `1,419` | ≤ +5 % | Yes |
+| `--bench typing` ×6 | `key_to_present_editor_ms_p99` | `5.59` | `5.66` (+1.3 %) | ≤ +5 % | Yes |
+| `--bench typing` ×6 | `key_to_present_classic_ms_p99` | `12.24` | `11.82` | ≤ +5 % | Yes |
+
+### `--bench remote` (`v1.7.0`, one run)
+
+| Metric | Result | Target | Met |
+| ------ | ------ | ------ | --- |
+| On, nobody connected | +1 thread, +`0.6` MB, 5 redraws in 10 s | +1, ≤ +1 MB, 0 | Redraws unconfirmed |
+| A client watching a quiet terminal | +3 threads (and the bench client's), 30 redraws in 10 s | +3, 0 | Redraws unconfirmed |
+| `mb_per_s`: none / fast / stalled client | `0.435` / `0.446` / `0.520` | ≥ −10 % | Yes |
+| Frame p99: none / fast / stalled client | `7.6` / `1.8` / `1.6` ms | < 8 ms | Yes |
+| Echo of 500 keys, p99 | `4.6` ms | ≤ 30 ms | Yes |
+| 10 s after stopping | no `remote-*` threads, RSS +`4.2` MB | ≤ +2 MB | **No** |
+
+The redraws counted while idle include the status bar's usage meters and the
+connection toast; the bench does not turn them off.
+

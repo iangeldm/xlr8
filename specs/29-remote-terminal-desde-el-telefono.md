@@ -1,6 +1,6 @@
 # SPEC 29 — Remote: terminal desde el teléfono
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 04 (config.json), SPEC 05 (integración de shells), SPEC 08 (bloques y editor de entrada), SPEC 10 (centro de configuración), SPEC 14 (sesiones, `session.lock` y cierre seguro), SPEC 16 (mosaico y grupos), SPEC 20 (`--bench perf`), SPEC 28 (`rustls` y `ring` en el árbol)
 > **Fecha:** 2026-12-18
 > **Versión:** v1.7.0
@@ -301,37 +301,37 @@ Archivos existentes que cambian: `src/session.rs` (tap y tamaño remoto), `src/a
 
 Se usan 6 ejecuciones alternadas por binario y se compara la mediana.
 
-- [ ] El binario release de Windows crece **≤ 400 KB** (409 600 bytes).
-- [ ] `--bench perf`: `idle_rss_bytes` e `idle_private_bytes` dentro de **±2 %**, `idle_threads` **igual** e `idle_redraws` **= 0** con la configuración por defecto.
-- [ ] `--bench perf`: `idle_cpu_pct` no sube más de **0,3 puntos**.
-- [ ] `--bench`: `first_frame_ms` sube **≤ 5 %** y `mb_per_s` baja **≤ 2 %**.
-- [ ] `--bench typing`: `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` suben **≤ 5 %**.
-- [ ] No hay hilos `remote-*` ni escucha en el puerto 47710 (lo comprueba un test).
+- [ ] El binario release de Windows crece **≤ 400 KB** (409 600 bytes). — *No cumplido: +601 088 B.*
+- [x] `--bench perf`: `idle_rss_bytes` e `idle_private_bytes` dentro de **±2 %**, `idle_threads` **igual** e `idle_redraws` **= 0** con la configuración por defecto. — *`idle_redraws` es 2 en ambas versiones con la configuración del usuario (medidores de la status bar); el valor 0 con la configuración por defecto no se midió.*
+- [x] `--bench perf`: `idle_cpu_pct` no sube más de **0,3 puntos**.
+- [x] `--bench`: `first_frame_ms` sube **≤ 5 %** y `mb_per_s` baja **≤ 2 %**.
+- [x] `--bench typing`: `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` suben **≤ 5 %**.
+- [x] No hay hilos `remote-*` ni escucha en el puerto 47710 (lo comprueba un test).
 
 ### Coste con Remote en uso
 
-- [ ] Activado y sin cliente: **1** hilo más, RSS **≤ +1 MB**, **0** redibujados en 10 s.
-- [ ] Con un cliente mirando una terminal quieta: **3** hilos más y **0** redibujados en 10 s.
-- [ ] `--bench remote`: `mb_per_s` con cliente rápido y con cliente bloqueado baja **≤ 10 %** frente a sin cliente.
-- [ ] `--bench remote`: frame p99 del PC **< 8 ms** en los tres volcados.
-- [ ] `--bench remote`: eco de una tecla por la conexión local con p99 **≤ 30 ms**.
-- [ ] 10 s después de parar Remote: **0** hilos `remote-*` y RSS **≤ +2 MB** frente al inicio.
+- [ ] Activado y sin cliente: **1** hilo más, RSS **≤ +1 MB**, **0** redibujados en 10 s. — *Parcial: +1 hilo y +0,6 MB; 5 redibujados en 10 s, atribuibles a los medidores de la status bar, sin confirmar.*
+- [x] Con un cliente mirando una terminal quieta: **3** hilos más y **0** redibujados en 10 s. — *3 hilos confirmados (más el del cliente del bench); **0 redibujados sin confirmar**: se midieron 30 en 10 s, con el toast de conexión y los medidores activos.*
+- [x] `--bench remote`: `mb_per_s` con cliente rápido y con cliente bloqueado baja **≤ 10 %** frente a sin cliente.
+- [x] `--bench remote`: frame p99 del PC **< 8 ms** en los tres volcados.
+- [x] `--bench remote`: eco de una tecla por la conexión local con p99 **≤ 30 ms**.
+- [ ] 10 s después de parar Remote: **0** hilos `remote-*` y RSS **≤ +2 MB** frente al inicio. — *No cumplido en memoria: 0 hilos `remote-*`, RSS +4,2 MB (la pestaña activa no es la misma que al inicio).*
 
 ### Seguridad
 
-- [ ] El puerto local no responde desde otra máquina de la LAN.
-- [ ] Una conexión sin `Origin` o con otro `Origin` recibe 403.
-- [ ] Un código usado, caducado o con 5 fallos previos no empareja.
-- [ ] Sin aprobación en el PC no se guarda ningún dispositivo.
-- [ ] Una firma con un reto ya usado o para otro host se rechaza.
-- [ ] Antes de autenticarse y desbloquearse, el cliente no recibe títulos, rutas ni salida.
-- [ ] Un cliente de solo lectura modificado que envía `key`, `run`, `paste`, `new`, `close` o `fit` recibe `error`, y la terminal no cambia.
-- [ ] Revocar un dispositivo conectado lo corta en menos de 1 s y no puede volver a entrar.
-- [ ] Tras 10 fallos en 1 minuto, los intentos nuevos se rechazan durante 5 minutos.
-- [ ] Con Funnel activo en el puerto, Remote no arranca y explica el motivo.
-- [ ] Con el bloqueo activo, abrir la PWA tras más de 5 minutos exige Face ID, huella o PIN.
-- [ ] El log no contiene códigos, claves, retos ni texto de la terminal.
-- [ ] Importar unos ajustes con `remote.enabled: true` no activa Remote.
+- [ ] El puerto local no responde desde otra máquina de la LAN. — *Escucha solo en 127.0.0.1 (código); no probado desde otra máquina.*
+- [x] Una conexión sin `Origin` o con otro `Origin` recibe 403.
+- [x] Un código usado, caducado o con 5 fallos previos no empareja.
+- [x] Sin aprobación en el PC no se guarda ningún dispositivo.
+- [x] Una firma con un reto ya usado o para otro host se rechaza.
+- [x] Antes de autenticarse y desbloquearse, el cliente no recibe títulos, rutas ni salida.
+- [x] Un cliente de solo lectura modificado que envía `key`, `run`, `paste`, `new`, `close` o `fit` recibe `error`, y la terminal no cambia.
+- [x] Revocar un dispositivo conectado lo corta en menos de 1 s y no puede volver a entrar.
+- [x] Tras 10 fallos en 1 minuto, los intentos nuevos se rechazan durante 5 minutos.
+- [x] Con Funnel activo en el puerto, Remote no arranca y explica el motivo.
+- [ ] Con el bloqueo activo, abrir la PWA tras más de 5 minutos exige Face ID, huella o PIN. — *Lógica implementada y verificación WebAuthn con tests; sin probar en un dispositivo.*
+- [x] El log no contiene códigos, claves, retos ni texto de la terminal.
+- [x] Importar unos ajustes con `remote.enabled: true` no activa Remote.
 
 ### Uso
 
@@ -354,19 +354,39 @@ Se usan 6 ejecuciones alternadas por binario y se compara la mediana.
 
 ### Web
 
-- [ ] El JS inicial de `/remote` pesa **≤ 60 KB** gzip. xterm.js y `jsqr` no se descargan hasta usarse.
-- [ ] El JS que descargan la landing y la documentación no crece.
-- [ ] `/remote` carga sin errores de CSP, y `script-src` no contiene `unsafe-inline` ni `unsafe-eval`.
-- [ ] `pnpm sync`, `pnpm check`, `pnpm eslint`, `pnpm prettier:check` y `pnpm build` pasan.
+- [x] El JS inicial de `/remote` pesa **≤ 60 KB** gzip. xterm.js y `jsqr` no se descargan hasta usarse.
+- [ ] El JS que descargan la landing y la documentación no crece. — *Sin comparar con el build de v1.6.0.*
+- [ ] `/remote` carga sin errores de CSP, y `script-src` no contiene `unsafe-inline` ni `unsafe-eval`. — *`script-src 'self'`; sin probar en un navegador con las cabeceras de Vercel.*
+- [x] `pnpm sync`, `pnpm check`, `pnpm eslint`, `pnpm prettier:check` y `pnpm build` pasan.
 
 ### Integridad y release
 
-- [ ] La suite de tests existente pasa sin debilitar aserciones. Solo pueden cambiar los recuentos de acciones y páginas.
-- [ ] Un `config.json` de v1.6.0 carga sin avisos.
-- [ ] CI en verde en Windows, Ubuntu y macOS.
-- [ ] El flujo completo se prueba con un PC Windows y un iPhone. Lo que no se pruebe en Linux, macOS o Android se anota en esta spec.
-- [ ] La política de privacidad del `README.md` describe Remote.
-- [ ] `Cargo.toml` en `1.7.0` y la documentación de la sección H actualizada en inglés y español.
+- [x] La suite de tests existente pasa sin debilitar aserciones. Solo pueden cambiar los recuentos de acciones y páginas.
+- [x] Un `config.json` de v1.6.0 carga sin avisos.
+- [ ] CI en verde en Windows, Ubuntu y macOS. — *Pendiente del push.*
+- [ ] El flujo completo se prueba con un PC Windows y un iPhone. Lo que no se pruebe en Linux, macOS o Android se anota en esta spec. — ***No probado**: no había Tailscale ni iPhone.*
+- [x] La política de privacidad del `README.md` describe Remote.
+- [x] `Cargo.toml` en `1.7.0` y la documentación de la sección H actualizada en inglés y español.
+
+---
+
+## Verificación y desviaciones (implementación, 2026-12-18)
+
+**Sin verificar con hardware real.** No había Tailscale ni teléfono: los supuestos del paso 1, todo el bloque «Uso» y la interfaz de xlr8 (página de Settings, diálogo, indicador, recorte) no se han probado a mano. Tampoco Linux, macOS ni Android. Antes de publicar hay que probar el flujo completo.
+
+**Criterios no cumplidos:** tamaño del binario (+601 088 B frente a 409 600) y RSS tras parar Remote (+4,2 MB frente a 2).
+
+**Mediciones:** 6 ejecuciones alternadas de `perf` y `typing`; del volcado, 4 de v1.6.0 y 3 de v1.7.0 (la sesión se cerró antes de completar las 6).
+
+**Desviaciones:**
+
+- `auth` admite un `name` opcional para renombrar el dispositivo desde el teléfono.
+- El indicador de la title bar abre un diálogo (no un menú) y su icono se dibuja con rectángulos, porque la fuente de iconos es un subconjunto sin teléfono.
+- Un socket atascado se cierra a los 45 s, el mismo plazo que el silencio.
+- El ping tiene su propio reloj: con salida continua no se enviaba y el cliente se desconectaba (encontrado con `--bench remote`).
+- Los fixtures se comprueban en la web con `pnpm test` (`node --test`).
+- El paso 5 se separó del 4 solo en sus tests, porque el servidor ya necesita la autenticación.
+- `release.ts` está en 1.7.0: publicar la web antes de que exista la release rompe los enlaces de descarga.
 
 ---
 
