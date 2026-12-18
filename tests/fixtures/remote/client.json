@@ -1,0 +1,15 @@
+[
+  { "t": "pair", "protocol": 1, "code": "ABCDE12345", "name": "iPhone", "public_key": "BA==" },
+  { "t": "auth", "protocol": 1, "device_id": "d_00", "signature": "c2ln" },
+  { "t": "unlock", "authenticator_data": "YQ==", "client_data": "Yg==", "signature": "Yw==" },
+  { "t": "lock_set", "seq": 1, "credential": { "id": "Y3JlZA==", "public_key": "BA==" } },
+  { "t": "open", "seq": 2, "tab": 2 },
+  { "t": "leave", "seq": 3 },
+  { "t": "key", "seq": 4, "tab": 2, "press": { "key": "c", "ctrl": true } },
+  { "t": "run", "seq": 5, "tab": 2, "text": "echo a\necho b" },
+  { "t": "paste", "seq": 6, "tab": 2, "text": "hi" },
+  { "t": "fit", "seq": 7, "tab": 2, "cols": 44, "rows": 30 },
+  { "t": "unfit", "seq": 8 },
+  { "t": "new", "seq": 9, "group": null, "profile": "PowerShell" },
+  { "t": "close", "seq": 10, "tab": 2 }
+]

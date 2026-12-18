@@ -1,0 +1,358 @@
+//! Protocol version 1 (SPEC 29): JSON control messages in text frames with
+//! the type in `t`, terminal output in binary frames. The fixtures of
+//! `tests/fixtures/remote/` are checked here and by the web app.
+
+use serde::{Deserialize, Serialize};
+
+use super::devices::Permission;
+
+pub const PROTOCOL: u32 = 1;
+
+/// Binary frame types.
+pub const FRAME_SNAPSHOT: u8 = 0;
+pub const FRAME_DATA: u8 = 1;
+
+/// Limits of a size asked by the phone.
+pub const COLS_RANGE: (usize, usize) = (20, 500);
+pub const ROWS_RANGE: (usize, usize) = (5, 200);
+
+/// `[type][terminal id, 8 bytes big endian][content]`.
+pub fn output_frame(kind: u8, tab: u64, content: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(content.len() + 9);
+    out.push(kind);
+    out.extend_from_slice(&tab.to_be_bytes());
+    out.extend_from_slice(content);
+    out
+}
+
+/// A key pressed on the phone. xlr8 encodes it for the terminal's mode.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyPress {
+    /// One character, or a name: `Enter`, `Tab`, `Escape`, `Backspace`,
+    /// `Delete`, `Insert`, `Home`, `End`, `PageUp`, `PageDown`, `ArrowUp`,
+    /// `ArrowDown`, `ArrowLeft`, `ArrowRight`, `F1`…`F12`.
+    pub key: String,
+    #[serde(default)]
+    pub ctrl: bool,
+    #[serde(default)]
+    pub alt: bool,
+    #[serde(default)]
+    pub shift: bool,
+}
+
+/// A registration of the lock credential.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewCredential {
+    pub id: String,
+    /// base64, uncompressed P-256 point.
+    pub public_key: String,
+}
+
+/// Client → server.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ClientMsg {
+    Pair {
+        protocol: u32,
+        code: String,
+        name: String,
+        public_key: String,
+    },
+    Auth {
+        protocol: u32,
+        device_id: String,
+        signature: String,
+        /// Sent once after the user renames the device on the phone.
+        #[serde(default)]
+        name: Option<String>,
+    },
+    Unlock {
+        authenticator_data: String,
+        client_data: String,
+        signature: String,
+    },
+    LockSet {
+        seq: u64,
+        /// `null` removes the lock.
+        credential: Option<NewCredential>,
+    },
+    Open {
+        seq: u64,
+        tab: u64,
+    },
+    Leave {
+        seq: u64,
+    },
+    Key {
+        seq: u64,
+        tab: u64,
+        press: KeyPress,
+    },
+    Run {
+        seq: u64,
+        tab: u64,
+        text: String,
+    },
+    Paste {
+        seq: u64,
+        tab: u64,
+        text: String,
+    },
+    Fit {
+        seq: u64,
+        tab: u64,
+        cols: usize,
+        rows: usize,
+    },
+    Unfit {
+        seq: u64,
+    },
+    New {
+        seq: u64,
+        /// The group to add to; `null` makes a new one.
+        group: Option<u64>,
+        profile: String,
+    },
+    Close {
+        seq: u64,
+        tab: u64,
+    },
+}
+
+impl ClientMsg {
+    pub fn parse(text: &str) -> Option<Self> {
+        serde_json::from_str(text).ok()
+    }
+
+    /// The `seq` of a message with an effect.
+    pub fn seq(&self) -> Option<u64> {
+        match self {
+            Self::Pair { .. } | Self::Auth { .. } | Self::Unlock { .. } => None,
+            Self::LockSet { seq, .. }
+            | Self::Open { seq, .. }
+            | Self::Leave { seq }
+            | Self::Key { seq, .. }
+            | Self::Run { seq, .. }
+            | Self::Paste { seq, .. }
+            | Self::Fit { seq, .. }
+            | Self::Unfit { seq }
+            | Self::New { seq, .. }
+            | Self::Close { seq, .. } => Some(*seq),
+        }
+    }
+
+    /// Whether a read-only device may send it.
+    pub fn read_only_allowed(&self) -> bool {
+        matches!(
+            self,
+            Self::Open { .. } | Self::Leave { .. } | Self::LockSet { .. }
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SessionInfo {
+    pub tab: u64,
+    pub title: String,
+    pub profile: String,
+    pub cwd: String,
+    /// The command running now, if any.
+    pub command: Option<String>,
+    /// The terminal has output the PC has not shown.
+    pub activity: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GroupInfo {
+    pub group: u64,
+    pub name: String,
+    pub sessions: Vec<SessionInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ThemeColors {
+    pub background: String,
+    pub foreground: String,
+    pub cursor: String,
+    pub selection: String,
+    /// The 8 normal and 8 bright ANSI colors.
+    pub ansi: Vec<String>,
+    pub panel: String,
+    pub border: String,
+    pub muted: String,
+    pub accent: String,
+    pub dark: bool,
+}
+
+/// Server → client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum ServerMsg {
+    Challenge {
+        protocol: u32,
+        nonce: String,
+        host: String,
+    },
+    PairResult {
+        ok: bool,
+        device_id: Option<String>,
+        error: Option<String>,
+    },
+    Unlock {
+        challenge: String,
+        credential_id: String,
+    },
+    Ready {
+        device_id: String,
+        permission: Permission,
+        lock: bool,
+        /// The PC's name.
+        pc: String,
+    },
+    Theme(ThemeColors),
+    Sessions {
+        groups: Vec<GroupInfo>,
+        profiles: Vec<String>,
+    },
+    Size {
+        tab: u64,
+        cols: usize,
+        rows: usize,
+        /// The phone set this size.
+        fitted: bool,
+    },
+    Closed {
+        reason: String,
+    },
+    Error {
+        seq: Option<u64>,
+        code: String,
+        message: String,
+    },
+}
+
+impl ServerMsg {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    pub fn error(seq: Option<u64>, code: &str, message: &str) -> Self {
+        Self::Error {
+            seq,
+            code: code.to_owned(),
+            message: message.to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The fixtures the web app checks too.
+    const CLIENT: &str = include_str!("../../tests/fixtures/remote/client.json");
+    const SERVER: &str = include_str!("../../tests/fixtures/remote/server.json");
+
+    #[test]
+    fn client_fixtures_parse() {
+        let list: Vec<serde_json::Value> = serde_json::from_str(CLIENT).unwrap();
+        assert_eq!(list.len(), 13);
+        for value in list {
+            let msg = ClientMsg::parse(&value.to_string());
+            assert!(msg.is_some(), "{value}");
+        }
+    }
+
+    #[test]
+    fn server_messages_match_the_fixtures() {
+        let text = |s: &str| s.to_owned();
+        let built = [
+            ServerMsg::Challenge {
+                protocol: PROTOCOL,
+                nonce: text("bm9uY2U="),
+                host: text("pc.tail.ts.net:8443"),
+            },
+            ServerMsg::PairResult {
+                ok: true,
+                device_id: Some(text("d_00")),
+                error: None,
+            },
+            ServerMsg::Unlock {
+                challenge: text("Y2hhbGxlbmdl"),
+                credential_id: text("Y3JlZA=="),
+            },
+            ServerMsg::Ready {
+                device_id: text("d_00"),
+                permission: Permission::ReadOnly,
+                lock: false,
+                pc: text("pc"),
+            },
+            ServerMsg::Theme(ThemeColors {
+                background: text("#000000"),
+                foreground: text("#ffffff"),
+                cursor: text("#ffffff"),
+                selection: text("#333333"),
+                ansi: vec![text("#000000"); 16],
+                panel: text("#111111"),
+                border: text("#222222"),
+                muted: text("#888888"),
+                accent: text("#5599ff"),
+                dark: true,
+            }),
+            ServerMsg::Sessions {
+                groups: vec![GroupInfo {
+                    group: 1,
+                    name: text("xlr8"),
+                    sessions: vec![SessionInfo {
+                        tab: 2,
+                        title: text("pwsh"),
+                        profile: text("PowerShell"),
+                        cwd: text("C:\\dev"),
+                        command: Some(text("npm run dev")),
+                        activity: false,
+                    }],
+                }],
+                profiles: vec![text("PowerShell")],
+            },
+            ServerMsg::Size {
+                tab: 2,
+                cols: 80,
+                rows: 24,
+                fitted: false,
+            },
+            ServerMsg::Closed {
+                reason: text("replaced"),
+            },
+            ServerMsg::error(Some(4), "read_only", "This device can only watch"),
+        ];
+        let built: Vec<serde_json::Value> = built
+            .iter()
+            .map(|m| serde_json::from_str(&m.to_json()).unwrap())
+            .collect();
+        let fixtures: Vec<serde_json::Value> = serde_json::from_str(SERVER).unwrap();
+        assert_eq!(built, fixtures);
+    }
+
+    #[test]
+    fn unknown_messages_are_refused() {
+        for bad in [
+            r#"{"t":"nope"}"#,
+            r#"{"t":"leave"}"#,
+            r#"{"t":"leave","seq":1,"extra":2}"#,
+            "[]",
+            "",
+        ] {
+            assert!(ClientMsg::parse(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn output_frames() {
+        assert_eq!(
+            output_frame(FRAME_DATA, 258, b"hi"),
+            [1, 0, 0, 0, 0, 0, 0, 1, 2, b'h', b'i']
+        );
+    }
+}

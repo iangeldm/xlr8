@@ -1,0 +1,95 @@
+[
+  {
+    "t": "challenge",
+    "protocol": 1,
+    "nonce": "bm9uY2U=",
+    "host": "pc.tail.ts.net:8443"
+  },
+  {
+    "t": "pair_result",
+    "ok": true,
+    "device_id": "d_00",
+    "error": null
+  },
+  {
+    "t": "unlock",
+    "challenge": "Y2hhbGxlbmdl",
+    "credential_id": "Y3JlZA=="
+  },
+  {
+    "t": "ready",
+    "device_id": "d_00",
+    "permission": "read_only",
+    "lock": false,
+    "pc": "pc"
+  },
+  {
+    "t": "theme",
+    "background": "#000000",
+    "foreground": "#ffffff",
+    "cursor": "#ffffff",
+    "selection": "#333333",
+    "ansi": [
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000",
+      "#000000"
+    ],
+    "panel": "#111111",
+    "border": "#222222",
+    "muted": "#888888",
+    "accent": "#5599ff",
+    "dark": true
+  },
+  {
+    "t": "sessions",
+    "groups": [
+      {
+        "group": 1,
+        "name": "xlr8",
+        "sessions": [
+          {
+            "tab": 2,
+            "title": "pwsh",
+            "profile": "PowerShell",
+            "cwd": "C:\\dev",
+            "command": "npm run dev",
+            "activity": false
+          }
+        ]
+      }
+    ],
+    "profiles": [
+      "PowerShell"
+    ]
+  },
+  {
+    "t": "size",
+    "tab": 2,
+    "cols": 80,
+    "rows": 24,
+    "fitted": false
+  },
+  {
+    "t": "closed",
+    "reason": "replaced"
+  },
+  {
+    "t": "error",
+    "seq": 4,
+    "code": "read_only",
+    "message": "This device can only watch"
+  }
+]
