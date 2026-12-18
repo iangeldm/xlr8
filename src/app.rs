@@ -3941,7 +3941,7 @@ impl App {
             mods: Mods::from_winit(&self.modifiers),
         };
         if let Some(bytes) = encode_mouse(&report, session.mode()) {
-            session.write(&bytes);
+            session.write_remote(&bytes);
         }
         Some((point.column.0, line))
     }
@@ -5826,7 +5826,7 @@ impl App {
         if mode.contains(TermMode::ALT_SCREEN) {
             if mode.contains(TermMode::ALTERNATE_SCROLL) {
                 let app_cursor = mode.contains(TermMode::APP_CURSOR);
-                session.write(&alternate_scroll_bytes(lines, app_cursor));
+                session.write_remote(&alternate_scroll_bytes(lines, app_cursor));
             }
             return;
         }
@@ -8479,7 +8479,7 @@ impl App {
                 if let Some(session) = self.active_session() {
                     let focus_in_out = session.mode().contains(TermMode::FOCUS_IN_OUT);
                     if let Some(bytes) = focus_report(focused, focus_in_out) {
-                        session.write(bytes);
+                        session.write_remote(bytes);
                     }
                 }
                 if focused {

@@ -125,6 +125,178 @@ pub struct RemoteState {
     spawning: HashSet<TabId>,
 }
 
+/// The bytes of a key pressed on the phone, for the terminal's mode.
+pub fn key_bytes(press: &KeyPress, mode: &KeyboardMode) -> Option<Vec<u8>> {
+    let named = match press.key.as_str() {
+        "Enter" => Some((NamedKey::Enter, KeyCode::Enter)),
+        "Tab" => Some((NamedKey::Tab, KeyCode::Tab)),
+        "Escape" => Some((NamedKey::Escape, KeyCode::Escape)),
+        "Backspace" => Some((NamedKey::Backspace, KeyCode::Backspace)),
+        "Delete" => Some((NamedKey::Delete, KeyCode::Delete)),
+        "Insert" => Some((NamedKey::Insert, KeyCode::Insert)),
+        "Home" => Some((NamedKey::Home, KeyCode::Home)),
+        "End" => Some((NamedKey::End, KeyCode::End)),
+        "PageUp" => Some((NamedKey::PageUp, KeyCode::PageUp)),
+        "PageDown" => Some((NamedKey::PageDown, KeyCode::PageDown)),
+        "ArrowUp" => Some((NamedKey::ArrowUp, KeyCode::ArrowUp)),
+        "ArrowDown" => Some((NamedKey::ArrowDown, KeyCode::ArrowDown)),
+        "ArrowLeft" => Some((NamedKey::ArrowLeft, KeyCode::ArrowLeft)),
+        "ArrowRight" => Some((NamedKey::ArrowRight, KeyCode::ArrowRight)),
+        "F1" => Some((NamedKey::F1, KeyCode::F1)),
+        "F2" => Some((NamedKey::F2, KeyCode::F2)),
+        "F3" => Some((NamedKey::F3, KeyCode::F3)),
+        "F4" => Some((NamedKey::F4, KeyCode::F4)),
+        "F5" => Some((NamedKey::F5, KeyCode::F5)),
+        "F6" => Some((NamedKey::F6, KeyCode::F6)),
+        "F7" => Some((NamedKey::F7, KeyCode::F7)),
+        "F8" => Some((NamedKey::F8, KeyCode::F8)),
+        "F9" => Some((NamedKey::F9, KeyCode::F9)),
+        "F10" => Some((NamedKey::F10, KeyCode::F10)),
+        "F11" => Some((NamedKey::F11, KeyCode::F11)),
+        "F12" => Some((NamedKey::F12, KeyCode::F12)),
+        _ => None,
+    };
+    let mods = Mods {
+        lctrl: press.ctrl,
+        lalt: press.alt,
+        lshift: press.shift,
+        ..Mods::default()
+    };
+    let (key, physical, text) = match named {
+        Some((name, code)) => {
+            let text = match name {
+                NamedKey::Enter => Some("\r"),
+                NamedKey::Tab => Some("\t"),
+                NamedKey::Escape => Some("\x1b"),
+                NamedKey::Backspace => Some("\x08"),
+                _ => None,
+            };
+            (Key::Named(name), Some(code), text.map(str::to_owned))
+        }
+        None => {
+            let mut chars = press.key.chars();
+            let (c, None) = (chars.next()?, chars.next()) else {
+                return None;
+            };
+            if c.is_control() {
+                return None;
+            }
+            if c == ' ' {
+                let text = if press.ctrl { "\0" } else { " " };
+                (
+                    Key::Named(NamedKey::Space),
+                    Some(KeyCode::Space),
+                    Some(text.to_owned()),
+                )
+            } else {
+                // Ctrl+letter types the control character, as a keyboard does.
+                let typed = if press.ctrl && c.is_ascii_alphabetic() {
+                    char::from(c.to_ascii_lowercase() as u8 & 0x1f)
+                } else {
+                    c
+                };
+                (
+                    Key::Character(SmolStr::new(c.to_string())),
+                    physical_key(c),
+                    Some(typed.to_string()),
+                )
+            }
+        }
+    };
+    let input = KeyInput {
+        key: &key,
+        text: text.as_deref(),
+        physical,
+        key_without_mods: Some(&key),
+        location: KeyLocation::Standard,
+        mods,
+        state: KeyState::Press,
+    };
+    let mut bytes = encode_key(&input, mode)?;
+    // Programs that asked for key releases get one too.
+    if let Some(release) = encode_key(
+        &KeyInput {
+            state: KeyState::Release,
+            text: None,
+            ..input
+        },
+        mode,
+    ) {
+        bytes.extend(release);
+    }
+    Some(bytes)
+}
+
+/// The US-layout position of a letter or digit, for win32-input-mode.
+fn physical_key(c: char) -> Option<KeyCode> {
+    const LETTERS: [KeyCode; 26] = [
+        KeyCode::KeyA,
+        KeyCode::KeyB,
+        KeyCode::KeyC,
+        KeyCode::KeyD,
+        KeyCode::KeyE,
+        KeyCode::KeyF,
+        KeyCode::KeyG,
+        KeyCode::KeyH,
+        KeyCode::KeyI,
+        KeyCode::KeyJ,
+        KeyCode::KeyK,
+        KeyCode::KeyL,
+        KeyCode::KeyM,
+        KeyCode::KeyN,
+        KeyCode::KeyO,
+        KeyCode::KeyP,
+        KeyCode::KeyQ,
+        KeyCode::KeyR,
+        KeyCode::KeyS,
+        KeyCode::KeyT,
+        KeyCode::KeyU,
+        KeyCode::KeyV,
+        KeyCode::KeyW,
+        KeyCode::KeyX,
+        KeyCode::KeyY,
+        KeyCode::KeyZ,
+    ];
+    const DIGITS: [KeyCode; 10] = [
+        KeyCode::Digit0,
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+        KeyCode::Digit5,
+        KeyCode::Digit6,
+        KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+    ];
+    if c.is_ascii_alphabetic() {
+        LETTERS
+            .get(usize::from(c.to_ascii_lowercase() as u8 - b'a'))
+            .copied()
+    } else {
+        c.to_digit(10).and_then(|d| DIGITS.get(d as usize).copied())
+    }
+}
+
+/// Erases the shell's input line, for the next whole command.
+fn erase_line(shell: crate::shell::profiles::ShellKind, mode: &KeyboardMode) -> Vec<u8> {
+    use crate::shell::profiles::ShellKind;
+    match shell {
+        ShellKind::Bash | ShellKind::Zsh | ShellKind::Fish => b"\x05\x15".to_vec(),
+        // PSReadLine's `RevertLine`, and `cmd`.
+        _ => key_bytes(
+            &KeyPress {
+                key: "Escape".to_owned(),
+                ctrl: false,
+                alt: false,
+                shift: false,
+            },
+            mode,
+        )
+        .unwrap_or_default(),
+    }
+}
+
 fn hex(rgb: crate::config::theme::Rgb) -> String {
     format!("#{:02x}{:02x}{:02x}", rgb.0, rgb.1, rgb.2)
 }
@@ -698,14 +870,100 @@ impl App {
                 self.remote_release_size();
                 outbox.stop_watching();
             }
-            ClientMsg::Key { .. } => {}
-            ClientMsg::Run { .. } => {}
-            ClientMsg::Paste { .. } => {}
+            ClientMsg::Key { tab, press, .. } => {
+                let Some(t) = self.remote_terminal(tab) else {
+                    gone();
+                    return;
+                };
+                let Some(bytes) = key_bytes(&press, &t.session.keyboard_mode()) else {
+                    reject("bad_key", "That key is not supported");
+                    return;
+                };
+                let ends_line = press.key == "Enter" || (press.ctrl && press.key == "c");
+                t.session.write_remote(&bytes);
+                self.remote_note_typed(tab, !ends_line);
+            }
+            ClientMsg::Run { tab, text, .. } => {
+                if self.remote_terminal(tab).is_none() {
+                    gone();
+                    return;
+                }
+                self.remote_run(TabId(tab), &text);
+            }
+            ClientMsg::Paste { tab, text, .. } => {
+                let Some(t) = self.remote_terminal(tab) else {
+                    gone();
+                    return;
+                };
+                let bracketed = t.session.mode().contains(TermMode::BRACKETED_PASTE);
+                t.session
+                    .write_remote_in_background(paste_bytes(&text, bracketed));
+                self.remote_note_typed(tab, true);
+            }
             ClientMsg::Fit { .. } => {}
             ClientMsg::Unfit { .. } => {}
             ClientMsg::New { .. } => {}
             ClientMsg::Close { .. } => {}
         }
+    }
+
+    fn remote_note_typed(&mut self, tab: u64, typed: bool) {
+        let at_prompt = self.remote_at_prompt(TabId(tab));
+        if let Some(state) = &mut self.remote {
+            if typed && at_prompt {
+                state.typed.insert(TabId(tab));
+            } else if !typed {
+                state.typed.remove(&TabId(tab));
+            }
+        }
+    }
+
+    /// Whether the shell with integration is waiting for a command.
+    fn remote_at_prompt(&self, id: TabId) -> bool {
+        self.tabs.get(id).is_some_and(|t| {
+            t.running_command.is_none()
+                && !t.session.mode().contains(TermMode::ALT_SCREEN)
+                && t.session
+                    .command_log()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .is_integrated()
+        })
+    }
+
+    /// The command field: as the PC's editor at a prompt, a paste and Enter
+    /// inside a program. The PC editor's draft is not touched.
+    fn remote_run(&mut self, id: TabId, text: &str) {
+        let at_prompt = self.remote_at_prompt(id);
+        let dirty = self.remote.as_mut().is_some_and(|r| r.typed.remove(&id));
+        let Some(tab) = self.tabs.get(id) else {
+            return;
+        };
+        let session: &TermSession = &tab.session;
+        let mode = session.keyboard_mode();
+        let shell = tab.profile.kind();
+        let bytes = if at_prompt {
+            let mut bytes = format_for_pty(text, mode.bracketed_paste, shell);
+            guard_after_resize(&mut bytes, shell, session.take_resized());
+            if dirty {
+                let mut erased = erase_line(shell, &mode);
+                erased.extend(bytes);
+                erased
+            } else {
+                bytes
+            }
+        } else {
+            let mut bytes = paste_bytes(text, mode.bracketed_paste);
+            let enter = KeyPress {
+                key: "Enter".to_owned(),
+                ctrl: false,
+                alt: false,
+                shift: false,
+            };
+            bytes.extend(key_bytes(&enter, &mode).unwrap_or_else(|| b"\r".to_vec()));
+            bytes
+        };
+        session.write_remote_in_background(bytes);
     }
 }
 
@@ -819,5 +1077,66 @@ impl App {
             }),
         }
         self.schedule_redraw();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: &str, ctrl: bool, alt: bool, shift: bool) -> Option<Vec<u8>> {
+        key_bytes(
+            &KeyPress {
+                key: key.to_owned(),
+                ctrl,
+                alt,
+                shift,
+            },
+            &KeyboardMode::default(),
+        )
+    }
+
+    #[test]
+    fn keys_are_encoded_like_the_keyboard() {
+        assert_eq!(press("a", false, false, false), Some(b"a".to_vec()));
+        assert_eq!(press("é", false, false, false), Some("é".into()));
+        assert_eq!(press("c", true, false, false), Some(vec![3]));
+        assert_eq!(press("b", false, true, false), Some(b"\x1bb".to_vec()));
+        assert_eq!(press("Enter", false, false, false), Some(b"\r".to_vec()));
+        assert_eq!(press("Tab", false, false, true), Some(b"\x1b[Z".to_vec()));
+        assert_eq!(press("Escape", false, false, false), Some(b"\x1b".to_vec()));
+        assert_eq!(
+            press("ArrowUp", false, false, false),
+            Some(b"\x1b[A".to_vec())
+        );
+        assert_eq!(press("nope", false, false, false), None);
+        assert_eq!(press("\x1b", false, false, false), None);
+    }
+
+    #[test]
+    fn arrows_follow_the_cursor_mode() {
+        let mode = KeyboardMode {
+            app_cursor: true,
+            ..KeyboardMode::default()
+        };
+        let up = KeyPress {
+            key: "ArrowUp".to_owned(),
+            ctrl: false,
+            alt: false,
+            shift: false,
+        };
+        assert_eq!(key_bytes(&up, &mode), Some(b"\x1bOA".to_vec()));
+    }
+
+    #[test]
+    fn the_line_is_erased_the_shells_way() {
+        use crate::shell::profiles::ShellKind;
+        let mode = KeyboardMode::default();
+        assert_eq!(erase_line(ShellKind::Bash, &mode), b"\x05\x15");
+        assert_eq!(erase_line(ShellKind::Zsh, &mode), b"\x05\x15");
+        assert_eq!(erase_line(ShellKind::Fish, &mode), b"\x05\x15");
+        assert_eq!(erase_line(ShellKind::Pwsh, &mode), b"\x1b");
+        assert_eq!(erase_line(ShellKind::PowerShell, &mode), b"\x1b");
+        assert_eq!(erase_line(ShellKind::Other, &mode), b"\x1b");
     }
 }
