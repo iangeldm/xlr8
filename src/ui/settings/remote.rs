@@ -7,6 +7,7 @@ use super::controls::{self, ButtonStyle, LineEdit};
 use super::fields::SettingsPage;
 use super::{ConfirmTarget, Outcome, SettingsAction, SettingsButton, SettingsState};
 use crate::ui::design::*;
+use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::text::UiFont;
@@ -80,6 +81,8 @@ pub enum RemoteButton {
     Retry,
     Pair,
     CancelPair,
+    CopyAddress,
+    CopyCode,
     Rename(u16),
     Permission(u16),
     Revoke(u16),
@@ -99,6 +102,20 @@ pub struct RemotePage {
 pub fn press_button(state: &mut SettingsState, button: RemoteButton, out: &mut Outcome) {
     out.redraw = true;
     let row = |i: u16| state.remote.view.devices.get(usize::from(i));
+    if matches!(button, RemoteButton::CopyAddress | RemoteButton::CopyCode) {
+        let view = &state.remote.view;
+        let text = match (button, &view.status, &view.pairing) {
+            (RemoteButton::CopyAddress, Status::Ready(host), _) => host.clone(),
+            (RemoteButton::CopyCode, _, Some(pairing)) => pairing.code.clone(),
+            _ => return,
+        };
+        out.actions.push(SettingsAction::Copy(text));
+        out.actions.push(SettingsAction::Toast {
+            message: "Copied".to_owned(),
+            error: false,
+        });
+        return;
+    }
     let command = match button {
         RemoteButton::TurnOn => {
             state.remote.confirming = true;
@@ -112,6 +129,8 @@ pub fn press_button(state: &mut SettingsState, button: RemoteButton, out: &mut O
             state.remote.confirming = false;
             Some(RemoteCommand::Enable)
         }
+        // Handled above: they ask the app for no `RemoteCommand`.
+        RemoteButton::CopyAddress | RemoteButton::CopyCode => None,
         RemoteButton::TurnOff => Some(RemoteCommand::Disable),
         RemoteButton::Retry => Some(RemoteCommand::Retry),
         RemoteButton::Pair => Some(RemoteCommand::Pair),
@@ -349,8 +368,32 @@ pub fn render(
         let side = qr(p, &pairing.url, x, y, p.s(232.0), clip);
         y += side + p.s(SPACE[4]);
         text(p, &mut y, "Scan with the phone's camera, or enter:", 0.7);
-        text(p, &mut y, &format!("Address  {host}"), 1.0);
-        text(p, &mut y, &format!("Code  {}", pairing.code), 1.0);
+        for (label, value, what) in [
+            ("Address", host.as_str(), RemoteButton::CopyAddress),
+            ("Code", pairing.code.as_str(), RemoteButton::CopyCode),
+        ] {
+            let shaped = p.text(
+                &format!("{label}  {value}"),
+                UiFont::Sans,
+                13.0,
+                400,
+                Some(w),
+            );
+            let b = controls::draw_button(
+                p,
+                ui,
+                hits,
+                x + shaped.width + gap,
+                y,
+                "Copy",
+                Some(Icon::Copy),
+                ButtonStyle::Normal,
+                WidgetId::SettingsButton(SettingsButton::Remote(what)),
+                clip,
+            );
+            p.emit_centered_y(&shaped, x, b.y, b.h, rgba(theme.foreground, 1.0), clip);
+            y = b.bottom() + p.s(SPACE[2]);
+        }
         text(
             p,
             &mut y,
@@ -496,6 +539,26 @@ mod tests {
             press(&mut s, RemoteButton::ConfirmOn),
             [SettingsAction::Remote(RemoteCommand::Enable)]
         );
+    }
+
+    #[test]
+    fn address_and_code_can_be_copied() {
+        let mut s = state();
+        s.remote.view.status = Status::Ready("pc.ts.net:8443".into());
+        s.remote.view.pairing = Some(PairingView {
+            code: "ABCDE-12345".into(),
+            url: String::new(),
+            seconds_left: 60,
+        });
+        for (button, text) in [
+            (RemoteButton::CopyAddress, "pc.ts.net:8443"),
+            (RemoteButton::CopyCode, "ABCDE-12345"),
+        ] {
+            assert_eq!(
+                press(&mut s, button).first(),
+                Some(&SettingsAction::Copy(text.into()))
+            );
+        }
     }
 
     #[test]
