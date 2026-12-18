@@ -4909,6 +4909,15 @@ impl App {
                         }
                         Some(WidgetId::Float(kind, part)) => self.float_press(kind, part, pos),
                         Some(WidgetId::Pane(id, part)) => self.pane_press(id, part, pos),
+                        // A header button acts on the focused window: focus
+                        // the one it was pressed in.
+                        Some(WidgetId::ViewerAction(_)) => {
+                            if let Some(id) = self.mosaic.pane_at(pos[0], pos[1])
+                                && self.tabs.active_id() != Some(id)
+                            {
+                                self.focus_pane(id);
+                            }
+                        }
                         Some(WidgetId::MosaicGutter(i)) => self.gutter_press(i),
                         Some(WidgetId::Tab(id)) => {
                             let is_double = self.last_tab_click.is_some_and(|(t, last_id)| {

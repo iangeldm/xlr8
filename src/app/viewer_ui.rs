@@ -1073,6 +1073,11 @@ impl App {
             }
             return;
         }
+        // Before the path guard: an API window has no file.
+        if action == ViewerAction::Close {
+            self.close_viewer();
+            return;
+        }
         let Some(path) = self
             .active_tab()
             .and_then(|t| t.view.path())
@@ -1081,7 +1086,7 @@ impl App {
             return;
         };
         match action {
-            ViewerAction::Maximize | ViewerAction::Detach => {}
+            ViewerAction::Maximize | ViewerAction::Detach | ViewerAction::Close => {}
             ViewerAction::PlayPause => self.media_play_pause(),
             ViewerAction::PageField => self.media_page_field(),
             ViewerAction::Thumbnails => self.media_thumbnails(),
@@ -1103,7 +1108,6 @@ impl App {
                 }
             }
             ViewerAction::OpenExternal => self.open_with_system(&path),
-            ViewerAction::Close => self.close_viewer(),
             ViewerAction::CopyPath | ViewerAction::Reveal
                 if self
                     .active_file_view()

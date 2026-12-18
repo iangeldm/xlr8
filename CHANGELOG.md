@@ -30,6 +30,11 @@ A built-in API client ([SPEC 28](specs/28-cliente-de-apis.md), [guide](docs/api-
 - Side panel tabs are ordered Files, Source Control, API, Browser.
 - The side panels share one empty state: a plain icon, centered text and full-width actions.
 
+### Fixed
+
+- The close button of an API endpoint window did nothing.
+- A header button of a window without focus acted on the focused window instead.
+
 ## [1.5.0] - 2026-12-16
 
 Total customization, a neutral redesign of xlr8 Dark and Light, and a maximized mode that belongs to the session ([SPEC 27](specs/27-personalizacion-rediseno-oscuro-claro-y-maximizado-por-sesion.md)).
