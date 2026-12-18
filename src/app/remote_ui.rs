@@ -902,8 +902,48 @@ impl App {
             }
             ClientMsg::Fit { .. } => {}
             ClientMsg::Unfit { .. } => {}
-            ClientMsg::New { .. } => {}
-            ClientMsg::Close { .. } => {}
+            ClientMsg::New { group, profile, .. } => {
+                let Some(profile) = self
+                    .visible_profiles()
+                    .into_iter()
+                    .find(|p| p.name == profile)
+                else {
+                    reject("no_profile", "That profile does not exist");
+                    return;
+                };
+                let cwd = outbox
+                    .watching()
+                    .and_then(|id| self.tabs.get(TabId(id)))
+                    .or_else(|| self.tabs.active())
+                    .and_then(|t| t.cwd.clone());
+                let group = match group {
+                    Some(g) if self.groups.iter().any(|x| x.id == g) => g,
+                    Some(_) => {
+                        reject("no_group", "That group does not exist");
+                        return;
+                    }
+                    None => self.new_group(),
+                };
+                self.spawn_unfocused(profile, group, cwd);
+            }
+            ClientMsg::Close { tab, .. } => {
+                if self.remote_terminal(tab).is_none() {
+                    gone();
+                    return;
+                }
+                let terminals = self.tabs.tabs().iter().filter(|t| !t.is_viewer()).count();
+                if terminals <= 1 {
+                    reject("last_terminal", "The last terminal cannot be closed");
+                    return;
+                }
+                if self.remote_sized_tab() == Some(TabId(tab)) {
+                    self.remote_release_size();
+                }
+                if outbox.watching() == Some(tab) {
+                    outbox.stop_watching();
+                }
+                self.pending_force_closes.push(TabId(tab));
+            }
         }
     }
 
@@ -968,10 +1008,28 @@ impl App {
 }
 
 impl App {
+    /// A terminal created by the phone: the PC keeps its focus and view.
+    fn spawn_unfocused(&mut self, profile: Profile, group: u64, cwd: Option<PathBuf>) {
+        let id = self.tabs.allocate_id();
+        self.spawn_groups.insert(id, group);
+        if let Some(state) = &mut self.remote {
+            state.spawning.insert(id);
+        }
+        let mut launch = self.build_launch(&profile, cwd.as_ref());
+        launch.ports = self.port_scanner(id);
+        TermSession::spawn_async(
+            id,
+            profile,
+            launch,
+            self.current_term_size(),
+            self.proxy.clone(),
+            self.settings.config.clone(),
+        );
+    }
+
     /// Whether `id` was asked for by the phone (and forgets it).
     pub(super) fn take_remote_spawn(&mut self, id: TabId) -> bool {
-        let _ = id;
-        false
+        self.remote.as_mut().is_some_and(|r| r.spawning.remove(&id))
     }
 
     fn remote_view(&self) -> RemoteView {

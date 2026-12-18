@@ -8118,6 +8118,16 @@ impl ApplicationHandler<UserEvent> for App {
                 let size = self.current_term_size();
                 session.resize(size);
                 let mut tab = Tab::new(id, *session, profile, initial_cwd);
+                // Asked from the phone: no change of focus or view (SPEC 29).
+                if self.take_remote_spawn(id) {
+                    tab.group = self.spawn_groups.remove(&id).unwrap_or(tab.group);
+                    let index = self.group_end(tab.group);
+                    self.tabs.insert_at(index, tab);
+                    self.tidy_groups();
+                    self.relayout();
+                    self.schedule_redraw();
+                    return;
+                }
                 // «Run in Terminal»: the command, typed ahead of the prompt.
                 if let Some(command) = self.spawn_commands.remove(&id) {
                     tab.session.write(format!("{command}\r").as_bytes());
@@ -8167,6 +8177,7 @@ impl ApplicationHandler<UserEvent> for App {
                 error,
             } => {
                 self.restored_tab_failed(id);
+                self.take_remote_spawn(id);
                 log::error!("failed to spawn tab ({profile_name}): {error}");
                 self.push_toast(
                     ToastKind::Error,
