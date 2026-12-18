@@ -11,7 +11,7 @@ use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::text::UiFont;
-use crate::ui::widgets::Painter;
+use crate::ui::widgets::{self, Painter};
 
 /// The device name field.
 pub const NAME_FIELD: u16 = controls::FORM_BASE + 0x70;
@@ -62,6 +62,8 @@ pub struct DeviceView {
 pub enum RemoteCommand {
     Enable,
     Disable,
+    /// Ends the connected device's session.
+    Disconnect,
     Retry,
     Pair,
     CancelPair,
@@ -78,6 +80,7 @@ pub enum RemoteButton {
     ConfirmOn,
     CancelOn,
     TurnOff,
+    Disconnect,
     Retry,
     Pair,
     CancelPair,
@@ -132,6 +135,7 @@ pub fn press_button(state: &mut SettingsState, button: RemoteButton, out: &mut O
         // Handled above: they ask the app for no `RemoteCommand`.
         RemoteButton::CopyAddress | RemoteButton::CopyCode => None,
         RemoteButton::TurnOff => Some(RemoteCommand::Disable),
+        RemoteButton::Disconnect => Some(RemoteCommand::Disconnect),
         RemoteButton::Retry => Some(RemoteCommand::Retry),
         RemoteButton::Pair => Some(RemoteCommand::Pair),
         RemoteButton::CancelPair => Some(RemoteCommand::CancelPair),
@@ -267,7 +271,31 @@ pub fn render(
         Status::Ready(host) => format!("On · https://{host}"),
         Status::Failed(why) => why.clone(),
     };
-    text(p, &mut y, &status, 1.0);
+    // The state at a glance: a dot, then the words.
+    let t = *p.tokens();
+    let dot = match &view.status {
+        Status::Ready(_) => t.success,
+        Status::Failed(_) => t.error,
+        Status::Off | Status::Starting => t.text_muted,
+    };
+    let shaped = p.styled(&status, BODY_MEDIUM, Some(w - p.s(SPACE[5])));
+    let size = p.s(ACTIVITY_DOT);
+    let line = p.s(BODY_MEDIUM.line());
+    p.rect(
+        Rect::new(x, y + ((line - size) * 0.5).round(), size, size),
+        rgba(dot, 1.0),
+        None,
+        size * 0.5,
+        clip,
+    );
+    p.emit(
+        &shaped,
+        x + p.s(SPACE[5]),
+        y,
+        rgba(theme.foreground, 1.0),
+        clip,
+    );
+    y += shaped.height.max(line) + p.s(SPACE[4]);
 
     if !view.enabled {
         if state.remote.confirming {
@@ -365,41 +393,80 @@ pub fn render(
     if let Some(pairing) = &view.pairing
         && let Status::Ready(host) = &view.status
     {
-        let side = qr(p, &pairing.url, x, y, p.s(232.0), clip);
-        y += side + p.s(SPACE[4]);
-        text(p, &mut y, "Scan with the phone's camera, or enter:", 0.7);
-        for (label, value, what) in [
-            ("Address", host.as_str(), RemoteButton::CopyAddress),
-            ("Code", pairing.code.as_str(), RemoteButton::CopyCode),
+        let side = qr(p, &pairing.url, x, y, p.s(200.0), clip);
+        // Beside the code when there is room, else under it.
+        let beside = w >= side + p.s(SPACE[6] + 240.0);
+        let column = if beside { x + side + p.s(SPACE[6]) } else { x };
+        let width = p.s(320.0).min(x + w - column);
+        let mut row = if beside { y } else { y + side + p.s(SPACE[5]) };
+        let intro = p.styled("Scan with the phone's camera, or enter:", BODY, Some(width));
+        p.emit(&intro, column, row, rgba(theme.foreground, 0.7), clip);
+        row += intro.height + p.s(SPACE[4]);
+        for (label, value, tip, what) in [
+            (
+                "Address",
+                host.as_str(),
+                "Copy address",
+                RemoteButton::CopyAddress,
+            ),
+            (
+                "Code",
+                pairing.code.as_str(),
+                "Copy code",
+                RemoteButton::CopyCode,
+            ),
         ] {
-            let shaped = p.text(
-                &format!("{label}  {value}"),
-                UiFont::Sans,
-                13.0,
-                400,
-                Some(w),
+            let caption = p.styled(label, CAPTION, None);
+            p.emit(&caption, column, row, rgba(t.text_muted, 1.0), clip);
+            row += caption.height + p.s(SPACE[2]);
+            let well = Rect::new(column, row, width, p.s(metric_input_h()));
+            p.rect(
+                well,
+                rgba(t.fill, 1.0),
+                Some(rgba(t.border, 1.0)),
+                p.s(radius_md()),
+                clip,
             );
-            let b = controls::draw_button(
+            let slot = p.s(metric_control_h()).min(well.h);
+            let copy = Rect::new(
+                well.right() - slot - p.s(SPACE[1]),
+                well.y + ((well.h - slot) * 0.5).round(),
+                slot,
+                slot,
+            );
+            let room = (copy.x - well.x - p.s(SPACE[4])).max(0.0);
+            let shaped = p.styled(value, MONO, Some(room));
+            p.emit_centered_y(
+                &shaped,
+                well.x + p.s(SPACE[3]),
+                well.y,
+                well.h,
+                rgba(theme.foreground, 1.0),
+                clip,
+            );
+            let size = p.s(ICON_MD);
+            widgets::bar_button(
                 p,
                 ui,
                 hits,
-                x + shaped.width + gap,
-                y,
-                "Copy",
-                Some(Icon::Copy),
-                ButtonStyle::Normal,
+                copy,
+                Icon::Copy,
+                size,
                 WidgetId::SettingsButton(SettingsButton::Remote(what)),
+                false,
+                Some(tip.to_owned()),
                 clip,
             );
-            p.emit_centered_y(&shaped, x, b.y, b.h, rgba(theme.foreground, 1.0), clip);
-            y = b.bottom() + p.s(SPACE[2]);
+            row = well.bottom() + p.s(SPACE[4]);
         }
-        text(
-            p,
-            &mut y,
+        let expiry = p.styled(
             &format!("Single use. Expires in {} s.", pairing.seconds_left),
-            0.7,
+            CAPTION,
+            None,
         );
+        p.emit(&expiry, column, row, rgba(t.text_muted, 1.0), clip);
+        row += expiry.height;
+        y = row.max(y + side) + p.s(SPACE[5]);
     }
 
     y += p.s(SPACE[3]);
@@ -411,13 +478,35 @@ pub fn render(
     }
     for (i, device) in view.devices.iter().enumerate() {
         let i = i as u16;
+        p.rect(
+            Rect::new(x, y, w, p.hairline()),
+            rgba(t.border, 1.0),
+            None,
+            0.0,
+            clip,
+        );
+        y += p.s(SPACE[4]);
+        let size = p.s(ICON_MD);
+        let tone = if device.connected {
+            t.accent
+        } else {
+            t.text_muted
+        };
+        p.icon(
+            Icon::Smartphone,
+            Rect::new(x, y, size, p.s(BODY_MEDIUM.line())),
+            size,
+            rgba(tone, 1.0),
+            clip,
+        );
+        let inset = x + size + p.s(SPACE[3]);
         if state.remote.renaming.as_deref() == Some(device.id.as_str()) {
             let edit = state
                 .edit
                 .as_ref()
                 .filter(|(id, _)| *id == WidgetId::SettingsField(NAME_FIELD))
                 .map(|(_, edit)| edit);
-            let rect = Rect::new(x, y, p.s(240.0).min(w), p.s(metric_input_h()));
+            let rect = Rect::new(inset, y, p.s(240.0).min(w), p.s(metric_input_h()));
             controls::draw_text_field(
                 p,
                 hits,
@@ -431,23 +520,26 @@ pub fn render(
             );
             y = rect.bottom() + p.s(SPACE[2]);
         } else {
-            let name = if device.connected {
-                format!("{}  ·  connected", device.name)
-            } else {
-                device.name.clone()
-            };
-            text(p, &mut y, &name, 1.0);
+            let name = p.styled(&device.name, BODY_MEDIUM, Some(w - p.s(SPACE[7])));
+            p.emit(&name, inset, y, rgba(theme.foreground, 1.0), clip);
+            y += name.height + p.s(SPACE[1]);
         }
         let lock = if device.lock { " · locked" } else { "" };
-        text(
-            p,
-            &mut y,
+        let live = if device.connected {
+            "Connected · "
+        } else {
+            ""
+        };
+        let meta = p.styled(
             &format!(
-                "Added {} · last connected {}{lock}",
+                "{live}Added {} · last connected {}{lock}",
                 device.added, device.last_seen
             ),
-            0.6,
+            CAPTION,
+            Some(w - p.s(SPACE[7])),
         );
+        p.emit(&meta, inset, y, rgba(t.text_muted, 1.0), clip);
+        y += meta.height + p.s(SPACE[3]);
         let permission = if device.read_only {
             "Read only"
         } else {
@@ -456,7 +548,7 @@ pub fn render(
         let mut b = button(
             p,
             hits,
-            x,
+            inset,
             y,
             permission,
             ButtonStyle::Normal,
@@ -480,6 +572,17 @@ pub fn render(
                 "Remove lock",
                 ButtonStyle::Normal,
                 RemoteButton::RemoveLock(i),
+            );
+        }
+        if device.connected {
+            b = button(
+                p,
+                hits,
+                b.right() + gap,
+                y,
+                "Disconnect",
+                ButtonStyle::Normal,
+                RemoteButton::Disconnect,
             );
         }
         let armed = state.confirm == Some(ConfirmTarget::RevokeDevice(i));

@@ -396,6 +396,10 @@ Se usan 6 ejecuciones alternadas por binario y se compara la mediana.
 
 ---
 
+**Cambio posterior (web, 2026-12-18, pedido por el autor):** la web envía `fit` al abrir una terminal (antes solo con «Fit to my screen»), para que se vea completa aunque en el PC sea un panel dividido; se desactiva en Settings. La pantalla de instalación de iPhone solo aparece sin emparejar y se puede saltar.
+
+**Cambio posterior (escritorio, 2026-12-18, pedido por el autor):** el indicador con el nombre del dispositivo se reemplaza por un botón **Remote** fijo en la barra superior (icono azul con un dispositivo conectado) que abre Settings › Remote; **Disconnect** pasa a la fila del dispositivo. Las ventanas sueltas conservan su aviso.
+
 ## Decisiones
 
 **Elegidas por el usuario:**

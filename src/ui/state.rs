@@ -30,6 +30,8 @@ pub enum TopbarAction {
     /// The tools panel: Changes, Files and Browser (v0.17.0).
     Tools,
     Stats,
+    /// The Remote page, from its own button.
+    Remote,
     Settings,
 }
 

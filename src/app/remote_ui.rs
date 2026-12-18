@@ -1193,6 +1193,7 @@ impl App {
             RemoteCommand::Enable => self.set_remote_enabled(true),
             RemoteCommand::Disable => self.set_remote_enabled(false),
             RemoteCommand::Retry => self.remote_retry(),
+            RemoteCommand::Disconnect => self.remote_disconnect(),
             RemoteCommand::Pair => self.remote_pair(true),
             RemoteCommand::CancelPair => self.remote_pair(false),
             RemoteCommand::Rename(id, name) => self.remote_edit_devices(|s| {

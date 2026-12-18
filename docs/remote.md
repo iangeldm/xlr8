@@ -62,9 +62,10 @@ Up to 10 devices can be paired; one is connected at a time.
 - **Settings** has the font size, fit to width, the lock, the device name and
   **Forget this computer**.
 
-While a phone is connected the title bar shows its name. Click it to
-disconnect, stop Remote or open its settings. **Stop Remote** is also in the
-command palette (`remote_stop`, no default shortcut).
+The **Remote** button in the title bar opens Settings › Remote; its icon turns
+blue while a phone is connected. Disconnect the phone or turn Remote off from
+that page. **Stop Remote** is also in the command palette (`remote_stop`, no
+default shortcut).
 
 ## The lock
 

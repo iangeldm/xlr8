@@ -4446,9 +4446,13 @@ impl App {
         {
             if pressed {
                 let hit = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id);
-                if hit != Some(WidgetId::TopbarAction(TopbarAction::Settings))
-                    && !self.close_settings()
-                {
+                let own_button = matches!(
+                    hit,
+                    Some(WidgetId::TopbarAction(
+                        TopbarAction::Settings | TopbarAction::Remote
+                    ))
+                );
+                if !own_button && !self.close_settings() {
                     return;
                 }
             }
@@ -5281,6 +5285,17 @@ impl App {
                                 }
                             }
 
+                            WidgetId::TopbarAction(TopbarAction::Remote) => {
+                                if self
+                                    .settings_ui
+                                    .as_ref()
+                                    .is_some_and(|s| s.page == SettingsPage::Remote)
+                                {
+                                    self.close_settings();
+                                } else {
+                                    self.open_settings(SettingsPage::Remote);
+                                }
+                            }
                             WidgetId::Browser(part) => self.browser_click(part),
                             WidgetId::Float(kind, part) => self.float_click(kind, part),
                             WidgetId::FloatSearch => {
@@ -8673,7 +8688,7 @@ impl App {
                 // The top bar's navigation (v0.16.0).
                 let nav_buttons = {
                     use crate::ui::topbar::NavButton;
-                    let mut nav = Vec::with_capacity(4);
+                    let mut nav = Vec::with_capacity(5);
                     if self.layout_mode != LayoutMode::Tabs {
                         nav.push(NavButton {
                             action: TopbarAction::Sessions,
@@ -8681,6 +8696,7 @@ impl App {
                             tooltip: self.nav_tooltips.sessions.clone(),
                             active: self.panel_visible(SidebarSection::Sessions),
                             badge: 0,
+                            live: false,
                         });
                     }
                     nav.push(NavButton {
@@ -8689,6 +8705,7 @@ impl App {
                         tooltip: self.nav_tooltips.tools.clone(),
                         active: self.tools_visible(),
                         badge: 0,
+                        live: false,
                     });
                     nav.push(NavButton {
                         action: TopbarAction::Stats,
@@ -8696,13 +8713,32 @@ impl App {
                         tooltip: self.nav_tooltips.stats.clone(),
                         active: matches!(self.prompt, Prompt::Stats(_)),
                         badge: 0,
+                        live: false,
+                    });
+                    let on_remote = self
+                        .settings_ui
+                        .as_ref()
+                        .is_some_and(|s| s.page == SettingsPage::Remote);
+                    nav.push(NavButton {
+                        action: TopbarAction::Remote,
+                        icon: Icon::Smartphone,
+                        // Never the device's name: the color says it.
+                        tooltip: if remote_name.is_some() {
+                            "Remote · connected".to_owned()
+                        } else {
+                            "Remote".to_owned()
+                        },
+                        active: on_remote,
+                        badge: 0,
+                        live: remote_name.is_some(),
                     });
                     nav.push(NavButton {
                         action: TopbarAction::Settings,
                         icon: Icon::Settings,
                         tooltip: self.nav_tooltips.settings.clone(),
-                        active: self.settings_ui.is_some(),
+                        active: self.settings_ui.is_some() && !on_remote,
                         badge: 0,
+                        live: false,
                     });
                     nav
                 };
@@ -10009,7 +10045,6 @@ impl App {
                     now,
                     window_buttons,
                     nav: &nav_buttons,
-                    remote: remote_name.as_deref(),
                 };
                 #[cfg(windows)]
                 if let Some(snap) = &self.snap {

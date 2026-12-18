@@ -571,6 +571,26 @@ pub fn bar_button(
     tooltip: Option<String>,
     clip: Rect,
 ) {
+    tinted_bar_button(
+        p, ui, hits, rect, icon, icon_px, id, active, None, tooltip, clip,
+    );
+}
+
+/// [`bar_button`] whose icon keeps `tint` when given, to show a live state.
+#[allow(clippy::too_many_arguments)]
+pub fn tinted_bar_button(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    rect: Rect,
+    icon: Icon,
+    icon_px: f32,
+    id: WidgetId,
+    active: bool,
+    tint: Option<[f32; 4]>,
+    tooltip: Option<String>,
+    clip: Rect,
+) {
     let hovered = ui.hovered == Some(id);
     let hover = ui.hover_t(id, Instant::now());
     let radius = p.s(radius_md());
@@ -586,7 +606,7 @@ pub fn bar_button(
         };
         p.rect(rect, tint, None, radius, clip);
     }
-    let color = state_color(p, hovered, active);
+    let color = tint.unwrap_or_else(|| state_color(p, hovered, active));
     p.icon(icon, rect, icon_px, color, clip);
     hits.push(HitRegion {
         id,

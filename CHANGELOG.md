@@ -15,7 +15,7 @@ Remote: your terminals on your phone ([SPEC 29](specs/29-remote-terminal-desde-e
 
 - **Settings › Remote**: turn on a WebSocket server on `127.0.0.1` published to your tailnet with Tailscale Serve, pair devices with a QR or a single-use code, approve them (full control or read only), rename, restrict and revoke them.
 - Web app at `/remote`, installable on the phone: sessions and groups, live terminal, key bar, command field, copy and paste, fit to the phone's screen, theme sync and an optional Face ID, fingerprint or PIN lock.
-- Title bar indicator while a phone is connected, **Stop Remote** and the `remote_stop` action.
+- A **Remote** button in the title bar that opens Settings › Remote and turns blue while a device is connected; **Stop Remote** and the `remote_stop` action.
 - `remote` block in `config.json` (never exported or imported).
 - `xlr8 --bench remote`.
 - Dependencies: `qrcodegen` and, directly, `ring`.
