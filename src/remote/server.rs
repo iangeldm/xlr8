@@ -758,3 +758,6 @@ fn write_loop(mut stream: TcpStream, outbox: &Arc<Outbox>) {
 fn unix_now() -> i64 {
     crate::history::unix_secs(std::time::SystemTime::now()) as i64
 }
+
+#[cfg(test)]
+mod tests;
