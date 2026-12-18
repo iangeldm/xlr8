@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-18
+
+Remote: your terminals on your phone ([SPEC 29](specs/29-remote-terminal-desde-el-telefono.md), [guide](docs/remote.md)).
+
+### Added
+
+- **Settings › Remote**: turn on a WebSocket server on `127.0.0.1` published to your tailnet with Tailscale Serve, pair devices with a QR or a single-use code, approve them (full control or read only), rename, restrict and revoke them.
+- Web app at `/remote`, installable on the phone: sessions and groups, live terminal, key bar, command field, copy and paste, fit to the phone's screen, theme sync and an optional Face ID, fingerprint or PIN lock.
+- Title bar indicator while a phone is connected, **Stop Remote** and the `remote_stop` action.
+- `remote` block in `config.json` (never exported or imported).
+- `xlr8 --bench remote`.
+- Dependencies: `qrcodegen` and, directly, `ring`.
+
 ## [1.6.0] - 2026-12-17
 
 A built-in API client ([SPEC 28](specs/28-cliente-de-apis.md), [guide](docs/api-client.md)).
@@ -831,7 +844,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/iangelmanuel/xlr8/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/iangelmanuel/xlr8/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/iangelmanuel/xlr8/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/iangelmanuel/xlr8/compare/v1.3.0...v1.4.0

@@ -392,6 +392,23 @@ can override the first four.
 | `api.history_per_endpoint` | number | `20` | `0`–`200` | Responses kept per endpoint; `0` turns the history off. |
 | `api.use_system_certs` | boolean | `true` | | Trust the system's certificates too. |
 
+## Remote
+
+Access from the phone ([Remote](remote.md), Settings › **Remote**). Left out of
+settings export and import.
+
+```json
+{
+  "remote": { "enabled": false, "local_port": 47710, "https_port": 8443 }
+}
+```
+
+| Key | Type | Default | Range | Description |
+| --- | ---- | ------- | ----- | ----------- |
+| `remote.enabled` | boolean | `false` | | Serve the terminals to approved devices. |
+| `remote.local_port` | number | `47710` | `1024`–`65535` | Port on `127.0.0.1`. |
+| `remote.https_port` | number | `8443` | `1`–`65535` | HTTPS port in the tailnet. |
+
 ## Keyboard shortcuts
 
 `keybindings` maps an action to a key combination. Only your changes are stored:

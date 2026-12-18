@@ -1,0 +1,72 @@
+---
+title: "Remote: terminal from your phone"
+description: View and control xlr8's terminals from your phone over your own Tailscale network, only from devices you approve on the computer.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.7 adds **Remote**: the same terminals you see on the computer, live on your phone. Answer an AI agent, watch a long build or stop a process from another room. It is **off by default** and costs nothing while off.
+
+<Aside type="danger">
+  **Whoever uses Remote can run any command on your computer.** Only pair
+  devices you hold, and turn on the lock on your phone.
+</Aside>
+
+## What you need
+
+- [Tailscale](https://tailscale.com) installed and signed in on the computer and on the phone, in the same tailnet.
+- **MagicDNS** and **HTTPS certificates** enabled in the Tailscale admin console. xlr8 shows the link when they are not.
+- On Linux, `sudo tailscale set --operator=$USER`.
+
+Tailscale's certificate publishes the computer's name in public certificate logs: use a neutral name.
+
+## Turn it on
+
+1. Open **Settings › Remote** and press **Turn on Remote…**.
+2. xlr8 shows the command and runs it when you confirm:
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:47710
+```
+
+If that HTTPS port already serves something else, xlr8 leaves it alone: change `remote.https_port`. It does not start while the port is public through Tailscale Funnel.
+
+## Install the app and pair
+
+1. On the phone, open [xlr8-website.vercel.app/remote](https://xlr8-website.vercel.app/remote). On an iPhone tap **Share › Add to Home Screen** and open it from there.
+2. On the computer press **Pair a device**: a QR code, an address and a 10-character code appear. The code works once, for two minutes.
+3. In the app tap **Scan QR**, or type the address and the code.
+4. On the computer choose **Full control**, **Read only** or **Deny**.
+
+Up to 10 devices can be paired; one is connected at a time. A second one replaces the first.
+
+## Use it
+
+| Section      | What it does                                                                                                                                       |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sessions** | Groups and terminals, live. Create a terminal without moving the computer's focus, or close one.                                                   |
+| **Terminal** | The screen live, with up to 1,000 lines of history, a key bar (Esc, Tab, Ctrl, Alt, arrows, Ctrl+C, `\|`, `/`, `~`) and a field for long commands. |
+| **Settings** | Font size, fit to width, lock, device name and **Forget this computer**.                                                                           |
+
+- **Copy** opens the text of the screen and history; **Paste** sends the phone's clipboard.
+- **Fit to my screen** resizes the terminal to the phone. Typing in it on the computer, pressing **Take back**, leaving it or disconnecting gives the size back.
+- The app follows xlr8's theme.
+
+## On the computer
+
+The title bar shows the connected phone's name. Click it to **Disconnect**, **Stop Remote** or open the settings. **Stop Remote** is also in the command palette (`remote_stop`). In **Settings › Remote** you can rename, change the permission of and revoke each device.
+
+## If you lose your phone
+
+Revoke it in **Settings › Remote**: an open connection is cut at once. Without access to the computer, remove the phone from your tailnet in the Tailscale admin console.
+
+## Security and privacy
+
+- The server listens only on `127.0.0.1`; only your tailnet reaches it, through Tailscale Serve.
+- Every connection signs a new challenge with a key that never leaves the phone. Nothing is shown before that.
+- Read-only devices are restricted by the computer, not by the app.
+- Ten failed attempts in a minute block new ones for five.
+- Terminal content travels through your Tailscale network. Vercel only serves the app's files and receives none of it.
+- You do trust the web app's deployment: a malicious version of it could control your computer.
+
+The full threat model is in [`docs/remote.md`](https://github.com/iangelmanuel/xlr8/blob/main/docs/remote.md).

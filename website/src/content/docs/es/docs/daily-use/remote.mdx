@@ -1,0 +1,74 @@
+---
+title: "Remote: la terminal en tu teléfono"
+description: Ve y controla las terminales de xlr8 desde el teléfono a través de tu red de Tailscale, solo con dispositivos que apruebas en el PC.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.7 añade **Remote**: las mismas terminales del PC, en vivo en el teléfono. Responde a un agente de IA, mira una compilación larga o corta un proceso desde otra habitación. Está **apagado por defecto** y apagado no cuesta nada.
+
+La interfaz de xlr8 y de la app está en inglés; aquí se usan los nombres tal como aparecen en pantalla.
+
+<Aside type="danger">
+  **Quien use Remote puede ejecutar cualquier comando en tu PC.** Empareja solo
+  dispositivos que tengas tú y activa el bloqueo en el teléfono.
+</Aside>
+
+## Qué necesitas
+
+- [Tailscale](https://tailscale.com) instalado y con sesión iniciada en el PC y en el teléfono, en la misma tailnet.
+- **MagicDNS** y **certificados HTTPS** activados en la consola de Tailscale. Si no lo están, xlr8 muestra el enlace.
+- En Linux, `sudo tailscale set --operator=$USER`.
+
+El certificado de Tailscale publica el nombre del equipo en registros públicos: usa un nombre neutro.
+
+## Activarlo
+
+1. Abre **Settings › Remote** y pulsa **Turn on Remote…**.
+2. xlr8 muestra el comando y lo ejecuta cuando confirmas:
+
+```bash
+tailscale serve --bg --https=8443 http://127.0.0.1:47710
+```
+
+Si ese puerto HTTPS ya sirve otra cosa, xlr8 no la toca: cambia `remote.https_port`. Tampoco arranca si el puerto está publicado con Tailscale Funnel.
+
+## Instalar la app y emparejar
+
+1. En el teléfono abre [xlr8-website.vercel.app/remote](https://xlr8-website.vercel.app/remote). En un iPhone toca **Compartir › Añadir a pantalla de inicio** y ábrela desde allí.
+2. En el PC pulsa **Pair a device**: aparecen un código QR, una dirección y un código de 10 caracteres. El código sirve una vez y durante dos minutos.
+3. En la app toca **Scan QR**, o escribe la dirección y el código.
+4. En el PC elige **Full control**, **Read only** o **Deny**.
+
+Se pueden emparejar hasta 10 dispositivos y solo uno está conectado a la vez. El segundo sustituye al primero.
+
+## Uso
+
+| Sección      | Qué hace                                                                                                                                                          |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sessions** | Grupos y terminales en vivo. Crea una terminal sin mover el foco del PC, o cierra una.                                                                            |
+| **Terminal** | La pantalla en vivo, con hasta 1.000 líneas de historial, barra de teclas (Esc, Tab, Ctrl, Alt, flechas, Ctrl+C, `\|`, `/`, `~`) y un campo para comandos largos. |
+| **Settings** | Tamaño de fuente, ajuste al ancho, bloqueo, nombre del dispositivo y **Forget this computer**.                                                                    |
+
+- **Copy** abre el texto de la pantalla y del historial; **Paste** envía el portapapeles del teléfono.
+- **Fit to my screen** ajusta la terminal al teléfono. Escribir en ella desde el PC, pulsar **Take back**, salir de ella o desconectar devuelve el tamaño.
+- La app sigue el tema de xlr8.
+
+## En el PC
+
+La barra de título muestra el nombre del teléfono conectado. Al pulsarlo puedes **Disconnect**, **Stop Remote** o abrir los ajustes. **Stop Remote** está también en la paleta (`remote_stop`). En **Settings › Remote** puedes renombrar, cambiar el permiso y revocar cada dispositivo.
+
+## Si pierdes el teléfono
+
+Revócalo en **Settings › Remote**: la conexión abierta se corta al instante. Sin acceso al PC, saca el teléfono de tu tailnet desde la consola de Tailscale.
+
+## Seguridad y privacidad
+
+- El servidor escucha solo en `127.0.0.1`; solo tu tailnet llega a él, por Tailscale Serve.
+- Cada conexión firma un reto nuevo con una clave que nunca sale del teléfono. Antes de eso no se muestra nada.
+- Las restricciones de solo lectura las aplica el PC, no la app.
+- Diez intentos fallidos en un minuto bloquean los nuevos durante cinco.
+- El contenido de las terminales viaja por tu red de Tailscale. Vercel solo sirve los archivos de la app y no recibe nada de ese contenido.
+- Sí confías en el despliegue de la web: una versión maliciosa podría controlar tu PC.
+
+El modelo de amenazas completo está en [`docs/remote.md`](https://github.com/iangelmanuel/xlr8/blob/main/docs/remote.md).

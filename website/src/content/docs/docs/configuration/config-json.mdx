@@ -285,6 +285,24 @@ Limits of the [API client](/docs/daily-use/api-client/), also in Settings › **
 | `api.history_per_endpoint` | `number`  | `20`    | `0` – `200`  | Responses kept per endpoint; `0` turns off. |
 | `api.use_system_certs`     | `boolean` | `true`  |              | Trust the system's certificates too.        |
 
+## `remote`
+
+Access from the phone ([Remote](/docs/daily-use/remote/)), off by default.
+
+```json
+{
+  "remote": { "enabled": false, "local_port": 47710, "https_port": 8443 }
+}
+```
+
+| Key                 | Type      | Default | Values           | Description                              |
+| ------------------- | --------- | ------- | ---------------- | ---------------------------------------- |
+| `remote.enabled`    | `boolean` | `false` |                  | Serve the terminals to approved devices. |
+| `remote.local_port` | `number`  | `47710` | `1024` – `65535` | Port on `127.0.0.1`.                     |
+| `remote.https_port` | `number`  | `8443`  | `1` – `65535`    | HTTPS port in your tailnet.              |
+
+The `remote` block is left out of settings export and import.
+
 ## `profiles` and `keybindings`
 
 These two sections have dedicated documentation due to their size:

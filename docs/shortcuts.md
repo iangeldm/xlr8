@@ -172,6 +172,12 @@ The command palette also has `Open Folder in Editor`, `Reveal Current Folder`,
 | `api_send` | `Ctrl+Enter` | `Cmd+Enter` | Only with the focus in an endpoint window; elsewhere the key is not taken. |
 | `toggle_api_panel` | (none) | (none) | The API tab of the tools panel. |
 
+## Remote
+
+| Action | Windows / Linux | macOS | Notes |
+| ------ | --------------- | ----- | ----- |
+| `remote_stop` | (none) | (none) | Turns [Remote](remote.md) off and cuts the phone's connection. |
+
 In an endpoint window `Esc` cancels the request in flight, closes the history
 or leaves the field. In the API tree: arrows, `Enter` opens, `F2` renames,
 `Del` deletes.

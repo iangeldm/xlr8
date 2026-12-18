@@ -285,6 +285,24 @@ Límites del [cliente de APIs](/es/docs/daily-use/api-client/), también en Sett
 | `api.history_per_endpoint` | `number`  | `20`    | `0` – `200`  | Respuestas por endpoint; `0` lo desactiva.        |
 | `api.use_system_certs`     | `boolean` | `true`  |              | Confiar también en los certificados del sistema.  |
 
+## `remote`
+
+Acceso desde el teléfono ([Remote](/es/docs/daily-use/remote/)), apagado por defecto.
+
+```json
+{
+  "remote": { "enabled": false, "local_port": 47710, "https_port": 8443 }
+}
+```
+
+| Clave               | Tipo      | Defecto | Valores          | Descripción                                        |
+| ------------------- | --------- | ------- | ---------------- | -------------------------------------------------- |
+| `remote.enabled`    | `boolean` | `false` |                  | Sirve las terminales a los dispositivos aprobados. |
+| `remote.local_port` | `number`  | `47710` | `1024` – `65535` | Puerto en `127.0.0.1`.                             |
+| `remote.https_port` | `number`  | `8443`  | `1` – `65535`    | Puerto HTTPS en tu tailnet.                        |
+
+El bloque `remote` no se incluye al exportar ni al importar ajustes.
+
 ## `profiles` y `keybindings`
 
 Estas dos secciones tienen documentación dedicada por su amplitud:

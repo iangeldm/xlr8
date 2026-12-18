@@ -5,7 +5,7 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | Orden | Spec | Versión | Esfuerzo | Estado |
 | ----- | ---- | ------- | -------- | ------ |
 | 28 | [Cliente de APIs](#28--cliente-de-apis) | v1.6.0 | Alto | Hecha |
-| 29 | [Remote: terminal desde el teléfono](#29--remote-terminal-desde-el-teléfono) | v1.7.0 | Alto | Pendiente |
+| 29 | [Remote: terminal desde el teléfono](#29--remote-terminal-desde-el-teléfono) | v1.7.0 | Alto | Hecha |
 | 30 | [Panel de proyecto](#30--panel-de-proyecto) | v1.8.0 | Medio | Pendiente |
 | 31 | [Búsqueda, mosaico y utilidades](#31--búsqueda-mosaico-y-utilidades) | v1.9.0 | Medio | Pendiente |
 | 32 | [Perfiles SSH](#32--perfiles-ssh) | v1.10.0 | Medio-alto | Pendiente |
@@ -45,24 +45,10 @@ Requisito prioritario: rendimiento, bajo consumo y optimización antes que funci
 
 > **Riesgo:** quien consiga acceso a esta función puede ejecutar cualquier comando en el PC. La spec debe tratar la seguridad como requisito, no como mejora posterior.
 
+Implementada en la [SPEC 29](../specs/29-remote-terminal-desde-el-telefono.md). Prompt de la segunda parte:
+
 ```text
-/spec Remote: controlar las terminales de xlr8 desde el teléfono (o desde otro PC) con una web app instalable, pensada primero para móvil.
-
-Qué se puede hacer: ver la lista de sesiones y grupos, abrir una terminal en vivo, escribir comandos, crear y cerrar sesiones, ver los bloques de comandos (estado, duración, salida), copiar y pegar, y cortar un proceso con Ctrl+C. Es la misma sesión que se ve en el PC, sincronizada en vivo.
-
-Cliente: vive en website/ (Astro + Preact), en una ruta propia como /remote, separado de la landing y la documentación. PWA instalable en iPhone (añadir a pantalla de inicio): pantalla completa, safe areas, icono y splash. Móvil primero, con aspecto de app: barra de navegación abajo (Sesiones, Terminal, Comandos, Ajustes), barra de teclas sobre el teclado (Esc, Tab, Ctrl, Alt, flechas, Ctrl+C, |, /, ~), campo de entrada cómodo para comandos largos, historial y comandos guardados a un toque, gestos para cambiar de sesión, tamaño de fuente ajustable y vertical/horizontal. En PC se adapta con barra lateral y teclado físico. Terminal renderizada con xterm.js. Sigue el tema de xlr8.
-
-Servidor: dentro de xlr8, apagado por defecto, se activa en Settings. WebSocket en hilos propios, sin bloquear la UI y sin coste cuando está apagado. Definir qué tamaño de terminal (columnas y filas) manda cuando el teléfono y el PC miran la misma sesión.
-
-Seguridad: emparejamiento con código QR, clave por dispositivo, tráfico cifrado, lista de dispositivos con revocación, límite de intentos, indicador visible en xlr8 cuando hay alguien conectado, opción de solo lectura y botón para cortar todo. Nunca escuchar en internet sin cifrado.
-
-Conexión (a decidir en las preguntas): una web servida por HTTPS no puede abrir ws:// a un PC, hace falta wss://. Recomendación para la primera versión: red privada con Tailscale (tailscale serve da HTTPS y certificado), sin servidor propio. Alternativas: túnel de Cloudflare, o un relay propio con cifrado de extremo a extremo (más cómodo, pero hay que alojarlo y mantenerlo).
-
-Actualizar la política de privacidad del README, que hoy dice que el único tráfico saliente es OpenRouter.
-
-Fuera de alcance: notificaciones push, editor de archivos, git, navegador, transferencia de archivos, encender el PC en remoto y varios usuarios.
-
-Requisito prioritario: rendimiento, bajo consumo y optimización antes que funciones; ante una duda de diseño se elige la opción más ligera y se anota en la spec. Sin coste de arranque, memoria, CPU ni GPU mientras no se use (carga perezosa y memoria liberada al cerrar), nada bloqueante en el hilo de UI y sin redibujados en reposo. Evitar dependencias nuevas y justificar cada una por su peso en el binario. No se pierde ni se degrada nada de lo ya construido. Los criterios de aceptación incluyen mediciones antes y después (--bench perf, memoria en reposo, arranque y tamaño del binario) con límites concretos.
+/spec Remote II: completar la web app de Remote (SPEC 29) con una pestaña Comandos (historial y comandos guardados a un toque), los bloques de comandos con estado, duración y salida, gestos para cambiar de sesión y un diseño para PC con barra lateral. Sin cambiar el modelo de seguridad ni el coste con Remote apagado.
 ```
 
 ## 30 · Panel de proyecto

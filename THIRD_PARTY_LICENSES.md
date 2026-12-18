@@ -36,7 +36,7 @@ python scripts/gen_third_party_licenses.py
 
 See the linked files in `assets/` for complete verbatim license texts.
 
-## Rust Dependencies (739 crates)
+## Rust Dependencies (743 crates)
 
 Extracted from `cargo metadata --format-version 1 --locked`.
 
@@ -44,8 +44,8 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 
 | SPDX License Expression | Crate Count |
 | ----------------------- | ----------- |
-| `MIT OR Apache-2.0` | 334 |
-| `MIT` | 178 |
+| `MIT OR Apache-2.0` | 335 |
+| `MIT` | 180 |
 | `Apache-2.0 OR MIT` | 66 |
 | `MIT/Apache-2.0` | 28 |
 | `Unicode-3.0` | 18 |
@@ -62,6 +62,7 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 | `BSD-2-Clause` | 3 |
 | `BSD-3-Clause OR Apache-2.0` | 3 |
 | `(MIT OR Apache-2.0) AND Unicode-3.0` | 2 |
+| `Apache-2.0 OR ISC OR MIT` | 2 |
 | `Apache-2.0 WITH LLVM-exception` | 2 |
 | `BSD-2-Clause OR Apache-2.0 OR MIT` | 2 |
 | `BSD-3-Clause OR MIT OR Apache-2.0` | 2 |
@@ -77,7 +78,6 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 | `Apache-2.0 AND ISC` | 1 |
 | `Apache-2.0 AND MIT` | 1 |
 | `Apache-2.0 OR GPL-2.0-only` | 1 |
-| `Apache-2.0 OR ISC OR MIT` | 1 |
 | `BSD-2-Clause OR Apache-2.0` | 1 |
 | `BSD-3-Clause AND MIT` | 1 |
 | `BSD-3-Clause/MIT` | 1 |
@@ -446,6 +446,7 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 | `once_cell` | `1.21.4` | `MIT OR Apache-2.0` | <https://github.com/matklad/once_cell> |
 | `once_cell_polyfill` | `1.70.2` | `MIT OR Apache-2.0` | <https://github.com/polyfill-rs/once_cell_polyfill> |
 | `open` | `5.4.5` | `MIT` | <https://github.com/Byron/open-rs> |
+| `openssl-probe` | `0.2.2` | `MIT OR Apache-2.0` | <https://github.com/rustls/openssl-probe> |
 | `option-ext` | `0.2.0` | `MPL-2.0` | <https://github.com/soc/option-ext.git> |
 | `orbclient` | `0.3.55` | `MIT` | <https://gitlab.redox-os.org/redox-os/orbclient> |
 | `ordered-float` | `4.6.0` | `MIT` | <https://github.com/reem/rust-ordered-float> |
@@ -500,6 +501,7 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 | `profiling` | `1.0.18` | `MIT OR Apache-2.0` | <https://github.com/aclysma/profiling> |
 | `pulldown-cmark` | `0.13.6` | `MIT` | <https://github.com/raphlinus/pulldown-cmark> |
 | `pxfm` | `0.2.1` | `BSD-3-Clause OR Apache-2.0` | <https://github.com/awxkee/pxfm> |
+| `qrcodegen` | `1.8.0` | `MIT` | <https://github.com/nayuki/QR-Code-generator> |
 | `quick-error` | `2.0.1` | `MIT/Apache-2.0` | <http://github.com/tailhook/quick-error> |
 | `quick-xml` | `0.41.0` | `MIT` | <https://github.com/tafia/quick-xml> |
 | `quote` | `1.0.47` | `MIT OR Apache-2.0` | <https://github.com/dtolnay/quote> |
@@ -539,11 +541,13 @@ Extracted from `cargo metadata --format-version 1 --locked`.
 | `rustix` | `1.1.6` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | <https://github.com/bytecodealliance/rustix> |
 | `rustix-openpty` | `0.2.0` | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | <https://github.com/sunfishcode/rustix-openpty> |
 | `rustls` | `0.23.48` | `Apache-2.0 OR ISC OR MIT` | <https://github.com/rustls/rustls> |
+| `rustls-native-certs` | `0.8.5` | `Apache-2.0 OR ISC OR MIT` | <https://github.com/rustls/rustls-native-certs> |
 | `rustls-pki-types` | `1.16.0` | `MIT OR Apache-2.0` | <https://github.com/rustls/pki-types> |
 | `rustls-webpki` | `0.103.17` | `ISC` | <https://github.com/rustls/webpki> |
 | `rustversion` | `1.0.23` | `MIT OR Apache-2.0` | <https://github.com/dtolnay/rustversion> |
 | `rustybuzz` | `0.14.1` | `MIT` | <https://github.com/RazrFalcon/rustybuzz> |
 | `same-file` | `1.0.6` | `Unlicense/MIT` | <https://github.com/BurntSushi/same-file> |
+| `schannel` | `0.1.31` | `MIT` | <https://github.com/steffengy/schannel-rs> |
 | `schemars` | `1.2.3` | `MIT` | <https://github.com/GREsau/schemars> |
 | `schemars_derive` | `1.2.3` | `MIT` | <https://github.com/GREsau/schemars> |
 | `scoped-tls` | `1.0.1` | `MIT/Apache-2.0` | <https://github.com/alexcrichton/scoped-tls> |
