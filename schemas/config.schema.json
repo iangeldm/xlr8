@@ -385,6 +385,19 @@
         }
       ]
     },
+    "remote": {
+      "default": {
+        "enabled": false,
+        "local_port": 47710,
+        "https_port": 8443
+      },
+      "description": "Terminal access from the phone over Tailscale (SPEC 29).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/RemoteConfig"
+        }
+      ]
+    },
     "keybindings": {
       "default": {},
       "description": "Shortcut overrides: action → combination (`\"ctrl+shift+c\"`), `null` disables it. `windows`, `linux` and `macos` override the general map on their OS.",
@@ -1967,6 +1980,34 @@
         }
       },
       "description": "API client limits (SPEC 28). Each endpoint can override the first four."
+    },
+    "RemoteConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Serve the terminals to approved devices.",
+          "default": false
+        },
+        "local_port": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 1024,
+          "maximum": 65535,
+          "description": "Port on 127.0.0.1. Never reachable from the network.",
+          "default": 47710
+        },
+        "https_port": {
+          "type": "integer",
+          "format": "uint16",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Port of the Tailscale Serve route.",
+          "default": 8443
+        }
+      },
+      "description": "Remote (SPEC 29). The server always listens on `127.0.0.1`."
     },
     "KeybindingsConfig": {
       "type": "object",

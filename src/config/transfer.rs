@@ -124,12 +124,17 @@ pub fn export(
     options: ExportOptions,
 ) -> Result<ExportReport, TransferError> {
     let config_file = paths.config_file();
-    let config = match std::fs::read_to_string(&config_file) {
+    let mut config = match std::fs::read_to_string(&config_file) {
         Ok(text) => serde_json::from_str::<Value>(&text)
             .map_err(|err| TransferError::Syntax(ConfigError::syntax(config_file, &err)))?,
         Err(err) if err.kind() == io::ErrorKind::NotFound => json!({ "version": 1 }),
         Err(err) => return Err(TransferError::Io(config_file, err)),
     };
+
+    // Remote access is this machine's own decision (SPEC 29).
+    if let Some(object) = config.as_object_mut() {
+        object.shift_remove("remote");
+    }
 
     let mut themes = Vec::new();
     let mut skipped = Vec::new();
@@ -240,7 +245,19 @@ fn validate(paths: &Paths, src: &Path) -> Result<Validated, TransferError> {
         ));
     }
     let mut warnings_out: Vec<ConfigWarning> = Vec::new();
-    let config_text = pretty(&bundle.config)?;
+    // A bundle never turns Remote on: the local block stays as it is.
+    let mut config = bundle.config.clone();
+    if let Some(object) = config.as_object_mut() {
+        object.shift_remove("remote");
+        let local = std::fs::read_to_string(paths.config_file())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|mut value| value.get_mut("remote").map(Value::take));
+        if let Some(remote) = local {
+            object.insert("remote".to_owned(), remote);
+        }
+    }
+    let config_text = pretty(&config)?;
     let mut warnings = Vec::new();
     let imported_config = parse_config(&String::from_utf8_lossy(&config_text), &mut warnings)
         .map_err(|err| TransferError::Invalid(format!("invalid \"config\": {err}")))?;
@@ -947,5 +964,34 @@ mod tests {
         assert_eq!(read_json(&to.stats_file())["totals"]["succeeded"], 9);
         assert!(!to.data_dir.join("stats.json.bak").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remote_never_travels_in_a_bundle() {
+        let dir = std::env::temp_dir().join(format!("xlr8-transfer-remote-{}", std::process::id()));
+        let paths = Paths {
+            config_dir: dir.join("config"),
+            data_dir: dir.join("data"),
+        };
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        std::fs::write(
+            paths.config_file(),
+            r#"{"version":1,"remote":{"enabled":true,"https_port":9000}}"#,
+        )
+        .unwrap();
+        let out = dir.join("bundle.json");
+        export(&paths, &out, ExportOptions::default()).unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(!text.contains("remote"), "{text}");
+
+        // A bundle that carries the block does not turn Remote on.
+        std::fs::write(paths.config_file(), r#"{"version":1}"#).unwrap();
+        let mut bundle: Value = serde_json::from_str(&text).unwrap();
+        bundle["config"]["remote"] = json!({"enabled": true});
+        std::fs::write(&out, bundle.to_string()).unwrap();
+        import(&paths, &out).unwrap();
+        let written = std::fs::read_to_string(paths.config_file()).unwrap();
+        assert!(!written.contains("remote"), "{written}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

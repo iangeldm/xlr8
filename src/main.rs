@@ -39,6 +39,7 @@ mod notifications;
 mod persist;
 mod pointer;
 mod ports;
+mod remote;
 mod renderer;
 mod restore;
 mod scm;

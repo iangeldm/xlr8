@@ -9,9 +9,10 @@ use crate::config::{
     AI_MAX_DIFF_KB_RANGE, AI_RECENT_COMMITS_RANGE, AUTO_FETCH_MINUTES_RANGE,
     CODE_EDITOR_AUTO_SAVE_DELAY_RANGE, CODE_EDITOR_FONT_SIZE_RANGE, CODE_EDITOR_TAB_SIZE_RANGE,
     EDITOR_MAX_HEIGHT_RANGE, FONT_SIZE_RANGE, GRAPH_PAGE_SIZE_RANGE, HISTORY_MAX_ENTRIES_RANGE,
-    LINE_HEIGHT_RANGE, LONG_COMMAND_SECS_RANGE, PADDING_RANGE, SCROLLBACK_RANGE,
-    SESSION_CLOSE_TIMEOUT_RANGE, SESSION_MAX_LINES_RANGE, SESSION_MAX_SAVE_DELAY_RANGE,
-    SIDEBAR_WIDTH_RANGE, UI_SCALE_RANGE, WEIGHT_RANGE,
+    LINE_HEIGHT_RANGE, LONG_COMMAND_SECS_RANGE, PADDING_RANGE, REMOTE_HTTPS_PORT_RANGE,
+    REMOTE_LOCAL_PORT_RANGE, SCROLLBACK_RANGE, SESSION_CLOSE_TIMEOUT_RANGE,
+    SESSION_MAX_LINES_RANGE, SESSION_MAX_SAVE_DELAY_RANGE, SIDEBAR_WIDTH_RANGE, UI_SCALE_RANGE,
+    WEIGHT_RANGE,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -33,6 +34,8 @@ pub enum SettingsPage {
     SourceControl,
     /// API client limits (SPEC 28).
     Api,
+    /// Terminal access from the phone (SPEC 29).
+    Remote,
     Keybindings,
     History,
     ConfigJson,
@@ -41,7 +44,7 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Pages in the order of the category column.
-    pub const ALL: [SettingsPage; 15] = [
+    pub const ALL: [SettingsPage; 16] = [
         SettingsPage::Appearance,
         SettingsPage::Themes,
         SettingsPage::Customize,
@@ -53,6 +56,7 @@ impl SettingsPage {
         SettingsPage::Session,
         SettingsPage::SourceControl,
         SettingsPage::Api,
+        SettingsPage::Remote,
         SettingsPage::Keybindings,
         SettingsPage::History,
         SettingsPage::ConfigJson,
@@ -72,6 +76,7 @@ impl SettingsPage {
             SettingsPage::Session => "Session",
             SettingsPage::SourceControl => "Source Control",
             SettingsPage::Api => "API",
+            SettingsPage::Remote => "Remote",
             SettingsPage::Keybindings => "Keybindings",
             SettingsPage::History => "History",
             SettingsPage::ConfigJson => "config.json",
@@ -919,6 +924,28 @@ pub static FIELDS: &[FieldDesc] = &[
         label: "System certificates",
         help: "Trust the operating system's certificates too.",
         kind: Bool,
+    },
+    // Remote (SPEC 29). `enabled` asks for confirmation: its own control.
+    FieldDesc {
+        path: "remote.enabled",
+        page: Remote,
+        label: "Remote",
+        help: "Serve the terminals to approved devices.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "remote.local_port",
+        page: Remote,
+        label: "Local port",
+        help: "Port on 127.0.0.1. Never reachable from the network.",
+        kind: int(REMOTE_LOCAL_PORT_RANGE, 1),
+    },
+    FieldDesc {
+        path: "remote.https_port",
+        page: Remote,
+        label: "Tailnet HTTPS port",
+        help: "Port of the Tailscale Serve route.",
+        kind: int(REMOTE_HTTPS_PORT_RANGE, 1),
     },
     // Keybindings
     FieldDesc {

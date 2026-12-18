@@ -71,6 +71,7 @@ const CONFIG_KEYS: &[&str] = &[
     "gpu",
     "appearance",
     "api",
+    "remote",
     "keybindings",
 ];
 
@@ -91,6 +92,8 @@ pub const AUTO_FETCH_MINUTES_RANGE: (u64, u64) = (0, 1_440);
 pub const GRAPH_PAGE_SIZE_RANGE: (u64, u64) = (50, 2_000);
 pub const AI_MAX_DIFF_KB_RANGE: (u64, u64) = (4, 512);
 pub const AI_RECENT_COMMITS_RANGE: (u64, u64) = (0, 50);
+pub const REMOTE_LOCAL_PORT_RANGE: (u64, u64) = (1024, 65_535);
+pub const REMOTE_HTTPS_PORT_RANGE: (u64, u64) = (1, 65_535);
 pub const CODE_EDITOR_TAB_SIZE_RANGE: (u64, u64) = (1, 8);
 pub const CODE_EDITOR_AUTO_SAVE_DELAY_RANGE: (u64, u64) = (300, 10_000);
 
@@ -167,6 +170,8 @@ pub struct Config {
     pub appearance: AppearanceConfig,
     /// API client limits (SPEC 28).
     pub api: ApiConfig,
+    /// Terminal access from the phone over Tailscale (SPEC 29).
+    pub remote: RemoteConfig,
     /// Shortcut overrides: action → combination (`"ctrl+shift+c"`), `null`
     /// disables it. `windows`, `linux` and `macos` override the general map on
     /// their OS.
@@ -206,7 +211,34 @@ impl Default for Config {
             gpu: GpuConfig::default(),
             appearance: AppearanceConfig::default(),
             api: ApiConfig::default(),
+            remote: RemoteConfig::default(),
             keybindings: KeybindingsConfig::default(),
+        }
+    }
+}
+
+/// Remote (SPEC 29). The server always listens on `127.0.0.1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct RemoteConfig {
+    /// Serve the terminals to approved devices.
+    pub enabled: bool,
+    /// Port on 127.0.0.1. Never reachable from the network.
+    #[cfg_attr(test, schemars(range(min = 1024, max = 65535)))]
+    pub local_port: u16,
+    /// Port of the Tailscale Serve route.
+    #[cfg_attr(test, schemars(range(min = 1, max = 65535)))]
+    pub https_port: u16,
+}
+
+impl Default for RemoteConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            local_port: 47_710,
+            https_port: 8443,
         }
     }
 }
@@ -1787,6 +1819,32 @@ pub fn parse_config(
         None => d.code_editor,
     };
 
+    let remote = match r.section(root, "remote", "") {
+        Some(obj) => {
+            let p = "remote";
+            r.unknown_keys(obj, p, &["enabled", "local_port", "https_port"]);
+            let dr = d.remote;
+            RemoteConfig {
+                enabled: r.boolean(obj, "enabled", p, dr.enabled),
+                local_port: r.int(
+                    obj,
+                    "local_port",
+                    p,
+                    dr.local_port.into(),
+                    REMOTE_LOCAL_PORT_RANGE,
+                ) as u16,
+                https_port: r.int(
+                    obj,
+                    "https_port",
+                    p,
+                    dr.https_port.into(),
+                    REMOTE_HTTPS_PORT_RANGE,
+                ) as u16,
+            }
+        }
+        None => d.remote,
+    };
+
     let api = match r.section(root, "api", "") {
         Some(obj) => {
             let p = "api";
@@ -2008,6 +2066,7 @@ pub fn parse_config(
         profiles,
         appearance,
         api,
+        remote,
         behavior,
         layout,
         blocks,
@@ -4239,5 +4298,19 @@ mod tests {
         let (high, _) = parse(r#"{"code_editor": {"tab_size": 99, "auto_save_delay_ms": 999999}}"#);
         assert_eq!(high.code_editor.tab_size, 8);
         assert_eq!(high.code_editor.auto_save_delay_ms, 10_000);
+    }
+
+    #[test]
+    fn remote_is_off_and_its_ports_are_clamped() {
+        let (cfg, warnings) = parse("{}");
+        assert_eq!(cfg.remote, RemoteConfig::default());
+        assert!(!cfg.remote.enabled);
+        assert!(warnings.is_empty());
+        let (cfg, warnings) =
+            parse(r#"{"remote": {"enabled": true, "local_port": 80, "https_port": 70000}}"#);
+        assert!(cfg.remote.enabled);
+        assert_eq!(cfg.remote.local_port, 1024);
+        assert_eq!(cfg.remote.https_port, 65535);
+        assert!(warned(&warnings, "remote.local_port"), "{warnings:?}");
     }
 }
