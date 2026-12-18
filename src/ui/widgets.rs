@@ -1055,6 +1055,83 @@ fn spinner_epoch() -> Instant {
     *EPOCH.get_or_init(Instant::now)
 }
 
+/// Where a side panel's empty state starts, as a share of the panel's bottom
+/// edge: every tab ends at the same one, so their icons line up.
+const PANEL_EMPTY_TOP: f32 = 0.30;
+
+/// `text` in lines of at most `max_w`, broken between words.
+fn wrapped(p: &mut Painter, text: &str, style: TypeStyle, max_w: f32) -> Vec<ShapedText> {
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        let longer = if line.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{line} {word}")
+        };
+        if !line.is_empty() && p.styled(&longer, style, None).width > max_w {
+            lines.push(p.styled(&line, style, Some(max_w)));
+            line = word.to_owned();
+        } else {
+            line = longer;
+        }
+    }
+    if !line.is_empty() {
+        lines.push(p.styled(&line, style, Some(max_w)));
+    }
+    lines
+}
+
+/// The empty state of a side panel (Files, Source Control, API, Browser):
+/// a plain icon, a title, a hint and, when there is something to do, buttons
+/// stacked across the panel. `area` is the panel's body. Returns the bottom.
+#[allow(clippy::too_many_arguments)]
+pub fn panel_empty(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    area: Rect,
+    icon: Icon,
+    title: &str,
+    hint: &str,
+    buttons: &[(&str, ButtonKind, WidgetId)],
+) -> f32 {
+    let t = *p.tokens();
+    let pad = p.s(SPACE[3]);
+    let inner = Rect::new(area.x + pad, area.y, (area.w - pad * 2.0).max(0.0), area.h);
+    let icon_px = p.s(ICON_LG);
+    let gap = p.s(SPACE[4]);
+    let small = p.s(SPACE[2]);
+    let mut y = (area.bottom() * PANEL_EMPTY_TOP).floor().max(area.y + gap);
+    p.icon(
+        icon,
+        Rect::new(inner.x, y, inner.w, icon_px),
+        icon_px,
+        rgba(t.text_muted, 1.0),
+        area,
+    );
+    y += icon_px + gap;
+    for (text, style, color) in [
+        (title, TITLE, p.fg(1.0)),
+        (hint, BODY, rgba(t.text_muted, 1.0)),
+    ] {
+        for line in wrapped(p, text, style, inner.w) {
+            let x = inner.x + ((inner.w - line.width) * 0.5).floor();
+            p.emit(&line, x, y, color, area);
+            y += line.height;
+        }
+        y += small;
+    }
+    y += gap;
+    let h = p.s(metric_control_h());
+    for &(label, kind, id) in buttons {
+        let rect = Rect::new(inner.x, y, inner.w, h);
+        button_in_rect(p, ui, hits, rect, label, kind, id, None, area);
+        y += h + small;
+    }
+    y
+}
+
 pub fn empty_state(p: &mut Painter, rect: Rect, icon: Icon, title: &str, hint: &str) -> f32 {
     let t = *p.tokens();
     let max_w = (rect.w - p.s(SPACE[6]) * 2.0).max(0.0);

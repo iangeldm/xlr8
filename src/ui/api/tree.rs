@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use crate::api::model::{ApiProject, Item, Method};
 use crate::config::theme::Rgb;
 use crate::ui::design::{
-    BODY, BODY_MEDIUM, CAPTION, ICON_LG, ICON_SM, LABEL, SPACE, TITLE, TypeStyle, metric_control_h,
-    metric_row_compact_h, radius_lg, radius_md,
+    BODY, BODY_MEDIUM, CAPTION, ICON_SM, LABEL, SPACE, metric_control_h, metric_row_compact_h,
+    radius_lg, radius_md,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -288,71 +288,6 @@ fn environment_color(p: &Painter, name: &str) -> Rgb {
     }
 }
 
-/// One line of centered text; returns the y after it.
-fn centered(p: &mut Painter, text: &str, style: TypeStyle, area: Rect, y: f32, color: Rgb) -> f32 {
-    let shaped = p.styled(text, style, Some(area.w));
-    let x = area.x + ((area.w - shaped.width) * 0.5).floor().max(0.0);
-    p.emit(&shaped, x, y, rgba(color, 1.0), area);
-    y + shaped.height
-}
-
-/// No project yet: what it is, and the two ways to get one.
-fn empty(p: &mut Painter, ui: &UiState, hits: &mut Vec<HitRegion>, area: Rect, y: f32) {
-    let t = *p.tokens();
-    let foreground = p.theme.foreground;
-    let gap = p.s(SPACE[3]);
-    let h = p.s(metric_control_h());
-    let side = p.s(52.0);
-    let tile = Rect::new(
-        area.x + ((area.w - side) * 0.5).floor(),
-        y + p.s(SPACE[6]),
-        side,
-        side,
-    );
-    let radius = p.s(radius_lg());
-    p.rect(tile, rgba(t.accent_soft, 1.0), None, radius, area);
-    let icon = p.s(ICON_LG * 0.75);
-    p.icon(Icon::FileCode, tile, icon, rgba(t.accent, 1.0), area);
-    let mut y = tile.bottom() + gap * 2.0;
-    y = centered(p, "No API projects yet", TITLE, area, y, foreground) + gap;
-    y = centered(
-        p,
-        "A project keeps requests, folders",
-        CAPTION,
-        area,
-        y,
-        t.text_muted,
-    );
-    y = centered(
-        p,
-        "and environments together.",
-        CAPTION,
-        area,
-        y,
-        t.text_muted,
-    ) + gap * 2.0;
-    let new = Rect::new(area.x, y, area.w, h);
-    button(
-        p,
-        ui,
-        hits,
-        ApiWidget::NewProject,
-        new,
-        "New project",
-        ButtonKind::Primary,
-    );
-    let import = Rect::new(area.x, new.bottom() + gap, area.w, h);
-    button(
-        p,
-        ui,
-        hits,
-        ApiWidget::Import,
-        import,
-        "Import a collection",
-        ButtonKind::Secondary,
-    );
-}
-
 /// Draws the tab's body in `area`.
 pub fn draw(
     p: &mut Painter,
@@ -368,6 +303,7 @@ pub fn draw(
     let gap = p.s(SPACE[2]);
     let pad = p.s(SPACE[3]);
     let foreground = p.theme.foreground;
+    let full = area;
     let area = Rect::new(area.x + pad, area.y, (area.w - pad * 2.0).max(0.0), area.h);
     let mut y = area.y;
     let icon = p.s(ICON_SM);
@@ -391,7 +327,30 @@ pub fn draw(
     }
     let Some(name) = panel.project.clone() else {
         panel.list = Rect::default();
-        empty(p, ui, hits, area, y);
+        // Nothing to offer until the projects are listed.
+        if panel.message.is_none() {
+            widgets::panel_empty(
+                p,
+                ui,
+                hits,
+                full,
+                Icon::Send,
+                "No API projects yet",
+                "A project keeps requests, folders and environments together.",
+                &[
+                    (
+                        "New project",
+                        ButtonKind::Primary,
+                        WidgetId::Api(ApiWidget::NewProject),
+                    ),
+                    (
+                        "Import a collection",
+                        ButtonKind::Secondary,
+                        WidgetId::Api(ApiWidget::Import),
+                    ),
+                ],
+            );
+        }
         return;
     };
 

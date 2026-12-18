@@ -827,41 +827,20 @@ pub(crate) fn render_files(
     }
     let pad = p.s(SPACE[2]);
     let Some(tree) = &state.tree else {
-        let bottom = widgets::empty_state(
+        widgets::panel_empty(
             p,
+            ui_state,
+            hits,
             area,
             Icon::Folder,
             "No folder",
-            "The shell did not report its directory",
+            "The shell did not report its directory.",
+            &[(
+                "Set up shell integration",
+                widgets::ButtonKind::Secondary,
+                WidgetId::FilesDocsLink,
+            )],
         );
-        let link = p.styled("Set up shell integration", LABEL, Some(area.w - pad * 2.0));
-        let link_rect = Rect::new(
-            area.x + ((area.w - link.width) * 0.5).floor(),
-            bottom + p.s(SPACE[3]),
-            link.width,
-            p.s(LABEL.line()),
-        );
-        let id = WidgetId::FilesDocsLink;
-        let alpha = if ui_state.hovered == Some(id) {
-            1.0
-        } else {
-            0.85
-        };
-        p.emit_centered_y(
-            &link,
-            link_rect.x,
-            link_rect.y,
-            link_rect.h,
-            rgba(t.accent, alpha),
-            area,
-        );
-        hits.push(HitRegion {
-            id,
-            rect: link_rect.intersect(area),
-            cursor: CursorIcon::Pointer,
-            tooltip: Some("docs/shell-integration.md".to_owned()),
-            enabled: true,
-        });
         return;
     };
 
@@ -983,16 +962,28 @@ pub(crate) fn render_files(
     if let Some(NodeKind::Dir { state: dir, .. }) = tree.node(ROOT).map(|n| &n.kind) {
         match dir {
             DirState::Error(err) => {
-                widgets::empty_state(p, list, Icon::Warning, "Cannot read this folder", err);
+                widgets::panel_empty(
+                    p,
+                    ui_state,
+                    hits,
+                    list,
+                    Icon::Warning,
+                    "Cannot read this folder",
+                    err,
+                    &[],
+                );
                 return;
             }
             DirState::Loaded if state.rows.is_empty() && state.inline_edit.is_none() => {
-                widgets::empty_state(
+                widgets::panel_empty(
                     p,
+                    ui_state,
+                    hits,
                     list,
                     Icon::Folder,
                     "Empty folder",
-                    "Nothing to show here",
+                    "Nothing to show here.",
+                    &[],
                 );
                 return;
             }

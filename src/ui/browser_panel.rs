@@ -11,8 +11,7 @@ use crate::browser::{BrowserPanel, Device, device_viewport};
 use crate::ui::float::{self, PanelKind, PanelMode};
 
 use super::design::{
-    BODY, CAPTION, ICON_MD, ICON_SM, INDICATOR, LABEL, SPACE, TITLE, metric_control_h, radius_md,
-    radius_sm,
+    CAPTION, ICON_MD, ICON_SM, INDICATOR, LABEL, SPACE, metric_control_h, radius_md, radius_sm,
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
@@ -553,7 +552,6 @@ fn render_start(
 ) {
     let t = *p.tokens();
     let st = params.state;
-    let max_w = (body.w - p.s(SPACE[6]) * 2.0).max(0.0);
     let (title, hint) = match &st.unavailable {
         Some(reason) => (
             "Pages open in the system browser".to_owned(),
@@ -565,46 +563,13 @@ fn render_start(
                 .to_owned(),
         ),
     };
-    let icon_px = p.s(super::design::ICON_LG);
-    let title_t = p.styled(&title, TITLE, Some(max_w));
-    let hint_t = p.styled(&hint, BODY, Some(max_w));
     let row_h = p.s(metric_control_h() + SPACE[2]);
-    let rows = params.servers.len().min(6) as f32;
-    let list_h = if rows > 0.0 {
-        p.s(SPACE[5]) + rows * (row_h + p.s(SPACE[2]))
-    } else {
-        0.0
-    };
-    let total = icon_px + p.s(SPACE[4]) + title_t.height + p.s(SPACE[2]) + hint_t.height + list_h;
-    let mut y = body.y + ((body.h - total) * 0.5).floor().max(p.s(SPACE[6]));
-    let muted = rgba(t.text_muted, 1.0);
-    p.icon(
-        Icon::Globe,
-        Rect::new(body.x, y, body.w, icon_px),
-        icon_px,
-        muted,
-        clip,
-    );
-    y += icon_px + p.s(SPACE[4]);
     let fg = p.fg(1.0);
-    p.emit(
-        &title_t,
-        body.x + ((body.w - title_t.width) * 0.5).floor(),
-        y,
-        fg,
-        clip,
-    );
-    y += title_t.height + p.s(SPACE[2]);
-    p.emit(
-        &hint_t,
-        body.x + ((body.w - hint_t.width) * 0.5).floor(),
-        y,
-        muted,
-        clip,
-    );
-    y += hint_t.height + p.s(SPACE[5]);
-    let w = p.s(320.0).min(max_w);
-    let x = body.x + ((body.w - w) * 0.5).floor();
+    // The other side panels end a little above their edge: line up with them.
+    let area = Rect::new(body.x, body.y, body.w, body.h - p.s(SPACE[2]));
+    let mut y = crate::ui::widgets::panel_empty(p, ui, hits, area, Icon::Globe, &title, &hint, &[]);
+    let w = (body.w - p.s(SPACE[3]) * 2.0).max(0.0);
+    let x = body.x + p.s(SPACE[3]);
     for s in params.servers.iter().take(6) {
         let r = Rect::new(x, y, w, row_h);
         let wid = id(BrowserPart::Server(s.port));
