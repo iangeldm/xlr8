@@ -7282,6 +7282,7 @@ dependencies = [
  "regex",
  "resvg",
  "rfd",
+ "ring",
  "rustls",
  "rustls-native-certs",
  "schemars",

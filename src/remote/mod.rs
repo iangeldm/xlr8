@@ -5,3 +5,4 @@
 //! read costs one atomic load ([`tap::RemoteTap`]).
 
 pub mod devices;
+pub mod ws;
