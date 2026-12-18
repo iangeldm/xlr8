@@ -1,0 +1,80 @@
+---
+import RemoteApp from "@/features/remote/sections/RemoteApp.astro"
+
+/** iPhone screens: physical size and pixel ratio. */
+const SPLASH = [
+  [750, 1334, 2],
+  [828, 1792, 2],
+  [1125, 2436, 3],
+  [1170, 2532, 3],
+  [1179, 2556, 3],
+  [1206, 2622, 3],
+  [1242, 2688, 3],
+  [1284, 2778, 3],
+  [1290, 2796, 3],
+  [1320, 2868, 3]
+]
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta
+      name="robots"
+      content="noindex, nofollow"
+    />
+    <meta
+      name="referrer"
+      content="no-referrer"
+    />
+    <meta
+      name="theme-color"
+      content="#000000"
+    />
+    <meta
+      name="mobile-web-app-capable"
+      content="yes"
+    />
+    <meta
+      name="apple-mobile-web-app-capable"
+      content="yes"
+    />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta
+      name="apple-mobile-web-app-title"
+      content="xlr8 Remote"
+    />
+    <title>xlr8 Remote</title>
+    <link
+      rel="manifest"
+      href="/remote.webmanifest"
+    />
+    <link
+      rel="icon"
+      href="/icon.svg"
+      type="image/svg+xml"
+    />
+    <link
+      rel="apple-touch-icon"
+      href="/apple-touch-icon.png"
+    />
+    {SPLASH.map(([width, height, ratio]) => (
+      <link
+        rel="apple-touch-startup-image"
+        href={`/remote/splash-${width}x${height}.png`}
+        media={`(device-width: ${width / ratio}px) and (device-height: ${height / ratio}px) and (-webkit-device-pixel-ratio: ${ratio}) and (orientation: portrait)`}
+      />
+    ))}
+  </head>
+  <body>
+    <RemoteApp />
+  </body>
+</html>

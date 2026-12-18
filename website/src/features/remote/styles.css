@@ -1,0 +1,320 @@
+:root {
+  --bg: #000000;
+  --fg: #ededed;
+  --panel: #0f0f0f;
+  --border: #262626;
+  --muted: #8f8f8f;
+  --accent: #3b82f6;
+  --height: 100dvh;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    16px/1.4 ui-sans-serif,
+    system-ui,
+    -apple-system,
+    sans-serif;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* The app is as tall as what the keyboard leaves visible. */
+.app {
+  position: fixed;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  height: var(--height);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
+    env(safe-area-inset-left);
+}
+
+#screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 900px;
+  min-height: 0;
+  margin: 0 auto;
+  overflow: auto;
+  padding: 12px;
+}
+
+#screen.terminal-screen {
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+#status {
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  padding: 8px 12px;
+  text-align: center;
+}
+
+#status p {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+nav {
+  display: flex;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+nav button {
+  flex: 1;
+  min-height: 52px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+}
+
+nav button[aria-current="page"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.button {
+  min-height: 44px;
+  min-width: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  font: inherit;
+  padding: 8px 14px;
+}
+
+.button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.button.quiet {
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+.button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.button:disabled {
+  opacity: 0.4;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  /* 16px keeps iOS from zooming on focus. */
+  font:
+    16px ui-monospace,
+    Menlo,
+    monospace;
+  padding: 8px 10px;
+}
+
+input[type="checkbox"] {
+  width: 24px;
+  min-height: 24px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+label.row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+
+h1,
+h2 {
+  font-size: 18px;
+}
+
+h3 {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.session {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.session > .open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+}
+
+.session small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session .active::before {
+  color: var(--accent);
+  content: "● ";
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  padding: 4px 8px;
+}
+
+.toolbar strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.keys {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  padding: 4px;
+}
+
+.keys button {
+  flex: 0 0 auto;
+  font-family: ui-monospace, Menlo, monospace;
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+}
+
+/* Takes the soft keyboard; what it holds is sent key by key. */
+.capture {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  border: 0;
+  opacity: 0;
+}
+
+.sheet {
+  width: min(600px, 100%);
+  max-width: 100%;
+  max-height: 80dvh;
+  margin: auto auto 0;
+  border: 1px solid var(--border);
+  border-radius: 14px 14px 0 0;
+  background: var(--panel);
+  color: var(--fg);
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+}
+
+.sheet > * + * {
+  margin-top: 10px;
+}
+
+.sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sheet pre {
+  max-height: 50dvh;
+  overflow: auto;
+  font:
+    13px ui-monospace,
+    Menlo,
+    monospace;
+  user-select: text;
+  -webkit-user-select: text;
+  white-space: pre;
+}
+
+.sheet video {
+  width: 100%;
+  border-radius: 8px;
+}
+
+.toast {
+  position: fixed;
+  right: 12px;
+  bottom: calc(72px + env(safe-area-inset-bottom));
+  left: 12px;
+  z-index: 10;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 10px 12px;
+  text-align: center;
+}

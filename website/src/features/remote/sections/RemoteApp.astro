@@ -1,0 +1,42 @@
+---
+import "../styles.css"
+---
+
+<div class="app">
+  <div
+    id="status"
+    role="status"
+    hidden
+  ></div>
+  <main id="screen"></main>
+  <nav
+    id="tabs"
+    aria-label="Sections"
+    hidden
+  >
+    <button
+      type="button"
+      data-view="sessions"
+    >
+      Sessions
+    </button>
+    <button
+      type="button"
+      data-view="terminal"
+    >
+      Terminal
+    </button>
+    <button
+      type="button"
+      data-view="settings"
+    >
+      Settings
+    </button>
+  </nav>
+</div>
+
+<script>
+  import { start } from "../app"
+
+  void start()
+</script>

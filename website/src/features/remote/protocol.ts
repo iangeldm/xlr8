@@ -1,0 +1,190 @@
+/**
+ * Protocol version 1 between the web app and xlr8 (SPEC 29). The fixtures of
+ * `tests/fixtures/remote/` are checked here and by xlr8.
+ */
+
+export const PROTOCOL = 1
+
+/** Binary frame types. */
+export const FRAME_SNAPSHOT = 0
+export const FRAME_DATA = 1
+
+export type Permission = "full" | "read_only"
+
+export interface SessionInfo {
+  tab: number
+  title: string
+  profile: string
+  cwd: string
+  command: string | null
+  activity: boolean
+}
+
+export interface GroupInfo {
+  group: number
+  name: string
+  sessions: SessionInfo[]
+}
+
+export interface ThemeColors {
+  background: string
+  foreground: string
+  cursor: string
+  selection: string
+  ansi: string[]
+  panel: string
+  border: string
+  muted: string
+  accent: string
+  dark: boolean
+}
+
+export type ServerMessage =
+  | { t: "challenge"; protocol: number; nonce: string; host: string }
+  | {
+      t: "pair_result"
+      ok: boolean
+      device_id: string | null
+      error: string | null
+    }
+  | { t: "unlock"; challenge: string; credential_id: string }
+  | {
+      t: "ready"
+      device_id: string
+      permission: Permission
+      lock: boolean
+      pc: string
+    }
+  | ({ t: "theme" } & ThemeColors)
+  | { t: "sessions"; groups: GroupInfo[]; profiles: string[] }
+  | { t: "size"; tab: number; cols: number; rows: number; fitted: boolean }
+  | { t: "closed"; reason: string }
+  | { t: "error"; seq: number | null; code: string; message: string }
+
+export interface KeyPress {
+  key: string
+  ctrl?: boolean
+  alt?: boolean
+  shift?: boolean
+}
+
+/** Messages with an effect carry a `seq`; the client adds it. */
+export type Command =
+  | {
+      t: "lock_set"
+      credential: { id: string; public_key: string } | null
+    }
+  | { t: "open"; tab: number }
+  | { t: "leave" }
+  | { t: "key"; tab: number; press: KeyPress }
+  | { t: "run"; tab: number; text: string }
+  | { t: "paste"; tab: number; text: string }
+  | { t: "fit"; tab: number; cols: number; rows: number }
+  | { t: "unfit" }
+  | { t: "new"; group: number | null; profile: string }
+  | { t: "close"; tab: number }
+
+export type ClientMessage =
+  | (Command & { seq: number })
+  | {
+      t: "pair"
+      protocol: number
+      code: string
+      name: string
+      public_key: string
+    }
+  | {
+      t: "auth"
+      protocol: number
+      device_id: string
+      signature: string
+      name?: string
+    }
+  | {
+      t: "unlock"
+      authenticator_data: string
+      client_data: string
+      signature: string
+    }
+
+type Kind = "string" | "number" | "boolean" | "array" | "object"
+
+const SERVER_FIELDS: Record<ServerMessage["t"], Record<string, Kind>> = {
+  challenge: { protocol: "number", nonce: "string", host: "string" },
+  pair_result: { ok: "boolean" },
+  unlock: { challenge: "string", credential_id: "string" },
+  ready: {
+    device_id: "string",
+    permission: "string",
+    lock: "boolean",
+    pc: "string"
+  },
+  theme: {
+    background: "string",
+    foreground: "string",
+    cursor: "string",
+    selection: "string",
+    ansi: "array",
+    panel: "string",
+    border: "string",
+    muted: "string",
+    accent: "string",
+    dark: "boolean"
+  },
+  sessions: { groups: "array", profiles: "array" },
+  size: { tab: "number", cols: "number", rows: "number", fitted: "boolean" },
+  closed: { reason: "string" },
+  error: { code: "string", message: "string" }
+}
+
+function kindOf(value: unknown): string {
+  return Array.isArray(value) ? "array" : typeof value
+}
+
+/** The message in `text`, or `null` when it is not one of the protocol's. */
+export function parseServerMessage(text: string): ServerMessage | null {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (kindOf(value) !== "object" || value === null) return null
+  const record = value as Record<string, unknown>
+  const fields = SERVER_FIELDS[record.t as ServerMessage["t"]]
+  if (!fields) return null
+  const ok = Object.entries(fields).every(
+    ([name, kind]) => kindOf(record[name]) === kind
+  )
+  return ok ? (record as unknown as ServerMessage) : null
+}
+
+export interface OutputFrame {
+  kind: number
+  tab: number
+  content: Uint8Array
+}
+
+/** `[type][terminal id, 8 bytes big endian][content]`. */
+export function parseOutputFrame(data: ArrayBuffer): OutputFrame | null {
+  if (data.byteLength < 9) return null
+  const view = new DataView(data)
+  return {
+    kind: view.getUint8(0),
+    tab: Number(view.getBigUint64(1)),
+    content: new Uint8Array(data, 9)
+  }
+}
+
+export interface PairTarget {
+  host: string
+  code: string
+}
+
+/** A `#pair=host:port/code` fragment, or a whole link holding one. */
+export function parsePairLink(text: string): PairTarget | null {
+  const match = /#pair=([A-Za-z0-9.-]+:\d{1,5})\/([0-9A-Za-z-]+)$/.exec(
+    text.trim()
+  )
+  return match ? { host: match[1], code: match[2] } : null
+}
