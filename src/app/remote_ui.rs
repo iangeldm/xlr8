@@ -26,6 +26,7 @@ use crate::remote::protocol::{
     COLS_RANGE, ClientMsg, GroupInfo, KeyPress, ROWS_RANGE, ServerMsg, SessionInfo, ThemeColors,
 };
 use crate::remote::server::{ServerConfig, ServerEvent, ServerHandle};
+use crate::remote::snapshot::TermCapture;
 use crate::remote::tap::Outbox;
 use crate::remote::{self, Ready, tailscale};
 use crate::renderer::ProjectedRow;
@@ -656,6 +657,10 @@ impl App {
         }
     }
 
+    fn remote_terminal(&self, tab: u64) -> Option<&Tab> {
+        self.tabs.get(TabId(tab)).filter(|t| !t.is_viewer())
+    }
+
     /// A message the server already allowed for the device's permission.
     fn on_remote_message(&mut self, conn: u64, msg: ClientMsg) {
         let Some(outbox) = self.client_outbox(conn) else {
@@ -671,8 +676,28 @@ impl App {
             | ClientMsg::Auth { .. }
             | ClientMsg::Unlock { .. }
             | ClientMsg::LockSet { .. } => {}
-            ClientMsg::Open { .. } => {}
-            ClientMsg::Leave { .. } => {}
+            ClientMsg::Open { tab, .. } => {
+                if self.remote_sized_tab().is_some_and(|id| id.0 != tab) {
+                    self.remote_release_size();
+                }
+                let Some(t) = self.remote_terminal(tab) else {
+                    gone();
+                    return;
+                };
+                let source = Arc::new(TermCapture {
+                    term: t.session.shared_term(),
+                    tap: t.session.remote_tap(),
+                });
+                let size = t.session.size();
+                outbox.watch(tab, source);
+                if let Some(state) = &mut self.remote {
+                    state.size_sent = Some(size);
+                }
+            }
+            ClientMsg::Leave { .. } => {
+                self.remote_release_size();
+                outbox.stop_watching();
+            }
             ClientMsg::Key { .. } => {}
             ClientMsg::Run { .. } => {}
             ClientMsg::Paste { .. } => {}

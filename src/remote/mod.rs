@@ -8,6 +8,7 @@ pub mod auth;
 pub mod devices;
 pub mod protocol;
 pub mod server;
+pub mod snapshot;
 pub mod tailscale;
 pub mod tap;
 pub mod ws;

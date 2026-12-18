@@ -37,6 +37,7 @@ use crate::clipboard::ClipboardKind;
 use crate::config::{self as settings, CursorShapeConfig};
 use crate::event::{TabId, UserEvent};
 use crate::input::{KeyboardMode, KittyFlags};
+use crate::remote::tap::RemoteTap;
 use crate::renderer::{CellMetrics, ViewportInsets};
 use crate::restore::prelude::{Prelude, replay};
 use crate::restore::store::{OutputSink, OutputSource};
@@ -263,6 +264,13 @@ pub struct TermSession {
     /// Written by the reader thread (`alacritty_terminal` does not track it).
     modify_other_keys: Arc<AtomicU8>,
     size: TermSize,
+    /// While the phone sized this terminal (SPEC 29): the PC's size, to go
+    /// back to.
+    pc_size: Option<TermSize>,
+    /// Typed or pasted on this PC since the last check.
+    local_input: AtomicBool,
+    /// Where the reader queues output for the phone.
+    remote_tap: Arc<RemoteTap>,
     /// The PTY was resized since the last [`TermSession::take_resized`].
     resized: AtomicBool,
     /// When the PTY was last resized: the console repaints its screen then
@@ -336,6 +344,7 @@ impl TermSession {
         let log_pending = Arc::new(AtomicBool::new(false));
         let win32_input = Arc::new(AtomicBool::new(false));
         let modify_other_keys = Arc::new(AtomicU8::new(0));
+        let remote_tap = Arc::new(RemoteTap::default());
         let command_log = Arc::new(Mutex::new(CommandLog::new(launch.cwd)));
         let counter = Arc::new(Mutex::new(LineCounter::default()));
         let save = launch.save.map(|sink| {
@@ -356,6 +365,7 @@ impl TermSession {
                 log_pending: Arc::clone(&log_pending),
                 win32_input: Arc::clone(&win32_input),
                 modify_other_keys: Arc::clone(&modify_other_keys),
+                remote_tap: Arc::clone(&remote_tap),
                 notifier: notifier.clone(),
             };
             let scanner = MarkScanner::new(launch.nonce, local_hostname());
@@ -412,6 +422,9 @@ impl TermSession {
             win32_input,
             modify_other_keys,
             size,
+            pc_size: None,
+            local_input: AtomicBool::new(false),
+            remote_tap,
             resized: AtomicBool::new(false),
             resized_at: None,
             resize_count: 0,
@@ -453,6 +466,9 @@ impl TermSession {
             win32_input: Arc::new(AtomicBool::new(false)),
             modify_other_keys: Arc::new(AtomicU8::new(0)),
             size,
+            pc_size: None,
+            local_input: AtomicBool::new(false),
+            remote_tap: Arc::new(RemoteTap::default()),
             resized: AtomicBool::new(false),
             resized_at: None,
             resize_count: 0,
@@ -526,8 +542,46 @@ impl TermSession {
         &self.term
     }
 
-    /// Resizes the emulator grid and the PTY. No-op if `size` is unchanged.
+    /// Resizes to the PC's `size`. While the phone holds the size, it is
+    /// only remembered.
     pub fn resize(&mut self, size: TermSize) {
+        if self.pc_size.is_some() {
+            self.pc_size = Some(size);
+            return;
+        }
+        self.apply_size(size);
+    }
+
+    /// Gives the size to the phone (SPEC 29).
+    pub fn set_remote_size(&mut self, size: TermSize) {
+        self.pc_size.get_or_insert(self.size);
+        self.local_input.store(false, Ordering::Relaxed);
+        self.apply_size(size);
+    }
+
+    /// Back to the PC's size.
+    pub fn release_remote_size(&mut self) {
+        if let Some(size) = self.pc_size.take() {
+            self.apply_size(size);
+        }
+    }
+
+    /// Whether this PC typed or pasted since the last call (and clears it).
+    pub fn take_local_input(&self) -> bool {
+        self.local_input.swap(false, Ordering::Relaxed)
+    }
+
+    /// The grid, for the `remote-write` thread.
+    pub fn shared_term(&self) -> Arc<FairMutex<Term<EventProxy>>> {
+        Arc::clone(&self.term)
+    }
+
+    pub fn remote_tap(&self) -> Arc<RemoteTap> {
+        Arc::clone(&self.remote_tap)
+    }
+
+    /// Resizes the emulator grid and the PTY. No-op if `size` is unchanged.
+    fn apply_size(&mut self, size: TermSize) {
         if size == self.size {
             return;
         }
@@ -577,6 +631,13 @@ impl TermSession {
 
     /// Sends input bytes (keyboard) to the shell.
     pub fn write(&self, bytes: &[u8]) {
+        self.local_input.store(true, Ordering::Relaxed);
+        write_all(&self.writer, bytes);
+    }
+
+    /// Input that is not the PC's user typing: the phone's keys (SPEC 29)
+    /// and focus reports.
+    pub fn write_remote(&self, bytes: &[u8]) {
         write_all(&self.writer, bytes);
     }
 
@@ -584,6 +645,12 @@ impl TermSession {
     /// block the event loop. The writer lock is taken per chunk: keys typed
     /// meanwhile wait at most one chunk.
     pub fn write_in_background(&self, bytes: Vec<u8>) {
+        self.local_input.store(true, Ordering::Relaxed);
+        self.write_remote_in_background(bytes);
+    }
+
+    /// [`Self::write_in_background`] for the phone's text.
+    pub fn write_remote_in_background(&self, bytes: Vec<u8>) {
         let writer = Arc::clone(&self.writer);
         let spawned = thread::Builder::new()
             .name("pty-paste".into())
@@ -753,6 +820,8 @@ struct ReaderShared {
     win32_input: Arc<AtomicBool>,
     /// xterm `modifyOtherKeys` level (`CSI > 4 ; N m`).
     modify_other_keys: Arc<AtomicU8>,
+    /// The phone's copy of the output (SPEC 29).
+    remote_tap: Arc<RemoteTap>,
     notifier: Notifier,
 }
 
@@ -871,6 +940,13 @@ impl ReadState {
             if kitty != self.kitty_mode {
                 log::debug!("kitty keyboard flags: {:?} -> {kitty:?}", self.kitty_mode);
                 self.kitty_mode = kitty;
+            }
+            // Queued under the `Term` lock, so a snapshot neither misses
+            // nor repeats it (SPEC 29). One atomic load while nobody watches.
+            if shared.remote_tap.active() {
+                shared
+                    .remote_tap
+                    .feed(bytes, term.mode().contains(TermMode::ALT_SCREEN));
             }
         }
         let history = (lines_to_history, self.history_size);
@@ -1503,6 +1579,7 @@ mod tests {
             log_pending: Arc::new(AtomicBool::new(false)),
             win32_input: Arc::new(AtomicBool::new(false)),
             modify_other_keys: Arc::new(AtomicU8::new(0)),
+            remote_tap: Arc::new(RemoteTap::default()),
             notifier,
         };
         let scanner = MarkScanner::new(REPLAY_NONCE.to_owned(), "box".to_owned());

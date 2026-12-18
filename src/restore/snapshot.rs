@@ -270,6 +270,12 @@ fn write_link(out: &mut String, link: Option<&Hyperlink>) {
     }
 }
 
+/// The SGR sequence for `cell`'s style, from a full reset (SPEC 29: the
+/// cursor's style in a remote snapshot).
+pub fn style_to_ansi(cell: &Cell, out: &mut String) {
+    Style::of(cell).write(out);
+}
+
 /// Appends the logical line `cells` (its physical rows joined) to `out`:
 /// SGR only where the style changes, OSC 8 around links, wide characters
 /// once, trailing blank cells dropped, and `ESC [ 0 m` at the end. No line
