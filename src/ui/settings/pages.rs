@@ -44,6 +44,9 @@ pub fn render_page(
         y += render_extensions(p, ui, hits, state, area.x, y, area.w, clip);
     } else if state.page == SettingsPage::Customize {
         y += customize::render(p, ui, hits, state, area.x, y, area.w, clip);
+    } else if state.page == SettingsPage::Remote {
+        y += super::remote::render(p, ui, hits, state, area.x, y, area.w, clip);
+        y += render_fields(p, ui, hits, state, state.page, area.x, y, area.w, clip);
     } else {
         y += render_fields(p, ui, hits, state, state.page, area.x, y, area.w, clip);
     }

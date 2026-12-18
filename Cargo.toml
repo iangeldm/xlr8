@@ -69,6 +69,8 @@ rustls-native-certs = "0.8"
 # Remote (SPEC 29): signatures, randomness and the WebSocket handshake's
 # SHA-1; the version `rustls` already builds.
 ring = "0.17"
+# The pairing QR code (SPEC 29). No dependencies of its own.
+qrcodegen = "1.8"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
 url = "2"

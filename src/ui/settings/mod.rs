@@ -18,6 +18,7 @@ pub mod json_page;
 pub mod keybindings;
 mod pages;
 pub mod profiles;
+pub mod remote;
 mod search;
 pub mod theme_editor;
 pub mod themes;
@@ -131,6 +132,8 @@ pub enum SettingsButton {
     UninstallExtension(u16),
     /// Extensions page (SPEC 26): re-scan installed extensions.
     RefreshExtensions,
+    /// A button of the Remote page (SPEC 29).
+    Remote(remote::RemoteButton),
 }
 
 /// Destructive buttons waiting for their second click.
@@ -145,6 +148,8 @@ pub enum ConfirmTarget {
     /// Card of the theme gallery.
     DeleteTheme(u16),
     ResetAll,
+    /// Row of the Remote page's device list.
+    RevokeDevice(u16),
 }
 
 impl ConfirmTarget {
@@ -160,6 +165,9 @@ impl ConfirmTarget {
                 WidgetId::SettingsButton(SettingsButton::Profile(row, profiles::ProfileOp::Delete))
             }
             ConfirmTarget::ResetAll => WidgetId::SettingsButton(SettingsButton::ResetAll),
+            ConfirmTarget::RevokeDevice(row) => {
+                WidgetId::SettingsButton(SettingsButton::Remote(remote::RemoteButton::Revoke(row)))
+            }
             ConfirmTarget::DeleteTheme(card) => {
                 WidgetId::ThemeCardAction(card as usize, themes::ThemeAction::Delete)
             }
@@ -210,6 +218,8 @@ pub enum SettingsAction {
     UninstallExtension(&'static str),
     /// Re-scan installed extensions in the background (SPEC 26).
     RefreshExtensions,
+    /// The Remote page (SPEC 29).
+    Remote(remote::RemoteCommand),
     /// Import the inspected bundle.
     ImportBundle(PathBuf),
     OpenConfigFolder,
@@ -286,6 +296,8 @@ pub struct SliderDrag {
 #[derive(Debug)]
 pub struct SettingsState {
     pub page: SettingsPage,
+    /// The Remote page's data and state (SPEC 29).
+    pub remote: remote::RemotePage,
     pub search: String,
     /// Page scroll in physical pixels.
     pub scroll: f32,
@@ -359,6 +371,7 @@ impl SettingsState {
     pub fn new(page: SettingsPage, now: Instant, values: Value) -> Self {
         Self {
             page,
+            remote: remote::RemotePage::default(),
             search: String::new(),
             scroll: 0.0,
             max_scroll: 0.0,

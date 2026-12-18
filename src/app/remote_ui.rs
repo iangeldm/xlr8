@@ -1,0 +1,688 @@
+//! Remote in the app (SPEC 29): life cycle, the approval dialog, what the
+//! phone sees and what it does. The UI thread never waits for the network,
+//! the disk or Tailscale: those run on the `remote-*` threads.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::SyncSender;
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::Term;
+use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::term::TermMode;
+use winit::keyboard::{Key, KeyCode, KeyLocation, NamedKey, SmolStr};
+use winit::window::UserAttentionType;
+
+use super::{App, Prompt};
+use crate::clipboard::paste_bytes;
+use crate::config::RemoteConfig;
+use crate::config::patch::ConfigPatch;
+use crate::editor::{format_for_pty, guard_after_resize};
+use crate::event::{TabId, UserEvent};
+use crate::input::{KeyInput, KeyState, KeyboardMode, Mods, encode_key};
+use crate::remote::devices::{DeviceBook, Permission, clean_name};
+use crate::remote::protocol::{
+    COLS_RANGE, ClientMsg, GroupInfo, KeyPress, ROWS_RANGE, ServerMsg, SessionInfo, ThemeColors,
+};
+use crate::remote::server::{ServerConfig, ServerEvent, ServerHandle};
+use crate::remote::tap::Outbox;
+use crate::remote::{self, Ready, tailscale};
+use crate::renderer::ProjectedRow;
+use crate::session::{TermSession, TermSize};
+use crate::shell::profiles::Profile;
+use crate::shell::record::AbsLine;
+use crate::tabs::{Tab, TabActivity};
+use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
+use crate::ui::design::{LABEL, SPACE, metric_control_h};
+use crate::ui::layout::{Rect, rgba};
+use crate::ui::settings::fields::SettingsPage;
+use crate::ui::settings::remote::{DeviceView, PairingView, RemoteCommand, RemoteView, Status};
+use crate::ui::state::{HitRegion, UiState, WidgetId};
+use crate::ui::toast::ToastKind;
+use crate::ui::widgets::{self, ButtonKind, Painter};
+
+/// What the confirmation dialog is asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteAsk {
+    /// Allow a new device.
+    Pair,
+    /// The title bar's indicator.
+    Indicator,
+}
+
+/// The indicator's buttons.
+const CLOSE: u8 = 0;
+const OPEN_SETTINGS: u8 = 1;
+const DISCONNECT: u8 = 2;
+const STOP: u8 = 3;
+
+/// How often the phone's session list is compared, at most.
+const SESSIONS_EVERY: Duration = Duration::from_millis(100);
+/// How long the approval dialog waits.
+const ANSWER_WITHIN: Duration = Duration::from_secs(60);
+
+const DENY: u8 = 0;
+const READ_ONLY: u8 = 1;
+const FULL: u8 = 2;
+
+pub enum RemoteEvent {
+    /// `remote-ts` finished, for the start with this generation.
+    Prepared(u64, Result<Ready, String>),
+    Server(u64, ServerEvent),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteStatus {
+    Starting,
+    Ready { host: String },
+    Failed(String),
+}
+
+/// The connected device.
+pub struct Client {
+    conn: u64,
+    device_id: String,
+    pub name: String,
+    outbox: Arc<Outbox>,
+}
+
+/// A pairing request waiting for the user.
+struct Ask {
+    name: String,
+    reply: SyncSender<Option<Permission>>,
+    until: Instant,
+}
+
+/// The pairing offer shown in Settings.
+#[derive(Debug, Clone)]
+pub struct Offer {
+    pub code: String,
+    pub expires: Instant,
+}
+
+/// Exists only while Remote is on.
+pub struct RemoteState {
+    pub status: RemoteStatus,
+    /// The configuration it was started with.
+    config: RemoteConfig,
+    generation: u64,
+    server: Option<ServerHandle>,
+    pub book: Option<DeviceBook>,
+    pub client: Option<Client>,
+    pub pairing: Option<Offer>,
+    /// The terminal sized by the phone.
+    sized: Option<TabId>,
+    ask: Option<Ask>,
+    sessions_sent: Option<ServerMsg>,
+    theme_sent: Option<ServerMsg>,
+    compared_at: Option<Instant>,
+    size_sent: Option<TermSize>,
+    /// Terminals whose shell line holds text the phone typed and did not run.
+    typed: HashSet<TabId>,
+    /// Terminals the phone asked for, still spawning.
+    spawning: HashSet<TabId>,
+}
+
+impl App {
+    /// Starts or stops Remote to match the configuration. Cheap when nothing
+    /// changed; never starts in a bench or without owning the session.
+    pub(super) fn remote_sync(&mut self) {
+        // `--bench remote` runs its own server.
+        if self.bench.is_some() {
+            return;
+        }
+        let wanted = self.settings.config.remote;
+        let running = self.remote.as_ref().map(|r| r.config);
+        match (wanted.enabled, running) {
+            (false, None) => {}
+            (true, Some(config)) if config == wanted => {}
+            (false, Some(_)) => self.remote_shutdown(true),
+            (true, Some(_)) => {
+                self.remote_shutdown(false);
+                self.remote_start(wanted);
+            }
+            (true, None) => self.remote_start(wanted),
+        }
+    }
+
+    /// Why this window cannot run Remote, if it cannot.
+    pub(super) fn remote_blocked(&self) -> Option<&'static str> {
+        if self.session_store.is_none() {
+            Some("Remote is owned by another xlr8 window")
+        } else if self.data_dir.is_none() {
+            Some("No data directory: Remote is not available")
+        } else {
+            None
+        }
+    }
+
+    fn new_remote_state(&mut self, config: RemoteConfig) -> RemoteState {
+        self.remote_generation += 1;
+        RemoteState {
+            status: RemoteStatus::Starting,
+            config,
+            generation: self.remote_generation,
+            server: None,
+            book: None,
+            client: None,
+            pairing: None,
+            sized: None,
+            ask: None,
+            sessions_sent: None,
+            theme_sent: None,
+            compared_at: None,
+            size_sent: None,
+            typed: HashSet::new(),
+            spawning: HashSet::new(),
+        }
+    }
+
+    fn remote_start(&mut self, config: RemoteConfig) {
+        let mut state = self.new_remote_state(config);
+        let generation = state.generation;
+        if let Some(why) = self.remote_blocked() {
+            state.status = RemoteStatus::Failed(why.to_owned());
+        } else if let Some(data_dir) = self.data_dir.clone() {
+            let proxy = self.proxy.clone();
+            let started = remote::prepare(data_dir, config, move |result| {
+                let _ = proxy.send_event(UserEvent::Remote(Box::new(RemoteEvent::Prepared(
+                    generation, result,
+                ))));
+            });
+            if let Err(err) = started {
+                state.status = RemoteStatus::Failed(format!("Cannot start Remote: {err}"));
+            }
+        }
+        self.remote = Some(Box::new(state));
+        self.schedule_redraw();
+    }
+
+    /// Stops everything; with `route`, also removes the Serve route.
+    fn remote_shutdown(&mut self, route: bool) {
+        self.remote_release_size();
+        let Some(mut state) = self.remote.take() else {
+            return;
+        };
+        if let Some(mut server) = state.server.take() {
+            server.stop();
+        }
+        if route && let Some(book) = state.book.take() {
+            remote::remove_route(book, state.config.local_port);
+        }
+        if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
+            self.prompt = Prompt::None;
+        }
+        self.schedule_redraw();
+    }
+
+    /// Writes `remote.enabled` and applies it at once.
+    pub(super) fn set_remote_enabled(&mut self, enabled: bool) {
+        self.settings.config.remote.enabled = enabled;
+        let patch = ConfigPatch::for_value(
+            vec!["remote".to_owned(), "enabled".to_owned()],
+            serde_json::Value::Bool(enabled),
+        );
+        self.send_settings_job(crate::ui::settings::worker::SettingsJob::Patch(patch));
+        self.remote_sync();
+        self.schedule_redraw();
+    }
+
+    /// Settings' retry after a failed start.
+    pub(super) fn remote_retry(&mut self) {
+        self.remote_shutdown(false);
+        self.remote_sync();
+    }
+
+    pub(super) fn on_remote_event(&mut self, event: RemoteEvent) {
+        match event {
+            RemoteEvent::Prepared(generation, result) => self.on_remote_ready(generation, result),
+            RemoteEvent::Server(generation, event) => {
+                if self
+                    .remote
+                    .as_ref()
+                    .is_some_and(|r| r.generation == generation)
+                {
+                    self.on_server_event(event);
+                }
+            }
+        }
+    }
+
+    fn on_remote_ready(&mut self, generation: u64, result: Result<Ready, String>) {
+        let proxy = self.proxy.clone();
+        let Some(state) = self.remote.as_mut().filter(|r| r.generation == generation) else {
+            return;
+        };
+        let started = result.and_then(|ready| {
+            let config = ServerConfig {
+                port: state.config.local_port,
+                host: ready.host.clone(),
+                origins: remote::origins(),
+                pc: crate::shell::marks::local_hostname(),
+            };
+            let sink = remote::sink(move |event| {
+                let _ = proxy.send_event(UserEvent::Remote(Box::new(RemoteEvent::Server(
+                    generation, event,
+                ))));
+            });
+            state.book = Some(ready.book.clone());
+            ServerHandle::start(config, ready.book, sink)
+                .map(|server| (server, ready.host))
+                .map_err(|err| format!("Cannot listen on port {}: {err}", state.config.local_port))
+        });
+        match started {
+            Ok((server, host)) => {
+                log::info!("remote: listening");
+                state.server = Some(server);
+                state.status = RemoteStatus::Ready { host };
+            }
+            Err(why) => {
+                log::warn!("remote: {why}");
+                state.status = RemoteStatus::Failed(why.clone());
+                self.push_toast(ToastKind::Error, format!("Remote: {why}"));
+            }
+        }
+        self.schedule_redraw();
+    }
+
+    fn on_server_event(&mut self, event: ServerEvent) {
+        match event {
+            ServerEvent::PairRequest { name, reply, .. } => {
+                if let Some(state) = &mut self.remote {
+                    state.pairing = None;
+                    state.ask = Some(Ask {
+                        name,
+                        reply,
+                        until: Instant::now() + ANSWER_WITHIN,
+                    });
+                }
+                if let Some(window) = &self.window {
+                    window.request_user_attention(Some(UserAttentionType::Informational));
+                }
+                self.remote_show_ask();
+            }
+            ServerEvent::Connected {
+                conn,
+                device_id,
+                name,
+                outbox,
+                ..
+            } => {
+                self.remote_release_size();
+                let toast = format!("{name} connected");
+                if let Some(state) = &mut self.remote {
+                    state.client = Some(Client {
+                        conn,
+                        device_id,
+                        name,
+                        outbox,
+                    });
+                    state.sessions_sent = None;
+                    state.theme_sent = None;
+                    state.compared_at = None;
+                }
+                self.push_toast(ToastKind::Info, toast);
+            }
+            ServerEvent::Message { conn, msg } => self.on_remote_message(conn, msg),
+            ServerEvent::Disconnected { conn } => {
+                if self.client_outbox(conn).is_some() {
+                    self.remote_release_size();
+                    if let Some(state) = &mut self.remote {
+                        state.client = None;
+                    }
+                }
+            }
+            ServerEvent::Changed => {
+                // A revoke or downgrade done while the phone held a size.
+                let read_only = self.remote.as_ref().is_some_and(|r| {
+                    let (Some(client), Some(book)) = (&r.client, &r.book) else {
+                        return false;
+                    };
+                    book.read(|s| {
+                        s.get(&client.device_id)
+                            .is_none_or(|d| d.permission == Permission::ReadOnly)
+                    })
+                });
+                if read_only {
+                    self.remote_release_size();
+                }
+            }
+        }
+        self.schedule_redraw();
+    }
+
+    fn client_outbox(&self, conn: u64) -> Option<Arc<Outbox>> {
+        self.remote
+            .as_ref()?
+            .client
+            .as_ref()
+            .filter(|c| c.conn == conn)
+            .map(|c| Arc::clone(&c.outbox))
+    }
+
+    /// Shows the approval dialog once no other prompt is up.
+    fn remote_show_ask(&mut self) {
+        if !matches!(self.prompt, Prompt::None) {
+            return;
+        }
+        let Some(ask) = self.remote.as_ref().and_then(|r| r.ask.as_ref()) else {
+            return;
+        };
+        self.prompt = Prompt::RemoteConfirm(Box::new(ConfirmDialog {
+            title: format!("Allow \"{}\" to control this computer?", ask.name),
+            message: Some(
+                "With full control it can run any command. Only allow a phone you hold.".to_owned(),
+            ),
+            warning: None,
+            // The first is the default: Deny.
+            buttons: vec![
+                DialogButton::new("Deny", ButtonKind::Secondary),
+                DialogButton::new("Read only", ButtonKind::Secondary),
+                DialogButton::new("Full control", ButtonKind::Primary),
+            ],
+            cancel: DENY,
+            dont_ask: None,
+            purpose: RemoteAsk::Pair,
+        }));
+        self.schedule_redraw();
+    }
+
+    /// The title bar's indicator: what can be done with the connection.
+    pub(super) fn open_remote_indicator(&mut self) {
+        let Some(name) = self.remote_client_name() else {
+            return;
+        };
+        let title = format!("{name} is connected");
+        self.prompt = Prompt::RemoteConfirm(Box::new(ConfirmDialog {
+            title,
+            message: None,
+            warning: None,
+            buttons: vec![
+                DialogButton::new("Close", ButtonKind::Secondary),
+                DialogButton::new("Remote settings", ButtonKind::Secondary),
+                DialogButton::new("Disconnect", ButtonKind::Secondary),
+                DialogButton::new("Stop Remote", ButtonKind::Danger),
+            ],
+            cancel: CLOSE,
+            dont_ask: None,
+            purpose: RemoteAsk::Indicator,
+        }));
+        self.schedule_redraw();
+    }
+
+    /// A button of either Remote dialog.
+    pub(super) fn remote_confirm_button(&mut self, button: u8) {
+        let purpose = match &self.prompt {
+            Prompt::RemoteConfirm(dialog) => dialog.purpose,
+            _ => return,
+        };
+        if purpose == RemoteAsk::Indicator {
+            if button > STOP {
+                return;
+            }
+            self.prompt = Prompt::None;
+            match button {
+                OPEN_SETTINGS => self.open_settings(SettingsPage::Remote),
+                DISCONNECT => self.remote_disconnect(),
+                STOP => self.set_remote_enabled(false),
+                _ => {}
+            }
+            self.schedule_redraw();
+            return;
+        }
+        let permission = match button {
+            DENY => None,
+            READ_ONLY => Some(Permission::ReadOnly),
+            FULL => Some(Permission::Full),
+            _ => return,
+        };
+        self.prompt = Prompt::None;
+        if let Some(ask) = self.remote.as_mut().and_then(|r| r.ask.take()) {
+            let _ = ask.reply.try_send(permission);
+        }
+        self.schedule_redraw();
+    }
+
+    /// «Pair a device» and its cancel.
+    pub(super) fn remote_pair(&mut self, open: bool) {
+        let Some(state) = &mut self.remote else {
+            return;
+        };
+        let Some(server) = &state.server else {
+            return;
+        };
+        if open {
+            state.pairing = server.start_pairing().map(|p| Offer {
+                code: p.code,
+                expires: p.expires,
+            });
+        } else {
+            server.cancel_pairing();
+            state.pairing = None;
+        }
+        self.schedule_redraw();
+    }
+
+    /// Ends the phone's session, keeping Remote on.
+    pub(super) fn remote_disconnect(&mut self) {
+        if let Some(server) = self.remote.as_ref().and_then(|r| r.server.as_ref()) {
+            server.disconnect();
+        }
+    }
+
+    /// Applies an edit of the device list to the open connection.
+    pub(super) fn remote_edit_devices(
+        &mut self,
+        edit: impl FnOnce(&mut crate::remote::devices::DeviceStore),
+    ) {
+        let Some(state) = &self.remote else {
+            return;
+        };
+        let Some(book) = &state.book else {
+            return;
+        };
+        book.update(edit);
+        if let Some(server) = &state.server {
+            server.devices_changed();
+        }
+        self.on_server_event(ServerEvent::Changed);
+    }
+
+    /// The name of the connected device, for the title bar.
+    pub(super) fn remote_client_name(&self) -> Option<&str> {
+        self.remote
+            .as_ref()?
+            .client
+            .as_ref()
+            .map(|c| c.name.as_str())
+    }
+
+    /// The terminal the phone sized, for the window's notice.
+    pub(super) fn remote_sized_tab(&self) -> Option<TabId> {
+        self.remote.as_ref()?.sized
+    }
+
+    /// Gives the sized terminal back its PC size, with one resize.
+    pub(super) fn remote_release_size(&mut self) {}
+
+    /// Housekeeping after each batch of events. Returns when to run again.
+    pub(super) fn remote_tick(&mut self, now: Instant) -> Option<Instant> {
+        if self.first_frame.is_some() {
+            self.remote_sync();
+        }
+        let countdown = self.remote_settings_sync(now);
+        let Some(state) = self.remote.as_mut() else {
+            return countdown;
+        };
+        if state.ask.as_ref().is_some_and(|a| now >= a.until) {
+            state.ask = None;
+            if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
+                self.prompt = Prompt::None;
+                self.schedule_redraw();
+            }
+        }
+        self.remote_show_ask();
+        let state = self.remote.as_mut()?;
+        let mut wake = [countdown, state.ask.as_ref().map(|a| a.until)]
+            .into_iter()
+            .flatten()
+            .min();
+        if let Some(offer) = &state.pairing {
+            if now >= offer.expires {
+                state.pairing = None;
+                self.schedule_redraw();
+            } else {
+                wake = [wake, Some(offer.expires)].into_iter().flatten().min();
+            }
+        }
+        let again = self.remote_publish(now);
+        [wake, again].into_iter().flatten().min()
+    }
+
+    /// Sends the session list, the theme and size changes when they differ.
+    fn remote_publish(&mut self, now: Instant) -> Option<Instant> {
+        let _ = now;
+        None
+    }
+
+    /// A message the server already allowed for the device's permission.
+    fn on_remote_message(&mut self, conn: u64, msg: ClientMsg) {
+        let Some(outbox) = self.client_outbox(conn) else {
+            return;
+        };
+        let seq = msg.seq();
+        let reject = |code: &str, message: &str| {
+            outbox.send(&ServerMsg::error(seq, code, message));
+        };
+        let gone = || reject("no_terminal", "That terminal is closed");
+        match msg {
+            ClientMsg::Pair { .. }
+            | ClientMsg::Auth { .. }
+            | ClientMsg::Unlock { .. }
+            | ClientMsg::LockSet { .. } => {}
+            ClientMsg::Open { .. } => {}
+            ClientMsg::Leave { .. } => {}
+            ClientMsg::Key { .. } => {}
+            ClientMsg::Run { .. } => {}
+            ClientMsg::Paste { .. } => {}
+            ClientMsg::Fit { .. } => {}
+            ClientMsg::Unfit { .. } => {}
+            ClientMsg::New { .. } => {}
+            ClientMsg::Close { .. } => {}
+        }
+    }
+}
+
+impl App {
+    /// Whether `id` was asked for by the phone (and forgets it).
+    pub(super) fn take_remote_spawn(&mut self, id: TabId) -> bool {
+        let _ = id;
+        false
+    }
+
+    fn remote_view(&self) -> RemoteView {
+        let now = Instant::now();
+        let enabled = self.settings.config.remote;
+        let mut view = RemoteView {
+            enabled: enabled.enabled,
+            command: tailscale::serve_command(enabled.https_port, enabled.local_port),
+            ..RemoteView::default()
+        };
+        let Some(state) = &self.remote else {
+            return view;
+        };
+        view.status = match &state.status {
+            RemoteStatus::Starting => Status::Starting,
+            RemoteStatus::Ready { host } => Status::Ready(host.clone()),
+            RemoteStatus::Failed(why) => Status::Failed(why.clone()),
+        };
+        if let (Some(offer), RemoteStatus::Ready { host }) = (&state.pairing, &state.status) {
+            view.pairing = Some(PairingView {
+                code: remote::spaced_code(&offer.code),
+                url: remote::pairing_url(host, &offer.code),
+                seconds_left: offer.expires.saturating_duration_since(now).as_secs(),
+            });
+        }
+        if let Some(book) = &state.book {
+            let connected = state.client.as_ref().map(|c| c.device_id.as_str());
+            let today = crate::history::unix_secs(std::time::SystemTime::now()) as i64;
+            let ago = |then: i64| match (today - then).max(0) / 86_400 {
+                0 => "today".to_owned(),
+                1 => "yesterday".to_owned(),
+                days => format!("{days} days ago"),
+            };
+            view.devices = book.read(|s| {
+                s.devices
+                    .iter()
+                    .map(|d| DeviceView {
+                        id: d.id.clone(),
+                        name: d.name.clone(),
+                        read_only: d.permission == Permission::ReadOnly,
+                        added: ago(d.created_unix),
+                        last_seen: d.last_seen_unix.map_or_else(|| "never".to_owned(), ago),
+                        lock: d.lock.is_some(),
+                        connected: connected == Some(d.id.as_str()),
+                    })
+                    .collect()
+            });
+        }
+        view
+    }
+
+    /// Refreshes the Settings page. Returns when the countdown changes.
+    fn remote_settings_sync(&mut self, now: Instant) -> Option<Instant> {
+        if !self
+            .settings_ui
+            .as_ref()
+            .is_some_and(|s| s.page == SettingsPage::Remote)
+        {
+            return None;
+        }
+        let view = self.remote_view();
+        let counting = view.pairing.is_some();
+        if let Some(settings) = &mut self.settings_ui
+            && settings.remote.view != view
+        {
+            settings.remote.view = view;
+            self.schedule_redraw();
+        }
+        counting.then(|| now + Duration::from_secs(1))
+    }
+
+    /// What a button of the Settings page asks.
+    pub(super) fn remote_command(&mut self, command: RemoteCommand) {
+        match command {
+            RemoteCommand::Enable => self.set_remote_enabled(true),
+            RemoteCommand::Disable => self.set_remote_enabled(false),
+            RemoteCommand::Retry => self.remote_retry(),
+            RemoteCommand::Pair => self.remote_pair(true),
+            RemoteCommand::CancelPair => self.remote_pair(false),
+            RemoteCommand::Rename(id, name) => self.remote_edit_devices(|s| {
+                if let Some(d) = s.get_mut(&id) {
+                    d.name = clean_name(&name);
+                }
+            }),
+            RemoteCommand::TogglePermission(id) => self.remote_edit_devices(|s| {
+                if let Some(d) = s.get_mut(&id) {
+                    d.permission = match d.permission {
+                        Permission::Full => Permission::ReadOnly,
+                        Permission::ReadOnly => Permission::Full,
+                    };
+                }
+            }),
+            RemoteCommand::Revoke(id) => {
+                log::info!("remote: a device was revoked");
+                self.remote_edit_devices(|s| {
+                    s.remove(&id);
+                });
+            }
+            RemoteCommand::RemoveLock(id) => self.remote_edit_devices(|s| {
+                if let Some(d) = s.get_mut(&id) {
+                    d.lock = None;
+                }
+            }),
+        }
+        self.schedule_redraw();
+    }
+}

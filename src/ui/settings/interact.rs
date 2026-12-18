@@ -200,6 +200,10 @@ impl SettingsState {
             }
             return ok;
         }
+        if id == WidgetId::SettingsField(super::remote::NAME_FIELD) {
+            super::remote::commit_name(self, edit, out);
+            return true;
+        }
         if id == WidgetId::SettingsField(keybindings::FILTER) {
             self.kb_filter = edit.text;
             out.redraw = true;
@@ -426,6 +430,9 @@ impl SettingsState {
                 | SettingsButton::OpenConfigFolder
                 | SettingsButton::ResetAll),
             ) => transfer::press_button(self, button, &mut out),
+            WidgetId::SettingsButton(SettingsButton::Remote(button)) => {
+                super::remote::press_button(self, button, &mut out);
+            }
             WidgetId::SettingsButton(button) => self.press_button(button, &mut out),
             WidgetId::SettingsField(i) if ai_page::owns(i) => {
                 let draft = self.ai.key_draft.clone();
@@ -583,6 +590,8 @@ impl SettingsState {
             SettingsButton::RefreshExtensions => {
                 out.actions.push(SettingsAction::RefreshExtensions);
             }
+            // Handled by `remote::press_button`.
+            SettingsButton::Remote(_) => {}
         }
     }
 

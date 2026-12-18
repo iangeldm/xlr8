@@ -144,11 +144,13 @@ pub enum Action {
     ApiSend,
     /// The API tab of the tools panel; no default combination.
     ToggleApiPanel,
+    /// Turns Remote off (SPEC 29); no default combination.
+    RemoteStop,
 }
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 77;
+    pub const COUNT: usize = 78;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -229,6 +231,7 @@ impl Action {
         Action::ToggleMaximizePane,
         Action::ApiSend,
         Action::ToggleApiPanel,
+        Action::RemoteStop,
     ];
 
     /// Name in `config.json`.
@@ -311,6 +314,7 @@ impl Action {
             Action::ToggleMaximizePane => "toggle_maximize_pane",
             Action::ApiSend => "api_send",
             Action::ToggleApiPanel => "toggle_api_panel",
+            Action::RemoteStop => "remote_stop",
         }
     }
 
@@ -395,6 +399,7 @@ impl Action {
             Action::ToggleMaximizePane => "Maximize / Restore Window",
             Action::ApiSend => "API: Send",
             Action::ToggleApiPanel => "API: Open Panel",
+            Action::RemoteStop => "Stop Remote",
         }
     }
 
@@ -786,6 +791,8 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         // SPEC 28: Ctrl+Enter (Cmd+Enter on macOS), only taken by an
         // endpoint window; the panel has no combination.
         Some((named(NamedKey::Enter), primary_single)),
+        None,
+        // SPEC 29: `remote_stop` has no default combination.
         None,
     ]
 }
@@ -1308,8 +1315,9 @@ mod tests {
             // editor_*/files_new_* actions (SPEC 18); nor the six editor
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
-            // viewer_* actions (SPEC 23); nor toggle_api_panel (SPEC 28).
-            let unbound = 31;
+            // viewer_* actions (SPEC 23); nor toggle_api_panel (SPEC 28); nor
+            // remote_stop (SPEC 29).
+            let unbound = 32;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

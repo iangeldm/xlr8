@@ -175,6 +175,8 @@ pub struct TopbarParams<'a> {
     /// The navigation buttons, left to right; the last one (Settings) is
     /// set apart by a divider.
     pub nav: &'a [NavButton],
+    /// The connected phone (SPEC 29): an indicator next to the buttons.
+    pub remote: Option<&'a str>,
 }
 
 /// State of the window buttons of a custom title bar.
@@ -293,6 +295,48 @@ pub fn render_topbar(
     }
     let _ = radius;
     let _ = icon_size;
+
+    if let Some(name) = params.remote {
+        let mut p = Painter::new(renderer, text_cache, out, theme, scale);
+        let t = *p.tokens();
+        let text = p.styled(name, super::design::CAPTION, Some(p.s(140.0)));
+        let icon = p.s(ICON_MD);
+        let pad = p.s(SPACE[2]);
+        let slot = row.next_right(icon + text.width + 3.0 * pad, btn_size);
+        p.rect(slot, rgba(t.accent_soft, 1.0), None, p.s(radius_md()), bar);
+        // A phone drawn with rectangles: the icon font is a subset without one.
+        let (w, h) = ((icon * 0.6).round(), icon);
+        let body = Rect::new(
+            slot.x + pad + ((icon - w) * 0.5).round(),
+            slot.y + ((slot.h - h) * 0.5).round(),
+            w,
+            h,
+        );
+        let accent = rgba(t.accent, 1.0);
+        p.rect(body, [0.0; 4], Some(accent), p.s(2.0), bar);
+        let home = Rect::new(
+            body.x + (body.w * 0.3).round(),
+            body.bottom() - p.s(3.0),
+            (body.w * 0.4).round(),
+            p.hairline(),
+        );
+        p.rect(home, accent, None, 0.0, bar);
+        p.emit_centered_y(
+            &text,
+            slot.x + 2.0 * pad + icon,
+            slot.y,
+            slot.h,
+            rgba(theme.foreground, 1.0),
+            bar,
+        );
+        hits.push(HitRegion {
+            id: WidgetId::RemoteIndicator,
+            rect: slot,
+            cursor: CursorIcon::Pointer,
+            tooltip: Some("A phone is connected".to_owned()),
+            enabled: true,
+        });
+    }
 
     if let Some(buttons) = params.window_buttons {
         let mut p = super::widgets::Painter::new(renderer, text_cache, out, theme, scale);

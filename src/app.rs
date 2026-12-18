@@ -104,6 +104,8 @@ mod media_ui;
 mod mosaic_ui;
 mod notify_ui;
 mod ports_ui;
+mod remote_ui;
+pub use remote_ui::RemoteEvent;
 mod scm_ui;
 mod session_ui;
 mod shutdown_ui;
@@ -142,6 +144,10 @@ pub struct App {
     api_owns_linter: bool,
     /// The request whose «waiting for the keyring» hint was drawn.
     api_keyring_hinted: Option<Instant>,
+    /// Remote (SPEC 29): `None` while it is off.
+    remote: Option<Box<remote_ui::RemoteState>>,
+    /// Numbers each start, to drop the events of an older one.
+    remote_generation: u64,
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
     tabs: TabManager,
@@ -988,6 +994,8 @@ impl App {
             float_drag: None,
             float_front: crate::ui::float::PanelKind::Browser,
             detached: Vec::new(),
+            remote: None,
+            remote_generation: 0,
             solo: None,
             prompt_ctx: None,
             pending_detach: Vec::new(),
@@ -2042,6 +2050,7 @@ impl App {
                 SettingsAction::UninstallExtension(id) => {
                     self.run_extension_job(id, false);
                 }
+                SettingsAction::Remote(command) => self.remote_command(command),
                 SettingsAction::RefreshExtensions => {
                     self.refresh_extensions_status();
                 }
@@ -3068,6 +3077,18 @@ impl App {
         }
         if matches!(self.prompt, Prompt::ScmConfirm(_)) {
             self.scm_confirm_key(event);
+            return;
+        }
+        if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
+            // `Enter` and `Esc` press the first button: Deny, or Close.
+            if event.state == ElementState::Pressed
+                && matches!(
+                    event.logical_key,
+                    Key::Named(NamedKey::Enter | NamedKey::Escape)
+                )
+            {
+                self.remote_confirm_button(0);
+            }
             return;
         }
         if matches!(self.prompt, Prompt::FilesConfirm(_)) {
@@ -4434,6 +4455,32 @@ impl App {
                 if let Some(WidgetId::CloseDialogButton(button)) = hit {
                     self.close_dialog_button(button, event_loop);
                 }
+            }
+            return;
+        }
+        if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
+            if pressed && button == MouseButton::Left {
+                let hit = self
+                    .ui_state
+                    .hit_test(pos[0], pos[1])
+                    .filter(|h| h.enabled)
+                    .map(|h| h.id);
+                if let Some(WidgetId::ConfirmButton(button)) = hit {
+                    self.remote_confirm_button(button);
+                }
+            }
+            return;
+        }
+        if pressed
+            && button == MouseButton::Left
+            && matches!(self.prompt, Prompt::None)
+            && let Some(hit) = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
+            && matches!(hit, WidgetId::RemoteIndicator | WidgetId::RemoteTakeBack)
+        {
+            if hit == WidgetId::RemoteIndicator {
+                self.open_remote_indicator();
+            } else {
+                self.remote_release_size();
             }
             return;
         }
@@ -6756,6 +6803,12 @@ impl App {
                 self.clear_saved_session();
                 true
             }
+            Action::RemoteStop => {
+                if self.settings.config.remote.enabled {
+                    self.set_remote_enabled(false);
+                }
+                true
+            }
             Action::OpenInEditor => {
                 match self.viewer_editor_request() {
                     Some(request) => self.open_in_editor(request),
@@ -7156,6 +7209,8 @@ enum Prompt {
     ApiConfirm(Box<crate::ui::confirm_dialog::ConfirmDialog<api_ui::ApiConfirm>>),
     /// The environments dialog.
     ApiDialog(Box<api_ui::ApiDialog>),
+    /// Allow a new device, or what to do with the connected one (SPEC 29).
+    RemoteConfirm(Box<crate::ui::confirm_dialog::ConfirmDialog<remote_ui::RemoteAsk>>),
 }
 
 /// What a key in the search bar asks for.
@@ -7228,6 +7283,8 @@ impl ApplicationHandler<UserEvent> for App {
     /// Every exit path ends here: flush the history and statistics, waiting
     /// at most 1 s (SPEC 09).
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // The Serve route stays, so quitting never waits for Tailscale.
+        self.remote = None;
         self.api_shutdown();
         self.flush_active_time();
         if let Some(store) = &mut self.history_store {
@@ -8088,6 +8145,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.relayout();
                 self.bench_perf_on_tab_spawned(Instant::now());
             }
+            UserEvent::Remote(event) => self.on_remote_event(*event),
             UserEvent::SessionSaved => self.on_session_saved(event_loop),
             UserEvent::BrowserOpenFailed(message) => self.push_toast(ToastKind::Error, message),
             UserEvent::Browser(event) => self.on_browser_event(event),
@@ -8263,6 +8321,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.run_pending_detach(event_loop);
         let detached_at = self.detached_tick(now);
         let gutter_resize_at = self.flush_gutter_resize(now);
+        let remote_at = self.remote_tick(now);
         let next = [
             self.redraw_at,
             blink_at,
@@ -8299,6 +8358,7 @@ impl ApplicationHandler<UserEvent> for App {
             perf_at,
             bench_api_at,
             gutter_resize_at,
+            remote_at,
             session_at,
             auto_fetch_at,
             validate_at,
@@ -8537,6 +8597,7 @@ impl App {
                 {
                     self.copied_feedback = None;
                 }
+                let remote_name = self.remote_client_name().map(str::to_owned);
                 let mode = self.sync_active_input_mode();
                 let blocks_active = matches!(mode, InputMode::Editor | InputMode::DirectCommand);
                 let window_buttons = self.window_buttons_state();
@@ -9854,6 +9915,7 @@ impl App {
                     now,
                     window_buttons,
                     nav: &nav_buttons,
+                    remote: remote_name.as_deref(),
                 };
                 #[cfg(windows)]
                 if let Some(snap) = &self.snap {
@@ -10545,6 +10607,23 @@ impl App {
                         ui_scale,
                     );
                     crate::ui::close_dialog::render(
+                        &mut p,
+                        &self.ui_state,
+                        &mut hits,
+                        viewport,
+                        dialog,
+                    );
+                }
+                if let Prompt::RemoteConfirm(dialog) = &self.prompt {
+                    self.ui_draw.finish_layer();
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    crate::ui::confirm_dialog::render(
                         &mut p,
                         &self.ui_state,
                         &mut hits,

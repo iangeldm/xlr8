@@ -93,6 +93,10 @@ pub enum WidgetId {
     CloseDialogButton(u8),
     /// A button (or `Don't ask again`) of a confirmation dialog (SPEC 17).
     ConfirmButton(u8),
+    /// The connected phone's chip (SPEC 29).
+    RemoteIndicator,
+    /// «Take back» on a terminal sized by the phone.
+    RemoteTakeBack,
     /// A URL of the Browser menu, most recent first (SPEC 14).
     BrowserMenuItem(u16),
     /// `Open port…` of the Browser menu.

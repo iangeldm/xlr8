@@ -24,6 +24,8 @@ pub struct TabId(pub u64);
 pub enum UserEvent {
     /// The API client's threads (SPEC 28).
     Api(Box<crate::api::ApiEvent>),
+    /// Remote (SPEC 29): `remote-ts` or a connection thread.
+    Remote(Box<crate::app::RemoteEvent>),
     /// New PTY bytes were processed into the terminal; request a redraw if active.
     PtyOutput(TabId),
     /// The child process exited; close the tab (or window if it was the last).
@@ -345,6 +347,8 @@ impl fmt::Debug for UserEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PtyOutput(id) => f.debug_tuple("PtyOutput").field(id).finish(),
+            // Never its content: it may carry what the phone typed.
+            Self::Remote(_) => f.write_str("Remote"),
             Self::MediaOpened { doc, .. } => f
                 .debug_struct("MediaOpened")
                 .field("doc", doc)
