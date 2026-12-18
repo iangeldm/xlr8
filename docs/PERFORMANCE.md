@@ -840,3 +840,28 @@ Nothing of the client runs at startup.
 | RSS 10 s after closing, over idle | +`17.3` MB | ≤ +3 MB | **No** |
 | `api-*` threads after closing | `0` | 0 | Yes |
 | Saving an 80 MB answer to a file (test) | +`24` KB RSS | < 10 MB | Yes |
+
+## SPEC 29 — Remote (`v1.6.0` baseline → `v1.7.0`)
+
+### Before (`v1.6.0`)
+
+Windows reference machine, release build, the user's own configuration.
+
+| Benchmark | Metric | Value |
+| --------- | ------ | ----- |
+| release build | binary size | `41,099,776` B |
+| `--bench perf` (3 runs) | `idle_rss_bytes` | `277.6` (cold) / `254.7` / `255.8` MB |
+| `--bench perf` | `idle_private_bytes` | `251.2` / `250.9` / `251.8` MB |
+| `--bench perf` | `idle_threads` | `29` / `30` / `30` |
+| `--bench perf` | `idle_redraws` | `2` / `2` / `2` (status bar usage meters on) |
+| `--bench perf` | `idle_cpu_pct` | `1.87` / `1.56` / `2.19` |
+| `--bench` (2 runs) | `mb_per_s` | `0.540` / `0.533` |
+| `--bench` | `first_frame_ms` | `1,778` / `2,391` |
+| `--bench typing` | `key_to_present_editor_ms_p99` | `4.87` |
+| `--bench typing` | `key_to_present_classic_ms_p99` | `11.82` |
+
+Assumptions about Tailscale (`serve` syntax, the status JSON, WebSocket
+pass-through and the Funnel header) and about the iPhone (camera, WebCrypto and
+WebAuthn in the installed app) could **not** be checked against real hardware:
+the reference machine has no Tailscale and no iPhone was available. They follow
+Tailscale's documentation and source and stay to be confirmed.
