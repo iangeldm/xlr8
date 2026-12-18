@@ -12,7 +12,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Licencia MIT](https://img.shields.io/badge/c%C3%B3digo-MIT-000000)](LICENSE)
 
-[**Ver el sitio**](https://xlr8-website.vercel.app) &nbsp;•&nbsp;
+[**Ver el sitio**](https://xlr8-terminal-website.vercel.app) &nbsp;•&nbsp;
 [**Repositorio de xlr8**](https://github.com/iangelmanuel/xlr8) &nbsp;•&nbsp;
 [**Changelog**](CHANGELOG.md) &nbsp;•&nbsp;
 [**Guía de contribución**](CONTRIBUTING.md)

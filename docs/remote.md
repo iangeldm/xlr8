@@ -35,7 +35,7 @@ Remote. It starts again with xlr8, after the first frame.
 
 ## Pair the phone
 
-1. On the phone open `https://xlr8-website.vercel.app/remote`. On an iPhone,
+1. On the phone open `https://xlr8-terminal-website.vercel.app/remote`. On an iPhone,
    first add it to the home screen (Share → Add to Home Screen) and open it
    from there: the installed app keeps its own data.
 2. In xlr8 press **Pair a device**. A QR code, the computer's address and a

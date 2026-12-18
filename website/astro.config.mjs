@@ -6,7 +6,7 @@ import tailwindcss from "@tailwindcss/vite"
 import { STARLIGHT_CONFIG } from "./src/config/starlight"
 
 export default defineConfig({
-  site: "https://xlr8-website.vercel.app",
+  site: "https://xlr8-terminal-website.vercel.app",
   output: "static",
   trailingSlash: "never",
   compressHTML: true,

@@ -58,12 +58,12 @@ La función se divide en dos specs. Esta cubre servidor, seguridad, emparejamien
 #### C. Emparejamiento y autenticación
 
 14. **«Pair a device»** en Settings muestra un QR, la dirección del PC y un código de 10 caracteres (base32 de Crockford, 50 bits). El código es de un solo uso, caduca a los 2 minutos y se anula tras 5 intentos fallidos.
-15. **Contenido del QR:** `https://xlr8-website.vercel.app/remote#pair=<host>:<puerto>/<código>`. El fragmento `#` no se envía a Vercel.
+15. **Contenido del QR:** `https://xlr8-terminal-website.vercel.app/remote#pair=<host>:<puerto>/<código>`. El fragmento `#` no se envía a Vercel.
 16. **Emparejar dentro de la PWA:** botón **Scan QR** (cámara) o escritura de dirección y código. Si el enlace se abre en Safari de iPhone sin instalar, la página explica cómo añadirla a la pantalla de inicio y no consume el código.
 17. **Clave por dispositivo:** la PWA crea un par ECDSA P-256 no exportable con WebCrypto y lo guarda en IndexedDB. xlr8 solo recibe y guarda la clave pública.
 18. **Aprobación en el PC:** tras un código correcto, xlr8 muestra «Allow "iPhone" to control this computer?» con **Full control**, **Read only** y **Deny**. El foco inicial está en **Deny**. Sin respuesta en 60 s, se deniega.
 19. **Autenticación en cada conexión:** el servidor envía un reto aleatorio de 32 bytes. El cliente firma el texto `xlr8-remote-v1|auth|<host>|<reto>|<device_id>`. El servidor verifica la firma, su propio host y que el dispositivo siga aprobado.
-20. **`Origin` obligatorio:** solo se acepta `https://xlr8-website.vercel.app`. Las compilaciones de depuración aceptan además `http://localhost:4321`.
+20. **`Origin` obligatorio:** solo se acepta `https://xlr8-terminal-website.vercel.app`. Las compilaciones de depuración aceptan además `http://localhost:4321`.
 21. **Límite de intentos:** 10 autenticaciones o códigos fallidos en 1 minuto bloquean los nuevos intentos durante 5 minutos. Una conexión ya autenticada no se corta por eso.
 22. **Permisos aplicados por el servidor:** `read_only` permite ver la lista y la terminal. No permite escribir, pegar, crear, cerrar ni cambiar el tamaño.
 23. **Bloqueo opcional con Face ID, huella o PIN** (apagado por defecto), con WebAuthn y verificación de usuario obligatoria:

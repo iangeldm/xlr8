@@ -22,7 +22,7 @@ use devices::DeviceBook;
 use tailscale::{Cli, Installed};
 
 /// Where the web app is served; the only `Origin` a release build accepts.
-pub const WEB_ORIGIN: &str = "https://xlr8-website.vercel.app";
+pub const WEB_ORIGIN: &str = "https://xlr8-terminal-website.vercel.app";
 
 /// The accepted `Origin` values.
 pub fn origins() -> Vec<String> {
@@ -118,7 +118,7 @@ mod tests {
     fn the_pairing_link_keeps_the_code_in_the_fragment() {
         assert_eq!(
             pairing_url("pc.tail.ts.net:8443", "ABCDE12345"),
-            "https://xlr8-website.vercel.app/remote#pair=pc.tail.ts.net:8443/ABCDE12345"
+            "https://xlr8-terminal-website.vercel.app/remote#pair=pc.tail.ts.net:8443/ABCDE12345"
         );
         assert_eq!(spaced_code("ABCDE12345"), "ABCDE-12345");
     }

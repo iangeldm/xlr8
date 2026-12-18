@@ -64,7 +64,7 @@ test("output frames", () => {
 test("pairing links", () => {
   assert.deepEqual(
     parsePairLink(
-      "https://xlr8-website.vercel.app/remote#pair=pc.tail.ts.net:8443/ABCDE12345"
+      "https://xlr8-terminal-website.vercel.app/remote#pair=pc.tail.ts.net:8443/ABCDE12345"
     ),
     { host: "pc.tail.ts.net:8443", code: "ABCDE12345" }
   )

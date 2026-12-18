@@ -7,7 +7,7 @@ use super::*;
 use crate::remote::auth::tests::TestKey;
 use crate::remote::ws::tests::client_frame;
 
-const ORIGIN: &str = "https://xlr8-website.vercel.app";
+const ORIGIN: &str = "https://xlr8-terminal-website.vercel.app";
 const HOST: &str = "pc.tail.ts.net:8443";
 const WAIT: Duration = Duration::from_secs(5);
 
