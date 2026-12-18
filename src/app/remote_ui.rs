@@ -124,6 +124,46 @@ pub struct RemoteState {
     spawning: HashSet<TabId>,
 }
 
+fn hex(rgb: crate::config::theme::Rgb) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb.0, rgb.1, rgb.2)
+}
+
+fn theme_colors(theme: &crate::config::theme::Theme) -> ThemeColors {
+    let a = &theme.ansi;
+    let background = theme.background;
+    ThemeColors {
+        background: hex(background),
+        foreground: hex(theme.foreground),
+        cursor: hex(theme.cursor),
+        selection: hex(theme.selection_background),
+        ansi: [
+            a.black,
+            a.red,
+            a.green,
+            a.yellow,
+            a.blue,
+            a.magenta,
+            a.cyan,
+            a.white,
+            a.bright_black,
+            a.bright_red,
+            a.bright_green,
+            a.bright_yellow,
+            a.bright_blue,
+            a.bright_magenta,
+            a.bright_cyan,
+            a.bright_white,
+        ]
+        .map(hex)
+        .to_vec(),
+        panel: hex(theme.ui.surface),
+        border: hex(theme.ui.border),
+        muted: hex(theme.ui.text_muted),
+        accent: hex(theme.ui.accent),
+        dark: u32::from(background.0) + u32::from(background.1) + u32::from(background.2) < 382,
+    }
+}
+
 impl App {
     /// Starts or stops Remote to match the configuration. Cheap when nothing
     /// changed; never starts in a bench or without owning the session.
@@ -542,8 +582,78 @@ impl App {
 
     /// Sends the session list, the theme and size changes when they differ.
     fn remote_publish(&mut self, now: Instant) -> Option<Instant> {
-        let _ = now;
+        let state = self.remote.as_ref()?;
+        let client = state.client.as_ref()?;
+        let outbox = Arc::clone(&client.outbox);
+        if let Some(id) = outbox.watching() {
+            let size = self.tabs.get(TabId(id)).map(|t| t.session.size());
+            match size {
+                None => outbox.stop_watching(),
+                Some(size) if state.size_sent != Some(size) => {
+                    outbox.refresh();
+                    self.remote.as_mut()?.size_sent = Some(size);
+                }
+                Some(_) => {}
+            }
+        }
+        let state = self.remote.as_ref()?;
+        if let Some(at) = state.compared_at
+            && now < at + SESSIONS_EVERY
+        {
+            return Some(at + SESSIONS_EVERY);
+        }
+        let theme = ServerMsg::Theme(theme_colors(&self.settings.theme));
+        let sessions = self.remote_sessions();
+        let state = self.remote.as_mut()?;
+        state.compared_at = Some(now);
+        for (message, sent) in [
+            (theme, &mut state.theme_sent),
+            (sessions, &mut state.sessions_sent),
+        ] {
+            if sent.as_ref() != Some(&message) {
+                outbox.send(&message);
+                *sent = Some(message);
+            }
+        }
         None
+    }
+
+    fn remote_sessions(&self) -> ServerMsg {
+        let home = self.home_dir.as_deref();
+        let info = |tab: &Tab| SessionInfo {
+            tab: tab.id.0,
+            title: tab.display_title(home),
+            profile: tab.profile.name.clone(),
+            cwd: tab.cwd.as_deref().map_or_else(String::new, |cwd| {
+                crate::ui::statusbar::abbreviate_cwd(cwd, home, 60)
+            }),
+            command: tab.running_command.clone(),
+            activity: tab.activity != TabActivity::None,
+        };
+        let groups = self
+            .groups
+            .iter()
+            .map(|g| GroupInfo {
+                group: g.id,
+                name: g.name.clone(),
+                sessions: self
+                    .tabs
+                    .tabs()
+                    .iter()
+                    .filter(|t| t.group == g.id && !t.is_viewer())
+                    .map(info)
+                    .collect(),
+            })
+            .filter(|g| !g.sessions.is_empty())
+            .collect();
+        ServerMsg::Sessions {
+            groups,
+            profiles: self
+                .visible_profiles()
+                .into_iter()
+                .map(|p| p.name)
+                .collect(),
+        }
     }
 
     /// A message the server already allowed for the device's permission.
