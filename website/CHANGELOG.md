@@ -5,6 +5,22 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+### Added
+
+- Remote: tecla **Enter** en la barra de teclas, botón para escribir directo en el terminal, barra inferior con iconos y diseño propio de escritorio con las sesiones al lado.
+- Remote: fuentes propias para el terminal (Cascadia Mono y símbolos de Noto y DejaVu, con sus licencias en `public/fonts/`).
+
+### Fixed
+
+- Remote: cada terminal toma el tamaño de la pantalla que la mira, sin heredar la división del computador.
+- Remote: recargar en un iPhone ya emparejado vuelve a la terminal, y la pantalla de instalación se puede saltar.
+- Remote: el texto ya no sale gigante donde el navegador informa mal el tamaño del canvas.
+
+### Changed
+
+- Remote: interfaz con los colores, radios, botones y filas de la app: **New terminal** azul arriba de las sesiones, logos de cada herramienta y barra de estado con shell, carpeta y tamaño.
+- Remote: copiar, pegar, refrescar y ajustar son iconos discretos; el terminal se dibuja con WebGL, sin cortes en bloques y líneas.
+
 ## [0.5.1] - 2026-12-10
 
 ### Added

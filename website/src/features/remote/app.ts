@@ -1,6 +1,8 @@
 /** Wires the connection to the sections. */
 import { $, $$, on } from "@/libs/dom"
+import { getStorageItem, setStorageItem } from "@/libs/storage"
 import { type Assertion, Client, type ConnectionState } from "./client"
+import { icon } from "./icons"
 import { register, unlock } from "./lock"
 import { installView, needsInstall, pairView } from "./pair"
 import {
@@ -13,7 +15,7 @@ import { type SessionList, sessionsView } from "./sessions"
 import { loadPreferences, settingsView } from "./settings"
 import { forgetIdentity, loadIdentity, saveIdentity } from "./store"
 import { type TerminalView, terminalView } from "./terminal-view"
-import { button, el, toast } from "./ui"
+import { button, el, sheet, toast } from "./ui"
 
 const STATE_TITLES: Record<ConnectionState, string> = {
   connecting: "Connecting…",
@@ -39,6 +41,9 @@ const HINTS: Partial<Record<ConnectionState, string>> = {
 
 type View = "sessions" | "terminal" | "settings"
 
+/** The terminal on screen, so a reload comes back to it. */
+const OPEN_KEY = "xlr8-remote-open"
+
 function applyTheme(theme: ThemeColors): void {
   const root = document.documentElement
   for (const [name, value] of [
@@ -54,15 +59,22 @@ function applyTheme(theme: ThemeColors): void {
   root.style.colorScheme = theme.dark ? "dark" : "light"
 }
 
-/** The app is as tall as what the soft keyboard leaves. */
+/**
+ * The app is as tall as what the soft keyboard leaves, and says when it is
+ * up so the tab bar can give its room to the terminal.
+ */
 function followKeyboard(): void {
   const viewport = window.visualViewport
   if (!viewport) return
+  const root = document.documentElement
+  /** The tallest seen at this width: the height with no keyboard. */
+  const full = new Map<number, number>()
   const apply = () => {
-    document.documentElement.style.setProperty(
-      "--height",
-      `${viewport.height}px`
-    )
+    const width = Math.round(viewport.width)
+    const tallest = Math.max(full.get(width) ?? 0, viewport.height)
+    full.set(width, tallest)
+    root.toggleAttribute("data-keyboard", tallest - viewport.height > 150)
+    root.style.setProperty("--height", `${viewport.height}px`)
     window.scrollTo(0, 0)
   }
   viewport.addEventListener("resize", apply)
@@ -74,6 +86,9 @@ export async function start(): Promise<void> {
   const screen = $("#screen")
   const status = $("#status")
   const tabs = $("#tabs")
+  const sidebar = $("#sidebar")
+  /** A wide window with a mouse: sessions stay beside the terminal. */
+  const desktop = matchMedia("(min-width: 900px) and (pointer: fine)")
   const preferences = loadPreferences()
   /** The command field's text, kept across views and reconnections. */
   const command = { text: "" }
@@ -81,14 +96,20 @@ export async function start(): Promise<void> {
   let view: View = "sessions"
   let list: SessionList = { groups: [], profiles: [] }
   let theme: ThemeColors | null = null
-  let open: number | null = null
+  let open: number | null = getStorageItem<number | null>(
+    OPEN_KEY,
+    null,
+    sessionStorage
+  )
+  if (open !== null) view = "terminal"
+  let computer = ""
   let terminal: TerminalView | null = null
   /** Whether the computer accepted this device at least once. */
   let ready = false
   let locked = false
 
-  const titleOf = (tab: number) =>
-    list.groups.flatMap((g) => g.sessions).find((s) => s.tab === tab)?.title
+  const sessionOf = (tab: number) =>
+    list.groups.flatMap((g) => g.sessions).find((s) => s.tab === tab)
 
   const leaveTerminal = () => {
     if (!terminal) return
@@ -97,9 +118,54 @@ export async function start(): Promise<void> {
     client.send({ t: "leave" })
   }
 
+  const show = (tab: number) => {
+    leaveTerminal()
+    open = tab
+    setStorageItem(OPEN_KEY, tab, sessionStorage)
+    view = "terminal"
+    render()
+  }
+
+  const sessionNodes = (pick = show) => sessionsView(client, list, pick, open)
+
+  /** On a phone, the terminal's name opens the list over it. */
+  const switcher = () => {
+    if (desktop.matches) return
+    const body = el("div", { className: "switcher" })
+    const close = sheet("Terminals", body)
+    refreshSwitcher = () =>
+      body.replaceChildren(
+        ...sessionNodes((tab) => {
+          close()
+          show(tab)
+        })
+      )
+    refreshSwitcher()
+  }
+  /** Redraws the open list, if any, when the terminals change. */
+  let refreshSwitcher = () => {}
+
+  const renderSidebar = () => {
+    if (!sidebar.hidden)
+      sidebar.replaceChildren(panelHeader(), ...sessionNodes())
+  }
+
+  /** The sidebar's title, and the computer it is connected to. */
+  const panelHeader = () =>
+    el(
+      "header",
+      { className: "panel-header" },
+      icon("terminal"),
+      el("strong", { textContent: "Sessions" }),
+      el("small", { textContent: computer })
+    )
+
   const render = () => {
     const identity = client.paired
     tabs.hidden = !ready
+    sidebar.hidden = !ready || !desktop.matches
+    if (desktop.matches && view === "sessions") view = "terminal"
+    renderSidebar()
     for (const tab of $$<HTMLButtonElement>("button", tabs))
       tab.setAttribute(
         "aria-current",
@@ -110,12 +176,8 @@ export async function start(): Promise<void> {
     if (!ready || !identity) return
     if (view === "sessions") {
       screen.replaceChildren(
-        ...sessionsView(client, list, (tab) => {
-          leaveTerminal()
-          open = tab
-          view = "terminal"
-          render()
-        })
+        el("h1", { textContent: "Terminals" }),
+        ...sessionNodes()
       )
     } else if (view === "settings") {
       screen.replaceChildren(
@@ -152,12 +214,22 @@ export async function start(): Promise<void> {
       screen.replaceChildren(
         el("p", {
           className: "hint",
-          textContent: "Open a terminal from Sessions."
+          textContent: desktop.matches
+            ? "Choose a terminal on the left."
+            : "Open a terminal from Sessions."
         })
       )
     } else if (!terminal) {
-      terminal = terminalView(client, open, preferences, theme, command)
-      terminal.title(titleOf(open) ?? "")
+      terminal = terminalView(
+        client,
+        open,
+        preferences,
+        theme,
+        command,
+        switcher
+      )
+      const info = sessionOf(open)
+      if (info) terminal.session(info)
       screen.replaceChildren(...terminal.nodes)
     }
   }
@@ -190,6 +262,7 @@ export async function start(): Promise<void> {
         const first = !ready
         const reconnected = terminal !== null && locked === message.lock
         ready = true
+        computer = message.pc
         locked = message.lock
         if (first || view === "settings") render()
         else if (reconnected) terminal?.reopen()
@@ -203,15 +276,18 @@ export async function start(): Promise<void> {
       case "sessions":
         list = { groups: message.groups, profiles: message.profiles }
         if (open !== null) {
-          const title = titleOf(open)
-          if (title === undefined) {
+          const info = sessionOf(open)
+          if (!info) {
             open = null
             leaveTerminal()
             if (view === "terminal") view = "sessions"
             render()
-          } else terminal?.title(title)
+          } else terminal?.session(info)
         }
-        if (view === "sessions") render()
+        refreshSwitcher()
+        // After a reload the terminal is restored once the list is known.
+        if (view === "sessions" || (view === "terminal" && !terminal)) render()
+        else renderSidebar()
         break
       case "size":
         if (message.tab === open)
@@ -244,6 +320,7 @@ export async function start(): Promise<void> {
   )
 
   followKeyboard()
+  desktop.addEventListener("change", render)
   for (const tab of $$<HTMLButtonElement>("button", tabs))
     on(tab, "click", () => {
       view = tab.dataset.view as View
@@ -255,18 +332,20 @@ export async function start(): Promise<void> {
   if (location.hash)
     history.replaceState(null, "", location.pathname + location.search)
 
-  if (needsInstall()) {
-    // The code is left unused for the installed app.
-    screen.replaceChildren(...installView())
-    return
-  }
-  if (client.paired) client.connect()
-  else {
-    screen.replaceChildren(...pairView((request) => client.pair(request)))
-    if (linked) {
-      const [address, code] = $$<HTMLInputElement>("input[placeholder]", screen)
-      address.value = linked.host
-      code.value = linked.code
+  const begin = () => {
+    if (client.paired) {
+      client.connect()
+      return
     }
+    screen.replaceChildren(...pairView((request) => client.pair(request)))
+    if (!linked) return
+    const [address, code] = $$<HTMLInputElement>("input[placeholder]", screen)
+    address.value = linked.host
+    code.value = linked.code
   }
+  // Only before pairing: a paired browser goes straight to its terminals.
+  // The code is left unused for the installed app.
+  if (!client.paired && needsInstall())
+    screen.replaceChildren(...installView(begin))
+  else begin()
 }

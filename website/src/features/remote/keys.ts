@@ -4,22 +4,29 @@
  * them send key names; xlr8 encodes them for the terminal.
  */
 import type { KeyPress } from "./protocol"
-import { button, el } from "./ui"
+import { button, el, iconButton } from "./ui"
 
 type Modifier = "off" | "once" | "locked"
 
 const BAR: [label: string, key: string, ctrl?: boolean][] = [
   ["Esc", "Escape"],
   ["Tab", "Tab"],
-  ["←", "ArrowLeft"],
-  ["↓", "ArrowDown"],
-  ["↑", "ArrowUp"],
-  ["→", "ArrowRight"],
+  ["Left", "ArrowLeft"],
+  ["Down", "ArrowDown"],
+  ["Up", "ArrowUp"],
+  ["Right", "ArrowRight"],
   ["^C", "c", true],
   ["|", "|"],
   ["/", "/"],
   ["~", "~"]
 ]
+
+const ARROWS = {
+  ArrowLeft: "left",
+  ArrowDown: "down",
+  ArrowUp: "up",
+  ArrowRight: "right"
+} as const
 
 const NAMED = new Set([
   "Enter",
@@ -57,7 +64,11 @@ export interface Keys {
   focus(): void
 }
 
-export function keys(send: (press: KeyPress) => void): Keys {
+/** `enter` takes the bar's Enter when it has something else to send. */
+export function keys(
+  send: (press: KeyPress) => void,
+  enter: () => boolean
+): Keys {
   const modifiers: Record<"ctrl" | "alt", Modifier> = {
     ctrl: "off",
     alt: "off"
@@ -131,11 +142,20 @@ export function keys(send: (press: KeyPress) => void): Keys {
     })
     toggles[name] = toggle
   }
-  const fixed = BAR.map(([label, key, ctrl]) =>
-    button(label, () => press(key, { ctrl }))
-  )
-  bar.append(...fixed.slice(0, 2), toggles.ctrl!, toggles.alt!)
-  bar.append(...fixed.slice(2))
+  const fixed = BAR.map(([label, key, ctrl]) => {
+    const run = () => press(key, { ctrl })
+    const arrow = ARROWS[key as keyof typeof ARROWS]
+    return arrow
+      ? iconButton(arrow, label, run, "button arrow")
+      : button(label, run)
+  })
+  const scroll = el("div", { className: "keys-scroll" })
+  scroll.append(...fixed.slice(0, 2), toggles.ctrl!, toggles.alt!)
+  scroll.append(...fixed.slice(2))
+  const submit = () => {
+    if (!enter()) press("Enter")
+  }
+  bar.append(scroll, iconButton("enter", "Enter", submit, "button enter"))
   // A tap on the bar must not take the focus from the keyboard.
   bar.addEventListener("pointerdown", (event) => event.preventDefault())
 

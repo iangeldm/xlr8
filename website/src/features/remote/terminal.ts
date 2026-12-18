@@ -3,6 +3,7 @@
  * destroyed when it is left. It only draws: it never answers the terminal's
  * queries, xlr8 already did.
  */
+import { WebglAddon } from "@xterm/addon-webgl"
 import { type ITheme, Terminal } from "@xterm/xterm"
 import type { ThemeColors } from "./protocol"
 import "@xterm/xterm/css/xterm.css"
@@ -18,6 +19,8 @@ export interface Screen {
   /** The history and the screen as plain text. */
   text(): string
   bracketedPaste(): boolean
+  /** Scrolls the view so the cursor's line stays in sight. */
+  reveal(): void
   destroy(): void
 }
 
@@ -52,15 +55,56 @@ function xtermTheme(colors: ThemeColors): ITheme {
   }
 }
 
-export function screen(container: HTMLElement): Screen {
+const FONT = '"xlr8 Term", "xlr8 Symbols", ui-monospace, Menlo, monospace'
+
+/** The terminal's fonts have to be there before xterm measures a cell. */
+export async function loadFonts(): Promise<void> {
+  await Promise.all([
+    document.fonts.load('14px "xlr8 Term"'),
+    document.fonts.load('bold 14px "xlr8 Term"'),
+    document.fonts.load('14px "xlr8 Symbols"', "\u273b\u23bf\u21b5")
+  ]).catch(() => undefined)
+}
+
+/**
+ * xterm sizes the WebGL canvas from the device-pixel box. Some browsers (and
+ * device emulation) report it in CSS pixels, which draws the text several
+ * times too big: there the DOM renderer is used instead.
+ */
+export function webglFits(element: HTMLElement): Promise<boolean> {
+  return new Promise((resolve) => {
+    const observer = new ResizeObserver(([entry]) => {
+      observer.disconnect()
+      const device = entry.devicePixelContentBoxSize?.[0]
+      const expected = entry.contentRect.width * devicePixelRatio
+      resolve(!device || Math.abs(device.inlineSize - expected) <= 2)
+    })
+    observer.observe(element)
+  })
+}
+
+export function screen(container: HTMLElement, webgl: boolean): Screen {
   const term = new Terminal({
     disableStdin: true,
     scrollback: 1000,
-    fontFamily: "ui-monospace, Menlo, Consolas, monospace",
+    fontFamily: FONT,
     fontSize: 14,
     allowProposedApi: false
   })
   term.open(container)
+  // Its input is never used; it must not raise the soft keyboard.
+  term.textarea?.setAttribute("inputmode", "none")
+  term.textarea?.setAttribute("tabindex", "-1")
+  // WebGL draws blocks and box lines itself, so they join without seams.
+  if (webgl) {
+    try {
+      const addon = new WebglAddon()
+      addon.onContextLoss(() => addon.dispose())
+      term.loadAddon(addon)
+    } catch {
+      // Without WebGL the DOM renderer stays.
+    }
+  }
   let size = 14
   let fitted = false
 
@@ -115,6 +159,12 @@ export function screen(container: HTMLElement): Screen {
       return text.replace(/\n+$/, "")
     },
     bracketedPaste: () => term.modes.bracketedPasteMode,
+    reveal: () => {
+      const line = cell().height * (term.options.fontSize ?? size)
+      // Two lines below the cursor: an agent's footer sits there.
+      const bottom = (term.buffer.active.cursorY + 3) * line
+      container.scrollTop = Math.max(0, bottom - container.clientHeight)
+    },
     destroy: () => term.dispose()
   }
 }

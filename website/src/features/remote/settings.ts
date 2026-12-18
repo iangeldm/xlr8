@@ -8,7 +8,11 @@ import { button, el } from "./ui"
 const KEY = "xlr8-remote-preferences"
 
 export function loadPreferences(): Preferences {
-  return getStorageItem<Preferences>(KEY, { fontSize: 14, fitWidth: false })
+  return getStorageItem<Preferences>(KEY, {
+    fontSize: 14,
+    fitWidth: false,
+    autoFit: true
+  })
 }
 
 export interface SettingsActions {
@@ -35,6 +39,14 @@ export function settingsView(
   size.oninput = () => {
     preferences.fontSize = Number(size.value)
     value.textContent = `${preferences.fontSize} px`
+    save()
+  }
+  const autoFit = el("input", {
+    type: "checkbox",
+    checked: preferences.autoFit !== false
+  })
+  autoFit.onchange = () => {
+    preferences.autoFit = autoFit.checked
     save()
   }
   const fit = el("input", {
@@ -73,21 +85,46 @@ export function settingsView(
       actions.forget()
   }
 
-  return [
-    el("h1", { textContent: "Settings" }),
-    el("label", {}, el("span", {}, "Font size: ", value), size),
-    el("label", { className: "row", textContent: "Fit to width" }, fit),
+  const card = (title: string, ...rows: HTMLElement[]) => [
+    el("h3", { textContent: title }),
+    el("div", { className: "card" }, ...rows)
+  ]
+  const row = (text: string, control: HTMLElement) =>
     el(
       "label",
-      { className: "row", textContent: "Lock with Face ID or PIN" },
-      lock
+      { className: "row" },
+      el("span", { textContent: text }),
+      control
+    )
+
+  return [
+    el("h1", { textContent: "Settings" }),
+    ...card(
+      "Terminal",
+      el(
+        "label",
+        { className: "row stack" },
+        el("span", {}, "Font size: ", value),
+        size
+      ),
+      row("Resize terminals to this screen", autoFit),
+      row("Shrink text to fit the width", fit)
     ),
+    ...card("Security", row("Lock with Face ID or PIN", lock)),
     why,
-    el("label", { textContent: "Device name" }, name),
-    el("p", {
-      className: "hint",
-      textContent: `Paired with ${identity.host}.`
-    }),
-    button("Forget this computer", forget)
+    ...card(
+      "This device",
+      el(
+        "label",
+        { className: "row stack" },
+        el("span", { textContent: "Device name" }),
+        name
+      ),
+      el("p", {
+        className: "row hint",
+        textContent: `Paired with ${identity.host}.`
+      })
+    ),
+    button("Forget this computer", forget, "button destructive")
   ]
 }

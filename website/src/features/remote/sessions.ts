@@ -1,7 +1,8 @@
 /** The Sessions section: groups, terminals, create and close. */
+import { brandMark } from "./brands"
 import type { Client } from "./client"
 import type { GroupInfo, SessionInfo } from "./protocol"
-import { button, el, sheet } from "./ui"
+import { button, el, iconButton, sheet } from "./ui"
 
 export interface SessionList {
   groups: GroupInfo[]
@@ -41,7 +42,8 @@ function newTerminal(client: Client, list: SessionList): void {
 export function sessionsView(
   client: Client,
   list: SessionList,
-  open: (tab: number) => void
+  open: (tab: number) => void,
+  current: number | null
 ): HTMLElement[] {
   const full = client.permission === "full"
   const count = list.groups.reduce((n, g) => n + g.sessions.length, 0)
@@ -54,32 +56,49 @@ export function sessionsView(
   }
 
   const row = (session: SessionInfo) => {
-    const openButton = button("", () => open(session.tab), "button open")
+    const openButton = button("", () => open(session.tab), "open")
+    if (session.tab === current) openButton.ariaCurrent = "true"
     openButton.append(
-      el("span", {
-        className: session.activity ? "active" : "",
-        textContent: session.title
-      }),
-      el("small", {
-        textContent: session.command ?? `${session.profile} · ${session.cwd}`
-      })
+      el(
+        "span",
+        { className: session.activity ? "mark active" : "mark" },
+        brandMark(session)
+      ),
+      el("strong", { textContent: session.title }),
+      el("small", { textContent: session.cwd || session.profile })
     )
     return el(
       "div",
       { className: "session" },
       openButton,
       // The last terminal stays: closing it would close xlr8.
-      full && count > 1 && button("✕", () => close(session), "button quiet")
+      full &&
+        count > 1 &&
+        iconButton("close", `Close ${session.title}`, () => close(session))
     )
   }
 
-  const nodes: HTMLElement[] = list.groups.flatMap((group) => [
-    el("h3", { textContent: group.name }),
-    ...group.sessions.map(row)
-  ])
+  const nodes: HTMLElement[] = []
+  // First, as in xlr8: what creates sits over what is listed.
   if (full) {
     nodes.push(
-      button("New terminal", () => newTerminal(client, list), "button primary")
+      iconButton(
+        "plus",
+        "New terminal",
+        () => newTerminal(client, list),
+        "button primary new"
+      )
+    )
+  }
+  for (const group of list.groups) {
+    nodes.push(
+      el(
+        "h3",
+        {},
+        group.name,
+        el("span", { textContent: String(group.sessions.length) })
+      ),
+      el("div", { className: "list" }, ...group.sessions.map(row))
     )
   }
   return nodes

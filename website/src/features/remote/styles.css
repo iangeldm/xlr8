@@ -1,11 +1,47 @@
+@font-face {
+  font-family: "xlr8 Term";
+  src: url("/fonts/CascadiaMono.woff2") format("woff2");
+  font-weight: 200 700;
+  font-display: block;
+}
+
+/* What agents draw and the terminal font does not have. */
+@font-face {
+  font-family: "xlr8 Symbols";
+  src: url("/fonts/TerminalSymbols.woff2") format("woff2");
+  font-display: block;
+}
+
+@font-face {
+  font-family: "xlr8 Symbols";
+  src: url("/fonts/TerminalSymbolsExtra.woff2") format("woff2");
+  font-display: block;
+  unicode-range: U+21B5, U+2217;
+}
+
+@font-face {
+  font-family: "xlr8 Symbols";
+  src: url("/fonts/TerminalCorner.woff2") format("woff2");
+  font-display: block;
+  unicode-range: U+23BF;
+}
+
+/* The tokens of xlr8 Dark (assets/themes/xlr8-dark.json) and the shapes of
+   docs/design.md; the computer's theme replaces the colors on connection. */
 :root {
   --bg: #000000;
-  --fg: #ededed;
-  --panel: #0f0f0f;
-  --border: #262626;
-  --muted: #8f8f8f;
-  --accent: #3b82f6;
+  --fg: #f5f5f5;
+  --panel: #080808;
+  --border: #202020;
+  --muted: #a3a3a3;
+  --accent: #61a4ff;
+  --fill: color-mix(in srgb, var(--fg) 8%, var(--bg));
+  --error: #f85149;
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 10px;
   --height: 100dvh;
+  --mono: "xlr8 Term", "xlr8 Symbols", ui-monospace, Menlo, monospace;
   color-scheme: dark;
 }
 
@@ -22,7 +58,8 @@ body {
   background: var(--bg);
   color: var(--fg);
   font:
-    16px/1.4 ui-sans-serif,
+    14px/20px "Segoe UI Variable Text",
+    "Segoe UI",
     system-ui,
     -apple-system,
     sans-serif;
@@ -32,6 +69,25 @@ body {
 
 [hidden] {
   display: none !important;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+
+img.icon {
+  object-fit: contain;
 }
 
 /* The app is as tall as what the keyboard leaves visible. */
@@ -49,63 +105,118 @@ body {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
-  max-width: 900px;
+  max-width: 560px;
   min-height: 0;
   margin: 0 auto;
   overflow: auto;
-  padding: 12px;
+  padding: 16px 12px;
+}
+
+#screen > * {
+  flex: none;
 }
 
 #screen.terminal-screen {
+  max-width: none;
   gap: 0;
   overflow: hidden;
   padding: 0;
 }
 
-#status {
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-  padding: 8px 12px;
-  text-align: center;
-}
-
-#status p {
-  color: var(--muted);
-  font-size: 14px;
-}
-
-nav {
-  display: flex;
-  border-top: 1px solid var(--border);
-  background: var(--panel);
-  padding-bottom: env(safe-area-inset-bottom);
-}
-
-nav button {
+#screen.terminal-screen > .viewport {
   flex: 1;
-  min-height: 52px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font: inherit;
 }
 
-nav button[aria-current="page"] {
-  color: var(--accent);
+#screen.terminal-screen > .hint {
+  margin: auto;
+  padding: 16px;
+}
+
+h1 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 28px;
+}
+
+h2 {
+  font-size: 16px;
   font-weight: 600;
 }
 
+h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+h3 span {
+  min-width: 18px;
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  font-weight: 500;
+  line-height: 16px;
+  text-align: center;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.logo {
+  width: 64px;
+  height: 64px;
+  margin-top: 24px;
+}
+
+/* Controls */
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Secondary: raised with a hairline. */
 .button {
-  min-height: 44px;
-  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 40px;
+  min-height: 40px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
+  border-radius: var(--radius);
+  background: var(--fill);
   color: var(--fg);
   font: inherit;
-  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 0 14px;
+}
+
+.button:active {
+  background: var(--border);
+}
+
+.button:disabled {
+  opacity: 0.38;
 }
 
 .button.primary {
@@ -114,152 +225,352 @@ nav button[aria-current="page"] {
   color: #fff;
 }
 
+.button.primary:active {
+  background: color-mix(in srgb, var(--accent) 85%, #000);
+}
+
 .button.quiet {
   border-color: transparent;
   background: none;
   color: var(--muted);
 }
 
-.button[aria-pressed="true"] {
-  border-color: var(--accent);
-  color: var(--accent);
+/* A red deep enough for white text to read on it. */
+.button.destructive {
+  border-color: #da3633;
+  background: #da3633;
+  color: #fff;
 }
 
-.button:disabled {
-  opacity: 0.4;
+.button.destructive:active {
+  background: #b62324;
+}
+
+/* The square icon button of the bars. */
+.tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+}
+
+.tool span {
+  display: none;
+}
+
+.tool:active {
+  background: var(--border);
+}
+
+.tool[aria-pressed="true"] {
+  background: var(--fill);
+  color: var(--accent);
 }
 
 input,
 select,
 textarea {
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--panel);
+  border-radius: var(--radius);
+  background: var(--fill);
   color: var(--fg);
   /* 16px keeps iOS from zooming on focus. */
-  font:
-    16px ui-monospace,
-    Menlo,
-    monospace;
+  font: 16px var(--mono);
   padding: 8px 10px;
 }
 
 input[type="checkbox"] {
-  width: 24px;
-  min-height: 24px;
+  position: relative;
+  flex: none;
+  width: 36px;
+  min-height: 20px;
+  height: 20px;
+  appearance: none;
+  border: 0;
+  border-radius: 10px;
+  background: #6b6b6b;
+  padding: 0;
+  cursor: pointer;
+}
+
+input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 90ms ease-out;
+}
+
+input[type="checkbox"]:checked {
+  background: var(--accent);
+}
+
+input[type="checkbox"]:checked::after {
+  transform: translateX(16px);
+}
+
+input[type="checkbox"]:disabled {
+  opacity: 0.38;
+}
+
+input[type="range"] {
+  min-height: 32px;
+  border: 0;
+  background: none;
+  accent-color: var(--accent);
+  padding: 0;
 }
 
 label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  color: var(--muted);
-  font-size: 14px;
 }
 
-label.row {
+/* Settings: rows separated by hairlines, no cards. */
+.card {
+  border-top: 1px solid var(--border);
+}
+
+.card > * {
+  border-bottom: 1px solid var(--border);
+}
+
+.row {
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  min-height: 44px;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 0;
 }
 
-h1,
-h2 {
-  font-size: 18px;
+.row.stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
 
-h3 {
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  text-transform: uppercase;
+/* Sessions, as the app's panel: logo, title and folder. */
+.button.new {
+  flex: none;
+  width: 100%;
 }
 
-.hint {
-  color: var(--muted);
-  font-size: 14px;
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .session {
   display: flex;
-  align-items: stretch;
-  gap: 6px;
+  align-items: center;
+  border-radius: var(--radius);
+  padding-right: 4px;
 }
 
 .session > .open {
-  display: flex;
+  display: grid;
   flex: 1;
-  flex-direction: column;
+  grid-template-columns: 28px minmax(0, 1fr);
+  column-gap: 8px;
+  align-content: center;
+  align-items: center;
   min-width: 0;
+  min-height: 52px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  padding: 4px 8px;
   text-align: left;
 }
 
-.session small {
-  overflow: hidden;
+.session:active,
+.session:has(> .open[aria-current="true"]) {
+  background: var(--fill);
+}
+
+.session .mark {
+  grid-row: span 2;
+}
+
+.mark {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
   color: var(--muted);
+}
+
+.session .mark {
+  width: 28px;
+  height: 28px;
+}
+
+.session .mark .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.mark.active::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.open strong,
+.open small {
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.session .active::before {
-  color: var(--accent);
-  content: "● ";
+.open strong {
+  font-size: 13px;
+  font-weight: 500;
 }
 
+.open [aria-current="true"] strong {
+  font-weight: 600;
+}
+
+.open small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* The list, inside the switcher sheet */
+.switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Terminal */
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  overflow-x: auto;
+  gap: 2px;
   border-bottom: 1px solid var(--border);
-  padding: 4px 8px;
+  background: var(--panel);
+  padding: 0 4px;
 }
 
-.toolbar strong {
+.heading {
+  display: flex;
   flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  padding: 0 8px;
+  text-align: left;
+}
+
+.heading .mark .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.heading strong {
   overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.heading > .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
 }
 
 .viewport {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  margin: 4px 0 0 6px;
+  overscroll-behavior: contain;
 }
 
-.keys {
+.viewport:has(~ .capture:focus) {
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.statusline {
   display: flex;
-  gap: 4px;
-  overflow-x: auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
   border-top: 1px solid var(--border);
   background: var(--panel);
-  padding: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  padding: 0 12px;
 }
 
-.keys button {
-  flex: 0 0 auto;
-  font-family: ui-monospace, Menlo, monospace;
-}
-
-.composer {
+.statusline > span {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 6px;
-  padding: 4px 8px;
 }
 
-.composer textarea {
+.statusline .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.statusline .path {
   flex: 1;
-  resize: none;
+  min-width: 0;
+  color: var(--fg);
+}
+
+/* A long path keeps its end, where the folder is. */
+.statusline .path span {
+  overflow: hidden;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
+}
+
+.statusline .grid {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Takes the soft keyboard; what it holds is sent key by key. */
 .capture {
   position: absolute;
+  bottom: 0;
   width: 1px;
   height: 1px;
   min-height: 0;
@@ -267,20 +578,184 @@ h3 {
   opacity: 0;
 }
 
-.sheet {
-  width: min(600px, 100%);
-  max-width: 100%;
-  max-height: 80dvh;
-  margin: auto auto 0;
+.keys {
+  display: flex;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  padding: 6px 8px 0;
+}
+
+.keys-scroll {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  padding-right: 24px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+}
+
+.keys-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.keys .button {
+  flex: 0 0 auto;
+  min-height: 34px;
+  border-radius: var(--radius-sm);
+  font: 12px var(--mono);
+  padding: 0 10px;
+}
+
+.keys .button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.keys .button.primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.keys .arrow span,
+.keys .enter span {
+  display: none;
+}
+
+.keys .enter {
+  min-width: 56px;
+  color: var(--accent);
+}
+
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  background: var(--panel);
+  padding: 6px 8px;
+}
+
+p.composer {
+  justify-content: center;
+  padding: 12px;
+}
+
+.well {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 14px 14px 0 0;
+  border-radius: var(--radius);
+  background: var(--fill);
+  padding-left: 8px;
+}
+
+.well:focus-within {
+  border-color: var(--accent);
+}
+
+.well > .icon {
+  width: 14px;
+  height: 14px;
+  margin-top: 12px;
+  color: var(--accent);
+}
+
+.well textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  resize: none;
+  border: 0;
+  background: none;
+  line-height: 22px;
+  outline: none;
+  padding: 8px;
+}
+
+.composer .send {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* Bottom tabs */
+nav {
+  display: flex;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+nav button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 52px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+}
+
+nav button[aria-current="page"] {
+  color: var(--accent);
+}
+
+/* With the soft keyboard up, the terminal needs the room. */
+:root[data-keyboard] nav {
+  display: none;
+}
+
+#status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  padding: 8px 12px;
+  text-align: center;
+}
+
+#status p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Sheets */
+.sheet {
+  width: min(560px, 100%);
+  max-width: 100%;
+  max-height: 85dvh;
+  margin: auto auto 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--panel);
   color: var(--fg);
-  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+}
+
+.sheet::backdrop {
+  background: rgb(0 0 0 / 50%);
 }
 
 .sheet > * + * {
-  margin-top: 10px;
+  margin-top: 12px;
+}
+
+.sheet > .button {
+  width: 100%;
 }
 
 .sheet header {
@@ -292,10 +767,11 @@ h3 {
 .sheet pre {
   max-height: 50dvh;
   overflow: auto;
-  font:
-    13px ui-monospace,
-    Menlo,
-    monospace;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  font: 13px var(--mono);
+  padding: 10px;
   user-select: text;
   -webkit-user-select: text;
   white-space: pre;
@@ -303,18 +779,204 @@ h3 {
 
 .sheet video {
   width: 100%;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 .toast {
   position: fixed;
   right: 12px;
-  bottom: calc(72px + env(safe-area-inset-bottom));
+  bottom: calc(190px + env(safe-area-inset-bottom));
   left: 12px;
   z-index: 10;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--panel);
-  padding: 10px 12px;
-  text-align: center;
+  padding: 12px 16px;
+}
+
+#sidebar {
+  display: none;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  font-size: 13px;
+  padding: 0 4px;
+}
+
+.panel-header .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.panel-header small {
+  overflow: hidden;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Desktop: sessions beside the terminal, a physical keyboard, no key bar. */
+@media (min-width: 900px) and (pointer: fine) {
+  .app {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  #status {
+    grid-column: 1 / -1;
+  }
+
+  #sidebar {
+    display: flex;
+    grid-area: 2 / 1;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 0;
+    overflow: auto;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+    padding: 0 8px 8px;
+  }
+
+  #sidebar > * {
+    flex: none;
+  }
+
+  #sidebar h3 {
+    padding: 0 8px;
+  }
+
+  #sidebar .session > .tool {
+    width: 24px;
+    height: 24px;
+    opacity: 0;
+  }
+
+  #sidebar .session:hover {
+    background: var(--fill);
+  }
+
+  #sidebar .session:hover > .tool,
+  #sidebar .session > .tool:focus-visible {
+    opacity: 1;
+  }
+
+  .button {
+    min-height: 32px;
+  }
+
+  #screen {
+    grid-area: 2 / 2 / 4 / 3;
+  }
+
+  #screen.terminal-screen {
+    padding: 0;
+  }
+
+  .heading {
+    height: 36px;
+    cursor: default;
+  }
+
+  .heading > .icon {
+    display: none;
+  }
+
+  nav {
+    grid-area: 3 / 1;
+    border-right: 1px solid var(--border);
+    padding: 4px 8px;
+  }
+
+  nav button {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 32px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    padding: 0 8px;
+  }
+
+  nav button[aria-current="page"] {
+    background: var(--fill);
+  }
+
+  /* A session opens the terminal, so only Settings is a destination. */
+  nav button:not([data-view="settings"]) {
+    display: none;
+  }
+
+  .tool {
+    width: 28px;
+    height: 28px;
+  }
+
+  .tool:hover {
+    background: var(--fill);
+    color: var(--accent);
+  }
+
+  .button:hover {
+    background: var(--border);
+  }
+
+  .button.destructive:hover {
+    background: #b62324;
+  }
+
+  .button.primary:hover {
+    background: color-mix(in srgb, var(--accent) 88%, #fff);
+  }
+
+  .viewport {
+    margin: 8px 0 0 14px;
+  }
+
+  .keys,
+  .composer .typing {
+    display: none;
+  }
+
+  .composer {
+    border-top: 1px solid var(--border);
+    padding: 8px 12px;
+  }
+
+  .composer .send {
+    width: 40px;
+    height: 40px;
+  }
+
+  .composer .send:hover {
+    background: color-mix(in srgb, var(--accent) 88%, #fff);
+    color: #fff;
+  }
+
+  .sheet {
+    width: min(480px, 100%);
+    margin: auto;
+    border-radius: var(--radius-lg);
+    padding: 16px 24px 24px;
+  }
+
+  .toast {
+    left: auto;
+    bottom: 100px;
+    max-width: 360px;
+  }
+}
+
+/* A long agent name stays on one line. */
+.well textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

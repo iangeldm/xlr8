@@ -1,4 +1,5 @@
 /** Small DOM builders. Text is always set as text, never as markup. */
+import { type IconName, icon } from "./icons"
 
 type Child = Node | string | null | false | undefined
 
@@ -48,4 +49,18 @@ export function toast(message: string): void {
   const note = el("output", { className: "toast", textContent: message })
   document.body.append(note)
   window.setTimeout(() => note.remove(), 4000)
+}
+
+/** A button that shows an icon; `label` names it and shows where there is room. */
+export function iconButton(
+  name: IconName,
+  label: string,
+  onClick: () => void,
+  className = "tool"
+): HTMLButtonElement {
+  const node = button("", onClick, className)
+  node.title = label
+  node.ariaLabel = label
+  node.append(icon(name), el("span", { textContent: label }))
+  return node
 }

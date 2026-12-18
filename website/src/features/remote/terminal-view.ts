@@ -1,13 +1,22 @@
 /** The Terminal section: the live screen, its keys and the command field. */
+import { brandMark } from "./brands"
 import type { Client } from "./client"
+import { icon } from "./icons"
 import { keys } from "./keys"
-import { FRAME_SNAPSHOT, type OutputFrame, type ThemeColors } from "./protocol"
+import {
+  FRAME_SNAPSHOT,
+  type OutputFrame,
+  type SessionInfo,
+  type ThemeColors
+} from "./protocol"
 import type { Screen } from "./terminal"
-import { button, el, sheet, toast } from "./ui"
+import { button, el, iconButton, sheet, toast } from "./ui"
 
 export interface Preferences {
   fontSize: number
   fitWidth: boolean
+  /** Each terminal takes this screen's size, whatever its pane has. */
+  autoFit?: boolean
 }
 
 export interface TerminalView {
@@ -15,7 +24,8 @@ export interface TerminalView {
   output(frame: OutputFrame): void
   size(cols: number, rows: number, fitted: boolean): void
   theme(colors: ThemeColors): void
-  title(text: string): void
+  /** Names the terminal and what runs in it. */
+  session(info: SessionInfo): void
   /** Opens the terminal again (after a reconnection, or «Refresh»). */
   reopen(): void
   destroy(): void
@@ -26,24 +36,40 @@ export function terminalView(
   tab: number,
   preferences: Preferences,
   theme: ThemeColors | null,
-  command: { text: string }
+  command: { text: string },
+  switcher: () => void
 ): TerminalView {
   const container = el("div", { className: "viewport" })
   const title = el("strong")
+  const mark = el("span", { className: "mark" })
+  // The status line: shell, folder and grid, as under xlr8's terminal.
+  const shell = el("span")
+  const path = el("span")
+  const grid = el("span", { className: "grid" })
   let screen: Screen | null = null
   let pending: (() => void)[] = []
   let fitted = false
   let gone = false
   const readOnly = client.permission === "read_only"
+  const autoFit = () => !readOnly && preferences.autoFit !== false
+  /** Set on each opening: the first size that arrives is replaced by ours. */
+  let wantFit = false
 
   const whenReady = (action: (screen: Screen) => void) => {
     if (screen) action(screen)
     else pending.push(() => screen && action(screen))
   }
-  const open = () => client.send({ t: "open", tab })
-  void import("./terminal").then((module) => {
+  const open = () => {
+    wantFit = autoFit()
+    client.send({ t: "open", tab })
+  }
+  void import("./terminal").then(async (module) => {
+    const [webgl] = await Promise.all([
+      module.webglFits(container),
+      module.loadFonts()
+    ])
     if (gone) return
-    screen = module.screen(container)
+    screen = module.screen(container, webgl)
     if (theme) screen.theme(theme)
     screen.font(preferences.fontSize, preferences.fitWidth)
     pending.forEach((run) => run())
@@ -51,12 +77,21 @@ export function terminalView(
     open()
   })
 
-  const capture = keys((press) => client.send({ t: "key", tab, press }))
+  const capture = keys(
+    (press) => client.send({ t: "key", tab, press }),
+    () => {
+      // Enter sends the message being written, if any.
+      if (document.activeElement !== field || !field.value) return false
+      run()
+      return true
+    }
+  )
   if (!readOnly) container.addEventListener("click", () => capture.focus())
 
   const field = el("textarea", {
     rows: 1,
-    placeholder: "Command…",
+    placeholder: "Run a command…",
+    ariaLabel: "Command or message",
     autocapitalize: "off",
     spellcheck: false,
     value: command.text
@@ -66,6 +101,10 @@ export function terminalView(
     field.rows = Math.min(4, field.value.split("\n").length)
   }
   field.oninput = changed
+  // The computer may have taken the size back since: ask for it again.
+  field.onfocus = () => {
+    if (autoFit() && !fitted) fit()
+  }
   const run = () => {
     if (!field.value) return
     // Kept in the field when it cannot be sent; never sent on its own.
@@ -77,11 +116,20 @@ export function terminalView(
     changed()
   }
 
+  // On a physical keyboard Enter sends and Shift+Enter breaks the line.
+  field.onkeydown = (event) => {
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return
+    if (!matchMedia("(pointer: fine)").matches) return
+    event.preventDefault()
+    run()
+  }
+
   const fit = () => {
     const size = screen?.capacity(preferences.fontSize)
     if (size) client.send({ t: "fit", tab, ...size })
   }
-  const fitButton = button("Fit to my screen", () => {
+  const fitButton = iconButton("fit", "Fit to my screen", () => {
+    wantFit = false
     if (fitted) client.send({ t: "unfit" })
     else fit()
   })
@@ -116,14 +164,28 @@ export function terminalView(
     )
   }
 
+  const heading = el(
+    "button",
+    { type: "button", className: "heading", onclick: switcher },
+    mark,
+    title,
+    icon("chevron")
+  )
   const toolbar = el(
     "div",
     { className: "toolbar" },
-    title,
+    heading,
     !readOnly && fitButton,
-    button("Copy", copy),
-    !readOnly && button("Paste", () => void paste()),
-    button("Refresh", () => open())
+    iconButton("copy", "Copy", copy),
+    !readOnly && iconButton("paste", "Paste", () => void paste()),
+    iconButton("refresh", "Refresh", () => open())
+  )
+  const line = el(
+    "footer",
+    { className: "statusline" },
+    shell,
+    el("span", { className: "path" }, icon("folder"), path),
+    grid
   )
   const nodes: HTMLElement[] = [toolbar, container]
   if (readOnly) {
@@ -134,25 +196,53 @@ export function terminalView(
       })
     )
   } else {
+    // Types straight into the terminal, key by key: menus and prompts.
+    const typing = iconButton(
+      "keyboard",
+      "Type in the terminal",
+      () => {
+        if (document.activeElement === capture.capture) capture.capture.blur()
+        else capture.focus()
+      },
+      "tool typing"
+    )
+    typing.setAttribute("aria-pressed", "false")
+    capture.capture.addEventListener("focus", () =>
+      typing.setAttribute("aria-pressed", "true")
+    )
+    capture.capture.addEventListener("blur", () =>
+      typing.setAttribute("aria-pressed", "false")
+    )
+    const send = iconButton("send", "Send", run, "tool send")
+    // Tapping them must not move the focus, so the keyboard stays.
+    for (const node of [typing, send])
+      node.addEventListener("pointerdown", (event) => event.preventDefault())
     nodes.push(
       capture.capture,
       capture.bar,
       el(
         "div",
         { className: "composer" },
-        field,
-        button("Send", run, "button primary")
+        typing,
+        el("div", { className: "well" }, icon("prompt"), field),
+        send
       )
     )
   }
 
+  nodes.push(line)
+
   // A fitted terminal follows the keyboard and the rotation.
   let resizing = 0
   const observer = new ResizeObserver(() => {
+    screen?.reveal()
     window.clearTimeout(resizing)
     resizing = window.setTimeout(() => {
+      // The keyboard only scrolls: resizing for it would redraw the program.
+      if (document.documentElement.hasAttribute("data-keyboard")) return
       if (fitted) fit()
       else screen?.font(preferences.fontSize, preferences.fitWidth)
+      screen?.reveal()
     }, 250)
   })
   observer.observe(container)
@@ -169,12 +259,35 @@ export function terminalView(
     },
     size: (cols, rows, byPhone) => {
       fitted = byPhone
-      fitButton.textContent = byPhone ? "Give back size" : "Fit to my screen"
-      whenReady((s) => s.resize(cols, rows))
+      grid.textContent = `${cols}×${rows}`
+      const label = byPhone ? "Give back size" : "Fit to my screen"
+      fitButton.replaceChildren(
+        icon(byPhone ? "unfit" : "fit"),
+        el("span", { textContent: label })
+      )
+      fitButton.title = fitButton.ariaLabel = label
+      fitButton.setAttribute("aria-pressed", String(byPhone))
+      whenReady((s) => {
+        s.resize(cols, rows)
+        if (!wantFit) return
+        wantFit = false
+        // Once the new grid is laid out, its cell can be measured.
+        requestAnimationFrame(() => {
+          if (!gone) fit()
+        })
+      })
     },
     theme: (colors) => whenReady((s) => s.theme(colors)),
-    title: (text) => {
-      title.textContent = text
+    session: (info) => {
+      title.textContent = info.title
+      mark.replaceChildren(brandMark(info))
+      shell.replaceChildren(brandMark({ ...info, command: null }), info.profile)
+      path.textContent = info.cwd || "~"
+      path.title = info.cwd
+      // What runs gets the text: a shell a command, an agent a message.
+      field.placeholder = info.command
+        ? `Message ${info.title}…`
+        : "Run a command…"
     },
     reopen: () => whenReady(() => open()),
     destroy: () => {

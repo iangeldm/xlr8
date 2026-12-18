@@ -23,8 +23,9 @@ export function needsInstall(): boolean {
   return ios && !standalone
 }
 
-export function installView(): HTMLElement[] {
+export function installView(skip: () => void): HTMLElement[] {
   return [
+    el("img", { className: "logo", src: "/icon.svg", alt: "" }),
     el("h1", { textContent: "Add xlr8 Remote to your home screen" }),
     el("p", { textContent: "1. Tap Share in Safari." }),
     el("p", { textContent: "2. Tap Add to Home Screen." }),
@@ -33,7 +34,8 @@ export function installView(): HTMLElement[] {
       className: "hint",
       textContent:
         "The installed app keeps its own data, so it has to be paired from there."
-    })
+    }),
+    button("Continue in this browser", skip)
   ]
 }
 
@@ -70,6 +72,7 @@ export function pairView(pair: (request: PairRequest) => void): HTMLElement[] {
   }
 
   return [
+    el("img", { className: "logo", src: "/icon.svg", alt: "" }),
     el("h1", { textContent: "Pair with your computer" }),
     el("p", {
       className: "hint",

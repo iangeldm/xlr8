@@ -8,6 +8,11 @@ import "../styles.css"
     role="status"
     hidden
   ></div>
+  <aside
+    id="sidebar"
+    aria-label="Terminals"
+    hidden
+  ></aside>
   <main id="screen"></main>
   <nav
     id="tabs"
@@ -18,19 +23,40 @@ import "../styles.css"
       type="button"
       data-view="sessions"
     >
-      Sessions
+      <svg
+        class="icon"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path d="M4 5h16v4H4zM4 15h16v4H4z"></path>
+      </svg>
+      <span>Sessions</span>
     </button>
     <button
       type="button"
       data-view="terminal"
     >
-      Terminal
+      <svg
+        class="icon"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path d="M3 5h18v14H3zM7 9l3 3-3 3M13 15h4"></path>
+      </svg>
+      <span>Terminal</span>
     </button>
     <button
       type="button"
       data-view="settings"
     >
-      Settings
+      <svg
+        class="icon"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+      >
+        <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5"></path>
+      </svg>
+      <span>Settings</span>
     </button>
   </nav>
 </div>
