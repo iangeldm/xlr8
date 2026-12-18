@@ -112,6 +112,9 @@ struct State {
     fitted: bool,
     snapshot_due: bool,
     last_snapshot: Option<Instant>,
+    /// The ping's clock: output must not keep putting it off, or a client
+    /// that only reads looks dead.
+    pinged: Option<Instant>,
     closing: bool,
 }
 
@@ -214,7 +217,6 @@ impl Outbox {
     /// `ping_every` of silence (`None`: no pings).
     pub fn next(&self, ping_every: Option<Duration>) -> Next {
         let mut state = self.state();
-        let ping_at = ping_every.map(|every| Instant::now() + every);
         loop {
             if let Some(frame) = state.control.pop_front() {
                 return Next::Frame(frame);
@@ -223,6 +225,11 @@ impl Outbox {
                 return Next::Close;
             }
             let now = Instant::now();
+            let ping_at = ping_every.map(|every| *state.pinged.get_or_insert(now) + every);
+            if ping_at.is_some_and(|at| at <= now) {
+                state.pinged = Some(now);
+                return Next::Ping;
+            }
             let mut wake = ping_at;
             if state.snapshot_due
                 && let Some((_, source)) = &state.watch
@@ -238,9 +245,6 @@ impl Outbox {
             } else if let Some(frame) = state.data.pop_front() {
                 state.data_bytes -= frame.len();
                 return Next::Frame(frame);
-            }
-            if ping_at.is_some_and(|at| at <= now) {
-                return Next::Ping;
             }
             state = match wake {
                 Some(at) => {
@@ -362,6 +366,20 @@ mod tests {
         let frames = drain(&outbox);
         assert_eq!(frames.len(), 2, "size and snapshot only");
         assert!(tap.active());
+    }
+
+    #[test]
+    fn continuous_output_does_not_put_off_the_ping() {
+        let outbox = Outbox::default();
+        let every = Duration::from_millis(50);
+        let started = Instant::now();
+        loop {
+            assert!(outbox.push_data(vec![b'x']));
+            if matches!(outbox.next(Some(every)), Next::Ping) {
+                break;
+            }
+            assert!(started.elapsed() < every * 20, "no ping");
+        }
     }
 
     #[test]

@@ -29,6 +29,7 @@ enum Phase {
     Connecting,
     IdleWatching,
     DumpFast,
+    Reconnecting,
     DumpBlocked,
     ShellStarting,
     Echo,
@@ -39,7 +40,7 @@ pub struct RemoteRun {
     phase: Phase,
     pub deadline: Option<Instant>,
     client: Option<Client>,
-    key: Option<ring::signature::EcdsaKeyPair>,
+    key: Vec<u8>,
     port: u16,
     /// Frames recorded when the phase began.
     mark: usize,
@@ -54,7 +55,7 @@ impl RemoteRun {
             phase: Phase::DumpAlone,
             deadline: None,
             client: None,
-            key: None,
+            key: Vec::new(),
             port: 0,
             mark: 0,
             started: None,
@@ -193,7 +194,13 @@ impl App {
                 }
                 let launch = self.startup_launch();
                 if self.remote_bench_tab(launch.0, launch.2).is_some() {
-                    self.remote_phase(Phase::ShellStarting, SETTLE);
+                    // The server drops a client that stopped reading: the
+                    // echo uses a new one.
+                    let origin = crate::remote::WEB_ORIGIN.to_owned();
+                    if let Some(run) = self.remote_run_state() {
+                        run.client = bench_remote::connect(run.port, origin, &run.key).ok();
+                    }
+                    self.remote_phase(Phase::Reconnecting, SETTLE);
                 }
             }
             _ => {}
@@ -228,7 +235,7 @@ impl App {
                 let port = self.remote_bench_server(book);
                 let run = self.remote_run_state()?;
                 run.report.off = sample;
-                run.key = Some(key);
+                run.key = key;
                 match port {
                     Some(port) => run.port = port,
                     None => {
@@ -243,10 +250,7 @@ impl App {
                 let run = self.remote_run_state()?;
                 run.report.on_idle = sample;
                 let origin = crate::remote::WEB_ORIGIN.to_owned();
-                run.client = run
-                    .key
-                    .take()
-                    .and_then(|key| bench_remote::connect(run.port, origin, key).ok());
+                run.client = bench_remote::connect(run.port, origin, &run.key).ok();
                 self.remote_phase(Phase::Connecting, POLL);
             }
             Phase::Connecting => {
@@ -265,6 +269,14 @@ impl App {
                 self.remote_run_state()?.report.watching_idle = sample;
                 let file = self.bench.as_ref()?.file.clone()?;
                 self.remote_dump(Phase::DumpFast, file);
+            }
+            Phase::Reconnecting => {
+                let run = self.remote_run_state()?;
+                if run.client.as_ref().is_some_and(Client::connected) {
+                    self.remote_phase(Phase::ShellStarting, POLL);
+                } else {
+                    run.deadline = Some(now + POLL);
+                }
             }
             Phase::ShellStarting => {
                 let run = self.remote_run_state()?;

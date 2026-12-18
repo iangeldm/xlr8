@@ -30,7 +30,8 @@ const APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
 const PING_EVERY: Duration = Duration::from_secs(20);
 /// Silence that ends an authenticated connection.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// The same silence: a stalled socket is a dead one.
+const WRITE_TIMEOUT: Duration = IDLE_TIMEOUT;
 const MAX_UNAUTHENTICATED: usize = 4;
 
 #[derive(Debug, Clone)]

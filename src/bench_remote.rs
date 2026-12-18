@@ -93,7 +93,8 @@ impl Client {
 }
 
 /// A device list holding one device with a fresh key.
-pub fn paired_book() -> Option<(DeviceBook, EcdsaKeyPair)> {
+/// The key comes as PKCS#8, to sign from more than one connection.
+pub fn paired_book() -> Option<(DeviceBook, Vec<u8>)> {
     let rng = SystemRandom::new();
     let alg = &ECDSA_P256_SHA256_FIXED_SIGNING;
     let document = EcdsaKeyPair::generate_pkcs8(alg, &rng).ok()?;
@@ -112,11 +113,17 @@ pub fn paired_book() -> Option<(DeviceBook, EcdsaKeyPair)> {
         })
     })
     .ok()?;
-    Some((book, key))
+    Some((book, document.as_ref().to_vec()))
 }
 
 /// Connects to the local server on its own thread.
-pub fn connect(port: u16, origin: String, key: EcdsaKeyPair) -> io::Result<Client> {
+pub fn connect(port: u16, origin: String, pkcs8: &[u8]) -> io::Result<Client> {
+    let key = EcdsaKeyPair::from_pkcs8(
+        &ECDSA_P256_SHA256_FIXED_SIGNING,
+        pkcs8,
+        &SystemRandom::new(),
+    )
+    .map_err(|_| io::Error::other("bad key"))?;
     let (commands, inbox) = channel();
     let connected = Arc::new(AtomicBool::new(false));
     let echo = Arc::new(Mutex::new(None));
