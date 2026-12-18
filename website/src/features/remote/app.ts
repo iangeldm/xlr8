@@ -1,6 +1,7 @@
 /** Wires the connection to the sections. */
 import { $, $$, on } from "@/libs/dom"
-import { Client, type ConnectionState } from "./client"
+import { type Assertion, Client, type ConnectionState } from "./client"
+import { register, unlock } from "./lock"
 import { installView, needsInstall, pairView } from "./pair"
 import {
   type PairTarget,
@@ -84,6 +85,7 @@ export async function start(): Promise<void> {
   let terminal: TerminalView | null = null
   /** Whether the computer accepted this device at least once. */
   let ready = false
+  let locked = false
 
   const titleOf = (tab: number) =>
     list.groups.flatMap((g) => g.sessions).find((s) => s.tab === tab)?.title
@@ -118,6 +120,22 @@ export async function start(): Promise<void> {
     } else if (view === "settings") {
       screen.replaceChildren(
         ...settingsView(identity, preferences, {
+          locked,
+          setLock: async (on) => {
+            if (!on) {
+              client.send({ t: "lock_set", credential: null })
+              return
+            }
+            const credential = await register(identity.name).catch(() => null)
+            if (!credential) {
+              toast("The lock was not set up.")
+              render()
+              return
+            }
+            identity.credentialId = credential.id
+            void saveIdentity(identity)
+            client.send({ t: "lock_set", credential })
+          },
           rename: (name) => {
             identity.name = name
             identity.renamed = true
@@ -170,9 +188,11 @@ export async function start(): Promise<void> {
     switch (message.t) {
       case "ready": {
         const first = !ready
+        const reconnected = terminal !== null && locked === message.lock
         ready = true
-        if (first) render()
-        else if (terminal) terminal.reopen()
+        locked = message.lock
+        if (first || view === "settings") render()
+        else if (reconnected) terminal?.reopen()
         break
       }
       case "theme":
@@ -203,12 +223,22 @@ export async function start(): Promise<void> {
     }
   }
 
+  /** A tap starts WebAuthn: browsers ask for a gesture. */
+  const askUnlock = (challenge: string, credentialId: string) =>
+    new Promise<Assertion | null>((resolve) => {
+      status.append(
+        button("Unlock", () => {
+          unlock(challenge, credentialId).then(resolve, () => resolve(null))
+        })
+      )
+    })
+
   const client = new Client(
     {
       state: showStatus,
       message: onMessage,
       output: (frame) => terminal?.output(frame),
-      unlock: async () => null
+      unlock: askUnlock
     },
     await loadIdentity()
   )

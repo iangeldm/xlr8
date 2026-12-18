@@ -1,5 +1,6 @@
 /** The Settings section. */
 import { getStorageItem, setStorageItem } from "@/libs/storage"
+import { unsupported } from "./lock"
 import type { Identity } from "./store"
 import type { Preferences } from "./terminal-view"
 import { button, el } from "./ui"
@@ -11,6 +12,9 @@ export function loadPreferences(): Preferences {
 }
 
 export interface SettingsActions {
+  /** Whether the computer asks for the lock. */
+  locked: boolean
+  setLock(on: boolean): Promise<void>
   rename(name: string): void
   forget(): void
 }
@@ -45,6 +49,21 @@ export function settingsView(
   name.onchange = () => {
     if (name.value.trim()) actions.rename(name.value.trim())
   }
+  const lock = el("input", {
+    type: "checkbox",
+    checked: actions.locked,
+    disabled: true
+  })
+  const why = el("p", { className: "hint" })
+  void unsupported().then((reason) => {
+    // Turning it off stays possible from an unlocked session.
+    lock.disabled = reason !== null && !actions.locked
+    why.textContent = reason ?? "Asked after five minutes away."
+  })
+  lock.onchange = () => {
+    lock.disabled = true
+    void actions.setLock(lock.checked)
+  }
   const forget = () => {
     if (
       window.confirm(
@@ -58,6 +77,12 @@ export function settingsView(
     el("h1", { textContent: "Settings" }),
     el("label", {}, el("span", {}, "Font size: ", value), size),
     el("label", { className: "row", textContent: "Fit to width" }, fit),
+    el(
+      "label",
+      { className: "row", textContent: "Lock with Face ID or PIN" },
+      lock
+    ),
+    why,
     el("label", { textContent: "Device name" }, name),
     el("p", {
       className: "hint",
