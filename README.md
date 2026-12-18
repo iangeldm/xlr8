@@ -265,7 +265,7 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 - **Signed artifacts:** Official Windows release binaries (`xlr8.exe` and `xlr8-v*-windows-x86_64.msi`) built from tagged releases (`v*.*.*`) via GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)).
 - **Team roles (Committers, Reviewers, and Approvers):** [@iangelmanuel](https://github.com/iangelmanuel) (Angel De La Torre).
-- **Privacy policy:** `xlr8` does not collect, store, or transmit any telemetry, analytics, or personal data. All configuration, history, session state, and usage statistics remain local to the user's machine. The only optional outbound network request is to OpenRouter when the user explicitly configures their own API key (stored in the OS credential manager) to generate Git commit messages.
+- **Privacy policy:** `xlr8` does not collect, store, or transmit any telemetry, analytics, or personal data. All configuration, history, session state, and usage statistics remain local to the user's machine. Outbound network requests happen only when you ask for them: the API client sends the requests you write to the servers you name, the built-in browser loads the pages you open, git and `gh` talk to your remotes, and commit messages can be generated through OpenRouter if you configure your own API key (stored in the OS credential manager).
 
 ## License
 

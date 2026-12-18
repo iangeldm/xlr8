@@ -36,7 +36,7 @@ En ventanas anchas la petición y la respuesta se ven lado a lado; en estrechas 
 
 ## Menús y ventanas
 
-La tarjeta del proyecto, arriba del panel, despliega la lista de proyectos con **New project**, **Import…**, **Environments…**, renombrar y eliminar. Clic derecho en una petición para abrirla, copiar su URL o cURL, renombrarla, duplicarla o borrarla.
+La tarjeta del proyecto, arriba del panel, despliega la lista de proyectos con **New project**, **Import…**, **Environments…**, renombrar y eliminar. Debajo hay un botón por entorno y **New request**; si hay un servidor escuchando en tus terminales, **Use it** crea una petición hacia él. Clic derecho en una petición para abrirla, copiar su URL o cURL, renombrarla, duplicarla o borrarla.
 
 Clic derecho en un campo, el body o la respuesta para cortar, copiar, pegar, seleccionar todo o buscar; sobre un valor JSON aparece además **Save as variable…**. La ventana de un endpoint se puede maximizar o sacar a una ventana propia. La respuesta tiene su buscador encima del body.
 
@@ -60,7 +60,7 @@ Escribe `{{` en cualquier campo para completar una variable. El entorno activo t
 
 ## Respuestas
 
-Status, tiempo, tamaño y redirecciones, con el body formateado que puedes plegar y buscar (`Ctrl+F`), los headers y las capturas.
+Status, tiempo, tamaño y redirecciones, con el body formateado que puedes plegar y buscar (`Ctrl+F`), los headers, las capturas y el historial, cada uno en su pestaña.
 
 - **Capturas:** reglas como `token ← $.data.token` o `header:Location` se aplican a cada respuesta 2xx. Clic derecho sobre un valor JSON y **Save as variable…**.
 - **Historial:** las últimas 20 respuestas por endpoint, sin `Authorization` ni cookies. Marca dos y pulsa **Compare**.

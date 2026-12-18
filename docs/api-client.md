@@ -24,6 +24,16 @@ Clicking an endpoint opens its own window in the mosaic. Changes are saved
 0.5 s after you stop typing; the title shows `●` until then. Endpoint windows
 are not restored when xlr8 restarts.
 
+## The panel
+
+The project card drops the list of projects, with **New project**, **Import…**,
+**Environments…**, rename, move to the repository and delete. Under it are one
+button per environment (click the active one to let it go), **New request**, new
+folder, import and the search. Each request shows its method and each folder how
+many requests it holds; right-click one to open it, copy its URL or cURL,
+rename, duplicate or delete it. When a server is listening in your terminals,
+**Use it** at the bottom makes a request to it.
+
 ## Layout
 
 In a wide window the request sits on the left and the response on the right.
@@ -97,8 +107,9 @@ memory until xlr8 closes, with a warning.
 
 ## The response
 
-Status, time, size and the redirect chain; **Body** (formatted, highlighted,
-foldable and searchable with `Ctrl+F`), **Headers** and **Captures**. A binary
+Status, time, size and the redirect chain, then **Body** (formatted,
+highlighted, foldable, with its search box above it, also `Ctrl+F`),
+**Headers**, **Captures** and **History**. A binary
 body shows its type and size. Past the limit (50 MB) the body is cut and
 **Save full to file** sends the request again, streaming to disk (it asks first
 for `POST` and `PATCH`).

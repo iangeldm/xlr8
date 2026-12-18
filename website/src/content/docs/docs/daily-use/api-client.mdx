@@ -34,7 +34,7 @@ Wide windows show the request and the response side by side; narrow ones stack t
 
 ## Menus and windows
 
-The project card at the top of the panel drops the list of projects, with **New project**, **Import…**, **Environments…**, rename and delete. Right-click a request to open it, copy its URL or cURL, rename, duplicate or delete it.
+The project card at the top of the panel drops the list of projects, with **New project**, **Import…**, **Environments…**, rename and delete. Below it are one button per environment and **New request**. Right-click a request to open it, copy its URL or cURL, rename, duplicate or delete it. When a server is listening in your terminals, **Use it** creates a request to it.
 
 Right-click a field, the body or the response to cut, copy, paste, select all or find; on a JSON value there is also **Save as variable…**. An endpoint window can be maximized or moved to a window of its own. The response keeps its search box above the body.
 
@@ -58,7 +58,7 @@ Type `{{` in any field to complete a variable. The active environment wins over 
 
 ## Responses
 
-Status, time, size and redirects, with a formatted body you can fold and search (`Ctrl+F`), the headers and the captures.
+Status, time, size and redirects, with a formatted body you can fold and search (`Ctrl+F`), the headers, the captures and the history, each in its tab.
 
 - **Captures:** rules such as `token ← $.data.token` or `header:Location` run on every 2xx answer. Right-click a JSON value and choose **Save as variable…**.
 - **History:** the last 20 responses per endpoint, without `Authorization` or cookies. Check two and **Compare**.

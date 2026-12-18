@@ -226,8 +226,8 @@ with one window, and it is not saved: after a restart every session shows its mo
 
 ## Windows of their own
 
-A terminal, a file or diff window, or the tools panel (Source Control and
-Files) can leave xlr8's window for a separate system window (v0.19.0): the
+A terminal, a file or diff window, or the tools panel (Files and Source
+Control) can leave xlr8's window for a separate system window (v0.19.0): the
 picture-in-picture button in its header («Open in a new window»). Move it
 anywhere, another monitor too; it works as in the main window (its shortcuts,
 search, history search and context menus included). The palette, Settings,
@@ -240,8 +240,8 @@ its title bar over it docks it. Choosing a detached session in the main
 window's list brings its window to the front.
 
 The main window always keeps one window of its own; the built-in browser
-stays in the main window (the Browser tab of a detached tools panel brings
-the panel back). Detached windows are not saved: after a restart they are
+stays in the main window (the Browser and API tabs of a detached tools panel
+bring the panel back; an API endpoint window can be detached on its own). Detached windows are not saved: after a restart they are
 docked again.
 
 ## Notifications

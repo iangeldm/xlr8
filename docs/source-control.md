@@ -114,7 +114,7 @@ branch that is not merged), Publish, Merge into current, Rebase current onto.
 
 ### Credentials
 
-The tools panel (Source Control, Files and the browser) can be dragged as
+The tools panel (Files, Source Control, API and the browser) can be dragged as
 wide as the window allows: the terminals keep 200 px.
 
 Every git command keeps your credential helper and SSH agent. xlr8 sets

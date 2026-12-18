@@ -21,7 +21,7 @@ in `config.json`.
 | `select_tab_9` | `Ctrl+9` | `Cmd+9` | Jump to the last tab (when 9 or more tabs are open) |
 | `rename_tab` | `F2` | `Cmd+Shift+R` | Rename the active tab inline (`Enter` saves, `Esc` cancels, empty restores automatic title) |
 | `toggle_sidebar` | `Ctrl+B` | `Cmd+B` | Show or hide the Sessions panel (in `"both"` and `"sidebar"` layout modes). In a full-screen app (tmux, vim) the key goes to the app |
-| `toggle_panel` | `Ctrl+Alt+B` | `Cmd+Option+B` | Show or hide the tools panel (Source Control, Files and Browser) on its last tab |
+| `toggle_panel` | `Ctrl+Alt+B` | `Cmd+Option+B` | Show or hide the tools panel (Files, Source Control, API and Browser) on its last tab |
 | `zoom_in` | `Ctrl+=` | `Cmd+=` | Zoom the whole interface and the terminal font for this session (not saved; the browser page keeps its own zoom) |
 | `zoom_out` | `Ctrl+-` | `Cmd+-` | Zoom out the interface and the terminal font |
 | `zoom_reset` | `Ctrl+0` | `Cmd+0` | Back to `font.size` |
