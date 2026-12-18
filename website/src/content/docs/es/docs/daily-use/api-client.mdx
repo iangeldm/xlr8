@@ -54,8 +54,13 @@ Envía con `Ctrl+Enter` (`Cmd+Enter` en macOS); `Esc` cancela.
 
 Escribe `{{` en cualquier campo para completar una variable. El entorno activo tiene prioridad sobre las variables del proyecto. `{{$port}}` es el puerto que sirven tus terminales, `{{$timestamp}}` los segundos Unix y `{{$uuid}}` un UUID nuevo. `\{{` escribe `{{` literal.
 
-<Aside type="tip" title="Los secretos no llegan a tus archivos">
-  Los tokens, contraseñas, API keys y variables marcadas `secret` se guardan en el keyring del sistema, nunca en el archivo del proyecto. Sin keyring viven en memoria hasta cerrar xlr8.
+<Aside
+  type="tip"
+  title="Los secretos no llegan a tus archivos"
+>
+  Los tokens, contraseñas, API keys y variables marcadas `secret` se guardan en
+  el keyring del sistema, nunca en el archivo del proyecto. Sin keyring viven en
+  memoria hasta cerrar xlr8.
 </Aside>
 
 ## Respuestas

@@ -21,10 +21,10 @@ Each endpoint opens as a window of the mosaic, saved 0.5 s after you stop typing
 
 ### Local or in the repository
 
-| Location        | Path                                       |
-| --------------- | ------------------------------------------ |
+| Location        | Path                                        |
+| --------------- | ------------------------------------------- |
 | Local (default) | `<data_dir>/api/projects/<project_id>.json` |
-| Repository      | `<repo>/.xlr8/api/<slug>.json`             |
+| Repository      | `<repo>/.xlr8/api/<slug>.json`              |
 
 **Move to repo** shares a project with your team through git. The active environment, captured values, the pinned port and the history stay on your machine.
 
@@ -52,8 +52,13 @@ Send with `Ctrl+Enter` (`Cmd+Enter` on macOS); `Esc` cancels.
 
 Type `{{` in any field to complete a variable. The active environment wins over the project's variables. `{{$port}}` is the port your terminals are serving, `{{$timestamp}}` Unix seconds and `{{$uuid}}` a new UUID. `\{{` writes a literal `{{`.
 
-<Aside type="tip" title="Secrets stay out of your files">
-  Tokens, passwords, API keys and variables marked `secret` are stored in the system keyring, never in the project file. Without a keyring they live in memory until xlr8 closes.
+<Aside
+  type="tip"
+  title="Secrets stay out of your files"
+>
+  Tokens, passwords, API keys and variables marked `secret` are stored in the
+  system keyring, never in the project file. Without a keyring they live in
+  memory until xlr8 closes.
 </Aside>
 
 ## Responses
