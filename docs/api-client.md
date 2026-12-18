@@ -31,6 +31,9 @@ In a narrow one (several windows open) the response goes below and takes the
 rest of the height. Drag the divider to resize either way. Each part scrolls on
 its own, so scrolling the response never moves the request.
 
+Right-click a field, the body or the response to cut, copy, paste, select all
+or find. Endpoint windows can be maximized or moved to a window of their own.
+
 ## Where projects are stored
 
 One JSON file per project ([schema](../schemas/api-project.schema.json)):

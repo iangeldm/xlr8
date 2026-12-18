@@ -96,10 +96,10 @@ pub enum ToolsTab {
 
 impl ToolsTab {
     pub const ALL: [ToolsTab; 4] = [
-        ToolsTab::Changes,
         ToolsTab::Files,
-        ToolsTab::Browser,
+        ToolsTab::Changes,
         ToolsTab::Api,
+        ToolsTab::Browser,
     ];
 
     pub fn title(self) -> &'static str {
@@ -116,7 +116,7 @@ impl ToolsTab {
             ToolsTab::Changes => Icon::GitCompare,
             ToolsTab::Files => Icon::ListTree,
             ToolsTab::Browser => Icon::Globe,
-            ToolsTab::Api => Icon::ArrowUp,
+            ToolsTab::Api => Icon::Send,
         }
     }
 

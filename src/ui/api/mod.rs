@@ -119,7 +119,6 @@ pub enum ApiWidget {
     // Panel.
     ProjectSelect,
     EnvSelect,
-    PanelMenu,
     Filter,
     NewEndpoint,
     NewFolder,
@@ -151,6 +150,7 @@ pub enum ApiWidget {
     CopyCurl,
     CopyBody,
     Find,
+    FindClose,
     KeyLocation,
     CaptureRemove(u16),
     CaptureAdd,

@@ -24,7 +24,7 @@ use crate::ui::layout::{Rect, rgba};
 use crate::ui::settings::controls::{EditOutcome, LineEdit};
 use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::text::UiFont;
-use crate::ui::viewer::{FileView, LoadedHighlight, ViewerParams, render_code};
+use crate::ui::viewer::{FileView, LoadedHighlight, ViewerAction, ViewerParams, render_code};
 use crate::ui::widgets::{self, ButtonKind, Painter};
 
 use super::{
@@ -160,6 +160,15 @@ pub struct ApiWindow {
     pub response_tab: ResponseTab,
     pub focus: Focus,
     pub edit: Option<LineEdit>,
+    /// Where the field's selection starts; it ends at the caret.
+    pub anchor: Option<usize>,
+    /// The pointer is selecting in the field.
+    pub field_drag: bool,
+    /// The fields drawn last frame, and what turns a point into a caret:
+    /// their padding, a character's width and the focused one's scroll.
+    pub field_rects: Vec<(Field, Rect)>,
+    pub field_metrics: (f32, f32, f32),
+    last_click: Option<(Field, Instant)>,
     /// The variable popup, and where it hangs from (last frame).
     pub completion: Option<Completion>,
     pub completion_anchor: Rect,
@@ -222,6 +231,11 @@ impl ApiWindow {
             response_tab: ResponseTab::default(),
             focus: Focus::None,
             edit: None,
+            anchor: None,
+            field_drag: false,
+            field_rects: Vec::new(),
+            field_metrics: (0.0, 1.0, 0.0),
+            last_click: None,
             completion: None,
             completion_anchor: Rect::default(),
             body: scratch("request.json"),
@@ -533,12 +547,128 @@ impl ApiWindow {
         edit.all_selected = false;
         self.edit = Some(edit);
         self.focus = Focus::Field(field);
+        if let Some(search) = &mut self.response.search {
+            search.focused = false;
+        }
         action
+    }
+
+    /// The selected bytes of the focused field.
+    pub fn selection(&self) -> Option<std::ops::Range<usize>> {
+        let edit = self.edit.as_ref()?;
+        if edit.all_selected {
+            return (!edit.text.is_empty()).then_some(0..edit.text.len());
+        }
+        let anchor = self.anchor?.min(edit.text.len());
+        (anchor != edit.cursor).then(|| anchor.min(edit.cursor)..anchor.max(edit.cursor))
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        let range = self.selection()?;
+        self.edit.as_ref()?.text.get(range).map(str::to_owned)
+    }
+
+    /// Removes the selection; `false` without one.
+    fn take_selection(&mut self) -> bool {
+        let range = self.selection();
+        self.anchor = None;
+        let (Some(range), Some(edit)) = (range, self.edit.as_mut()) else {
+            return false;
+        };
+        edit.all_selected = false;
+        edit.cursor = range.start;
+        edit.text.replace_range(range, "");
+        true
+    }
+
+    /// «Cut» and `Delete` of the selection.
+    pub fn delete_selection(&mut self) -> Vec<WindowAction> {
+        let Focus::Field(field) = self.focus else {
+            return Vec::new();
+        };
+        if self.take_selection() {
+            self.apply_edit(field)
+        } else {
+            Vec::new()
+        }
+    }
+
+    pub fn select_all_field(&mut self) {
+        self.anchor = None;
+        if let Some(edit) = &mut self.edit {
+            edit.all_selected = true;
+            edit.cursor = edit.text.len();
+        }
+    }
+
+    /// The byte of the focused field under `x` (fields use the mono font).
+    fn byte_at(&self, field: Field, x: f32) -> Option<usize> {
+        let rect = self.field_rects.iter().find(|(f, _)| *f == field)?.1;
+        let (pad, char_w, shift) = self.field_metrics;
+        let column = ((x - rect.x - pad + shift) / char_w.max(1.0))
+            .round()
+            .max(0.0) as usize;
+        let text = &self.edit.as_ref()?.text;
+        Some(
+            text.char_indices()
+                .nth(column)
+                .map_or(text.len(), |(i, _)| i),
+        )
+    }
+
+    /// A press on a field: the caret goes there; twice selects it all.
+    pub fn press_field(&mut self, field: Field, x: f32) -> Vec<WindowAction> {
+        if let Field::Value(Table::Form, i) = field
+            && let Body::FormData { fields } = &self.ep.body
+            && matches!(
+                fields.get(usize::from(i)).map(|f| &f.value),
+                Some(FormValue::File(_))
+            )
+        {
+            return vec![WindowAction::ChooseFormFile(i)];
+        }
+        let mut out = Vec::new();
+        if self.focus != Focus::Field(field) {
+            out.extend(self.begin(field));
+            // The new field scrolls to its end.
+            self.field_metrics.2 = 0.0;
+        }
+        let now = Instant::now();
+        let double = self
+            .last_click
+            .is_some_and(|(f, at)| f == field && now - at < Duration::from_millis(400));
+        self.last_click = Some((field, now));
+        if double {
+            self.select_all_field();
+            return out;
+        }
+        if let Some(at) = self.byte_at(field, x)
+            && let Some(edit) = &mut self.edit
+        {
+            edit.all_selected = false;
+            edit.cursor = at;
+            self.anchor = Some(at);
+            self.field_drag = true;
+        }
+        out
+    }
+
+    pub fn drag_field(&mut self, x: f32) {
+        let Focus::Field(field) = self.focus else {
+            return;
+        };
+        if let Some(at) = self.byte_at(field, x)
+            && let Some(edit) = &mut self.edit
+        {
+            edit.cursor = at;
+        }
     }
 
     /// Leaves the focused field; a typed secret is handed over.
     pub fn blur(&mut self) -> Option<WindowAction> {
         self.completion = None;
+        self.anchor = None;
+        self.field_drag = false;
         let edit = self.edit.take();
         let was = std::mem::take(&mut self.focus);
         match (was, edit) {
@@ -584,6 +714,34 @@ impl ApiWindow {
                     return Vec::new();
                 }
                 CompletionKey::Ignored => {}
+            }
+        }
+        // A partial selection: deleting removes it, typing replaces it.
+        let partial =
+            self.selection().is_some() && self.edit.as_ref().is_some_and(|e| !e.all_selected);
+        if partial {
+            if matches!(key, Key::Named(NamedKey::Backspace | NamedKey::Delete)) {
+                return self.delete_selection();
+            }
+            let typed = !mods.ctrl()
+                && !mods.super_key()
+                && text.is_some_and(|t| !t.is_empty() && !t.chars().any(char::is_control));
+            if typed {
+                self.take_selection();
+            }
+        }
+        // `Shift` with the arrows selects.
+        let moves = matches!(
+            key,
+            Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowRight | NamedKey::Home | NamedKey::End)
+        );
+        if moves {
+            if mods.shift() {
+                if self.anchor.is_none() {
+                    self.anchor = self.edit.as_ref().map(|e| e.cursor);
+                }
+            } else {
+                self.anchor = None;
             }
         }
         let Some(edit) = self.edit.as_mut() else {
@@ -668,6 +826,7 @@ impl ApiWindow {
             self.blur();
             return vec![WindowAction::ImportCurl(text.to_owned())];
         }
+        self.take_selection();
         let Some(edit) = self.edit.as_mut() else {
             return Vec::new();
         };
@@ -809,6 +968,7 @@ impl ApiWindow {
             ApiWidget::CopyCurl => out.push(A::CopyCurl),
             ApiWidget::CopyBody => out.push(A::CopyBody),
             ApiWidget::Find => out.push(A::Find),
+            ApiWidget::FindClose => self.response.search = None,
             ApiWidget::KeyLocation => {
                 if let Auth::ApiKey { location, .. } = &mut self.ep.auth {
                     *location = match location {
@@ -924,6 +1084,8 @@ struct Draw<'a, 'b> {
     gap: f32,
     /// The focused field, for the variable popup.
     anchor: Rect,
+    fields: Vec<(Field, Rect)>,
+    metrics: (f32, f32, f32),
 }
 
 impl Draw<'_, '_> {
@@ -1093,6 +1255,8 @@ impl Draw<'_, '_> {
             ..BODY
         };
         let inner = (rect.w - pad * 2.0).max(0.0);
+        let char_w = self.width("0000000000", style) / 10.0;
+        self.fields.push((field, rect.intersect(self.clip)));
         // The same scroll `field_text` applies.
         let shift = edit.map_or(0.0, |e| {
             let end = e.cursor.min(e.text.len());
@@ -1100,7 +1264,36 @@ impl Draw<'_, '_> {
             (at - inner + self.p.s(SPACE[1])).max(0.0)
         });
         let clip = Rect::new(rect.x + pad, rect.y, inner, rect.h).intersect(self.clip);
+        if editing {
+            self.metrics = (pad, char_w, shift);
+        } else if self.metrics.1 <= 1.0 {
+            self.metrics = (pad, char_w, 0.0);
+        }
         let t = *self.p.tokens();
+        // A selection of part of the text (all of it is painted by the
+        // field itself).
+        if editing
+            && let Some(range) = win.selection()
+            && win.edit.as_ref().is_some_and(|e| !e.all_selected)
+            && !secret
+        {
+            let x0 = self.width(&text[..range.start], style);
+            let x1 = self.width(&text[..range.end], style);
+            let height = (rect.h * 0.7).floor();
+            let selection = rgba(self.p.theme.selection_background, 1.0);
+            self.p.rect(
+                Rect::new(
+                    rect.x + pad + x0 - shift,
+                    rect.y + ((rect.h - height) * 0.5).floor(),
+                    x1 - x0,
+                    height,
+                ),
+                selection,
+                None,
+                0.0,
+                clip,
+            );
+        }
         let spans = |d: &mut Self, from: usize, to: usize| {
             let x0 = d.width(&text[..from], style);
             let x1 = d.width(&text[..to], style);
@@ -1922,6 +2115,93 @@ impl Draw<'_, '_> {
         }
     }
 
+    /// The search of the response: a button until it opens, then its field
+    /// with the count, the case toggle and «close».
+    fn find(&mut self, win: &ApiWindow, rect: Rect) {
+        let t = *self.p.tokens();
+        let icon = self.p.s(ICON_SM);
+        let y = rect.y;
+        let focused = win.response.search.as_ref().is_some_and(|s| s.focused);
+        let edge = if focused { t.focus } else { t.border };
+        self.card(rect, t.fill, edge);
+        let slot = Rect::new(rect.x + self.p.s(SPACE[3]), y, icon, rect.h);
+        self.p
+            .icon(Icon::Search, slot, icon, rgba(t.text_muted, 1.0), self.clip);
+        let x = slot.right() + self.gap;
+        let Some(search) = &win.response.search else {
+            self.hover(ApiWidget::Find, rect);
+            self.text("Find in response", CAPTION, x, y, rect.h, t.text_muted);
+            hit(self.hits, ApiWidget::Find, rect.intersect(self.clip));
+            return;
+        };
+        let mut right = rect.right() - self.row_h;
+        let close = Rect::new(right, y, self.row_h, rect.h);
+        right -= self.row_h;
+        let case = Rect::new(right, y, self.row_h, rect.h);
+        let counter = search.counter();
+        right -= self.width(&counter, CAPTION) + self.gap;
+        let foreground = self.p.theme.foreground;
+        let (text, color) = if search.query.is_empty() {
+            ("Find in response", t.text_muted)
+        } else {
+            (search.query.as_str(), foreground)
+        };
+        let outer = self.clip;
+        self.clip = Rect::new(x, y, (right - x - self.gap).max(0.0), rect.h);
+        let style = TypeStyle {
+            font: UiFont::Mono,
+            ..BODY
+        };
+        let end = self.text(text, style, x, y, rect.h, color);
+        if focused {
+            let caret = if search.query.is_empty() { x } else { end };
+            let w = self.p.hairline();
+            let h = (rect.h * 0.6).floor();
+            let color = rgba(self.p.theme.cursor, 1.0);
+            self.p.rect(
+                Rect::new(caret, y + ((rect.h - h) * 0.5).floor(), w, h),
+                color,
+                None,
+                0.0,
+                self.clip,
+            );
+        }
+        self.clip = outer;
+        hit(
+            self.hits,
+            ApiWidget::Find,
+            Rect::new(rect.x, y, (case.x - rect.x).max(0.0), rect.h).intersect(self.clip),
+        );
+        self.text(&counter, CAPTION, right, y, rect.h, t.text_muted);
+        if search.case_sensitive {
+            let radius = self.p.s(radius_md());
+            self.p
+                .rect(case, rgba(t.accent_soft, 1.0), None, radius, self.clip);
+        }
+        let tint = if search.case_sensitive {
+            t.accent
+        } else {
+            t.text_muted
+        };
+        let w = self.width("Aa", LABEL);
+        self.text(
+            "Aa",
+            LABEL,
+            case.x + ((case.w - w) * 0.5).floor(),
+            y,
+            rect.h,
+            tint,
+        );
+        self.hits.push(HitRegion {
+            id: WidgetId::ViewerAction(ViewerAction::SearchCase),
+            rect: case.intersect(self.clip),
+            cursor: winit::window::CursorIcon::Pointer,
+            tooltip: Some("Match case".to_owned()),
+            enabled: true,
+        });
+        self.icon_button(ApiWidget::FindClose, close, Icon::Close, "Close (Esc)");
+    }
+
     /// The response half. Only the body, the lists and the history scroll.
     fn response(&mut self, win: &mut ApiWindow, params: &ViewerParams, area: Rect, wide: bool) {
         let t = *self.p.tokens();
@@ -1969,7 +2249,8 @@ impl Draw<'_, '_> {
                 out
             })
             .unwrap_or_default();
-        let toolbar = wide && !actions.is_empty();
+        let searching = win.response_tab == ResponseTab::Body && win.response.search.is_some();
+        let toolbar = searching || (wide && !actions.is_empty());
         if !toolbar {
             let mut right = area.right();
             for (widget, icon, tip) in &actions {
@@ -1991,24 +2272,8 @@ impl Draw<'_, '_> {
                 let rect = Rect::new(right, y, self.row_h, self.row_h);
                 self.icon_button(*widget, rect, *icon, tip);
             }
-            if actions.iter().any(|a| a.0 == ApiWidget::Find) {
-                let find = Rect::new(area.x, y, (right - self.gap - area.x).max(0.0), self.row_h);
-                self.card(find, t.fill, t.border);
-                self.hover(ApiWidget::Find, find);
-                let icon = self.p.s(ICON_SM);
-                let slot = Rect::new(find.x + self.p.s(SPACE[3]), y, icon, find.h);
-                self.p
-                    .icon(Icon::Search, slot, icon, rgba(t.text_muted, 1.0), self.clip);
-                self.text(
-                    "Find in response",
-                    CAPTION,
-                    slot.right() + self.gap,
-                    y,
-                    find.h,
-                    t.text_muted,
-                );
-                hit(self.hits, ApiWidget::Find, find.intersect(self.clip));
-            }
+            let find = Rect::new(area.x, y, (right - self.gap - area.x).max(0.0), self.row_h);
+            self.find(win, find);
             y += self.row_h + self.gap;
         }
 
@@ -2242,6 +2507,8 @@ fn draw_content(
         row_h,
         gap,
         anchor: Rect::default(),
+        fields: Vec::new(),
+        metrics: (0.0, 1.0, 0.0),
     };
     let line = d.p.hairline();
     let grab = gap.max(6.0);
@@ -2276,6 +2543,8 @@ fn draw_content(
     d.request(win, params, inside(request));
     d.response(win, params, inside(response), win.wide);
     win.completion_anchor = d.anchor;
+    win.field_rects = std::mem::take(&mut d.fields);
+    win.field_metrics = d.metrics;
     let color = if d.hovered(widget) || win.dragging_split {
         t.accent
     } else {

@@ -70,6 +70,15 @@ pub(super) enum ApiMenuAction {
     CopyCurlSecrets,
     ImportCurl,
     SaveAsVariable,
+    OpenItem,
+    CopyUrl,
+    CopyItemCurl,
+    Cut,
+    Copy,
+    CopyAll,
+    Paste,
+    SelectAll,
+    Find,
 }
 
 pub(super) struct ApiMenu {
@@ -306,6 +315,7 @@ impl App {
             ApiEvent::Clipboard { text } => self.on_api_curl_ready(text),
             ApiEvent::Imported { id, path } => self.on_api_imported(id, path),
         }
+        self.redraw_detached();
         self.schedule_redraw();
     }
 
@@ -1257,8 +1267,11 @@ impl App {
         window: Option<TabId>,
     ) {
         let [x, y] = self.api_menu_anchor;
+        let mut menu = ContextMenu::new(items, Rect::new(x, y, 0.0, 0.0));
+        menu.roomy = true;
+        menu.min_width = crate::ui::design::MENU_W * self.effective_ui_scale();
         self.prompt = Prompt::ApiMenu(Box::new(ApiMenu {
-            menu: ContextMenu::new(items, Rect::new(x, y, 0.0, 0.0)),
+            menu,
             row,
             window,
             source: None,
@@ -1430,6 +1443,8 @@ impl App {
         });
         state.select(&id);
         state.touch(&id, Instant::now());
+        // On disk before the next listing looks for it.
+        state.flush(Instant::now(), true);
         self.api_sync_panel();
         self.api_start_rename(Renaming::Project, "New project");
     }
@@ -1533,11 +1548,36 @@ impl App {
             .rows
             .iter()
             .any(|r| r.id == id && matches!(r.kind, RowKind::Folder { .. }));
-        let mut items = vec![
-            MenuItem::new("Rename", Some(Icon::Pencil), ApiMenuAction::Rename).shortcut("F2"),
-            MenuItem::new("Duplicate", Some(Icon::Copy), ApiMenuAction::Duplicate),
-            MenuItem::new("Delete…", Some(Icon::Trash), ApiMenuAction::Delete).shortcut("Del"),
-        ];
+        let mut items = Vec::new();
+        if !folder {
+            items.push(MenuItem::new(
+                "Open",
+                Some(Icon::Eye),
+                ApiMenuAction::OpenItem,
+            ));
+            items.push(MenuItem::new(
+                "Copy URL",
+                Some(Icon::Copy),
+                ApiMenuAction::CopyUrl,
+            ));
+            items.push(MenuItem::new(
+                "Copy as cURL",
+                Some(Icon::FileCode),
+                ApiMenuAction::CopyItemCurl,
+            ));
+        }
+        let rename =
+            MenuItem::new("Rename", Some(Icon::Pencil), ApiMenuAction::Rename).shortcut("F2");
+        items.push(if folder { rename } else { rename.group() });
+        items.push(MenuItem::new(
+            "Duplicate",
+            Some(Icon::Copy),
+            ApiMenuAction::Duplicate,
+        ));
+        items.push(
+            MenuItem::new("Delete\u{2026}", Some(Icon::Trash), ApiMenuAction::Delete)
+                .shortcut("Del"),
+        );
         if folder {
             items.push(
                 MenuItem::new("New endpoint", Some(Icon::Plus), ApiMenuAction::NewEndpoint).group(),
@@ -1561,17 +1601,42 @@ impl App {
         self.api_show_menu(items, Some(id), None);
     }
 
+    /// The menu that drops from the project card: the projects, a new one,
+    /// and what can be done with the current one.
     fn api_panel_menu(&mut self) {
         let Some(state) = &self.api else { return };
         let current = state.current_project();
-        let mut items = vec![
-            MenuItem::new("New project", Some(Icon::Plus), ApiMenuAction::NewProject),
-            MenuItem::new("Import…", Some(Icon::Download), ApiMenuAction::Import),
-        ];
+        let mut items: Vec<_> = state
+            .projects
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let label = match (&p.error, p.location) {
+                    (Some(_), _) => format!("{} (unreadable)", p.name),
+                    (None, Location::Repo) => format!("{} (repo)", p.name),
+                    (None, Location::Local) => p.name.clone(),
+                };
+                let icon = if p.error.is_some() {
+                    Icon::Error
+                } else if state.current.as_deref() == Some(p.id.as_str()) {
+                    Icon::Check
+                } else {
+                    Icon::Folder
+                };
+                MenuItem::new(label, Some(icon), ApiMenuAction::SelectProject(i as u16))
+            })
+            .collect();
+        let new = MenuItem::new("New project", Some(Icon::Plus), ApiMenuAction::NewProject);
+        items.push(if items.is_empty() { new } else { new.group() });
+        items.push(MenuItem::new(
+            "Import\u{2026}",
+            Some(Icon::Download),
+            ApiMenuAction::Import,
+        ));
         if let Some(loaded) = current {
             items.push(
                 MenuItem::new(
-                    "Environments…",
+                    "Environments\u{2026}",
                     Some(Icon::Settings),
                     ApiMenuAction::Environments,
                 )
@@ -1595,38 +1660,19 @@ impl App {
                     ApiMenuAction::CopyToLocal,
                 ),
             });
-            items.push(
-                MenuItem::new(
-                    "Delete project…",
-                    Some(Icon::Trash),
-                    ApiMenuAction::DeleteProject,
-                )
-                .group(),
-            );
+            items.push(MenuItem::new(
+                "Delete project\u{2026}",
+                Some(Icon::Trash),
+                ApiMenuAction::DeleteProject,
+            ));
         }
         self.api_show_menu(items, None, None);
-    }
-
-    fn api_project_menu(&mut self) {
-        let Some(state) = &self.api else { return };
-        let items: Vec<_> = state
-            .projects
-            .iter()
-            .enumerate()
-            .map(|(i, p)| {
-                let label = match (&p.error, p.location) {
-                    (Some(_), _) => format!("{} (unreadable)", p.name),
-                    (None, Location::Repo) => format!("{} (repo)", p.name),
-                    (None, Location::Local) => p.name.clone(),
-                };
-                let icon = p.error.is_some().then_some(Icon::Error);
-                MenuItem::new(label, icon, ApiMenuAction::SelectProject(i as u16))
-            })
-            .collect();
-        if items.is_empty() {
-            self.api_panel_menu();
-        } else {
-            self.api_show_menu(items, None, None);
+        let card = self.sidebar.api.card;
+        if let Prompt::ApiMenu(menu) = &mut self.prompt
+            && card.w > 0.0
+        {
+            menu.menu.anchor = card;
+            menu.menu.min_width = card.w;
         }
     }
 
@@ -1903,6 +1949,34 @@ impl App {
                         .load(ClipboardKind::Clipboard, PasteTarget::ApiField);
                 }
             }
+            ApiMenuAction::OpenItem => {
+                if let Some(id) = row {
+                    self.api_open_endpoint(&id);
+                }
+            }
+            ApiMenuAction::CopyUrl => {
+                let url = row.and_then(|id| {
+                    let loaded = self.api.as_ref()?.current_project()?;
+                    Some(loaded.project.endpoint(&id)?.url.clone())
+                });
+                if let Some(url) = url {
+                    self.clipboard.store(ClipboardKind::Clipboard, url);
+                }
+            }
+            ApiMenuAction::CopyItemCurl => {
+                if let Some(id) = row {
+                    self.api_open_endpoint(&id);
+                    if let Some(tab) = self.api_active() {
+                        self.api_copy_curl(tab, false);
+                    }
+                }
+            }
+            ApiMenuAction::Cut
+            | ApiMenuAction::Copy
+            | ApiMenuAction::CopyAll
+            | ApiMenuAction::Paste
+            | ApiMenuAction::SelectAll
+            | ApiMenuAction::Find => self.api_text_action(action, window),
             ApiMenuAction::SaveAsVariable => {
                 if let (Some(tab), Some(source)) = (window, source) {
                     self.api_add_capture(tab, source);
@@ -2046,9 +2120,8 @@ impl App {
         }
         // Panel widgets.
         match widget {
-            ApiWidget::ProjectSelect => return self.api_project_menu(),
+            ApiWidget::ProjectSelect => return self.api_panel_menu(),
             ApiWidget::EnvSelect => return self.api_env_menu(),
-            ApiWidget::PanelMenu => return self.api_panel_menu(),
             ApiWidget::NewEndpoint => return self.api_new_item(false),
             ApiWidget::NewFolder => return self.api_new_item(true),
             ApiWidget::NewProject => return self.api_new_project(),
@@ -2106,21 +2179,38 @@ impl App {
         self.prompt = Prompt::None;
         let actions = self
             .api_window_mut(tab)
-            .map(|w| w.click(widget))
+            .map(|w| match widget {
+                ApiWidget::Field(field) => w.press_field(field, pos[0]),
+                _ => w.click(widget),
+            })
             .unwrap_or_default();
         self.api_actions(tab, actions);
     }
 
+    /// The endpoint window on screen under `pos`.
     fn api_window_at(&self, pos: [f32; 2]) -> Option<TabId> {
-        let group = self.active_tab().map(|t| t.group);
+        let inside = |t: &crate::tabs::Tab| match &t.view {
+            TabView::Api(w) => w.content.contains(pos[0], pos[1]),
+            _ => false,
+        };
+        // A detached OS window shows its own tab only.
+        if let Some(super::detach_ui::DetachKind::Tab(id)) = self.solo {
+            return self.tabs.get(id).filter(|t| inside(t)).map(|t| t.id);
+        }
+        let active = self.active_tab()?;
+        if inside(active) {
+            return Some(active.id);
+        }
+        // Maximized: the others are hidden and keep their last rects.
+        if self.is_maximized(active.id) {
+            return None;
+        }
         self.tabs
             .tabs()
             .iter()
-            .filter(|t| Some(t.group) == group)
-            .find_map(|t| match &t.view {
-                TabView::Api(w) if w.content.contains(pos[0], pos[1]) => Some(t.id),
-                _ => None,
-            })
+            .filter(|t| t.group == active.group && !self.is_detached(t.id))
+            .find(|t| inside(t))
+            .map(|t| t.id)
     }
 
     /// A press on an editor of an endpoint window: gives it the keyboard.
@@ -2151,51 +2241,284 @@ impl App {
         }
     }
 
-    /// Right-click on a value of the response: «Save as variable…».
-    pub(super) fn api_response_menu(&mut self, pos: [f32; 2]) -> bool {
+    /// Right-click on the text of an endpoint window: copy, paste and the
+    /// rest, and «Save as variable…» on a value of a JSON response.
+    pub(super) fn api_text_menu(&mut self, pos: [f32; 2]) -> bool {
         let Some(tab) = self.api_window_at(pos) else {
             return false;
         };
+        let in_editor = self.api_window(tab).is_some_and(|w| {
+            w.body_rect.contains(pos[0], pos[1]) || w.response_rect.contains(pos[0], pos[1])
+        });
+        if !in_editor {
+            return false;
+        }
+        self.api_focus_editor(pos);
         let top = self.viewer_top(Instant::now());
         let Some(window) = self.api_window(tab) else {
             return false;
         };
-        if !window.response_rect.contains(pos[0], pos[1]) {
+        let Some(view) = window.editor() else {
             return false;
+        };
+        let body = window.focus == Focus::Body;
+        let selected = view
+            .buffer
+            .as_ref()
+            .and_then(|b| b.selected_text())
+            .or_else(|| view.selected_text())
+            .is_some_and(|s| !s.is_empty());
+        // The JSON value under the pointer.
+        let source = match &window.run {
+            Run::Done(info) if !body && info.language == "json" => view
+                .pos_at(pos[0], pos[1], top)
+                .and_then(|at| path_at_line(&info.text, at.line as usize))
+                .map(|path| path_of(&path)),
+            _ => None,
+        };
+        let mut items = Vec::new();
+        if body {
+            items.push(MenuItem::new("Cut", None, ApiMenuAction::Cut).enabled(selected));
         }
-        let Run::Done(info) = &window.run else {
-            return false;
-        };
-        if info.language != "json" {
-            return false;
+        items.push(
+            MenuItem::new("Copy", Some(Icon::Copy), ApiMenuAction::Copy)
+                .shortcut(primary_hint("C"))
+                .enabled(selected),
+        );
+        items.push(MenuItem::new("Copy all", None, ApiMenuAction::CopyAll));
+        if body {
+            items.push(
+                MenuItem::new("Paste", None, ApiMenuAction::Paste).shortcut(primary_hint("V")),
+            );
         }
-        let top = if window.focus == Focus::Response {
-            top
-        } else {
-            window.response.scroll_line
-        };
-        let Some(at) = window.response.pos_at(pos[0], pos[1], top) else {
-            return false;
-        };
-        let Some(path) = path_at_line(&info.text, at.line as usize) else {
-            return false;
-        };
-        let source = path_of(&path);
-        let items = vec![MenuItem::new(
-            "Save as variable…",
-            Some(Icon::Plus),
-            ApiMenuAction::SaveAsVariable,
-        )];
+        items.push(
+            MenuItem::new("Select all", None, ApiMenuAction::SelectAll)
+                .shortcut(primary_hint("A"))
+                .group(),
+        );
+        if !body {
+            items.push(
+                MenuItem::new("Find\u{2026}", Some(Icon::Search), ApiMenuAction::Find)
+                    .shortcut(primary_hint("F")),
+            );
+        }
+        if source.is_some() {
+            items.push(
+                MenuItem::new(
+                    "Save as variable\u{2026}",
+                    Some(Icon::Plus),
+                    ApiMenuAction::SaveAsVariable,
+                )
+                .group(),
+            );
+        }
         self.api_menu_anchor = pos;
         self.api_show_menu(items, None, Some(tab));
         if let Prompt::ApiMenu(menu) = &mut self.prompt {
-            menu.source = Some(source);
+            menu.source = source;
         }
         true
     }
 
+    /// The menu of a one-line field, the tree's filter included.
+    fn api_field_menu(&mut self, pos: [f32; 2], widget: ApiWidget) -> bool {
+        let mut window = None;
+        let selected;
+        let mut secret = false;
+        match widget {
+            ApiWidget::Filter => {
+                self.sidebar.api.filter_focused = true;
+                selected = !self.sidebar.api.filter.is_empty();
+            }
+            ApiWidget::Field(field) => {
+                secret = field == Field::AuthSecret;
+                if let Prompt::ApiDialog(d) = &mut self.prompt {
+                    if d.dialog.focus != Some(field) {
+                        let actions = d.dialog.begin(field);
+                        self.api_dialog_actions(actions);
+                    }
+                    let Prompt::ApiDialog(d) = std::mem::replace(&mut self.prompt, Prompt::None)
+                    else {
+                        return false;
+                    };
+                    selected = d.dialog.edit.as_ref().is_some_and(|e| !e.text.is_empty());
+                    self.api_dialog_behind = Some(d);
+                } else {
+                    let Some(tab) = self.api_window_at(pos) else {
+                        return false;
+                    };
+                    if self.api_active() != Some(tab) {
+                        self.focus_pane(tab);
+                    }
+                    self.prompt = Prompt::None;
+                    let Some(w) = self.api_window_mut(tab) else {
+                        return false;
+                    };
+                    if w.focus != Focus::Field(field) {
+                        let action = w.begin(field);
+                        w.select_all_field();
+                        if let Some(action) = action {
+                            self.api_action(tab, action);
+                        }
+                    }
+                    selected = self
+                        .api_window(tab)
+                        .is_some_and(|w| w.selection().is_some());
+                    window = Some(tab);
+                }
+            }
+            _ => return false,
+        }
+        let items = vec![
+            MenuItem::new("Cut", None, ApiMenuAction::Cut)
+                .shortcut(primary_hint("X"))
+                .enabled(selected && !secret),
+            MenuItem::new("Copy", Some(Icon::Copy), ApiMenuAction::Copy)
+                .shortcut(primary_hint("C"))
+                .enabled(selected && !secret),
+            MenuItem::new("Paste", None, ApiMenuAction::Paste).shortcut(primary_hint("V")),
+            MenuItem::new("Select all", None, ApiMenuAction::SelectAll)
+                .shortcut(primary_hint("A"))
+                .group(),
+        ];
+        self.api_menu_anchor = pos;
+        self.api_show_menu(items, None, window);
+        true
+    }
+
+    /// «Cut», «Copy», «Paste»… on whatever has the keyboard.
+    fn api_text_action(&mut self, action: ApiMenuAction, window: Option<TabId>) {
+        use ApiMenuAction as M;
+        let Some(tab) = window else {
+            // The environments dialog, else the tree's filter.
+            if let Prompt::ApiDialog(d) = &mut self.prompt {
+                let text = d.dialog.edit.as_ref().map(|e| e.text.clone());
+                match action {
+                    M::Copy | M::Cut => {
+                        if let Some(text) = text {
+                            self.clipboard.store(ClipboardKind::Clipboard, text);
+                        }
+                        if action == M::Cut {
+                            if let Some(edit) = &mut d.dialog.edit {
+                                edit.all_selected = true;
+                            }
+                            let actions = d.dialog.paste("");
+                            self.api_dialog_actions(actions);
+                        }
+                    }
+                    M::SelectAll => {
+                        if let Some(edit) = &mut d.dialog.edit {
+                            edit.all_selected = true;
+                        }
+                    }
+                    M::Paste => self
+                        .clipboard
+                        .load(ClipboardKind::Clipboard, PasteTarget::ApiField),
+                    _ => {}
+                }
+                return;
+            }
+            match action {
+                M::Copy | M::Cut => {
+                    let text = self.sidebar.api.filter.clone();
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                    if action == M::Cut {
+                        self.sidebar.api.filter.clear();
+                        self.api_sync_panel();
+                    }
+                }
+                M::Paste => self
+                    .clipboard
+                    .load(ClipboardKind::Clipboard, PasteTarget::ApiField),
+                _ => {}
+            }
+            self.prompt = Prompt::ApiTree;
+            return;
+        };
+        if self.api_active() != Some(tab) {
+            self.focus_pane(tab);
+        }
+        let Some(w) = self.api_window(tab) else {
+            return;
+        };
+        let focus = w.focus;
+        if let Focus::Field(_) = focus {
+            match action {
+                M::Copy | M::Cut => {
+                    let text = w.selected_text();
+                    if let Some(text) = text {
+                        self.clipboard.store(ClipboardKind::Clipboard, text);
+                    }
+                    if action == M::Cut {
+                        let actions = self
+                            .api_window_mut(tab)
+                            .map(ApiWindow::delete_selection)
+                            .unwrap_or_default();
+                        self.api_actions(tab, actions);
+                    }
+                }
+                M::SelectAll => {
+                    if let Some(w) = self.api_window_mut(tab) {
+                        w.select_all_field();
+                    }
+                }
+                M::Paste => self.api_request_paste(tab),
+                _ => {}
+            }
+            return;
+        }
+        match action {
+            M::Copy => self.viewer_copy_or_line(None),
+            M::CopyAll => {
+                let text = w.editor().map(|v| {
+                    v.buffer.as_ref().map_or_else(
+                        || {
+                            v.doc
+                                .as_ref()
+                                .map(|d| d.text.to_string())
+                                .unwrap_or_default()
+                        },
+                        |b| b.to_arc_text_and_line_starts().0.to_string(),
+                    )
+                });
+                if let Some(text) = text {
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                }
+            }
+            M::Cut => {
+                let cut = self
+                    .active_file_view_mut()
+                    .and_then(|v| v.buffer.as_mut())
+                    .and_then(|b| b.cut_selection());
+                if let Some((text, edited)) = cut {
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                    self.note_active_buffer_edited(edited);
+                }
+            }
+            M::Paste => self.api_request_paste(tab),
+            M::SelectAll => {
+                if let Some(view) = self.active_file_view_mut() {
+                    view.select_all();
+                }
+            }
+            M::Find => self.open_viewer_search(),
+            _ => {}
+        }
+    }
+
+    /// Asks for the clipboard on behalf of `tab`'s window, which may be
+    /// detached.
+    fn api_request_paste(&mut self, tab: TabId) {
+        self.api_paste_tab = Some(tab);
+        self.clipboard
+            .load(ClipboardKind::Clipboard, PasteTarget::ApiField);
+    }
+
     /// Right-click on a tree row.
     pub(super) fn api_right_press(&mut self, widget: ApiWidget, pos: [f32; 2]) -> bool {
+        if matches!(widget, ApiWidget::Field(_) | ApiWidget::Filter) {
+            return self.api_field_menu(pos, widget);
+        }
         if let ApiWidget::Row(i) | ApiWidget::RowMenu(i) = widget
             && let Some(id) = self
                 .sidebar
@@ -2224,6 +2547,14 @@ impl App {
         }
         if let Some(tab) = self.api_active()
             && let Some(w) = self.api_window_mut(tab)
+            && w.field_drag
+        {
+            w.drag_field(pos[0]);
+            self.schedule_redraw();
+            return true;
+        }
+        if let Some(tab) = self.api_active()
+            && let Some(w) = self.api_window_mut(tab)
             && w.dragging_split
         {
             w.drag_split(pos[0], pos[1]);
@@ -2239,6 +2570,7 @@ impl App {
             && let Some(w) = self.api_window_mut(tab)
         {
             w.dragging_split = false;
+            w.field_drag = false;
         }
         let Some(drag) = self.sidebar.api.drag.take() else {
             return;
@@ -2462,24 +2794,21 @@ impl App {
                 }
                 if let Key::Character(c) = &event.logical_key
                     && primary
-                    && c.eq_ignore_ascii_case("v")
                 {
-                    self.clipboard
-                        .load(ClipboardKind::Clipboard, PasteTarget::ApiField);
-                    return Some(true);
-                }
-                if let Key::Character(c) = &event.logical_key
-                    && primary
-                    && c.eq_ignore_ascii_case("c")
-                {
-                    let text = self
-                        .api_window(tab)
-                        .and_then(|w| w.edit.as_ref())
-                        .map(|e| e.text.clone());
-                    if let Some(text) = text {
-                        self.clipboard.store(ClipboardKind::Clipboard, text);
+                    let lower = c.to_lowercase();
+                    let action = match lower.as_str() {
+                        "v" => Some(ApiMenuAction::Paste),
+                        "c" => Some(ApiMenuAction::Copy),
+                        "x" => Some(ApiMenuAction::Cut),
+                        _ => None,
+                    };
+                    let secret = focus == Focus::Field(Field::AuthSecret);
+                    if let Some(action) = action {
+                        if !secret || action == ApiMenuAction::Paste {
+                            self.api_text_action(action, Some(tab));
+                        }
+                        return Some(true);
                     }
-                    return Some(true);
                 }
                 let text = event.text.as_ref().map(|t| t.as_str());
                 // Shortcuts that are not editing keys go to the keymap.
@@ -2497,6 +2826,23 @@ impl App {
                 Some(true)
             }
             Focus::Body | Focus::Response => {
+                // Find always searches the response; there is no go-to-line.
+                if pressed
+                    && primary
+                    && let Key::Character(c) = &event.logical_key
+                {
+                    if c.eq_ignore_ascii_case("g") || c.eq_ignore_ascii_case("l") {
+                        return Some(true);
+                    }
+                    if c.eq_ignore_ascii_case("f")
+                        && let Some(w) = self.api_window_mut(tab)
+                        && matches!(w.run, Run::Done(_))
+                    {
+                        w.focus = Focus::Response;
+                        w.response_tab = ResponseTab::Body;
+                        return None;
+                    }
+                }
                 // The variable popup takes its keys first.
                 if focus == Focus::Body
                     && pressed
@@ -2571,7 +2917,32 @@ impl App {
             self.api_dialog_actions(actions);
             return;
         }
-        let Some(tab) = self.api_active() else { return };
+        if let Some(Prompt::ApiTree) = Some(&self.prompt)
+            && self.sidebar.api.filter_focused
+        {
+            let line = text.lines().next().unwrap_or_default();
+            self.sidebar.api.filter.push_str(line);
+            self.api_sync_panel();
+            self.schedule_redraw();
+            return;
+        }
+        let asked = self.api_paste_tab.take();
+        let Some(tab) = asked.or_else(|| self.api_active()) else {
+            return;
+        };
+        let body = self.api_window(tab).is_some_and(|w| w.focus == Focus::Body);
+        if body {
+            let edited = self.api_window_mut(tab).and_then(|w| {
+                let buffer = w.body.buffer.as_mut()?;
+                buffer.insert_text(text)?;
+                w.sync_body().then_some(())
+            });
+            if edited.is_some() {
+                self.api_commit(tab);
+                self.redraw_detached();
+            }
+            return;
+        }
         let actions = self
             .api_window_mut(tab)
             .map(|w| w.paste(text))
@@ -2690,6 +3061,23 @@ fn from_history(entry: &HistoryEntry) -> ResponseInfo {
         language,
         captures: Vec::new(),
         from_history: true,
+    }
+}
+
+/// `Ctrl+C`, or `Cmd+C` on macOS, as a menu shows it.
+fn primary_hint(key: &str) -> &'static str {
+    let mac = cfg!(target_os = "macos");
+    match key {
+        "C" if mac => "Cmd+C",
+        "C" => "Ctrl+C",
+        "X" if mac => "Cmd+X",
+        "X" => "Ctrl+X",
+        "V" if mac => "Cmd+V",
+        "V" => "Ctrl+V",
+        "A" if mac => "Cmd+A",
+        "A" => "Ctrl+A",
+        _ if mac => "Cmd+F",
+        _ => "Ctrl+F",
     }
 }
 

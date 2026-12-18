@@ -7,7 +7,8 @@ use crate::config::theme::Theme;
 use crate::renderer::Renderer;
 
 use super::design::{
-    BODY, CAPTION, Elevation, ICON_SM, MENU_W, MIN_POPUP_W, SPACE, metric_row_compact_h, radius_lg,
+    BODY, CAPTION, Elevation, ICON_SM, MENU_W, MIN_POPUP_W, SPACE, metric_control_h,
+    metric_row_compact_h, radius_lg,
 };
 use super::icons::Icon;
 use super::layout::{Padding, Rect, rgba};
@@ -72,6 +73,10 @@ pub struct ContextMenu<A> {
     pub anchor: Rect,
     /// Where it was drawn last frame (clicks outside close it).
     pub rect: Rect,
+    /// Narrowest it is drawn, physical pixels.
+    pub min_width: f32,
+    /// Taller rows, for menus that drop from a control.
+    pub roomy: bool,
 }
 
 impl<A: Copy> ContextMenu<A> {
@@ -82,6 +87,8 @@ impl<A: Copy> ContextMenu<A> {
             selected,
             anchor,
             rect: Rect::default(),
+            min_width: 0.0,
+            roomy: false,
         }
     }
 
@@ -147,7 +154,11 @@ pub fn render_context_menu<A: Copy>(
     let mut p = Painter::new(renderer, text_cache, out, theme, scale);
     let t = *p.tokens();
     let pad = p.s(SPACE[2]);
-    let item_h = p.s(metric_row_compact_h());
+    let item_h = if menu.roomy {
+        p.s(metric_control_h() + 4.0)
+    } else {
+        p.s(metric_row_compact_h())
+    };
     let sep_h = p.s(SPACE[3]);
     let icon_px = p.s(ICON_SM);
     let row_pad = p.s(SPACE[3]);
@@ -158,6 +169,7 @@ pub fn render_context_menu<A: Copy>(
     }
     let width = (label_w + icon_px + row_pad * 3.0 + pad * 2.0)
         .clamp(p.s(MIN_POPUP_W), p.s(MENU_W) * 1.4)
+        .max(menu.min_width)
         .min((viewport.w - p.s(SPACE[5])).max(p.s(MIN_POPUP_W)));
     let seps = menu.items.iter().skip(1).filter(|i| i.separator).count();
     let height = menu.items.len() as f32 * item_h + seps as f32 * sep_h + pad * 2.0;

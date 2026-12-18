@@ -154,6 +154,8 @@ pub struct ApiPanel {
     pub first: usize,
     pub list: Rect,
     pub row_h: f32,
+    /// The project card, where its menu drops from.
+    pub card: Rect,
 }
 
 impl ApiPanel {
@@ -393,7 +395,7 @@ pub fn draw(
         return;
     };
 
-    // The project.
+    // The project: the whole card drops its menu.
     let card_h = (control * 1.7).floor();
     let card = Rect::new(area.x, y, area.w, card_h);
     let radius = p.s(radius_lg());
@@ -404,20 +406,7 @@ pub fn draw(
         radius,
         area,
     );
-    let side = (card_h - pad * 2.0).floor();
-    let tile = Rect::new(card.x + pad, card.y + pad, side, side);
-    p.rect(tile, rgba(t.accent, 1.0), None, p.s(radius_md()), area);
-    let initial: String = name.chars().take(1).flat_map(char::to_uppercase).collect();
-    let letter = p.styled(&initial, TITLE, None);
-    p.emit_centered_y(
-        &letter,
-        tile.x + ((tile.w - letter.width) * 0.5).floor(),
-        tile.y,
-        tile.h,
-        rgba(t.on_accent, 1.0),
-        area,
-    );
-    let text_x = tile.right() + pad;
+    let text_x = card.x + pad;
     let menu = Rect::new(card.right() - h - gap, card.y + (card_h - h) * 0.5, h, h);
     let text_clip = Rect::new(text_x, card.y, (menu.x - text_x).max(0.0), card_h);
     if let Some((Renaming::Project, edit)) = &panel.rename {
@@ -462,10 +451,7 @@ pub fn draw(
         );
     }
     p.icon(Icon::ChevronDown, menu, icon, rgba(t.text_muted, 1.0), area);
-    hit(hits, ApiWidget::PanelMenu, menu);
-    if let Some(last) = hits.last_mut() {
-        last.tooltip = Some("Project actions".to_owned());
-    }
+    panel.card = card;
     y = card.bottom() + gap;
 
     // Environments: one button each while they fit.

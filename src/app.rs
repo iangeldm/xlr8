@@ -135,6 +135,8 @@ pub struct App {
     api_pending_action: Option<Action>,
     /// A palette command waiting for the projects.
     api_pending_palette: Option<api_ui::PaletteApi>,
+    /// The window whose field or body asked for the clipboard.
+    api_paste_tab: Option<TabId>,
     /// The highlight and lint workers started after the client did.
     api_owns_highlighter: bool,
     api_owns_linter: bool,
@@ -883,6 +885,7 @@ impl App {
             api_keyring_hinted: None,
             api_owns_highlighter: false,
             api_owns_linter: false,
+            api_paste_tab: None,
             media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
             scm_message_dragging: false,
@@ -1396,7 +1399,7 @@ impl App {
                 category: "Action",
                 title: title.to_owned(),
                 shortcut: None,
-                icon: Icon::ArrowUp,
+                icon: Icon::Send,
             });
         }
         entries.push(PaletteEntry {
@@ -4465,6 +4468,14 @@ impl App {
             self.api_menu_press(pos, button == MouseButton::Left);
             return;
         }
+        if pressed
+            && button == MouseButton::Right
+            && let Some(WidgetId::Api(widget)) =
+                self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
+            && self.api_right_press(widget, pos)
+        {
+            return;
+        }
         if matches!(self.prompt, Prompt::ApiDialog(_)) {
             if pressed
                 && button == MouseButton::Left
@@ -4474,14 +4485,6 @@ impl App {
                 self.api_press(widget, pos);
                 self.schedule_redraw();
             }
-            return;
-        }
-        if pressed
-            && button == MouseButton::Right
-            && let Some(WidgetId::Api(widget)) =
-                self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
-            && self.api_right_press(widget, pos)
-        {
             return;
         }
         if matches!(self.prompt, Prompt::FilesConfirm(_)) {
@@ -4827,11 +4830,11 @@ impl App {
             self.open_row_menu(hit.id, anchor);
             return;
         }
-        // A value of an API response can become a variable.
+        // The text of an API window has its own menu.
         if pressed
             && button == MouseButton::Right
             && self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id) == Some(WidgetId::ViewerText)
-            && self.api_response_menu(pos)
+            && self.api_text_menu(pos)
         {
             return;
         }
@@ -9921,10 +9924,10 @@ impl App {
                 }
                 // The tools tabs' shortcuts and the local servers count.
                 let tools_tips = [
-                    Action::OpenChanges,
                     Action::ToggleFiles,
-                    Action::OpenBrowser,
+                    Action::OpenChanges,
                     Action::ToggleApiPanel,
+                    Action::OpenBrowser,
                 ]
                 .map(|a| {
                     self.settings

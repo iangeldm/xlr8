@@ -1599,26 +1599,22 @@ pub fn render_viewer(
             let info = HeaderInfo {
                 path: std::path::Path::new(""),
                 title: window.title(),
-                search: window.editor().and_then(|v| v.search.as_ref()),
-                goto: window.editor().and_then(|v| v.goto.as_deref()),
+                // The window searches above its response.
+                search: None,
+                goto: None,
                 toggle: None,
                 diff: None,
                 in_memory: true,
                 read_only: window.read_only,
                 media: false,
-                searchable: true,
+                searchable: false,
                 preview: None,
                 details: None,
             };
-            let mut local = params.clone();
-            // An endpoint window stays in the main window.
-            if let Some(w) = &mut local.window {
-                w.detach = None;
-            }
-            render_header(&mut p, &info, &local, ui, hits, header);
+            render_header(&mut p, &info, params, ui, hits, header);
             drop(info);
             window.content = body;
-            crate::ui::api::window::draw(&mut p, window, &local, ui, hits, body);
+            crate::ui::api::window::draw(&mut p, window, params, ui, hits, body);
         }
         TabView::File(editor) => {
             let show_tabs = !editor.is_git_output();

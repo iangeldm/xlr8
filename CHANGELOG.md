@@ -14,6 +14,7 @@ A built-in API client ([SPEC 28](specs/28-cliente-de-apis.md), [guide](docs/api-
 ### Added
 
 - **API** tab in the tools panel: projects, nested folders, endpoints and environments, one JSON file per project, local or in `<repo>/.xlr8/api/`.
+- Right-click menus to copy, paste and select in every field, the body and the response; endpoint windows can be detached like any other.
 - Request and response side by side in wide windows, stacked in narrow ones, with a draggable divider.
 - Endpoint windows in the mosaic: params, headers, bodies (JSON, text, urlencoded, form-data, binary), Bearer/Basic/API key auth with inheritance, per-endpoint options.
 - `{{variables}}` with environments, `{{$port}}`, `{{$timestamp}}`, `{{$uuid}}` and completion; secrets in the system keyring.

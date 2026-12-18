@@ -64,6 +64,7 @@
 | CPU usage | `cpu` | `U+E0A9` |
 | GPU usage | `gpu` | `U+E66A` |
 | RAM usage | `memory-stick` | `U+E445` |
+| API client | `send` | `U+E152` |
 
 ## Regenerating the subset
 
@@ -81,6 +82,7 @@ for tbl in ("GSUB", "GPOS", "GDEF"):
 
 subsetter = Subsetter(options=Options())
 subsetter.populate(unicodes=[
+    0xE152,  # SPEC 28: API client.
     0xE181, 0xE20A, 0xE0D7, 0xE247, 0xE0E8, 0xE154,
     0xE0E2, 0xE04A, 0xE042, 0xE1B2, 0xE0F9, 0xE193,
     0xE077, 0xE084, 0xE226, 0xE13D, 0xE151, 0xE12A,

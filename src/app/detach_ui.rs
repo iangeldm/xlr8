@@ -179,6 +179,9 @@ fn prompt_allowed(kind: DetachKind, prompt: &Prompt) -> bool {
                 | Prompt::PasteConfirm(_)
                 | Prompt::HistorySearch(_)
                 | Prompt::ContextMenu(_)
+                | Prompt::ApiMenu(_)
+                | Prompt::ApiConfirm(_)
+                | Prompt::ApiDialog(_)
         ),
         DetachKind::Tools => matches!(
             prompt,
@@ -777,7 +780,9 @@ impl App {
         let Some(tab) = self.tabs.get(id) else {
             return;
         };
-        let title = if tab.is_viewer() {
+        let title = if let crate::ui::viewer::TabView::Api(window) = &tab.view {
+            window.title()
+        } else if tab.is_viewer() {
             tab.view
                 .path()
                 .map(|p| self.viewer_relative(p))
