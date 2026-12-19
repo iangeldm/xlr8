@@ -17,6 +17,7 @@ mod app;
 mod app_state;
 mod bench;
 mod bench_api;
+mod bench_project;
 mod bench_remote;
 mod bench_session;
 mod bindings;
@@ -162,6 +163,18 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         })
     });
     let data_dir = api_bench.as_ref().map(|b| b.data_dir.clone()).or(data_dir);
+    // `--bench project` (SPEC 32): a generated project and its own data.
+    let project_bench = (bench_kind == Some(BenchKind::Project)).then(|| {
+        settings.config.ui.show_app_usage = false;
+        bench_project::prepare().unwrap_or_else(|err| {
+            log::error!("bench: cannot prepare the project bench: {err}");
+            std::process::exit(1);
+        })
+    });
+    let data_dir = project_bench
+        .as_ref()
+        .map(|b| b.data_dir.clone())
+        .or(data_dir);
     // Local state (SPEC 12): tiny, read once; not used by `--bench`.
     let state_file = paths
         .as_ref()
@@ -221,6 +234,10 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     };
     let bench = match api_bench {
         Some(api) => bench.map(|run| run.with_api(api)),
+        None => bench,
+    };
+    let bench = match project_bench {
+        Some(project) => bench.map(|run| run.with_project(project)),
         None => bench,
     };
     if let Some(paths) = paths {
@@ -378,6 +395,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     Some("perf") => {
                         args.next();
                         BenchKind::Perf
+                    }
+                    Some("project") => {
+                        args.next();
+                        BenchKind::Project
                     }
                     Some("api") => {
                         args.next();

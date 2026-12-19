@@ -45,6 +45,8 @@ pub enum BenchKind {
     Api,
     /// `--bench remote` (SPEC 29): Remote's cost in use and after.
     Remote,
+    /// `--bench project` (SPEC 32): the quick search and the Project tab.
+    Project,
 }
 
 impl BenchKind {
@@ -55,7 +57,7 @@ impl BenchKind {
             // The session bench dumps the throughput file too.
             Self::Throughput | Self::Session | Self::Remote => Some("xlr8-bench-100mb.txt"),
             Self::Drawing => Some("xlr8-bench-drawing-100mb.txt"),
-            Self::Typing | Self::Files | Self::Perf | Self::Api => None,
+            Self::Typing | Self::Files | Self::Perf | Self::Api | Self::Project => None,
         }
     }
 }
@@ -211,6 +213,9 @@ pub struct BenchReport {
     /// `--bench api` only (SPEC 28).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub api: Option<crate::bench_api::ApiBenchReport>,
+    /// `--bench project` only (SPEC 32).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project: Option<crate::bench_project::ProjectBenchReport>,
     /// `--bench remote` (SPEC 29).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<crate::bench_remote::RemoteBenchReport>,
@@ -612,7 +617,11 @@ pub fn prepare_file(kind: BenchKind) -> io::Result<Option<PathBuf>> {
                     generate(&mut out, BENCH_BYTES)?
                 }
                 BenchKind::Drawing => generate_drawing(&mut out, BENCH_BYTES)?,
-                BenchKind::Typing | BenchKind::Files | BenchKind::Perf | BenchKind::Api => {
+                BenchKind::Typing
+                | BenchKind::Files
+                | BenchKind::Perf
+                | BenchKind::Api
+                | BenchKind::Project => {
                     return Ok(None);
                 }
             }

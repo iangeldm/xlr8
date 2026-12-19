@@ -97,6 +97,7 @@ mod bench_remote_ui;
 pub use api_ui::PaletteApi;
 mod bench_files;
 mod bench_perf;
+mod bench_project_ui;
 mod browser_ui;
 mod detach_ui;
 mod diff_ui;
@@ -626,6 +627,7 @@ pub struct BenchRun {
     /// `Some` in `--bench perf` (SPEC 20).
     perf: Option<bench_perf::PerfRun>,
     api: Option<bench_api_ui::ApiRun>,
+    project: Option<bench_project_ui::ProjectRun>,
     /// `--bench remote` (SPEC 29).
     remote: Option<bench_remote_ui::RemoteRun>,
 }
@@ -642,7 +644,14 @@ impl BenchRun {
             perf: (kind == BenchKind::Perf).then(bench_perf::PerfRun::new),
             remote: (kind == BenchKind::Remote).then(bench_remote_ui::RemoteRun::new),
             api: None,
+            project: None,
         }
+    }
+
+    /// `--bench project` (SPEC 32): the generated project.
+    pub fn with_project(mut self, data: crate::bench_project::ProjectBench) -> Self {
+        self.project = Some(bench_project_ui::ProjectRun::new(data));
+        self
     }
 
     /// `--bench session`: the synthetic session it restores.
@@ -2505,6 +2514,7 @@ impl App {
                 }),
             perf: run.perf.as_ref().map(bench_perf::PerfRun::finished_report),
             api: run.api.as_ref().map(|a| a.report.clone()),
+            project: run.project.as_ref().map(|p| p.report.clone()),
             remote: run.remote.as_ref().map(|r| r.report.clone()),
         };
         match report.write() {
@@ -8017,6 +8027,12 @@ impl ApplicationHandler<UserEvent> for App {
         self.bench_files_tick(now, event_loop);
         self.bench_perf_tick(now, event_loop);
         self.bench_api_tick(now, event_loop);
+        self.bench_project_tick(now, event_loop);
+        let bench_project_at = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.project.as_ref())
+            .and_then(|p| p.deadline);
         let bench_api_at = self
             .bench
             .as_ref()
@@ -8180,6 +8196,7 @@ impl ApplicationHandler<UserEvent> for App {
             detached_at,
             perf_at,
             bench_api_at,
+            bench_project_at,
             gutter_resize_at,
             remote_at,
             bench_remote_at,

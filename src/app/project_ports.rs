@@ -18,6 +18,13 @@ const TERM_WAIT: Duration = Duration::from_secs(3);
 const KILL_CANCEL: u8 = 0;
 const KILL_CONFIRM: u8 = 1;
 
+/// Scans started, for `--bench project`.
+static SCANS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub(super) fn scans_made() -> usize {
+    SCANS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// What `Kill process` asks to confirm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KillAsk {
@@ -83,6 +90,7 @@ impl App {
             return;
         }
         state.ports.scanning = true;
+        SCANS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (generation, show_all) = (state.generation, state.ports.show_all);
         let proxy = self.proxy.clone();
         self.project_io.submit(move || {
