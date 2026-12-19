@@ -118,6 +118,127 @@ pub fn rows(snapshot: &Snapshot, terminals: &Terminals, show_all: bool) -> Vec<L
     out
 }
 
+/// A listening socket of `/proc/net/tcp` or `tcp6`.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, PartialEq, Eq)]
+struct ProcSocket {
+    port: u16,
+    address: IpAddr,
+    inode: u64,
+}
+
+/// The listeners (state `0A`) of a `/proc/net/tcp{,6}` table. Addresses are
+/// hex words in the machine's byte order.
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_tcp(text: &str) -> Vec<ProcSocket> {
+    let address = |hex: &str| -> Option<IpAddr> {
+        let word = |i: usize| {
+            let part = hex.get(i * 8..i * 8 + 8)?;
+            u32::from_str_radix(part, 16).ok().map(u32::to_le_bytes)
+        };
+        match hex.len() {
+            8 => Some(IpAddr::from(word(0)?)),
+            32 => {
+                let mut bytes = [0u8; 16];
+                for i in 0..4 {
+                    bytes[i * 4..i * 4 + 4].copy_from_slice(&word(i)?);
+                }
+                Some(IpAddr::from(bytes))
+            }
+            _ => None,
+        }
+    };
+    text.lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.get(3) != Some(&"0A") {
+                return None;
+            }
+            let (host, port) = fields.get(1)?.split_once(':')?;
+            Some(ProcSocket {
+                port: u16::from_str_radix(port, 16).ok()?,
+                address: address(host)?,
+                inode: fields.get(9)?.parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+/// `pid (name) state ppid … starttime …`; the name may hold spaces and
+/// parentheses.
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_stat(text: &str) -> Option<Process> {
+    let open = text.find('(')?;
+    let close = text.rfind(')')?;
+    let name = text.get(open + 1..close)?.to_owned();
+    let mut rest = text.get(close + 1..)?.split_whitespace();
+    let parent = rest.nth(1)?.parse().ok()?;
+    // Field 22; the parent was field 4.
+    let started = rest.nth(17).and_then(|s| s.parse().ok());
+    Some(Process {
+        parent,
+        name,
+        started,
+    })
+}
+
+/// `lsof -F pn`: `p<pid>` lines, each followed by its `n<address>:<port>`.
+#[cfg(any(all(unix, not(target_os = "linux")), test))]
+fn parse_lsof(text: &str) -> Vec<Listener> {
+    let mut pid = None;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(value) = line.strip_prefix('p') {
+            pid = value.parse().ok();
+        } else if let Some(value) = line.strip_prefix('n')
+            && let Some((host, port)) = value.rsplit_once(':')
+            && let Ok(port) = port.parse()
+        {
+            let host = host.trim_start_matches('[').trim_end_matches(']');
+            // `*` is every address of either family.
+            let address = host
+                .parse()
+                .unwrap_or(IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED));
+            out.push(Listener { port, address, pid });
+        }
+    }
+    out
+}
+
+/// `ps -A -o pid=,ppid=,lstart=,comm=` in the C locale: `lstart` is
+/// `Mon Dec  7 10:00:00 2026`.
+#[cfg(any(all(unix, not(target_os = "linux")), test))]
+fn parse_ps(text: &str) -> HashMap<u32, Process> {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let line_of = |line: &str| -> Option<(u32, Process)> {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let pid = fields.first()?.parse().ok()?;
+        let parent = fields.get(1)?.parse().ok()?;
+        let month = MONTHS.iter().position(|m| Some(m) == fields.get(3))? as u64 + 1;
+        let day: u64 = fields.get(4)?.parse().ok()?;
+        let time: String = fields.get(5)?.split(':').collect();
+        let time: u64 = time.parse().ok()?;
+        let year: u64 = fields.get(6)?.parse().ok()?;
+        // Comparable and unique to the second: YYYYMMDDhhmmss.
+        let started = (year * 10_000 + month * 100 + day) * 1_000_000 + time;
+        // The command is the rest of the line, a path that may hold spaces.
+        let command = fields.get(7..)?.join(" ");
+        let name = command.rsplit('/').next().unwrap_or_default().to_owned();
+        Some((
+            pid,
+            Process {
+                parent,
+                name,
+                started: Some(started),
+            },
+        ))
+    };
+    text.lines().filter_map(line_of).collect()
+}
+
 /// Every listening port of the machine.
 pub fn scan() -> Result<Snapshot, String> {
     platform::scan()
@@ -286,12 +407,123 @@ mod platform {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod platform {
-    use super::Snapshot;
+    use std::collections::{HashMap, HashSet};
+    use std::fs;
+
+    use super::{Listener, Snapshot, parse_proc_stat, parse_proc_tcp};
 
     pub fn scan() -> Result<Snapshot, String> {
-        Err("Listing ports is not available yet".to_owned())
+        let mut sockets = Vec::new();
+        for (file, required) in [("/proc/net/tcp", true), ("/proc/net/tcp6", false)] {
+            match fs::read_to_string(file) {
+                Ok(text) => sockets.extend(parse_proc_tcp(&text)),
+                Err(err) if required => return Err(format!("Cannot read {file}: {err}")),
+                Err(_) => {}
+            }
+        }
+        let wanted: HashSet<u64> = sockets.iter().map(|s| s.inode).collect();
+        let mut owners: HashMap<u64, u32> = HashMap::new();
+        let mut snapshot = Snapshot::default();
+        let entries = fs::read_dir("/proc").map_err(|e| format!("Cannot list /proc: {e}"))?;
+        for entry in entries.filter_map(Result::ok) {
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|n| n.parse::<u32>().ok())
+            else {
+                continue;
+            };
+            let dir = entry.path();
+            if let Some(process) = fs::read_to_string(dir.join("stat"))
+                .ok()
+                .and_then(|t| parse_proc_stat(&t))
+            {
+                snapshot.processes.insert(pid, process);
+            }
+            // Another user's descriptors cannot be read: those ports stay
+            // without a process.
+            let Ok(descriptors) = fs::read_dir(dir.join("fd")) else {
+                continue;
+            };
+            for fd in descriptors.filter_map(Result::ok) {
+                let Ok(target) = fs::read_link(fd.path()) else {
+                    continue;
+                };
+                let inode = target
+                    .to_str()
+                    .and_then(|t| t.strip_prefix("socket:["))
+                    .and_then(|t| t.strip_suffix(']'))
+                    .and_then(|t| t.parse::<u64>().ok());
+                if let Some(inode) = inode
+                    && wanted.contains(&inode)
+                {
+                    owners.entry(inode).or_insert(pid);
+                }
+            }
+        }
+        snapshot.listeners = sockets
+            .into_iter()
+            .map(|s| Listener {
+                port: s.port,
+                address: s.address,
+                pid: owners.get(&s.inode).copied(),
+            })
+            .collect();
+        Ok(snapshot)
+    }
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+mod platform {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::{Snapshot, parse_lsof, parse_ps};
+
+    const TIMEOUT: Duration = Duration::from_secs(2);
+
+    pub fn scan() -> Result<Snapshot, String> {
+        let listening = run(
+            "/usr/sbin/lsof",
+            &["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pn"],
+        )?;
+        let processes = run("/bin/ps", &["-A", "-o", "pid=,ppid=,lstart=,comm="])?;
+        Ok(Snapshot {
+            listeners: parse_lsof(&listening),
+            processes: parse_ps(&processes),
+        })
+    }
+
+    /// The output of `program`, killed after [`TIMEOUT`]. `lsof` exits with
+    /// an error when nothing listens, so the status is not read.
+    fn run(program: &str, args: &[&str]) -> Result<String, String> {
+        let mut child = Command::new(program)
+            .args(args)
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|err| format!("Cannot run {program}: {err}"))?;
+        let Some(mut stdout) = child.stdout.take() else {
+            return Err(format!("Cannot read {program}"));
+        };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut out = String::new();
+            let _ = stdout.read_to_string(&mut out);
+            let _ = tx.send(out);
+        });
+        let out = rx.recv_timeout(TIMEOUT);
+        if out.is_err() {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
+        out.map_err(|_| format!("{program} took too long"))
     }
 }
 
@@ -360,6 +592,42 @@ mod tests {
             detected: Vec::new(),
         };
         assert!(rows(&snapshot, &terminals, false).is_empty());
+    }
+
+    #[test]
+    fn proc_tables_give_the_listeners() {
+        let text = "  sl  local_address rem_address   st tx rx tr tm retr uid timeout inode\n\
+            0: 0100007F:0BB8 00000000:0000 0A 00000000:00000000 00:00000000 00000000 1000 0 4242 1\n\
+            1: 0100007F:9C40 0100007F:0BB8 01 00000000:00000000 00:00000000 00000000 1000 0 4243 1\n";
+        let found = parse_proc_tcp(text);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].port, found[0].inode), (3000, 4242));
+        assert_eq!(found[0].address.to_string(), "127.0.0.1");
+        let v6 = "header\n0: 00000000000000000000000001000000:1F90 0:0 0A a b c 0 0 7 1\n";
+        assert_eq!(parse_proc_tcp(v6)[0].address.to_string(), "::1");
+    }
+
+    #[test]
+    fn proc_stat_keeps_names_with_spaces() {
+        let text = "812 (my (odd) app) S 7 812 812 0 -1 4194304 1 0 0 0 1 2 0 0 20 0 1 0 555 1 2";
+        let got = parse_proc_stat(text).unwrap();
+        assert_eq!(got.name, "my (odd) app");
+        assert_eq!((got.parent, got.started), (7, Some(555)));
+    }
+
+    #[test]
+    fn lsof_and_ps_output() {
+        let listeners =
+            parse_lsof("p42\nf10\nn*:3000\nf11\nn[::1]:3000\np7\nf3\nn127.0.0.1:5432\n");
+        let got: Vec<(u16, Option<u32>)> = listeners.iter().map(|l| (l.port, l.pid)).collect();
+        assert_eq!(got, [(3000, Some(42)), (3000, Some(42)), (5432, Some(7))]);
+        assert_eq!(listeners[1].address.to_string(), "::1");
+        let ps = parse_ps(
+            "   42     1 Mon Dec  7 09:05:01 2026 /Applications/My App.app/Contents/MacOS/node\n",
+        );
+        let got = &ps[&42];
+        assert_eq!((got.parent, got.name.as_str()), (1, "node"));
+        assert_eq!(got.started, Some(20_261_207_090_501));
     }
 
     /// A listener of this process is found with its PID, on every system.
