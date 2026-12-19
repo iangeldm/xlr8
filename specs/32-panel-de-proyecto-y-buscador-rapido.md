@@ -3,7 +3,7 @@
 > **Estado:** Implementado
 > **Depende de:** SPEC 05 (integración de shells), SPEC 07 (atajos y paleta), SPEC 09 (historial), SPEC 13 (índice de archivos), SPEC 14 (puertos y navegador), SPEC 16 (panel de herramientas), SPEC 18 (crear archivos), SPEC 20 (`--bench perf`), SPEC 28 (`{{variables}}`)
 > **Fecha:** 2026-12-19
-> **Versión:** v1.9.0
+> **Versión:** v1.8.0
 > **Objetivo:** Encontrar, abrir, crear y ejecutar cualquier cosa del proyecto de la terminal enfocada, desde un buscador modal (`Ctrl+P` y `Ctrl+Shift+P`) y desde una pestaña **Project** del panel de herramientas.
 
 ---
@@ -163,13 +163,13 @@ Los textos de la interfaz van en inglés, como en el resto de la app.
 62. La acción **Clear Recent Items** borra ese archivo. Un archivo reciente que ya no existe se quita de la lista al intentar abrirlo.
 63. `open_palette` deja de leer `themes/` en el hilo de UI. La lista llega desde `project-io`. Cierra ese fix pendiente de `docs/ROADMAP.md`.
 
-#### I. Medición y release v1.9.0
+#### I. Medición y release v1.8.0
 
 64. Línea base de la última versión publicada antes de tocar código, en `docs/PERFORMANCE.md`.
 65. Escenario nuevo `xlr8 --bench project`.
-66. `Cargo.toml` a `1.9.0`, `CHANGELOG.md`, `README.md`, `docs/ROADMAP.md`, `docs/ROADMAP-SPECS.md`, `docs/shortcuts.md`, `docs/configuration.md`, `docs/api-client.md` y `docs/project-panel.md` nuevo.
+66. `Cargo.toml` a `1.8.0`, `CHANGELOG.md`, `README.md`, `docs/ROADMAP.md`, `docs/ROADMAP-SPECS.md`, `docs/shortcuts.md`, `docs/configuration.md`, `docs/api-client.md` y `docs/project-panel.md` nuevo.
 67. `schemas/config.schema.json` regenerado y `schemas/commands.schema.json` nuevo.
-68. Website: `release.ts`, blog `v1-9-0.md` y docs `daily-use/project-panel.mdx`, en inglés y español, más los atajos en `configuration/keybindings.mdx`.
+68. Website: `release.ts`, blog `v1-8-0.md` y docs `daily-use/project-panel.mdx`, en inglés y español, más los atajos en `configuration/keybindings.mdx`.
 
 ### Fuera de alcance
 
@@ -320,7 +320,7 @@ pub enum EnvKeyState { Set, Empty, Missing, NotInExample, NotExpanded }
 17. **Sección Environment:** lectura, comparación, mostrar, copiar y selector.
 18. **`{{env.X}}` en comandos**, con la referencia de cada shell y `WSLENV`. Tests por shell con espacios, `$`, comillas y `%` en el valor.
 19. **`{{env.X}}` en endpoints**, con autocompletado y ocultación en historial y cURL.
-20. **`--bench project`**, medición final con los binarios alternados, documentación y release v1.9.0.
+20. **`--bench project`**, medición final con los binarios alternados, documentación y release v1.8.0.
 
 ---
 
@@ -424,7 +424,7 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 - En el modelo de datos, las respuestas del panel se descartan por generación y las del buscador por raíz.
 - El ancho mínimo del panel de herramientas sube a 280 px para que quepan las cinco pestañas.
 - `website/src/config/release.ts` sigue en 1.7.1 hasta publicar el tag, para no enlazar descargas que aún no existen.
-- La versión es v1.9.0 aunque la SPEC 30 (v1.8.0) sigue sin implementar.
+- Sale como v1.8.0 y la SPEC 30 pasa a v1.9.0: se intercambiaron porque esta se implementó antes (ver Riesgos).
 - El binario crece 798 720 B, por encima del límite de 716 800 B.
 - Los criterios sin marcar quedan pendientes de verificación manual, de CI o de repetir la medición.
 
@@ -442,7 +442,7 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 | `npm.cmd` en Windows pregunta «Terminate batch job (Y/N)?» al parar. | La secuencia de `src/shutdown.rs` ya envía un segundo `Ctrl+C`. El paso 13 lo prueba con `npm` y `pnpm`. |
 | El programa lanzado imprime su propio secreto. | xlr8 no puede evitarlo. Se documenta en `docs/project-panel.md`. |
 | Cerrar el panel no devuelve toda la memoria, como pasó en las SPEC 28 y 29. | El límite es ≤ +5 MB y un criterio aparte comprueba que no crece con cada ciclo. |
-| La SPEC 30 (v1.8.0) aún no está implementada. | Esta no depende de ella. Si se adelanta, se intercambian las versiones y la línea base es la última publicada. |
+| La SPEC 30 aún no está implementada. | Esta no depende de ella. Si se adelanta, se intercambian las versiones y la línea base es la última publicada. |
 
 ---
 

@@ -1,7 +1,7 @@
 # Quick search and Project panel
 
 Find, open, create and run anything in the project of the focused terminal
-(SPEC 32, `v1.9.0`). Nothing is read or created until you open it, and it is
+(SPEC 32, `v1.8.0`). Nothing is read or created until you open it, and it is
 freed when you close it.
 
 The **project** is the git root of the focused terminal's folder, or the folder

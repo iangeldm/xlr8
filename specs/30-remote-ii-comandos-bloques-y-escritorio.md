@@ -3,7 +3,7 @@
 > **Estado:** Aprobado
 > **Depende de:** SPEC 29 (Remote), verificada con Tailscale y un teléfono reales; SPEC 08 (bloques), SPEC 09 (historial)
 > **Fecha:** 2026-12-18
-> **Versión:** v1.8.0
+> **Versión:** v1.9.0
 > **Objetivo:** Completar la web app de Remote con historial y favoritos a un toque, los bloques de cada comando, gestos para cambiar de sesión y un diseño para PC con barra lateral.
 
 ---

@@ -898,7 +898,7 @@ The redraws counted while idle include the status bar's usage meters and the
 connection toast; the bench does not turn them off.
 
 
-## SPEC 32 — Project panel and quick search (`v1.7.1` baseline → `v1.9.0`)
+## SPEC 32 — Project panel and quick search (`v1.7.1` baseline → `v1.8.0`)
 
 ### Before (`v1.7.1`)
 
@@ -921,12 +921,12 @@ both binaries. Medians.
 | `--bench typing` ×3 | `key_to_present_classic_ms_p99` | `17.60` |
 | `--bench files` ×3 | `index_50k_ms` | `2,108` |
 
-### After (`v1.9.0`)
+### After (`v1.8.0`)
 
 Same machine, both binaries alternated, one benchmark at a time. Medians. The
 later throughput and file-index runs had a game running, so treat them as noisy.
 
-| Benchmark | Metric | `v1.7.1` | `v1.9.0` |
+| Benchmark | Metric | `v1.7.1` | `v1.8.0` |
 | --------- | ------ | -------- | -------- |
 | release build | binary size | `41,783,296` B | `42,582,016` B (+798,720, over the 716,800 limit) |
 | `--bench perf` ×6 | `first_frame_ms` | `1,636` | `1,595` |

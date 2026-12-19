@@ -36,9 +36,9 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 27 | Personalización total (colores, forma, densidad, paneles, status bar, mosaico), rediseño de xlr8 Dark/Light y maximizado por sesión | v1.5.0 | Implementado |
 | 28 | Cliente de APIs: proyectos, carpetas, endpoints, entornos, `{{variables}}`, auth, importar cURL/Postman/OpenAPI | v1.6.0 | Implementado |
 | 29 | Remote: terminales desde el teléfono o PC con una PWA en `website/` | v1.7.0 | Implementado |
-| 30 | Remote II: historial y favoritos, bloques, gestos y diseño para PC en la web app | v1.8.0 | Borrador |
+| 30 | Remote II: historial y favoritos, bloques, gestos y diseño para PC en la web app | v1.9.0 | Aprobado |
 | 31 | Actualizador dentro de la app y correcciones de interfaz y Remote | v1.7.1 | Implementado |
-| 32 | Panel de proyecto: comandos guardados, tareas, puertos y procesos, `.env` | v1.9.0 | Pendiente |
+| 32 | Panel de proyecto: comandos guardados, tareas, puertos y procesos, `.env` | v1.8.0 | Hecha |
 | 33 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.10.0 | Pendiente |
 | 34 | Perfiles SSH con integración de shell remota | v1.11.0 | Pendiente |
 | 35 | Cliente SQL para SQLite y PostgreSQL (opcional) | v1.12.0 | Pendiente |
