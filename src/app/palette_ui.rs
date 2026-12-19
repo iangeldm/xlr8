@@ -6,9 +6,12 @@ use super::*;
 use crate::files::ops::{ALREADY_EXISTS, FsOpKind, FsOpOutcome};
 use crate::files::worker::{FsRequest, FsWorker};
 use crate::project::ProjectEvent;
+use crate::project::commands::upsert;
 use crate::project::files::{FileIndex, QUICK_INDEX, new_entry};
 use crate::project::recent::{self, QuickOpenFile};
 use crate::ui::palette::{command_entry, file_entry, header_entry};
+use crate::ui::palette_form::{Form, FormKind};
+use crate::ui::settings::controls::EditOutcome;
 
 impl App {
     /// Opens the quick search modal in `mode`.
@@ -52,7 +55,7 @@ impl App {
         match mode {
             PaletteMode::Actions => self.request_themes(),
             PaletteMode::Files => self.start_quick_index(),
-            PaletteMode::Run | PaletteMode::Create { .. } => {}
+            PaletteMode::Run | PaletteMode::Create { .. } | PaletteMode::Form => {}
         }
     }
 
@@ -200,7 +203,10 @@ impl App {
     fn palette_entries(&self, mode: PaletteMode) -> Vec<PaletteEntry> {
         match mode {
             PaletteMode::Actions => self.action_entries(),
-            PaletteMode::Files | PaletteMode::Run | PaletteMode::Create { .. } => Vec::new(),
+            PaletteMode::Files
+            | PaletteMode::Run
+            | PaletteMode::Create { .. }
+            | PaletteMode::Form => Vec::new(),
         }
     }
 
@@ -209,6 +215,14 @@ impl App {
         let Prompt::Palette(p) = &mut self.prompt else {
             return;
         };
+        if let Some(form) = &mut p.form {
+            if let Some(field) = form.fields.get_mut(form.focus) {
+                field.edit.insert_str(text);
+                form.edited();
+                self.schedule_redraw();
+            }
+            return;
+        }
         if p.query.is_empty()
             && !matches!(p.mode, PaletteMode::Create { .. })
             && let Some(mode) = PaletteMode::from_prefix(text)
@@ -559,7 +573,7 @@ impl App {
                 ("Terminals", self.terminal_entries()),
             ],
             PaletteMode::Run => vec![("Recent Commands", commands())],
-            PaletteMode::Create { .. } => Vec::new(),
+            PaletteMode::Create { .. } | PaletteMode::Form => Vec::new(),
         };
         let mut rows = Vec::new();
         for (title, group) in groups {
@@ -645,6 +659,11 @@ impl App {
     pub(super) fn on_project_event(&mut self, event: ProjectEvent) {
         match event {
             ProjectEvent::Recents(file) => self.show_recents(&file),
+            ProjectEvent::Commands {
+                generation,
+                list,
+                error,
+            } => self.on_commands(generation, *list, error),
             ProjectEvent::Themes(names) => {
                 let new: Vec<PaletteEntry> = match &self.prompt {
                     Prompt::Palette(p) if p.mode == PaletteMode::Actions => names
@@ -847,11 +866,86 @@ impl App {
         true
     }
 
+    /// Opens the modal on a form.
+    pub(super) fn open_form(&mut self, form: Form) {
+        if matches!(self.prompt, Prompt::Search | Prompt::PasteConfirm(_)) {
+            self.show_bar(None);
+        }
+        let mut state = PaletteState::new(PaletteMode::Form, Vec::new());
+        state.form = Some(form);
+        self.prompt = Prompt::Palette(Box::new(state));
+        self.schedule_redraw();
+    }
+
+    /// Keys of the form: `Tab` and the arrows move between fields, `Enter`
+    /// submits, `Esc` closes, the rest edits the field.
+    fn form_key(&mut self, event: &KeyEvent, mods: Mods) {
+        let Prompt::Palette(p) = &mut self.prompt else {
+            return;
+        };
+        let Some(form) = &mut p.form else {
+            return;
+        };
+        match &event.logical_key {
+            Key::Named(NamedKey::Tab) => form.move_focus(mods.shift()),
+            Key::Named(NamedKey::ArrowDown) => form.move_focus(false),
+            Key::Named(NamedKey::ArrowUp) => form.move_focus(true),
+            key => {
+                let Some(field) = form.fields.get_mut(form.focus) else {
+                    return;
+                };
+                match field.edit.handle_key(key, event.text.as_deref(), mods) {
+                    EditOutcome::Submit => {
+                        self.form_submit();
+                        return;
+                    }
+                    EditOutcome::Cancel => self.prompt = Prompt::None,
+                    EditOutcome::Changed => form.edited(),
+                    _ => {}
+                }
+            }
+        }
+        self.schedule_redraw();
+    }
+
+    fn form_submit(&mut self) {
+        let Prompt::Palette(p) = &mut self.prompt else {
+            return;
+        };
+        let Some(form) = &mut p.form else {
+            return;
+        };
+        match &form.kind {
+            FormKind::Command { scope, .. } => {
+                let scope = *scope;
+                match form.saved_command() {
+                    Ok(command) => {
+                        self.prompt = Prompt::None;
+                        self.change_commands(move |store| {
+                            store.update(scope, |list| upsert(list, command))
+                        });
+                    }
+                    Err(reason) => form.error = Some(reason.to_owned()),
+                }
+            }
+        }
+        self.schedule_redraw();
+    }
+
     /// Keys while the command palette modal is open.
     pub(super) fn palette_key(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) {
         let mods = Mods::from_winit(&self.modifiers);
         let base = event.key_without_modifiers();
         let bound = self.settings.keymap.lookup(&base, mods);
+        if matches!(&self.prompt, Prompt::Palette(p) if p.form.is_some()) {
+            if matches!(bound, Some(Action::Paste | Action::PasteOrLiteral)) {
+                self.clipboard
+                    .load(ClipboardKind::Clipboard, PasteTarget::SearchQuery);
+            } else {
+                self.form_key(event, mods);
+            }
+            return;
+        }
         // The shortcut of the current mode closes; another one switches.
         if let Some(mode) = bound.and_then(palette_mode_of) {
             if let Prompt::Palette(p) = &mut self.prompt {

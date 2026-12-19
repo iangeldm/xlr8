@@ -2,12 +2,21 @@
 //! disk or looks at processes runs on the `project-io` thread and answers
 //! with a [`ProjectEvent`].
 
+pub mod commands;
 pub mod files;
 pub mod recent;
 
 use std::path::PathBuf;
 
 use crate::api::io::{IDLE, IoHandle};
+
+/// FNV-1a: the same across versions of Rust, for file names and hashes that
+/// are saved.
+pub fn stable_hash(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &b| {
+        (hash ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
 
 /// The Project tab's state. It exists only while the tab is on screen.
 #[derive(Debug)]
@@ -16,8 +25,10 @@ pub struct ProjectState {
     pub root: PathBuf,
     pub cwd: PathBuf,
     /// Answers for an older folder are dropped.
-    #[allow(dead_code)]
     pub generation: u64,
+    pub commands: commands::CommandList,
+    /// Command waiting for its second click to be deleted.
+    pub deleting: Option<(commands::CommandScope, String)>,
 }
 
 /// Handle of `project-io`: it starts with the first job and ends after 5 s
@@ -31,6 +42,12 @@ pub fn io() -> IoHandle {
 pub enum ProjectEvent {
     /// Bundled and user theme names, for the palette.
     Themes(Vec<String>),
+    /// The saved commands of the Project tab, after loading or changing.
+    Commands {
+        generation: u64,
+        list: Box<commands::CommandList>,
+        error: Option<String>,
+    },
     /// `quick-open.json`, for the open modal.
     Recents(Box<recent::QuickOpenFile>),
 }

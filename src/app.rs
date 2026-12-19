@@ -4596,6 +4596,17 @@ impl App {
                 .filter(|h| h.enabled)
                 .map(|h| h.id);
             if button == MouseButton::Left
+                && let Some(WidgetId::PaletteField(idx)) = hit_id
+            {
+                if let Prompt::Palette(palette) = &mut self.prompt
+                    && let Some(form) = &mut palette.form
+                {
+                    form.focus = idx;
+                    self.schedule_redraw();
+                }
+                return;
+            }
+            if button == MouseButton::Left
                 && let Some(WidgetId::PaletteButton(idx)) = hit_id
                 && let Some(&pressed) = PaletteButton::ALL.get(idx)
             {
@@ -4827,6 +4838,7 @@ impl App {
                             self.editor_problems_resize_start(pos[1]);
                         }
                         Some(WidgetId::Api(widget)) => self.api_press(widget, pos),
+                        Some(WidgetId::Project(hit)) => self.project_drag_start(hit),
                         Some(WidgetId::ViewerText | WidgetId::ViewerImage) => {
                             self.api_focus_editor(pos);
                             self.viewer_press(pos);
@@ -4923,6 +4935,7 @@ impl App {
                 }
                 let was_dragging = self.tab_drag.take().is_some_and(|d| d.active)
                     || self.sidebar_tab_drag.take().is_some_and(|d| d.active)
+                    || self.project_drag_finish(pos)
                     || self.files_drag_finish()
                     || self.editor_tab_drag_finish()
                     || self.editor_problems_resize_finish();

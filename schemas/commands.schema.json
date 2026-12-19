@@ -1,0 +1,67 @@
+{
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "root": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Project root, only in local project files."
+    },
+    "commands": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/SavedCommand"
+      },
+      "description": "In the order they are listed.",
+      "default": []
+    },
+    "$schema": {
+      "description": "Path of the JSON Schema used by editors.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "format"
+  ],
+  "title": "CommandsFile",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "SavedCommand": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "`c_` and 16 hex digits; it stays through edits."
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string",
+          "description": "One line, with `{{variables}}`."
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Variable name to its default value."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "command"
+      ]
+    }
+  }
+}

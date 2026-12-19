@@ -4,6 +4,8 @@
 
 use std::path::PathBuf;
 
+use winit::window::CursorIcon;
+
 use crate::bindings::Action;
 use crate::config::theme::Theme;
 use crate::event::TabId;
@@ -18,10 +20,11 @@ use super::design::{
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
+use super::palette_form::Form;
 use super::primitives::UiDrawList;
 use super::settings::fields::SettingsPage;
 use super::state::{HitRegion, UiState, WidgetId};
-use super::text::TextCache;
+use super::text::{TextCache, UiFont};
 use super::widgets::{self, ButtonKind, Painter};
 
 pub const MAX_VISIBLE_ROWS: usize = 10;
@@ -233,6 +236,8 @@ pub enum PaletteMode {
     Run,
     /// Nothing is searched: a path is typed.
     Create { folder: bool },
+    /// The fields of [`PaletteState::form`].
+    Form,
 }
 
 impl PaletteMode {
@@ -243,6 +248,7 @@ impl PaletteMode {
             PaletteMode::Actions => "Actions",
             PaletteMode::Run => "Run",
             PaletteMode::Create { .. } => "Create",
+            PaletteMode::Form => "Command",
         }
     }
 
@@ -253,6 +259,7 @@ impl PaletteMode {
             PaletteMode::Run => "Type a command to run...",
             PaletteMode::Create { folder: false } => "Path of the new file, like src/ui/new.rs",
             PaletteMode::Create { folder: true } => "Path of the new folder, like src/ui",
+            PaletteMode::Form => "",
         }
     }
 
@@ -473,6 +480,7 @@ impl FuzzyQuery {
 pub struct PaletteState {
     /// The project whose files are searched.
     pub root: Option<PathBuf>,
+    pub form: Option<Form>,
     /// History commands of the Run mode, best of the project first.
     pub commands: Vec<String>,
     /// The terminal where a command runs, for the footer.
@@ -511,6 +519,7 @@ impl PaletteState {
             recent_files: Vec::new(),
             base: entries,
             root: None,
+            form: None,
             commands: Vec::new(),
             target: None,
             error: None,
@@ -878,6 +887,82 @@ impl PaletteState {
     }
 }
 
+/// The form in place of the search: a title, one field per row, the error or
+/// what `Enter` does. Returns the modal's rectangle.
+fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitRegion>) -> Rect {
+    let t = *p.tokens();
+    let style = p.design.elevation(Elevation::Overlay);
+    if let Some(scrim) = style.scrim {
+        p.rect(viewport, scrim, None, 0.0, viewport);
+    }
+    let margin = p.s(SPACE[7]);
+    let pad = p.s(SPACE[5]);
+    let gap = p.s(SPACE[3]);
+    let modal_w = p
+        .s(PALETTE_W)
+        .min((viewport.w - margin).max(p.s(MIN_DIALOG_W)));
+    let title_h = p.s(metric_input_h() + SPACE[3]);
+    let label_h = p.s(CAPTION.line() + SPACE[1]);
+    let field_h = p.s(metric_control_h());
+    let block = label_h + field_h + gap;
+    let hint_h = p.s(CAPTION.line() + SPACE[3] * 2.0);
+    // Fields that do not fit scroll with the focus.
+    let room = (viewport.h - margin - title_h - hint_h).max(block);
+    let shown = ((room / block) as usize).clamp(1, form.fields.len().max(1));
+    let first = form.focus.saturating_sub(shown - 1);
+    let modal_h = title_h + shown as f32 * block + hint_h;
+    let modal = Rect::new(
+        (viewport.x + (viewport.w - modal_w) * 0.5).round(),
+        (viewport.y + (viewport.h - modal_h) * 0.35)
+            .max(viewport.y)
+            .round(),
+        modal_w,
+        modal_h,
+    );
+    let radius = p.s(radius_lg());
+    p.surface(modal, &style, radius, viewport);
+    let width = modal.w - pad * 2.0;
+    let title = p.styled(&form.title, BODY, Some(width));
+    let fg = p.fg(1.0);
+    p.emit_centered_y(&title, modal.x + pad, modal.y, title_h, fg, modal);
+    let mut y = modal.y + title_h;
+    for (i, field) in form.fields.iter().enumerate().skip(first).take(shown) {
+        let label = p.styled(&field.label, CAPTION, Some(width));
+        p.emit(&label, modal.x + pad, y, rgba(t.text_muted, 1.0), modal);
+        let rect = Rect::new(modal.x + pad, y + label_h, width, field_h);
+        let focused = i == form.focus;
+        widgets::field_box(p, rect, focused, false, modal);
+        let edit = focused.then(|| field.edit.view());
+        widgets::field_text(
+            p,
+            rect,
+            &field.edit.text,
+            edit,
+            field.hint,
+            UiFont::Mono,
+            modal,
+        );
+        hits.push(HitRegion {
+            id: WidgetId::PaletteField(i),
+            rect,
+            cursor: CursorIcon::Text,
+            tooltip: None,
+            enabled: true,
+        });
+        y += block;
+    }
+    let (hint, color) = match &form.error {
+        Some(error) => (error.as_str(), t.error),
+        None => (
+            "Enter: save  \u{b7}  Tab: next field  \u{b7}  Esc: cancel",
+            t.text_muted,
+        ),
+    };
+    let hint = p.styled(hint, CAPTION, Some(width));
+    p.emit_centered_y(&hint, modal.x + pad, y, hint_h, rgba(color, 1.0), modal);
+    modal
+}
+
 /// Renders the palette: level 3 dialog over a scrim, its search field, and
 /// the results (selected row on `accent_soft`, shortcuts as keycaps), or an
 /// empty state when nothing matches.
@@ -896,6 +981,13 @@ pub fn render_palette(
     if viewport.w <= 0.0 || viewport.h <= 0.0 {
         state.modal_rect = Rect::default();
         state.list_rect = Rect::default();
+        return;
+    }
+    if let Some(form) = &state.form {
+        state.list_rect = Rect::default();
+        out.finish_layer();
+        let mut p = Painter::new(renderer, text_cache, out, theme, scale);
+        state.modal_rect = render_form(&mut p, form, viewport, hits);
         return;
     }
     out.finish_layer();

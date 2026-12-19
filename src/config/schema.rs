@@ -55,6 +55,18 @@ pub fn api_project_schema() -> String {
     to_text(&schema)
 }
 
+/// File name of the saved commands' schema (SPEC 32).
+#[cfg(test)]
+pub const COMMANDS_SCHEMA_FILE: &str = "commands.schema.json";
+
+/// Schema of a saved commands file (`.xlr8/commands.json`).
+#[cfg(test)]
+pub fn commands_schema() -> String {
+    let mut schema = root_schema::<crate::project::commands::CommandsFile>();
+    allow_schema_key(&mut schema);
+    to_text(&schema)
+}
+
 /// Schema of a theme file, as stable pretty-printed JSON.
 #[cfg(test)]
 pub fn theme_schema() -> String {
@@ -207,6 +219,7 @@ mod tests {
             (THEME_SCHEMA_FILE, theme_schema()),
             (CODE_THEME_SCHEMA_FILE, code_theme_schema()),
             (API_PROJECT_SCHEMA_FILE, api_project_schema()),
+            (COMMANDS_SCHEMA_FILE, commands_schema()),
         ] {
             let path = repo_schema(name);
             if update {

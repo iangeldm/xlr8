@@ -14,6 +14,7 @@ use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::state::{HitRegion, UiState, WidgetId};
 use super::widgets::{self, Painter};
+use crate::project::commands::CommandScope;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Section {
@@ -51,6 +52,13 @@ impl Section {
 pub enum PanelAction {
     /// The row itself: what one click on it does.
     Activate,
+    /// A new command in the group's scope.
+    Add,
+    Edit,
+    Duplicate,
+    Delete,
+    ToRepository,
+    ToLocal,
 }
 
 /// A region of the panel: a section's header (`row: None`), a row, or a
@@ -79,9 +87,20 @@ pub struct RowButton {
     pub tip: &'static str,
 }
 
+/// What a row stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowKey {
+    #[default]
+    None,
+    Scope(CommandScope),
+    /// Index in the loaded commands.
+    Command(usize),
+}
+
 /// One line of a section.
 #[derive(Debug, Clone, Default)]
 pub struct PanelRow {
+    pub key: RowKey,
     pub title: String,
     /// Muted, after the title.
     pub detail: String,
@@ -131,6 +150,8 @@ pub struct ProjectPanel {
     pub first: usize,
     pub list: Rect,
     pub row_h: f32,
+    /// The command row being dragged.
+    pub drag: Option<ProjectHit>,
 }
 
 /// A line of the flattened list.
