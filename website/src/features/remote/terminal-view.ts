@@ -1,4 +1,5 @@
 /** The Terminal section: the live screen, its keys and the command field. */
+import { type BlocksView, blocksView } from "./blocks"
 import { brandMark } from "./brands"
 import type { Client } from "./client"
 import { icon } from "./icons"
@@ -7,6 +8,7 @@ import { processControl } from "./process"
 import {
   FRAME_SNAPSHOT,
   type OutputFrame,
+  type ServerMessage,
   type SessionInfo,
   type ThemeColors
 } from "./protocol"
@@ -27,6 +29,8 @@ export interface TerminalView {
   theme(colors: ThemeColors): void
   /** Names the terminal and what runs in it. */
   session(info: SessionInfo): void
+  /** Blocks, outputs and refusals of its requests. */
+  answer(message: ServerMessage): void
   /** Opens the terminal again (after a reconnection, or «Refresh»). */
   reopen(): void
   destroy(): void
@@ -60,9 +64,13 @@ export function terminalView(
     if (screen) action(screen)
     else pending.push(() => screen && action(screen))
   }
+  /** The Blocks view while it is on screen, instead of the live one. */
+  let blocks: BlocksView | null = null
   const open = () => {
     wantFit = autoFit()
     client.send({ t: "open", tab })
+    // A new connection forgot that the list was open.
+    if (blocks) client.send({ t: "blocks", tab, on: true })
   }
   void import("./terminal").then(async (module) => {
     const [webgl] = await Promise.all([
@@ -239,6 +247,35 @@ export function terminalView(
   const restartButton = iconButton("restart", "Restart", () => job.restart())
   restartButton.hidden = true
 
+  const blocksButton = iconButton("blocks", "Blocks", () => {
+    const on = !blocks
+    if (on) {
+      done()
+      blocks = blocksView({
+        ask: (block) => client.send({ t: "output", tab, block }),
+        copy: write,
+        runAgain: readOnly
+          ? null
+          : (text) => {
+              field.value = text
+              changed()
+              toast("In the command field. Send runs it.")
+            }
+      })
+      container.before(blocks.node)
+    } else {
+      blocks?.node.remove()
+      blocks = null
+    }
+    container.hidden = on
+    blocksButton.setAttribute("aria-pressed", String(on))
+    blocksButton.title = blocksButton.ariaLabel = on ? "Live" : "Blocks"
+    capture.bar.hidden = on
+    client.send({ t: "blocks", tab, on })
+    if (!on) screen?.reveal()
+  })
+  blocksButton.setAttribute("aria-pressed", "false")
+
   const heading = el(
     "button",
     { type: "button", className: "heading", onclick: switcher },
@@ -250,6 +287,7 @@ export function terminalView(
     "div",
     { className: "toolbar" },
     heading,
+    client.protocol >= 2 && blocksButton,
     !readOnly && stopButton,
     !readOnly && restartButton,
     !readOnly && fitButton,
@@ -358,6 +396,13 @@ export function terminalView(
       })
     },
     theme: (colors) => whenReady((s) => s.theme(colors)),
+    answer: (message) => {
+      if (message.t === "blocks" && message.tab === tab) blocks?.list(message)
+      else if (message.t === "output" && message.tab === tab)
+        blocks?.output(message)
+      else if (message.t === "error" && message.seq !== null)
+        blocks?.refused(message.seq, message.message)
+    },
     session: (info) => {
       restartButton.hidden = info.command === null
       stopButton.classList.toggle("live", info.command !== null)

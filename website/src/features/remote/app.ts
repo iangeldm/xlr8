@@ -354,7 +354,12 @@ export async function start(): Promise<void> {
         if (message.tab === open)
           terminal?.size(message.cols, message.rows, message.fitted)
         break
+      case "blocks":
+      case "output":
+        terminal?.answer(message)
+        break
       case "error":
+        terminal?.answer(message)
         toast(message.message)
         break
     }
