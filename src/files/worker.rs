@@ -79,6 +79,12 @@ pub enum FsRequest {
         source: PathBuf,
         dest_dir: PathBuf,
     },
+    /// Copies a file or folder from outside into `dest_dir`.
+    ImportPath {
+        request: u64,
+        source: PathBuf,
+        dest_dir: PathBuf,
+    },
     /// Deletes a file or folder (to OS trash when `to_trash` is true); answered as `FsOpDone`.
     DeletePath {
         request: u64,
@@ -159,6 +165,7 @@ impl FsWorker {
                                         | FsRequest::RenamePath { .. }
                                         | FsRequest::DuplicatePath { .. }
                                         | FsRequest::MovePath { .. }
+                                        | FsRequest::ImportPath { .. }
                                         | FsRequest::DeletePath { .. }) => {
                                             handle(list, &mut rules_cache, emit);
                                         }
@@ -359,6 +366,17 @@ fn handle(request: FsRequest, rules_cache: &mut DirRulesCache, emit: &mut dyn Fn
                 request,
                 kind: super::ops::FsOpKind::Duplicate,
                 result: super::ops::duplicate(&source),
+            });
+        }
+        FsRequest::ImportPath {
+            request,
+            source,
+            dest_dir,
+        } => {
+            emit(UserEvent::FsOpDone {
+                request,
+                kind: super::ops::FsOpKind::Import,
+                result: super::ops::import(&source, &dest_dir),
             });
         }
         FsRequest::MovePath {

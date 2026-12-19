@@ -8529,6 +8529,7 @@ impl App {
             }
             WindowEvent::KeyboardInput { event, .. } => self.handle_key(&event, event_loop),
             WindowEvent::MouseWheel { delta, .. } => self.handle_wheel(delta),
+            WindowEvent::DroppedFile(path) => self.files_drop_from_system(path),
             WindowEvent::CursorMoved { position, .. } => self.pointer_moved(position),
             WindowEvent::CursorLeft { .. } => {
                 let now = Instant::now();

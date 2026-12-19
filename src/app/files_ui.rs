@@ -2233,6 +2233,11 @@ impl App {
                     self.remap_open_file_paths(from, &outcome.path);
                 }
             }
+            FsOpKind::Import => {
+                let name = outcome.path.file_name().unwrap_or_default();
+                let message = format!("Added {}", name.to_string_lossy());
+                self.push_toast(ToastKind::Info, message);
+            }
             FsOpKind::CreateDir | FsOpKind::Duplicate | FsOpKind::Delete { .. } => {}
         }
         self.schedule_redraw();
@@ -2241,6 +2246,54 @@ impl App {
     // -----------------------------------------------------------------------
     // Drag & drop in the Files tree (SPEC 18)
     // -----------------------------------------------------------------------
+
+    /// A file or folder dropped from the system on the window. On the Files
+    /// tree it is copied into the folder under the pointer (the root on empty
+    /// space); anywhere else nothing happens.
+    pub(super) fn files_drop_from_system(&mut self, source: PathBuf) {
+        if !self.explorer_visible() || self.sidebar.files.filtering() {
+            return;
+        }
+        let Some(pos) = self.drop_position() else {
+            return;
+        };
+        if !self.sidebar.files.list_rect.contains(pos[0], pos[1]) {
+            return;
+        }
+        let row = match self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id) {
+            Some(WidgetId::FileRow(node)) => Some(node),
+            _ => None,
+        };
+        let Some(tree) = &self.sidebar.files.tree else {
+            return;
+        };
+        let dir = row
+            .and_then(|id| {
+                let node = tree.node(id)?;
+                match node.kind {
+                    NodeKind::Dir { .. } => Some(id),
+                    _ => node.parent,
+                }
+            })
+            .unwrap_or(ROOT);
+        let dest_dir = tree.path(dir);
+        let request = self.next_files_op_id();
+        self.send_fs_request(FsRequest::ImportPath {
+            request,
+            source,
+            dest_dir,
+        });
+    }
+
+    /// Where the pointer is during a drop. The system drag sends no cursor
+    /// moves, so Windows is asked; elsewhere it is the last one seen.
+    fn drop_position(&self) -> Option<[f32; 2]> {
+        #[cfg(windows)]
+        if let Some(window) = &self.window {
+            return crate::ui::chrome::win::cursor_in(window);
+        }
+        self.ui_state.cursor_pos
+    }
 
     /// Begins a potential drag on a left mouse press over `WidgetId::FileRow(node)`.
     pub(super) fn files_drag_start(&mut self, node: NodeId, pos: [f32; 2]) {

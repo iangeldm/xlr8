@@ -31,7 +31,11 @@ pub enum FsOpKind {
     Rename,
     Duplicate,
     Move,
-    Delete { to_trash: bool },
+    /// A file or folder brought from outside, dropped on the tree.
+    Import,
+    Delete {
+        to_trash: bool,
+    },
 }
 
 /// Successful result of a filesystem CRUD operation.
@@ -202,6 +206,39 @@ pub fn duplicate(source: &Path) -> Result<FsOpOutcome, String> {
         copy_dir_recursive(source, &dest)?;
     } else {
         fs::copy(source, &dest).map_err(|e| format!("Cannot duplicate file: {e}"))?;
+    }
+    Ok(FsOpOutcome {
+        path: dest,
+        from: None,
+        is_dir,
+    })
+}
+
+/// Copies `source` (from anywhere) into `dest_dir`. Nothing is overwritten: a
+/// taken name gets the `copy` suffix of [`duplicate`].
+pub fn import(source: &Path, dest_dir: &Path) -> Result<FsOpOutcome, String> {
+    let meta = fs::metadata(source).map_err(|e| format!("Source not found: {e}"))?;
+    let is_dir = meta.is_dir();
+    let name = source
+        .file_name()
+        .ok_or_else(|| "Source has no file name".to_owned())?;
+    let dest_canon =
+        fs::canonicalize(dest_dir).map_err(|e| format!("Destination folder not found: {e}"))?;
+    if is_dir {
+        let src_canon =
+            fs::canonicalize(source).map_err(|e| format!("Cannot resolve source: {e}"))?;
+        if dest_canon.starts_with(&src_canon) {
+            return Err("Cannot copy a folder into itself".to_owned());
+        }
+    }
+    let mut dest = dest_dir.join(name);
+    if dest.symlink_metadata().is_ok() {
+        dest = next_copy_path(&dest, is_dir)?;
+    }
+    if is_dir {
+        copy_dir_recursive(source, &dest)?;
+    } else {
+        fs::copy(source, &dest).map_err(|e| format!("Cannot copy file: {e}"))?;
     }
     Ok(FsOpOutcome {
         path: dest,
@@ -432,6 +469,26 @@ fn display_name(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn import_copies_folders_without_overwriting() {
+        let base = std::env::temp_dir().join(format!("xlr8-import-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let source = base.join("outside").join("assets");
+        let dest = base.join("project");
+        fs::create_dir_all(source.join("nested")).unwrap();
+        fs::write(source.join("nested").join("a.txt"), "a").unwrap();
+        fs::create_dir_all(&dest).unwrap();
+
+        let first = import(&source, &dest).unwrap();
+        assert_eq!(first.path, dest.join("assets"));
+        assert!(dest.join("assets").join("nested").join("a.txt").is_file());
+        let second = import(&source, &dest).unwrap();
+        assert_eq!(second.path, dest.join("assets copy"));
+        assert!(source.join("nested").join("a.txt").is_file());
+        assert!(import(&source, &source.join("nested")).is_err());
+        let _ = fs::remove_dir_all(&base);
+    }
 
     fn temp_dir(tag: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()

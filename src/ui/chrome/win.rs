@@ -20,9 +20,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, HTMAXBUTTON, IsZoomed, SW_MAXIMIZE, SW_RESTORE, ShowWindow, WM_DPICHANGED,
-    WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN,
-    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    GetCursorPos, GetWindowRect, HTMAXBUTTON, IsZoomed, SW_MAXIMIZE, SW_RESTORE, ShowWindow,
+    WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST,
+    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
@@ -79,6 +79,16 @@ impl SnapState {
         let [rx, ry, rw, rh] = self.rect.each_ref().map(|a| a.load(Ordering::Relaxed));
         rw > 0 && rh > 0 && x >= rx && x < rx + rw && y >= ry && y < ry + rh
     }
+}
+
+/// The pointer in `window`'s physical pixels, wherever it was last moved.
+pub fn cursor_in(window: &Window) -> Option<[f32; 2]> {
+    let hwnd = hwnd_of(window)?;
+    let mut point = POINT { x: 0, y: 0 };
+    // SAFETY: `point` is a valid, writable `POINT` and `hwnd` is the live
+    // window of this thread.
+    let ok = unsafe { GetCursorPos(&mut point) != 0 && ScreenToClient(hwnd, &mut point) != 0 };
+    ok.then_some([point.x as f32, point.y as f32])
 }
 
 fn hwnd_of(window: &Window) -> Option<HWND> {
