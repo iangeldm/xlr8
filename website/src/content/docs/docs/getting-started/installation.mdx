@@ -91,6 +91,8 @@ Get-FileHash .\xlr8-*.msi -Algorithm SHA256
 
 ## Updating xlr8
 
+From `v1.7.1`, a **New update** button appears in the title bar when there is a newer release: it downloads, verifies, installs and restarts (MSI and zip on Windows, AppImage on Linux; on macOS and `.deb` it opens the release page). Going from `v1.7.0` to `v1.7.1` is done by hand.
+
 Download the new version's installer and install it over the old one: your configuration, themes, history, and sessions are kept. On Windows, the `.msi` replaces the previous version automatically.
 
 ## What happens on first launch

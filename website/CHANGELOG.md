@@ -7,6 +7,11 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Added
 
+- Notas de versión de `v1.7.1` en inglés y español y docs del actualizador, del arrastre de archivos y de **Stop**/**Restart**.
+- Remote: **Stop**, **Restart** y selección de texto.
+
+### Added
+
 - Remote: tecla **Enter** en la barra de teclas, botón para escribir directo en el terminal, barra inferior con iconos y diseño propio de escritorio con las sesiones al lado.
 - Remote: fuentes propias para el terminal (Cascadia Mono y símbolos de Noto y DejaVu, con sus licencias en `public/fonts/`).
 

@@ -109,6 +109,16 @@ remove it from xlr8's device list.
 - TLS ends on your computer; only the last hop, over `127.0.0.1`, is not
   encrypted. There is no second layer of end-to-end encryption.
 
+## Stop, restart and selecting text
+
+**Stop** sends `Ctrl+C`, and a second one if the program is still running (agents
+need it). **Restart** stops it and runs the same command line again once the
+prompt is back; it needs shell integration, which is how xlr8 knows the command.
+A long press (or **Copy**) shows the terminal's text to select.
+
+While a phone sizes a terminal, the computer shows it as a column of that size in
+the middle of its window, with **Take back**.
+
 ## Privacy
 
 Terminal content travels through your Tailscale network between your computer

@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-18
+
+Updates from inside the app and fixes to Remote and the interface ([SPEC 31](specs/31-actualizador-y-correcciones-de-interfaz.md)).
+
+### Added
+
+- **New update** button in the title bar when there is a newer release. It downloads the file, checks its SHA-256, installs it and restarts xlr8 (Windows MSI and zip, Linux AppImage; elsewhere it opens the release page).
+- `updates.check` in `config.json` and Settings (on by default).
+- Files: files and folders dragged from the system onto the tree are copied into the folder under the pointer, never overwriting.
+- Remote web app: **Stop** and **Restart** of what runs in a terminal, and text selection with a long press.
+
+### Changed
+
+- A terminal sized by the phone is shown as a framed column in the middle of its window.
+- Every right-click menu has the app's menu width.
+
+### Fixed
+
+- Red buttons had black text.
+- The window buttons of the title bar were drawn thicker and larger than Windows' own.
+
 ## [1.7.0] - 2026-12-18
 
 Remote: your terminals on your phone ([SPEC 29](specs/29-remote-terminal-desde-el-telefono.md), [guide](docs/remote.md)).
@@ -844,7 +865,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.7.1...HEAD
+[1.7.1]: https://github.com/iangelmanuel/xlr8/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/iangelmanuel/xlr8/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/iangelmanuel/xlr8/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/iangelmanuel/xlr8/compare/v1.4.0...v1.5.0

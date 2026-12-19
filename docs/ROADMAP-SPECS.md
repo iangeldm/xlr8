@@ -7,14 +7,15 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | 28 | [Cliente de APIs](#28--cliente-de-apis) | v1.6.0 | Alto | Hecha |
 | 29 | [Remote: terminal desde el teléfono](#29--remote-terminal-desde-el-teléfono) | v1.7.0 | Alto | Hecha |
 | 30 | [Remote II](../specs/30-remote-ii-comandos-bloques-y-escritorio.md) | v1.8.0 | Medio | Borrador |
-| 31 | [Panel de proyecto](#31--panel-de-proyecto) | v1.9.0 | Medio | Pendiente |
-| 32 | [Búsqueda, mosaico y utilidades](#32--búsqueda-mosaico-y-utilidades) | v1.10.0 | Medio | Pendiente |
-| 33 | [Perfiles SSH](#33--perfiles-ssh) | v1.11.0 | Medio-alto | Pendiente |
-| 34 | [Cliente SQL](#34--cliente-sql-opcional) (opcional) | v1.12.0 | Alto | Pendiente |
+| 31 | [Actualizador y correcciones](../specs/31-actualizador-y-correcciones-de-interfaz.md) | v1.7.1 | Medio | Hecha |
+| 32 | [Panel de proyecto](#32--panel-de-proyecto) | v1.9.0 | Medio | Pendiente |
+| 33 | [Búsqueda, mosaico y utilidades](#33--búsqueda-mosaico-y-utilidades) | v1.10.0 | Medio | Pendiente |
+| 34 | [Perfiles SSH](#34--perfiles-ssh) | v1.11.0 | Medio-alto | Pendiente |
+| 35 | [Cliente SQL](#35--cliente-sql-opcional) (opcional) | v1.12.0 | Alto | Pendiente |
 
 Todas las specs priorizan rendimiento, bajo consumo y optimización sin perder lo ya construido; cada prompt lo incluye como requisito.
 
-La 28 va antes que la 31 porque la 31 reutiliza las `{{variables}}`. La 29 es independiente y puede adelantarse.
+La 28 va antes que la 32 porque la 32 reutiliza las `{{variables}}`. La 29 es independiente y puede adelantarse.
 
 ---
 
@@ -48,7 +49,7 @@ Requisito prioritario: rendimiento, bajo consumo y optimización antes que funci
 
 Implementada en la [SPEC 29](../specs/29-remote-terminal-desde-el-telefono.md). La segunda parte está en la [SPEC 30](../specs/30-remote-ii-comandos-bloques-y-escritorio.md).
 
-## 31 · Panel de proyecto
+## 32 · Panel de proyecto
 
 Junta comandos guardados, tareas, puertos y `.env`: todos dependen de la carpeta de la terminal enfocada.
 
@@ -67,7 +68,7 @@ Fuera de alcance: Docker, variables del sistema operativo y ejecución programad
 Requisito prioritario: rendimiento, bajo consumo y optimización antes que funciones; ante una duda de diseño se elige la opción más ligera y se anota en la spec. Sin coste de arranque, memoria, CPU ni GPU mientras no se use (carga perezosa y memoria liberada al cerrar), nada bloqueante en el hilo de UI y sin redibujados en reposo. Evitar dependencias nuevas y justificar cada una por su peso en el binario. No se pierde ni se degrada nada de lo ya construido. Los criterios de aceptación incluyen mediciones antes y después (--bench perf, memoria en reposo, arranque y tamaño del binario) con límites concretos.
 ```
 
-## 32 · Búsqueda, mosaico y utilidades
+## 33 · Búsqueda, mosaico y utilidades
 
 ```text
 /spec Productividad del espacio de trabajo: búsqueda en todo el proyecto, mosaico manual y utilidades para desarrollo.
@@ -82,7 +83,7 @@ Fuera de alcance: índice persistente del proyecto y refactorizaciones semántic
 Requisito prioritario: rendimiento, bajo consumo y optimización antes que funciones; ante una duda de diseño se elige la opción más ligera y se anota en la spec. Sin coste de arranque, memoria, CPU ni GPU mientras no se use (carga perezosa y memoria liberada al cerrar), nada bloqueante en el hilo de UI y sin redibujados en reposo. Evitar dependencias nuevas y justificar cada una por su peso en el binario. No se pierde ni se degrada nada de lo ya construido. Los criterios de aceptación incluyen mediciones antes y después (--bench perf, memoria en reposo, arranque y tamaño del binario) con límites concretos.
 ```
 
-## 33 · Perfiles SSH
+## 34 · Perfiles SSH
 
 ```text
 /spec Perfiles SSH: guardar hosts y conectarse desde xlr8 como un perfil más.
@@ -94,7 +95,7 @@ Fuera de alcance: SFTP, explorador de archivos remoto y editor remoto.
 Requisito prioritario: rendimiento, bajo consumo y optimización antes que funciones; ante una duda de diseño se elige la opción más ligera y se anota en la spec. Sin coste de arranque, memoria, CPU ni GPU mientras no se use (carga perezosa y memoria liberada al cerrar), nada bloqueante en el hilo de UI y sin redibujados en reposo. Evitar dependencias nuevas y justificar cada una por su peso en el binario. No se pierde ni se degrada nada de lo ya construido. Los criterios de aceptación incluyen mediciones antes y después (--bench perf, memoria en reposo, arranque y tamaño del binario) con límites concretos.
 ```
 
-## 34 · Cliente SQL (opcional)
+## 35 · Cliente SQL (opcional)
 
 Antes de crearla, medir cuánto suma al binario (33,6 MB) y a la memoria en reposo (~250 MB).
 
