@@ -241,7 +241,13 @@ export async function start(): Promise<void> {
       el("p", { textContent: HINTS[state] ?? detail })
     )
     if (
-      ["unreachable", "replaced", "disconnected"].includes(state) &&
+      [
+        "connecting",
+        "reconnecting",
+        "unreachable",
+        "replaced",
+        "disconnected"
+      ].includes(state) &&
       client.paired
     ) {
       status.append(button("Reconnect", () => client.connect()))
