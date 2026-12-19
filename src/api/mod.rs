@@ -533,6 +533,7 @@ mod tests {
         let started: Vec<bool> = (0..5)
             .map(|_| {
                 let job = Job {
+                    env: None,
                     id: state.next_id(),
                     project: project.clone(),
                     local: ProjectLocalState::default(),

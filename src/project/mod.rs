@@ -82,6 +82,8 @@ pub enum ProjectEvent {
         /// The repository commands approved on this machine.
         approved: std::collections::BTreeMap<String, u64>,
     },
+    /// The keys of the `.env` the API client reads.
+    ApiEnv { repo: bool, keys: Vec<String> },
     /// The values a command line refers to, to run it in a new terminal.
     EnvRun {
         line: String,

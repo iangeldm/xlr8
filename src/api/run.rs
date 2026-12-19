@@ -26,6 +26,8 @@ pub struct Job {
     pub endpoint: String,
     pub config: ApiConfig,
     pub secrets: Secrets,
+    /// The `.env` of `{{env.X}}` (SPEC 32).
+    pub env: Option<crate::project::env::EnvSource>,
     pub roots: Roots,
     pub cancel: Arc<AtomicBool>,
     /// «Save full to file».
@@ -57,6 +59,7 @@ pub fn run(job: &Job, sink: &Sink) -> Result<Outcome, String> {
         &job.endpoint,
         &job.config,
         Some(secrets),
+        job.env.as_ref(),
     )?;
     sink(ApiEvent::Stage {
         id: job.id,
@@ -303,6 +306,7 @@ mod tests {
         let sink: Sink = Arc::new(|_| {});
         for (n, id) in ids.iter().enumerate() {
             let job = Job {
+                env: None,
                 id: n as u64,
                 project: project.clone(),
                 local: local.clone(),

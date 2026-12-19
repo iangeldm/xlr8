@@ -27,6 +27,8 @@ use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
 use crate::input::Mods;
 use crate::ports::PortState;
+use crate::project::ProjectEvent;
+use crate::project::env::EnvSource;
 use crate::ui::api::environments::{DialogAction, EnvDialog};
 use crate::ui::api::tree::{self, ApiPanel, Renaming, RowDrag, RowKind};
 use crate::ui::api::window::{
@@ -501,6 +503,102 @@ impl App {
         out
     }
 
+    /// Whether the client's project is the repository's.
+    fn api_repo_of(&self, project: &str) -> Option<PathBuf> {
+        let state = self.api.as_ref()?;
+        let repo = state.repo.as_ref()?;
+        let loaded = state.open.get(project)?;
+        loaded
+            .path
+            .starts_with(crate::api::store::repo_dir(repo))
+            .then(|| repo.clone())
+    }
+
+    /// Where `{{env.X}}` is read for `project`: the repository's chosen
+    /// `.env`, else the focused terminal's.
+    fn api_env_source(&self, project: &str) -> Option<EnvSource> {
+        let (cwd, root) = match self.api_repo_of(project) {
+            Some(repo) => (repo.clone(), repo),
+            None => self.terminal_folders()?,
+        };
+        Some(EnvSource {
+            cwd,
+            root,
+            recents: self.recent_path(),
+        })
+    }
+
+    pub(super) fn terminal_folders(&self) -> Option<(PathBuf, PathBuf)> {
+        let tab = self.search_terminal()?;
+        let cwd = tab.cwd.clone()?;
+        let root = tab.project_root.clone().unwrap_or_else(|| cwd.clone());
+        Some((cwd, root))
+    }
+
+    fn api_env_keys(&self, project: &str) -> &[String] {
+        if self.api_repo_of(project).is_some() {
+            &self.api_env.repo_keys
+        } else {
+            &self.api_env.terminal_keys
+        }
+    }
+
+    /// Lists the `.env` keys again when the client is in use and the folders
+    /// it reads them from changed. Cheap: it runs before every wait.
+    pub(super) fn sync_api_env(&mut self) {
+        let Some(state) = &self.api else {
+            self.api_env = ApiEnv::default();
+            return;
+        };
+        let repo = state.repo.clone();
+        let terminal = self.terminal_folders();
+        if terminal != self.api_env.terminal {
+            self.api_env.terminal.clone_from(&terminal);
+            if let Some((cwd, root)) = terminal {
+                self.load_env_keys(cwd, root, false);
+            }
+        }
+        if repo != self.api_env.repo {
+            self.api_env.repo.clone_from(&repo);
+            if let Some(repo) = repo {
+                self.load_env_keys(repo.clone(), repo, true);
+            }
+        }
+    }
+
+    /// Forgets what was listed, so the next wait lists it again.
+    pub(super) fn refresh_api_env(&mut self) {
+        self.api_env.terminal = None;
+        self.api_env.repo = None;
+    }
+
+    fn load_env_keys(&self, cwd: PathBuf, root: PathBuf, repo: bool) {
+        let source = EnvSource {
+            cwd,
+            root,
+            recents: self.recent_path(),
+        };
+        let proxy = self.proxy.clone();
+        self.project_io.submit(move || {
+            let keys = source.pairs().into_iter().map(|p| p.key).collect();
+            let event = ProjectEvent::ApiEnv { repo, keys };
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+        });
+    }
+
+    pub(super) fn on_api_env(&mut self, repo: bool, keys: Vec<String>) {
+        let slot = if repo {
+            &mut self.api_env.repo_keys
+        } else {
+            &mut self.api_env.terminal_keys
+        };
+        if *slot != keys {
+            *slot = keys;
+            self.api_sync_windows();
+            self.schedule_redraw();
+        }
+    }
+
     fn api_context(&self, project: &str, endpoint: &str) -> Option<WindowContext> {
         let loaded = self.api.as_ref()?.open.get(project)?;
         let ports = self.api_ports();
@@ -515,8 +613,12 @@ impl App {
                 .map_or_else(String::new, |i| format!("Folder {}", i.name()))
         };
         let config = &self.settings.config.api;
+        let mut resolver = Resolver::new(&loaded.project, &loaded.local, ports.first().copied());
+        for key in self.api_env_keys(project) {
+            resolver.add_env(key, None);
+        }
         Some(WindowContext {
-            resolver: Resolver::new(&loaded.project, &loaded.local, ports.first().copied()),
+            resolver,
             auth,
             auth_from,
             ports,
@@ -919,6 +1021,7 @@ impl App {
         let (project, endpoint) = (window.project.clone(), window.endpoint.clone());
         let port = window.ctx.ports.first().copied();
         let config = self.settings.config.api.clone();
+        let env = self.api_env_source(&project);
         let state = self.api.as_mut()?;
         let loaded = state.open.get(&project)?;
         let (project, local) = (loaded.project.clone(), loaded.local.clone());
@@ -930,6 +1033,7 @@ impl App {
             endpoint,
             config,
             secrets: state.secrets.clone(),
+            env,
             roots: state.roots.clone(),
             cancel: Arc::new(AtomicBool::new(false)),
             save_to,
@@ -1017,6 +1121,7 @@ impl App {
                 &endpoint,
                 &config,
                 None,
+                None,
             ) {
                 Ok(prepared) => {
                     self.clipboard
@@ -1027,11 +1132,24 @@ impl App {
             }
             return;
         }
+        let env = self.api_env_source(&project);
+        let Some(state) = &self.api else { return };
+        let Some(loaded) = state.open.get(&project) else {
+            return;
+        };
         // Reading the keyring can block: not here.
         let (project, local) = (loaded.project.clone(), loaded.local.clone());
         let (secrets, sink) = (state.secrets.clone(), Arc::clone(&state.sink));
         state.io.submit(move || {
-            match request::prepare(&project, &local, port, &endpoint, &config, Some(&secrets)) {
+            match request::prepare(
+                &project,
+                &local,
+                port,
+                &endpoint,
+                &config,
+                Some(&secrets),
+                env.as_ref(),
+            ) {
                 Ok(prepared) => sink(ApiEvent::Clipboard {
                     text: curl::export(&prepared),
                 }),
@@ -3079,6 +3197,15 @@ fn primary_hint(key: &str) -> &'static str {
         _ if mac => "Cmd+F",
         _ => "Ctrl+F",
     }
+}
+
+/// The `.env` keys the client's windows know, without their values.
+#[derive(Debug, Default)]
+pub(super) struct ApiEnv {
+    terminal: Option<(PathBuf, PathBuf)>,
+    terminal_keys: Vec<String>,
+    repo: Option<PathBuf>,
+    repo_keys: Vec<String>,
 }
 
 /// Whether the client's state must exist.

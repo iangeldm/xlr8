@@ -186,6 +186,7 @@ impl App {
         self.record_recent(move |f| f.project_mut(&root).env_file = Some(relative));
         // After the write: jobs run in order.
         self.load_env();
+        self.refresh_api_env();
     }
 
     /// Runs `line`, which holds the shell's references to `keys`, in a new

@@ -18,6 +18,7 @@ use super::secrets::{Secrets, auth_account, proxy_account};
 use super::url::{encode, fill_path};
 use super::vars::{Resolver, tokens};
 use crate::config::ApiConfig;
+use crate::project::env::EnvSource;
 
 #[derive(Debug)]
 pub struct Prepared {
@@ -109,6 +110,7 @@ pub fn prepare(
     endpoint_id: &str,
     config: &ApiConfig,
     secrets: Option<&Secrets>,
+    env: Option<&EnvSource>,
 ) -> Result<Prepared, String> {
     let endpoint = project
         .endpoint(endpoint_id)
@@ -118,6 +120,24 @@ pub fn prepare(
         secrets,
         used: Vec::new(),
     };
+    // The `.env` values it names (SPEC 32), read only to send them: masked,
+    // `{{env.X}}` stays as written.
+    if let Some(env) = env.filter(|_| secrets.is_some()) {
+        let named: BTreeSet<&str> = texts(endpoint)
+            .into_iter()
+            .flat_map(tokens)
+            .filter_map(|t| t.name?.strip_prefix("env."))
+            .collect();
+        if !named.is_empty() {
+            for pair in env.pairs() {
+                if named.contains(pair.key.as_str()) {
+                    let value = pair.value.0;
+                    cx.used.push((format!("env.{}", pair.key), value.clone()));
+                    cx.vars.add_env(&pair.key, Some(value));
+                }
+            }
+        }
+    }
     if let Some(store) = secrets {
         // Only the secret variables this request names.
         let mut named: BTreeSet<String> = texts(endpoint)
@@ -363,11 +383,44 @@ mod tests {
         (p, local, secrets, id)
     }
 
+    /// `{{env.X}}` (SPEC 32): the value goes out, what is kept holds the
+    /// name.
+    #[test]
+    fn env_values_are_sent_and_never_kept() {
+        let dir = std::env::temp_dir().join(format!("xlr8-req-env-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".env"), "TOKEN=s3cret\nOTHER=x").unwrap();
+        let env = EnvSource {
+            cwd: dir.clone(),
+            root: dir.clone(),
+            recents: None,
+        };
+        let (mut p, local, secrets, id) = project();
+        for item in &mut p.items {
+            if let Item::Endpoint(e) = item {
+                e.url = "http://localhost/a?k={{env.TOKEN}}".to_owned();
+                e.path_params = Vec::new();
+            }
+        }
+        let config = ApiConfig::default();
+        let sent = prepare(&p, &local, None, &id, &config, Some(&secrets), Some(&env)).unwrap();
+        assert_eq!(sent.request.url, "http://localhost/a?k=s3cret");
+        assert_eq!(sent.masked_url, "http://localhost/a?k={{env.TOKEN}}");
+        assert!(sent.secrets.iter().any(|(_, v)| v == "s3cret"));
+        assert!(
+            !sent.secrets.iter().any(|(_, v)| v == "x"),
+            "only the named"
+        );
+        let copied = prepare(&p, &local, None, &id, &config, None, Some(&env)).unwrap();
+        assert_eq!(copied.request.url, "http://localhost/a?k={{env.TOKEN}}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn resolves_url_auth_and_body() {
         let (p, local, secrets, id) = project();
         let config = ApiConfig::default();
-        let sent = prepare(&p, &local, None, &id, &config, Some(&secrets)).expect("prepared");
+        let sent = prepare(&p, &local, None, &id, &config, Some(&secrets), None).expect("prepared");
         assert_eq!(sent.request.url, "http://localhost:3000/users/7");
         assert_eq!(
             sent.request.header("authorization"),
@@ -378,7 +431,7 @@ mod tests {
             Some("application/json")
         );
         assert!(sent.secrets.iter().any(|(_, v)| v == "tok-123456"));
-        let masked = prepare(&p, &local, None, &id, &config, None).expect("masked");
+        let masked = prepare(&p, &local, None, &id, &config, None, None).expect("masked");
         assert_eq!(
             masked.request.header("authorization"),
             Some("Bearer {{token}}")
@@ -394,14 +447,14 @@ mod tests {
             location: KeyLocation::Query,
         };
         secrets.set(&auth_account(&p.id, &id, "key"), "k y");
-        let sent = prepare(&p, &local, None, &id, &config, Some(&secrets)).expect("prepared");
+        let sent = prepare(&p, &local, None, &id, &config, Some(&secrets), None).expect("prepared");
         assert!(sent.request.url.ends_with("/users/7?api_key=k%20y"));
         assert!(sent.masked_url.ends_with("?api_key={{key}}"));
         p.endpoint_mut(&id).expect("e").auth = Auth::Basic {
             username: "u".to_owned(),
         };
         secrets.set(&auth_account(&p.id, &id, "password"), "pw");
-        let sent = prepare(&p, &local, None, &id, &config, Some(&secrets)).expect("prepared");
+        let sent = prepare(&p, &local, None, &id, &config, Some(&secrets), None).expect("prepared");
         assert_eq!(sent.request.header("authorization"), Some("Basic dTpwdw=="));
         assert!(sent.secrets.iter().any(|(_, v)| v == "dTpwdw=="));
     }

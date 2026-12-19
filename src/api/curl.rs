@@ -517,6 +517,7 @@ mod tests {
             &id,
             &crate::config::ApiConfig::default(),
             None,
+            None,
         )
         .expect("prepared");
         let command = export(&prepared);

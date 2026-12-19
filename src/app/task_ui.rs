@@ -150,6 +150,16 @@ impl App {
     /// A command started or ended in `id`: the row changes, a stop is over
     /// and a restart types again.
     pub(super) fn on_task_log(&mut self, id: TabId) {
+        // A finished command may have changed the `.env` the client lists.
+        if self.api.is_some()
+            && self.search_terminal().is_some_and(|t| t.id == id)
+            && self
+                .tabs
+                .get(id)
+                .is_some_and(|t| t.running_command.is_none())
+        {
+            self.refresh_api_env();
+        }
         // A finished command may have changed the project's files.
         if self.project.is_some() && self.search_terminal().is_some_and(|t| t.id == id) {
             let idle = self.tabs.get(id).is_some_and(|t| {

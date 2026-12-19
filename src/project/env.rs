@@ -231,6 +231,26 @@ pub fn chosen(recents: Option<&Path>, root: &Path) -> Option<PathBuf> {
     Some(root.join(relative))
 }
 
+/// Where the `.env` of a request is looked for. It is read on the thread
+/// that sends.
+#[derive(Debug, Clone)]
+pub struct EnvSource {
+    pub cwd: PathBuf,
+    pub root: PathBuf,
+    /// `quick-open.json`, for the chosen file.
+    pub recents: Option<PathBuf>,
+}
+
+impl EnvSource {
+    /// The pairs of the chosen file; none when there is no file.
+    pub fn pairs(&self) -> Vec<Pair> {
+        let chosen = chosen(self.recents.as_deref(), &self.root);
+        pick(&files(&self.cwd, &self.root), chosen.as_deref())
+            .and_then(|file| read(&file).ok())
+            .unwrap_or_default()
+    }
+}
+
 /// The values of `keys` in the chosen file; one that is not there is an
 /// unresolved variable.
 pub fn values(

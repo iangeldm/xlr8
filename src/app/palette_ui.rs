@@ -668,6 +668,7 @@ impl App {
             ProjectEvent::Tasks { generation, tasks } => self.on_tasks(generation, *tasks),
             ProjectEvent::Ports { generation, result } => self.on_ports(generation, result),
             ProjectEvent::Env { generation, view } => self.on_env(generation, *view),
+            ProjectEvent::ApiEnv { repo, keys } => self.on_api_env(repo, keys),
             ProjectEvent::EnvRun { line, root, values } => self.on_env_run(&line, root, values),
             ProjectEvent::EnvValue {
                 generation,

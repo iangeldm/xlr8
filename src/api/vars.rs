@@ -18,6 +18,8 @@ pub enum Scope {
     /// The environment's name.
     Environment(String),
     Project,
+    /// A key of the project's `.env` (SPEC 32), always a secret.
+    EnvFile,
     Dynamic,
 }
 
@@ -26,6 +28,7 @@ impl Scope {
         match self {
             Scope::Environment(name) => name,
             Scope::Project => "Project",
+            Scope::EnvFile => ".env",
             Scope::Dynamic => "Dynamic",
         }
     }
@@ -146,6 +149,18 @@ impl Resolver {
                 put(name, Some(value.clone()), false);
             }
         }
+    }
+
+    /// `{{env.KEY}}` for a key of the `.env`; `value` is `None` until the
+    /// request is sent.
+    pub fn add_env(&mut self, key: &str, value: Option<String>) {
+        let entry = Entry {
+            value,
+            secret: true,
+            scope: Scope::EnvFile,
+            account: None,
+        };
+        self.entries.insert(format!("env.{key}"), entry);
     }
 
     pub fn get(&self, name: &str) -> Option<&Entry> {
@@ -315,6 +330,24 @@ pub fn uuid_v4() -> String {
         0x8000 | ((b >> 48) & 0x3fff),
         b & 0x0000_ffff_ffff_ffff,
     )
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    #[test]
+    fn env_keys_are_secrets_shown_hidden_and_never_written_masked() {
+        let mut vars = Resolver::default();
+        vars.add_env("TOKEN", Some("s3cret".into()));
+        assert_eq!(vars.resolve("a {{env.TOKEN}}"), "a s3cret");
+        assert_eq!(vars.resolve_masked("a {{env.TOKEN}}"), "a {{env.TOKEN}}");
+        assert_eq!(vars.unresolved("{{env.NOPE}}").len(), 1);
+        let offered = vars.candidates("env.");
+        assert_eq!(offered[0].0, "env.TOKEN");
+        assert_eq!(offered[0].2, "••••");
+        assert_eq!(vars.secrets().count(), 0, "nothing to ask the keyring");
+    }
 }
 
 #[cfg(test)]

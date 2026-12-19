@@ -152,6 +152,8 @@ pub struct App {
     /// The Project tab's state; `None` while the tab is not on screen.
     project: Option<Box<crate::project::ProjectState>>,
     project_generation: u64,
+    /// The `.env` keys of the API client's `{{env.X}}` (SPEC 32).
+    api_env: api_ui::ApiEnv,
     /// The last value of each variable of a saved command, this session.
     command_values: std::collections::HashMap<(String, String), String>,
     /// Tasks whose terminal is still starting.
@@ -921,6 +923,7 @@ impl App {
             api_pending_palette: None,
             project_io: crate::project::io(),
             project: None,
+            api_env: api_ui::ApiEnv::default(),
             project_generation: 0,
             command_values: std::collections::HashMap::new(),
             pending_tasks: std::collections::HashMap::new(),
@@ -7991,6 +7994,7 @@ impl ApplicationHandler<UserEvent> for App {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.sync_project();
+        self.sync_api_env();
         for id in std::mem::take(&mut self.pending_force_closes) {
             self.close_tab(id, event_loop);
         }
