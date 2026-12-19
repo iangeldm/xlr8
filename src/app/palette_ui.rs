@@ -5,6 +5,8 @@ use super::*;
 use crate::files::worker::{FsRequest, FsWorker};
 use crate::project::ProjectEvent;
 use crate::project::files::{FileIndex, QUICK_INDEX};
+use crate::project::recent::{self, QuickOpenFile};
+use crate::ui::palette::{command_entry, file_entry, header_entry};
 
 impl App {
     /// Opens the quick search modal in `mode`.
@@ -32,6 +34,7 @@ impl App {
 
     /// Starts what the mode needs: the user's themes, or the file index.
     fn palette_entered(&mut self, mode: PaletteMode) {
+        self.request_recents();
         match mode {
             PaletteMode::Actions => self.request_themes(),
             PaletteMode::Files => self.start_quick_index(),
@@ -51,9 +54,9 @@ impl App {
         self.active_tab()
             .filter(terminal)
             .or_else(|| {
-                self.last_terminal
-                    .and_then(|id| self.tabs.get(id))
-                    .filter(terminal)
+                self.terminal_mru
+                    .iter()
+                    .find_map(|&id| self.tabs.get(id).filter(terminal))
             })
             .or_else(|| self.tabs.tabs().iter().find(terminal))
     }
@@ -311,6 +314,14 @@ impl App {
             icon: Icon::Info,
         });
 
+        entries.push(PaletteEntry {
+            kind: PaletteKind::ClearRecents,
+            category: "Action",
+            title: "Clear Recent Items".to_owned(),
+            detail: None,
+            shortcut: None,
+            icon: Icon::Trash,
+        });
         for page in SettingsPage::ALL {
             entries.push(PaletteEntry {
                 kind: PaletteKind::SettingsPage(page),
@@ -368,6 +379,169 @@ impl App {
         }
     }
 
+    fn recent_path(&self) -> Option<PathBuf> {
+        // The benches never write the user's recent items.
+        let data_dir = self.data_dir.as_deref().filter(|_| self.bench.is_none());
+        data_dir.map(recent::path)
+    }
+
+    fn request_recents(&self) {
+        let Some(path) = self.recent_path() else {
+            // Nothing is remembered; the open terminals still show.
+            let proxy = self.proxy.clone();
+            let event = ProjectEvent::Recents(Box::default());
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+            return;
+        };
+        let proxy = self.proxy.clone();
+        self.project_io.submit(move || {
+            let file = recent::load(&path).file;
+            let event = ProjectEvent::Recents(Box::new(file));
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+        });
+    }
+
+    /// Changes `quick-open.json` on `project-io`.
+    fn record_recent(&self, change: impl FnOnce(&mut QuickOpenFile) + Send + 'static) {
+        if let Some(path) = self.recent_path() {
+            self.project_io
+                .submit(move || recent::update(&path, change));
+        }
+    }
+
+    /// A file opened from anywhere counts, when it is in the focused
+    /// terminal's project.
+    pub(super) fn record_recent_file(&self, path: &Path) {
+        let Some(root) = self.search_root() else {
+            return;
+        };
+        let Some(file) = relative_slashes(path, &root) else {
+            return;
+        };
+        self.record_recent(move |f| f.add_file(&root, &file));
+    }
+
+    /// The groups of the current mode (SPEC 32 A.5), empty ones left out.
+    fn show_recents(&mut self, file: &QuickOpenFile) {
+        let Prompt::Palette(p) = &self.prompt else {
+            return;
+        };
+        let files: Vec<String> = p
+            .root
+            .as_deref()
+            .and_then(|root| file.project(root))
+            .map(|p| p.files.clone())
+            .unwrap_or_default();
+        let recent_files = || {
+            files
+                .iter()
+                .take(RECENT_ROWS)
+                .map(|f| file_entry(f))
+                .collect()
+        };
+        let actions = || {
+            let all = self.action_entries();
+            file.actions
+                .iter()
+                .filter_map(|name| Action::from_name(name))
+                .filter_map(|action| {
+                    all.iter()
+                        .find(|e| e.kind == PaletteKind::Action(action))
+                        .cloned()
+                })
+                .take(RECENT_ROWS)
+                .collect::<Vec<_>>()
+        };
+        let commands = || {
+            self.recent_commands(p.root.as_deref())
+                .into_iter()
+                .map(command_entry)
+                .collect::<Vec<_>>()
+        };
+        let groups: Vec<(&str, Vec<PaletteEntry>)> = match p.mode {
+            PaletteMode::Files => vec![
+                ("Recent Files", recent_files()),
+                ("Recent Commands", commands()),
+                ("Terminals", self.terminal_entries()),
+                ("Recent Actions", actions()),
+            ],
+            PaletteMode::Actions => vec![
+                ("Recent Actions", actions()),
+                ("Recent Files", recent_files()),
+                ("Recent Commands", commands()),
+                ("Terminals", self.terminal_entries()),
+            ],
+            PaletteMode::Run => vec![("Recent Commands", commands())],
+            PaletteMode::Create { .. } => Vec::new(),
+        };
+        let mut rows = Vec::new();
+        for (title, group) in groups {
+            if !group.is_empty() {
+                rows.push(header_entry(title));
+                rows.extend(group);
+            }
+        }
+        if p.mode == PaletteMode::Actions && !rows.is_empty() {
+            rows.push(header_entry("All Actions"));
+        }
+        if let Prompt::Palette(p) = &mut self.prompt {
+            p.set_recents(rows, files);
+            self.schedule_redraw();
+        }
+    }
+
+    /// The history's newest commands, the project's first.
+    fn recent_commands(&self, root: Option<&Path>) -> Vec<&str> {
+        let history = self.suggest.history();
+        let mut here: Vec<(u64, &str)> = history
+            .entries()
+            .iter()
+            .filter(|e| !e.is_multiline())
+            .filter_map(|e| {
+                let used = e.projects.iter().find(|p| Some(p.root.as_path()) == root)?;
+                Some((used.last_used, e.command.as_str()))
+            })
+            .collect();
+        here.sort_by_key(|a| std::cmp::Reverse(a.0));
+        let mut out: Vec<&str> = here.into_iter().map(|(_, c)| c).take(RECENT_ROWS).collect();
+        for command in history.by_recency() {
+            if out.len() == RECENT_ROWS {
+                break;
+            }
+            if !command.contains('\n') && !out.contains(&command) {
+                out.push(command);
+            }
+        }
+        out
+    }
+
+    /// The open terminals, the last focused first.
+    fn terminal_entries(&self) -> Vec<PaletteEntry> {
+        let mut tabs: Vec<&Tab> = self
+            .tabs
+            .tabs()
+            .iter()
+            .filter(|t| t.view.is_terminal())
+            .collect();
+        tabs.sort_by_key(|t| {
+            self.terminal_mru
+                .iter()
+                .position(|&id| id == t.id)
+                .unwrap_or(usize::MAX)
+        });
+        tabs.into_iter()
+            .take(RECENT_ROWS)
+            .map(|tab| PaletteEntry {
+                kind: PaletteKind::Tab(tab.id),
+                category: "",
+                title: tab.display_title(self.home_dir.as_deref()),
+                detail: None,
+                shortcut: None,
+                icon: statusbar::profile_icon(Some(&tab.profile)),
+            })
+            .collect()
+    }
+
     /// Lists the user's themes on `project-io`.
     fn request_themes(&self) {
         let Some(dir) = self.themes_dir.clone() else {
@@ -383,6 +557,7 @@ impl App {
 
     pub(super) fn on_project_event(&mut self, event: ProjectEvent) {
         match event {
+            ProjectEvent::Recents(file) => self.show_recents(&file),
             ProjectEvent::Themes(names) => {
                 let new: Vec<PaletteEntry> = match &self.prompt {
                     Prompt::Palette(p) if p.mode == PaletteMode::Actions => names
@@ -408,10 +583,22 @@ impl App {
             return;
         };
         match p.selected_entry().map(|e| e.kind.clone()) {
-            Some(PaletteKind::File(path)) => {
-                if let Some(root) = &p.root {
-                    self.open_file(root.join(path));
+            Some(PaletteKind::File(file)) => {
+                if let Some(root) = p.root {
+                    let path = root.join(&file);
+                    // A recent file that is gone leaves the list.
+                    let gone = path.clone();
+                    self.record_recent(move |f| {
+                        if !gone.exists() {
+                            f.remove_file(&root, &file);
+                        }
+                    });
+                    self.open_file(path);
                 }
+            }
+            Some(PaletteKind::Action(action)) => {
+                self.record_recent(move |f| f.add_action(action.name()));
+                self.perform(action, event_loop);
             }
             Some(kind) => self.execute_palette_kind(kind, event_loop),
             None => {}
@@ -426,7 +613,11 @@ impl App {
                 self.perform(action, event_loop);
             }
             // `palette_run` opens files: it needs the modal's root.
-            PaletteKind::File(_) => {}
+            PaletteKind::File(_) | PaletteKind::Header => {}
+            PaletteKind::Run(_) => {}
+            PaletteKind::ClearRecents => {
+                self.record_recent(QuickOpenFile::clear_recents);
+            }
             PaletteKind::Api(what) => self.api_palette(what),
             PaletteKind::Tab(id) => {
                 if self.tabs.activate_id(id) {
@@ -605,6 +796,19 @@ impl App {
             }
         }
     }
+}
+
+/// Rows of each recent group.
+const RECENT_ROWS: usize = 5;
+
+/// `path` under `root`, with `/` separators.
+fn relative_slashes(path: &Path, root: &Path) -> Option<String> {
+    let rel = path.strip_prefix(root).ok()?;
+    let parts: Vec<_> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// The mode a palette shortcut opens.

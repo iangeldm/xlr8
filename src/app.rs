@@ -147,9 +147,9 @@ pub struct App {
     project_io: crate::api::io::IoHandle,
     /// Counts the quick search's index walks.
     quick_generation: u64,
-    /// The terminal focused last: its project is searched while a file
-    /// window has the focus.
-    last_terminal: Option<TabId>,
+    /// Terminals by focus, the last first: its project is searched while a
+    /// file window has the focus.
+    terminal_mru: Vec<TabId>,
     /// The window whose field or body asked for the clipboard.
     api_paste_tab: Option<TabId>,
     /// The highlight and lint workers started after the client did.
@@ -908,7 +908,7 @@ impl App {
             api_pending_palette: None,
             project_io: crate::project::io(),
             quick_generation: 0,
-            last_terminal: None,
+            terminal_mru: Vec::new(),
             api_keyring_hinted: None,
             api_owns_highlighter: false,
             api_owns_linter: false,
@@ -1871,7 +1871,10 @@ impl App {
         }
         self.clear_attention();
         if let Some(tab) = self.tabs.active().filter(|t| t.view.is_terminal()) {
-            self.last_terminal = Some(tab.id);
+            let id = tab.id;
+            self.terminal_mru.retain(|&t| t != id);
+            self.terminal_mru.insert(0, id);
+            self.terminal_mru.truncate(32);
         }
         self.hover_link = None;
         self.completion = None;

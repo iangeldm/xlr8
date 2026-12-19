@@ -3,6 +3,7 @@
 //! with a [`ProjectEvent`].
 
 pub mod files;
+pub mod recent;
 
 use crate::api::io::{IDLE, IoHandle};
 
@@ -17,4 +18,6 @@ pub fn io() -> IoHandle {
 pub enum ProjectEvent {
     /// Bundled and user theme names, for the palette.
     Themes(Vec<String>),
+    /// `quick-open.json`, for the open modal.
+    Recents(Box<recent::QuickOpenFile>),
 }

@@ -88,6 +88,7 @@ impl App {
     }
 
     pub(super) fn open_file(&mut self, path: PathBuf) {
+        self.record_recent_file(&path);
         self.warm_highlight_worker();
         // In a window of its own, next to the terminal (v0.17.0).
         self.ensure_viewer_tab(false);

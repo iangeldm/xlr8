@@ -32,6 +32,12 @@ pub enum PaletteKind {
     Action(Action),
     /// A file of the project, relative to its root (SPEC 32).
     File(String),
+    /// A command of the history, run when picked.
+    Run(String),
+    /// The title of a group of rows; never selected.
+    Header,
+    /// `Clear Recent Items`.
+    ClearRecents,
     /// A command of the API client that is not a shortcut (SPEC 28).
     Api(crate::app::PaletteApi),
     Tab(TabId),
@@ -299,7 +305,7 @@ pub struct PaletteEntry {
 }
 
 /// The row of a file: its name, then its folder.
-fn file_entry(path: &str) -> PaletteEntry {
+pub fn file_entry(path: &str) -> PaletteEntry {
     let (folder, name) = match path.rsplit_once('/') {
         Some((folder, name)) => (Some(folder.to_owned()), name),
         None => (None, path),
@@ -311,6 +317,30 @@ fn file_entry(path: &str) -> PaletteEntry {
         detail: folder,
         shortcut: None,
         icon: Icon::FileCode,
+    }
+}
+
+/// The title of a group of rows.
+pub fn header_entry(title: &str) -> PaletteEntry {
+    PaletteEntry {
+        kind: PaletteKind::Header,
+        category: "",
+        title: title.to_owned(),
+        detail: None,
+        shortcut: None,
+        icon: Icon::Terminal,
+    }
+}
+
+/// A command of the history.
+pub fn command_entry(command: &str) -> PaletteEntry {
+    PaletteEntry {
+        kind: PaletteKind::Run(command.to_owned()),
+        category: "",
+        title: command.to_owned(),
+        detail: None,
+        shortcut: None,
+        icon: Icon::Terminal,
     }
 }
 
@@ -439,6 +469,12 @@ impl FuzzyQuery {
 pub struct PaletteState {
     /// The project whose files are searched.
     pub root: Option<PathBuf>,
+    /// The groups listed above the rest while the field is empty.
+    recent: Vec<PaletteEntry>,
+    /// Recent files of the project, to break ties while searching.
+    recent_files: Vec<String>,
+    /// Every entry of the mode, without the groups.
+    base: Vec<PaletteEntry>,
     /// Alive only while the Files mode has been used.
     pub index: Option<FileIndex>,
     pub mode: PaletteMode,
@@ -461,13 +497,16 @@ pub struct PaletteState {
 impl PaletteState {
     pub fn new(mode: PaletteMode, entries: Vec<PaletteEntry>) -> Self {
         let mut state = Self {
+            recent: Vec::new(),
+            recent_files: Vec::new(),
+            base: entries,
             root: None,
             index: None,
             mode,
             opened: mode,
             button: None,
             query: String::new(),
-            entries,
+            entries: Vec::new(),
             filtered: Vec::new(),
             selected: 0,
             scroll: 0,
@@ -484,7 +523,8 @@ impl PaletteState {
         self.confirming = None;
         self.mode = mode;
         self.button = None;
-        self.entries = entries;
+        self.base = entries;
+        self.recent.clear();
         self.query.clear();
         self.refilter();
     }
@@ -509,7 +549,7 @@ impl PaletteState {
     }
 
     pub fn has_theme(&self, name: &str) -> bool {
-        self.entries
+        self.base
             .iter()
             .any(|e| matches!(&e.kind, PaletteKind::Theme(n) if n.eq_ignore_ascii_case(name)))
     }
@@ -518,7 +558,7 @@ impl PaletteState {
     pub fn extend(&mut self, entries: Vec<PaletteEntry>) {
         self.cancel_confirm();
         let (selected, scroll) = (self.filtered.get(self.selected).copied(), self.scroll);
-        self.entries.extend(entries);
+        self.base.extend(entries);
         self.refilter();
         if let Some(at) = self.filtered.iter().position(|&i| Some(i) == selected) {
             self.selected = at;
@@ -527,19 +567,68 @@ impl PaletteState {
         }
     }
 
+    /// The groups for an empty field and the recent files, read from disk
+    /// after opening. The selection goes to the first row unless the user
+    /// already moved it.
+    pub fn set_recents(&mut self, rows: Vec<PaletteEntry>, files: Vec<String>) {
+        let moved = self
+            .selected_entry()
+            .is_some_and(|_| self.selected > self.first_row());
+        let kept = self
+            .selected_entry()
+            .map(|e| e.kind.clone())
+            .filter(|_| moved);
+        self.recent = rows;
+        self.recent_files = files;
+        self.refilter();
+        if let Some(at) = self.position_of(kept.as_ref()) {
+            self.selected = at;
+            self.ensure_selected_visible();
+        }
+    }
+
+    fn position_of(&self, kind: Option<&PaletteKind>) -> Option<usize> {
+        let kind = kind?;
+        self.filtered
+            .iter()
+            .position(|&i| self.entries.get(i).is_some_and(|e| e.kind == *kind))
+    }
+
+    fn is_header(&self, at: usize) -> bool {
+        self.filtered
+            .get(at)
+            .and_then(|&i| self.entries.get(i))
+            .is_some_and(|e| e.kind == PaletteKind::Header)
+    }
+
+    /// The first row that can be selected.
+    fn first_row(&self) -> usize {
+        (0..self.filtered.len())
+            .find(|&at| !self.is_header(at))
+            .unwrap_or(0)
+    }
+
     /// Recomputes `filtered` using [`fuzzy_score`] over `category` + `title`.
     pub fn refilter(&mut self) {
         self.cancel_confirm();
+        let empty = self.query.trim().is_empty();
         if self.mode == PaletteMode::Files {
-            self.entries = self.file_entries();
+            self.entries = if empty {
+                self.recent.clone()
+            } else {
+                self.file_entries()
+            };
             self.filtered = (0..self.entries.len()).collect();
-        } else if self.query.trim().is_empty() {
+        } else if empty {
+            self.entries = self.recent.iter().chain(&self.base).cloned().collect();
             self.filtered = (0..self.entries.len()).collect();
         } else {
+            self.entries = self.base.clone();
             let mut scored: Vec<(i32, usize)> = self
                 .entries
                 .iter()
                 .enumerate()
+                .filter(|(_, e)| e.kind != PaletteKind::Header)
                 .filter_map(|(idx, e)| {
                     let title_score = fuzzy_score(&self.query, &e.title);
                     let combined = format!("{} {}", e.category, e.title);
@@ -556,17 +645,17 @@ impl PaletteState {
             scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
             self.filtered = scored.into_iter().map(|(_, idx)| idx).collect();
         }
-        self.selected = 0;
+        self.selected = self.first_row();
         self.scroll = 0;
     }
 
     fn file_entries(&mut self) -> Vec<PaletteEntry> {
         let query = self.query.trim();
-        let Some(index) = self.index.as_mut().filter(|_| !query.is_empty()) else {
+        let Some(index) = self.index.as_mut() else {
             return Vec::new();
         };
         index
-            .matches(query, &[])
+            .matches(query, &self.recent_files)
             .into_iter()
             .map(file_entry)
             .collect()
@@ -579,7 +668,7 @@ impl PaletteState {
             return;
         }
         let kept = self.selected_entry().map(|e| e.kind.clone());
-        let (first, scroll) = (self.selected == 0, self.scroll);
+        let (first, scroll) = (self.selected == self.first_row(), self.scroll);
         self.refilter();
         let at = self
             .filtered
@@ -619,11 +708,13 @@ impl PaletteState {
         if self.filtered.is_empty() {
             return;
         }
-        self.selected = if self.selected == 0 {
-            self.filtered.len() - 1
-        } else {
-            self.selected - 1
-        };
+        let n = self.filtered.len();
+        for _ in 0..n {
+            self.selected = (self.selected + n - 1) % n;
+            if !self.is_header(self.selected) {
+                break;
+            }
+        }
         self.ensure_selected_visible();
     }
 
@@ -632,7 +723,13 @@ impl PaletteState {
         if self.filtered.is_empty() {
             return;
         }
-        self.selected = (self.selected + 1) % self.filtered.len();
+        let n = self.filtered.len();
+        for _ in 0..n {
+            self.selected = (self.selected + 1) % n;
+            if !self.is_header(self.selected) {
+                break;
+            }
+        }
         self.ensure_selected_visible();
     }
 
@@ -649,7 +746,10 @@ impl PaletteState {
     /// Selects the `filtered_idx`-th visible entry (a click); a different
     /// entry cancels a pending confirmation.
     pub fn select(&mut self, filtered_idx: usize) {
-        if filtered_idx < self.filtered.len() && filtered_idx != self.selected {
+        if filtered_idx < self.filtered.len()
+            && filtered_idx != self.selected
+            && !self.is_header(filtered_idx)
+        {
             self.cancel_confirm();
             self.selected = filtered_idx;
             self.ensure_selected_visible();
@@ -692,8 +792,15 @@ impl PaletteState {
     }
 
     fn ensure_selected_visible(&mut self) {
-        if self.selected < self.scroll {
-            self.scroll = self.selected;
+        // With the group title above the row, when there is one.
+        let top = self.selected.saturating_sub(1);
+        let top = if self.is_header(top) {
+            top
+        } else {
+            self.selected
+        };
+        if top < self.scroll {
+            self.scroll = top;
         } else if self.selected >= self.scroll + MAX_VISIBLE_ROWS {
             self.scroll = self.selected + 1 - MAX_VISIBLE_ROWS;
         }
@@ -870,6 +977,19 @@ pub fn render_palette(
             (list_rect.w - item_pad * 2.0).max(0.0),
             row_h,
         );
+        if entry.kind == PaletteKind::Header {
+            let title = p.styled(&entry.title, LABEL, None);
+            let muted = rgba(t.text_muted, 1.0);
+            p.emit_centered_y(
+                &title,
+                row.x + p.s(SPACE[3]),
+                row.y,
+                row.h,
+                muted,
+                list_rect,
+            );
+            continue;
+        }
         let id = WidgetId::PaletteItem(vis_i);
         let selected = vis_i == state.selected && state.button.is_none();
         widgets::list_row(&mut p, ui_state, hits, row, selected, Some(id), list_rect);
@@ -1035,6 +1155,30 @@ mod tests {
         assert_eq!(PaletteMode::from_prefix(">"), Some(PaletteMode::Actions));
         assert_eq!(PaletteMode::from_prefix("!"), Some(PaletteMode::Run));
         assert_eq!(PaletteMode::from_prefix("a"), None);
+    }
+
+    #[test]
+    fn groups_show_only_with_an_empty_field_and_titles_are_skipped() {
+        let base = vec![command_entry("base")];
+        let mut p = PaletteState::new(PaletteMode::Actions, base);
+        p.set_recents(
+            vec![header_entry("Recent Commands"), command_entry("ls")],
+            Vec::new(),
+        );
+        assert_eq!(p.filtered.len(), 3);
+        assert_eq!(p.selected, 1);
+        p.move_up();
+        assert_eq!(p.selected, 2);
+        p.move_down();
+        assert_eq!(p.selected, 1);
+        p.query = "s".to_owned();
+        p.refilter();
+        let titles: Vec<&str> = p
+            .filtered
+            .iter()
+            .map(|&i| p.entries[i].title.as_str())
+            .collect();
+        assert_eq!(titles, ["base"]);
     }
 
     #[test]
