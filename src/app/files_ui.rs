@@ -1993,7 +1993,7 @@ impl App {
         self.schedule_redraw();
     }
 
-    fn next_files_op_id(&mut self) -> u64 {
+    pub(super) fn next_files_op_id(&mut self) -> u64 {
         self.files_op_seq = self.files_op_seq.wrapping_add(1).max(1);
         self.files_op_seq
     }
@@ -2151,6 +2151,21 @@ impl App {
         result: Result<FsOpOutcome, String>,
     ) {
         let pending_trash = self.files_pending_deletes.remove(&request);
+        if self
+            .quick_create
+            .as_ref()
+            .is_some_and(|(id, _)| *id == request)
+        {
+            self.on_quick_create(kind, &result);
+            // A new file or folder goes on as any other one.
+            if result
+                .as_ref()
+                .is_err_and(|e| e.starts_with(ops::ALREADY_EXISTS))
+                && kind == FsOpKind::CreateFile
+            {
+                return;
+            }
+        }
         let outcome = match result {
             Ok(outcome) => outcome,
             Err(err) => {

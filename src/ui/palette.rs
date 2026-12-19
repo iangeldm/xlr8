@@ -38,6 +38,8 @@ pub enum PaletteKind {
     Header,
     /// `Clear Recent Items`.
     ClearRecents,
+    /// The only row of a file search without matches.
+    Create(String),
     /// A command of the API client that is not a shortcut (SPEC 28).
     Api(crate::app::PaletteApi),
     Tab(TabId),
@@ -469,6 +471,8 @@ impl FuzzyQuery {
 pub struct PaletteState {
     /// The project whose files are searched.
     pub root: Option<PathBuf>,
+    /// Why the typed path was refused; typing clears it.
+    pub error: Option<String>,
     /// The groups listed above the rest while the field is empty.
     recent: Vec<PaletteEntry>,
     /// Recent files of the project, to break ties while searching.
@@ -501,6 +505,7 @@ impl PaletteState {
             recent_files: Vec::new(),
             base: entries,
             root: None,
+            error: None,
             index: None,
             mode,
             opened: mode,
@@ -611,6 +616,7 @@ impl PaletteState {
     /// Recomputes `filtered` using [`fuzzy_score`] over `category` + `title`.
     pub fn refilter(&mut self) {
         self.cancel_confirm();
+        self.error = None;
         let empty = self.query.trim().is_empty();
         if self.mode == PaletteMode::Files {
             self.entries = if empty {
@@ -654,11 +660,23 @@ impl PaletteState {
         let Some(index) = self.index.as_mut() else {
             return Vec::new();
         };
-        index
+        let done = index.done;
+        let mut rows: Vec<PaletteEntry> = index
             .matches(query, &self.recent_files)
             .into_iter()
             .map(file_entry)
-            .collect()
+            .collect();
+        if rows.is_empty() && done {
+            rows.push(PaletteEntry {
+                kind: PaletteKind::Create(query.to_owned()),
+                category: "",
+                title: format!("Create file \u{ab}{query}\u{bb}"),
+                detail: None,
+                shortcut: None,
+                icon: Icon::Plus,
+            });
+        }
+        rows
     }
 
     /// More paths arrived: the results are rebuilt and the selected file
@@ -949,8 +967,23 @@ pub fn render_palette(
     let list_rect = Rect::new(modal.x, list_y, modal.w, (modal.bottom() - list_y).max(0.0));
     state.list_rect = list_rect;
     if empty {
-        let (title, hint) = state.empty_text();
-        widgets::empty_state(&mut p, list_rect, Icon::Search, title, hint);
+        if let PaletteMode::Create { folder } = state.mode {
+            // The project's root as fixed text, and why a path was refused.
+            let root = state.root.as_deref().map(|r| r.display().to_string());
+            let title = if folder { "New folder" } else { "New file" };
+            let title = match &root {
+                Some(root) => format!("{title} in {root}"),
+                None => "No project folder".to_owned(),
+            };
+            let hint = state.error.as_deref().unwrap_or(
+                "Enter creates it, with the folders it needs. A path ending in / is a folder.",
+            );
+            let icon = if folder { Icon::Folder } else { Icon::FileCode };
+            widgets::empty_state(&mut p, list_rect, icon, &title, hint);
+        } else {
+            let (title, hint) = state.empty_text();
+            widgets::empty_state(&mut p, list_rect, Icon::Search, title, hint);
+        }
         return;
     }
 

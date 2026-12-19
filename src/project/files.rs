@@ -2,8 +2,10 @@
 //! built by an `fs-worker` of its own that ends with the modal, and the
 //! ranking of the paths.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
+use crate::files::ops::validate_relative_path;
 use crate::files::worker::FsWorker;
 use crate::ui::palette::FuzzyQuery;
 
@@ -16,6 +18,20 @@ pub const MAX_RESULTS: usize = 100;
 
 /// A match in the file's name beats any match only in its folders.
 const NAME_BONUS: i32 = 10_000;
+
+/// What the Create mode makes from the typed path: the path relative to the
+/// root and whether it is a folder (`New Folder`, or a trailing separator).
+pub fn new_entry(typed: &str, folder: bool) -> Result<(PathBuf, bool), String> {
+    let typed = typed.trim();
+    if typed.split(['/', '\\']).any(|part| part == "..") {
+        return Err("The path cannot use \"..\": it stays inside the project".to_owned());
+    }
+    if typed.starts_with(['/', '\\']) || typed.chars().nth(1) == Some(':') {
+        return Err("Type a path relative to the project, not an absolute one".to_owned());
+    }
+    let folder = folder || typed.ends_with(['/', '\\']);
+    validate_relative_path(typed).map(|path| (path, folder))
+}
 
 /// The paths found so far and the ones matching the query. Dropping it stops
 /// the walk and ends its thread.
@@ -134,6 +150,37 @@ mod tests {
         i.paths.push("docs/app.md".to_owned());
         assert_eq!(i.matches("app", &[]), ["src/app.rs", "docs/app.md"]);
         assert_eq!(i.matches("api", &[]), ["src/api.rs"]);
+    }
+
+    #[test]
+    fn new_paths_stay_inside_the_project() {
+        let rel = |p: &str| PathBuf::from_iter(p.split('/'));
+        assert_eq!(new_entry("a/b/c.txt", false), Ok((rel("a/b/c.txt"), false)));
+        assert_eq!(new_entry(r"a\b.txt", false), Ok((rel("a/b.txt"), false)));
+        assert_eq!(new_entry("src/ui/", false), Ok((rel("src/ui"), true)));
+        assert_eq!(new_entry(r"src\", false), Ok((rel("src"), true)));
+        assert_eq!(new_entry("src", true), Ok((rel("src"), true)));
+        for bad in [
+            "../x.txt",
+            "a/../../x",
+            r"..\x",
+            "/etc/x",
+            r"\x",
+            r"C:\x",
+            "  ",
+        ] {
+            assert!(new_entry(bad, false).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_existing_file_is_reported_and_left_alone() {
+        let file = std::env::temp_dir().join(format!("xlr8-quick-exists-{}", std::process::id()));
+        std::fs::write(&file, "keep").unwrap();
+        let err = crate::files::ops::create_file(&file).unwrap_err();
+        assert!(err.starts_with(crate::files::ops::ALREADY_EXISTS), "{err}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "keep");
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

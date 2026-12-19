@@ -2,9 +2,10 @@
 //! picked (SPEC 07, SPEC 32).
 
 use super::*;
+use crate::files::ops::{ALREADY_EXISTS, FsOpKind, FsOpOutcome};
 use crate::files::worker::{FsRequest, FsWorker};
 use crate::project::ProjectEvent;
-use crate::project::files::{FileIndex, QUICK_INDEX};
+use crate::project::files::{FileIndex, QUICK_INDEX, new_entry};
 use crate::project::recent::{self, QuickOpenFile};
 use crate::ui::palette::{command_entry, file_entry, header_entry};
 
@@ -577,8 +578,60 @@ impl App {
         }
     }
 
+    /// Creates what was typed under the project's root; a refused path
+    /// keeps the modal open with the reason under the field.
+    fn palette_create(&mut self, typed: &str, folder: bool) {
+        let Prompt::Palette(p) = &mut self.prompt else {
+            return;
+        };
+        let Some(root) = p.root.clone() else {
+            return;
+        };
+        match new_entry(typed, folder) {
+            Ok((rel, folder)) => {
+                self.prompt = Prompt::None;
+                let path = root.join(rel);
+                let request = QUICK_INDEX | self.next_files_op_id();
+                self.quick_create = Some((request, path.clone()));
+                self.send_fs_request(if folder {
+                    FsRequest::CreateDir { request, path }
+                } else {
+                    FsRequest::CreateFile { request, path }
+                });
+            }
+            Err(reason) => p.error = Some(reason),
+        }
+        self.schedule_redraw();
+    }
+
+    /// `FsOpDone` of the modal's creation: a file that already exists is
+    /// opened as it is.
+    pub(super) fn on_quick_create(&mut self, kind: FsOpKind, result: &Result<FsOpOutcome, String>) {
+        let Some((_, path)) = self.quick_create.take() else {
+            return;
+        };
+        if kind == FsOpKind::CreateFile
+            && result
+                .as_ref()
+                .is_err_and(|e| e.starts_with(ALREADY_EXISTS))
+        {
+            self.open_file(path);
+        }
+    }
+
     /// Runs the selected row and closes the modal.
     pub(super) fn palette_run(&mut self, event_loop: &ActiveEventLoop) {
+        if let Prompt::Palette(p) = &self.prompt {
+            let create = match (p.mode, p.selected_entry().map(|e| &e.kind)) {
+                (PaletteMode::Create { folder }, _) => Some((p.query.clone(), folder)),
+                (_, Some(PaletteKind::Create(typed))) => Some((typed.clone(), false)),
+                _ => None,
+            };
+            if let Some((typed, folder)) = create {
+                self.palette_create(&typed, folder);
+                return;
+            }
+        }
         let Prompt::Palette(p) = std::mem::replace(&mut self.prompt, Prompt::None) else {
             return;
         };
@@ -613,7 +666,7 @@ impl App {
                 self.perform(action, event_loop);
             }
             // `palette_run` opens files: it needs the modal's root.
-            PaletteKind::File(_) | PaletteKind::Header => {}
+            PaletteKind::File(_) | PaletteKind::Header | PaletteKind::Create(_) => {}
             PaletteKind::Run(_) => {}
             PaletteKind::ClearRecents => {
                 self.record_recent(QuickOpenFile::clear_recents);

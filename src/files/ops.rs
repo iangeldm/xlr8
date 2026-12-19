@@ -55,6 +55,9 @@ pub fn is_trash_unavailable(err: &str) -> bool {
     err.starts_with(TRASH_UNAVAILABLE_PREFIX)
 }
 
+/// How the errors of an operation whose target exists start.
+pub const ALREADY_EXISTS: &str = "Already exists";
+
 /// Validates a user-entered relative path (e.g. `foo.rs` or `a/b/c.rs`) for
 /// inline create/rename inputs. Rejects empty strings, root/prefix paths,
 /// parent traversal (`..`), current-dir segments (`.`), NUL bytes, and

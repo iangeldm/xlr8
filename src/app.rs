@@ -150,6 +150,8 @@ pub struct App {
     /// Terminals by focus, the last first: its project is searched while a
     /// file window has the focus.
     terminal_mru: Vec<TabId>,
+    /// The quick search's creation in `fs-worker`: request and path.
+    quick_create: Option<(u64, PathBuf)>,
     /// The window whose field or body asked for the clipboard.
     api_paste_tab: Option<TabId>,
     /// The highlight and lint workers started after the client did.
@@ -909,6 +911,7 @@ impl App {
             project_io: crate::project::io(),
             quick_generation: 0,
             terminal_mru: Vec::new(),
+            quick_create: None,
             api_keyring_hinted: None,
             api_owns_highlighter: false,
             api_owns_linter: false,
