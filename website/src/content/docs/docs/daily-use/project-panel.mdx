@@ -1,0 +1,42 @@
+---
+title: Quick search and Project panel
+description: Open and create files, run commands and tasks, see listening ports and check your .env from the focused terminal's project.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.9 finds, opens, creates and runs anything in the **project of the focused terminal**: the git root of its folder, or the folder itself. It **costs nothing until you open it**.
+
+## Quick search
+
+| Mode    | Opens with                        | Searches                                                                |
+| ------- | --------------------------------- | ----------------------------------------------------------------------- |
+| Files   | `Ctrl+P` (`Cmd+P`)                | The project's files                                                     |
+| Actions | `Ctrl+Shift+P` (`Cmd+Shift+P`)    | Actions, terminals, profiles, themes, Settings pages, commands, tasks   |
+| Run     | **Run Command**, or `!`           | What you type and your history                                          |
+| Create  | **New File**, **New Folder**      | Nothing: you type a path                                                |
+
+With an empty field it shows your recent files, commands, terminals and actions. New files can carry folders (`src/ui/new.rs`); a path ending in `/` creates a folder, and paths outside the project are refused.
+
+A command runs in the focused terminal when it is at its prompt, else in a new one. `Ctrl+Enter` (`Cmd+Enter`) always opens a new one.
+
+<Aside
+  type="caution"
+  title="Ctrl+P is now xlr8's"
+>
+  Bash, vim and other full-screen programs no longer receive it. Set
+  `"quick_open": null` in `keybindings` to give it back to them.
+</Aside>
+
+## Project tab
+
+In the tools panel, with four sections that fold.
+
+- **Commands:** saved for this project or for every one, with `{{variables}}` asked when you run them. **Move to repository** writes `.xlr8/commands.json` so your team gets them; a repository command asks for confirmation the first time.
+- **Tasks:** `package.json` scripts, Cargo commands, `make` targets and `just` recipes. One click runs each in its own terminal, with **Stop** and **Restart**.
+- **Ports:** what is listening, which process and which terminal. **Open in browser**, **Show terminal** or **Kill process** after confirming.
+- **Environment:** your `.env` files with hidden values, and the keys missing against `.env.example`.
+
+## `{{env.NAME}}`
+
+Use a value of your `.env` in a command or an API endpoint without writing it anywhere. Commands run in a new terminal that has only the variables they name; history and **Copy as cURL** keep `{{env.NAME}}`.

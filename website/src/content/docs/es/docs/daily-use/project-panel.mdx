@@ -1,0 +1,42 @@
+---
+title: Buscador rápido y panel de proyecto
+description: Abre y crea archivos, ejecuta comandos y tareas, mira los puertos en escucha y revisa tu .env desde el proyecto de la terminal enfocada.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.9 encuentra, abre, crea y ejecuta cualquier cosa del **proyecto de la terminal enfocada**: la raíz git de su carpeta, o la propia carpeta. **No cuesta nada hasta que lo abres**.
+
+## Buscador rápido
+
+| Modo    | Se abre con                       | Qué busca                                                                     |
+| ------- | --------------------------------- | ----------------------------------------------------------------------------- |
+| Files   | `Ctrl+P` (`Cmd+P`)                | Archivos del proyecto                                                         |
+| Actions | `Ctrl+Shift+P` (`Cmd+Shift+P`)    | Acciones, terminales, perfiles, temas, páginas de Settings, comandos y tareas |
+| Run     | **Run Command**, o `!`            | Lo que escribes y tu historial                                                |
+| Create  | **New File**, **New Folder**      | Nada: escribes una ruta                                                       |
+
+Con el campo vacío muestra tus archivos, comandos, terminales y acciones recientes. Un archivo nuevo puede incluir carpetas (`src/ui/nuevo.rs`); una ruta acabada en `/` crea una carpeta, y las rutas fuera del proyecto se rechazan.
+
+Un comando se ejecuta en la terminal enfocada si está en el prompt; si no, en una nueva. `Ctrl+Enter` (`Cmd+Enter`) abre siempre una nueva.
+
+<Aside
+  type="caution"
+  title="Ctrl+P ahora es de xlr8"
+>
+  Bash, vim y otras apps de pantalla completa dejan de recibirlo. Pon
+  `"quick_open": null` en `keybindings` para devolvérselo.
+</Aside>
+
+## Pestaña Project
+
+En el panel de herramientas, con cuatro secciones plegables.
+
+- **Commands:** guardados para este proyecto o para todos, con `{{variables}}` que se piden al ejecutar. **Move to repository** escribe `.xlr8/commands.json` para compartirlos con tu equipo; un comando del repositorio pide confirmación la primera vez.
+- **Tasks:** scripts de `package.json`, comandos de Cargo, targets de `make` y recetas de `just`. Un clic ejecuta cada una en su propia terminal, con **Stop** y **Restart**.
+- **Ports:** qué está escuchando, qué proceso y qué terminal. **Open in browser**, **Show terminal** o **Kill process** tras confirmar.
+- **Environment:** tus archivos `.env` con los valores ocultos, y las claves que faltan respecto a `.env.example`.
+
+## `{{env.NOMBRE}}`
+
+Usa un valor de tu `.env` en un comando o en un endpoint sin escribirlo en ningún sitio. Los comandos se ejecutan en una terminal nueva que solo tiene las variables que nombran; el historial y **Copy as cURL** guardan `{{env.NOMBRE}}`.

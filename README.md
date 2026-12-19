@@ -58,6 +58,8 @@
 - **API client:** Postman-style projects, environments and `{{variables}}`, secrets in the OS keyring, formatted responses with history and diff, cURL, Postman and OpenAPI import. Costs nothing until opened.
 - **Remote:** your live terminals in an installable web app on your phone, over your own Tailscale network and only from devices you approve. Off by default, with no cost while off. [Guide](docs/remote.md).
 - **Built-in localhost browser (`Ctrl+Shift+B`):** docked or floating webview that auto-detects local dev servers in your tabs, reloads on restart, and includes DevTools (`F12`), console error badge, and responsive viewports.
+- **Quick search (`Ctrl+P` / `Ctrl+Shift+P`):** open files, create them by path, run commands and reach every action from one modal, with your recent items first.
+- **Project panel:** saved commands with `{{variables}}`, tasks from `package.json`, Cargo, `make` and `just` in one click, listening ports with their process, and `.env` checks against `.env.example`. [Guide](docs/project-panel.md).
 - **Local Stats:** command analytics plus token/cost/task tracking from local Claude Code, Codex CLI, Gemini CLI, and OpenCode logs — nothing leaves your machine.
 
 ### Customization
@@ -194,6 +196,7 @@ Every shortcut can be customized in **Settings › Keybindings** or `config.json
 | Next / previous tab / tab 1–9              | `Ctrl+Tab` / `Ctrl+Shift+Tab` / `Ctrl+1..9`      | `Ctrl+Tab` / `Ctrl+Shift+Tab` / `Cmd+1..9`    |
 | Sessions / Tools panel                     | `Ctrl+B` / `Ctrl+Alt+B`                          | `Cmd+B` / `Cmd+Option+B`                      |
 | Source Control / Files / Browser           | `Ctrl+Shift+X` / `Ctrl+Shift+E` / `Ctrl+Shift+B` | `Cmd+Shift+X` / `Cmd+Shift+E` / `Cmd+Shift+B` |
+| Quick open files                           | `Ctrl+P`                                         | `Cmd+P`                                       |
 | Command Palette / Settings                 | `Ctrl+Shift+P` / `Ctrl+,`                        | `Cmd+Shift+P` / `Cmd+,`                       |
 | Copy / Paste                               | `Ctrl+Shift+C` (or `Ctrl+C` w/ sel) / `Ctrl+V`   | `Cmd+C` / `Cmd+V`                             |
 | Terminal search / History search           | `Ctrl+Shift+F` / `Ctrl+R`                        | `Cmd+F` / `Ctrl+R`                            |
@@ -229,6 +232,7 @@ Full methodology, historical baselines, and terminal comparisons live in [docs/P
 | [Code Editor & Files](docs/editor.md)                  | Multi-tab editing, diagnostics, linters, formatting, Files CRUD |
 | [Source Control](docs/source-control.md)               | Git panel, hunk staging, commit graph, OpenRouter AI commits    |
 | [API Client](docs/api-client.md)                       | Requests, variables, secrets, captures, history, imports        |
+| [Quick Search & Project](docs/project-panel.md)        | Quick open, saved commands, tasks, ports, `.env`                |
 | [Sessions & Browser](docs/sessions.md)                 | Session restore, safe close, notifications, localhost browser   |
 | [Design System](docs/design.md)                        | Visual tokens, typography, spacing, motion, and UI primitives   |
 | [Performance](docs/PERFORMANCE.md)                     | Benchmarks, methodology, and terminal comparisons               |

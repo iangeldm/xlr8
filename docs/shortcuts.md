@@ -26,6 +26,8 @@ in `config.json`.
 | `zoom_out` | `Ctrl+-` | `Cmd+-` | Zoom out the interface and the terminal font |
 | `zoom_reset` | `Ctrl+0` | `Cmd+0` | Back to `font.size` |
 | `open_palette` | `Ctrl+Shift+P` | `Cmd+Shift+P` | Open the fuzzy command palette (actions, tabs, profiles, themes) |
+| `quick_open` | `Ctrl+P` | `Cmd+P` | [Quick search](project-panel.md) in Files mode. Wins over the shells and full-screen programs; `null` gives the key back to them |
+| `toggle_project_panel` | *(none)* | *(none)* | Open or close the Project tab of the tools panel |
 
 ### Terminal & search
 
@@ -229,9 +231,11 @@ opens the selected URL (or the typed port), digits go to `Open port…`,
   chevron next to it opens «Open with» (file manager, copy path, the installed
   editors).
 
-- **Command palette:** type to fuzzy-filter actions (with their current shortcut badge),
-  open tabs, shell profiles and themes; `↑`/`↓` to navigate, `Enter` to run, `Esc` or
-  click outside to close, mouse wheel to scroll.
+- **Quick search:** `↑`/`↓` move, `Enter` runs, `Esc` or a click outside closes,
+  the wheel scrolls. `Tab` moves to the buttons and back, `←`/`→` between them.
+  `>` in an empty field switches to Actions, `!` to Run. `Ctrl+Enter`
+  (`Cmd+Enter`) runs a command in a new terminal. See
+  [Quick search and Project panel](project-panel.md).
 - **Tab bar & sidebar:**
   - Left click activates a tab; middle click or `×` closes it immediately.
   - Double click on a tab renames it inline (`Enter` commits, `Esc` cancels).

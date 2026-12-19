@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-19
+
+Quick search and the Project panel ([SPEC 32](specs/32-panel-de-proyecto-y-buscador-rapido.md), [guide](docs/project-panel.md)).
+
+### Added
+
+- Quick search modal with Files, Actions, Run and Create modes, direct buttons and recent files, commands, terminals and actions.
+- `quick_open` (`Ctrl+P` / `Cmd+P`) and `toggle_project_panel` actions.
+- **Project** tab in the tools panel: saved commands (global, project or repository) with `{{variables}}`, tasks from `package.json`, Cargo, `make` and `just`, listening ports with **Kill process**, and `.env` compared with its example.
+- `{{env.NAME}}` in saved commands, the Run mode and API endpoints, without writing the value in the terminal or in history.
+- `schemas/commands.schema.json` and `--bench project`.
+
+### Changed
+
+- **`Ctrl+P` no longer reaches the shell or full-screen programs** such as vim. Set `"quick_open": null` to give it back to them.
+- The command palette is now the quick search's Actions mode, with one entry per Settings page.
+
+### Fixed
+
+- Opening the palette no longer reads the themes folder on the interface thread.
+
 ## [1.7.1] - 2026-12-18
 
 Updates from inside the app and fixes to Remote and the interface ([SPEC 31](specs/31-actualizador-y-correcciones-de-interfaz.md)).
@@ -866,7 +887,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.7.1...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/iangelmanuel/xlr8/compare/v1.7.1...v1.9.0
 [1.7.1]: https://github.com/iangelmanuel/xlr8/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/iangelmanuel/xlr8/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/iangelmanuel/xlr8/compare/v1.5.0...v1.6.0

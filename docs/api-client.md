@@ -97,6 +97,11 @@ environment, then project, then the dynamic ones:
 | `{{$timestamp}}` | Unix seconds. |
 | `{{$uuid}}` | A UUID v4. |
 
+`{{env.NAME}}` reads `NAME` from a `.env` file, read when you send: the one
+chosen in the [Project panel](project-panel.md) for a repository project, else
+the focused terminal's. Its value is shown as `••••`, and history and **Copy as
+cURL** keep `{{env.NAME}}`.
+
 Values are not expanded again. Unresolved names are underlined in red and
 counted next to **Send**; the request can still be sent.
 

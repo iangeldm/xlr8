@@ -434,6 +434,8 @@ anything you leave out keeps its default. `null` disables a shortcut.
 | `rename_tab` | `f2` | `cmd+shift+r` |
 | `toggle_sidebar` | `ctrl+b` | `cmd+b` |
 | `open_palette` | `ctrl+shift+p` | `cmd+shift+p` |
+| `quick_open` | `ctrl+p` | `cmd+p` |
+| `toggle_project_panel` | — | — |
 | `prev_block` | `ctrl+up` | `cmd+up` |
 | `next_block` | `ctrl+down` | `cmd+down` |
 | `history_search` | `ctrl+r` (only in the input editor) | `ctrl+r` |

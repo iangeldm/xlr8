@@ -8,7 +8,7 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | 29 | [Remote: terminal desde el teléfono](#29--remote-terminal-desde-el-teléfono) | v1.7.0 | Alto | Hecha |
 | 30 | [Remote II](../specs/30-remote-ii-comandos-bloques-y-escritorio.md) | v1.8.0 | Medio | Borrador |
 | 31 | [Actualizador y correcciones](../specs/31-actualizador-y-correcciones-de-interfaz.md) | v1.7.1 | Medio | Hecha |
-| 32 | [Panel de proyecto](#32--panel-de-proyecto) | v1.9.0 | Medio | Pendiente |
+| 32 | [Panel de proyecto](../specs/32-panel-de-proyecto-y-buscador-rapido.md) | v1.9.0 | Medio | Hecha |
 | 33 | [Búsqueda, mosaico y utilidades](#33--búsqueda-mosaico-y-utilidades) | v1.10.0 | Medio | Pendiente |
 | 34 | [Perfiles SSH](#34--perfiles-ssh) | v1.11.0 | Medio-alto | Pendiente |
 | 35 | [Cliente SQL](#35--cliente-sql-opcional) (opcional) | v1.12.0 | Alto | Pendiente |
@@ -51,22 +51,7 @@ Implementada en la [SPEC 29](../specs/29-remote-terminal-desde-el-telefono.md). 
 
 ## 32 · Panel de proyecto
 
-Junta comandos guardados, tareas, puertos y `.env`: todos dependen de la carpeta de la terminal enfocada.
-
-```text
-/spec Panel de proyecto en el panel de herramientas, según la carpeta de la terminal enfocada, con cuatro secciones.
-
-1. Comandos guardados: globales y por proyecto, con nombre, descripción y {{variables}} que se piden al ejecutar (mismo motor que el cliente de APIs); accesibles desde la paleta.
-2. Tareas: scripts de package.json, targets de cargo, make y just; ejecutar, parar y reiniciar con un clic en una terminal nueva o existente.
-3. Puertos y procesos: puertos en escucha, qué proceso y sesión los usa, abrir en el navegador integrado y matar el proceso con confirmación.
-4. Entorno: ver los archivos .env con valores ocultos por defecto, comparar con .env.example, avisar de claves que faltan y usar sus valores como variables en comandos y endpoints.
-
-Todo el escaneo va fuera del hilo de UI, y en Windows, Linux y macOS.
-
-Fuera de alcance: Docker, variables del sistema operativo y ejecución programada de tareas.
-
-Requisito prioritario: rendimiento, bajo consumo y optimización antes que funciones; ante una duda de diseño se elige la opción más ligera y se anota en la spec. Sin coste de arranque, memoria, CPU ni GPU mientras no se use (carga perezosa y memoria liberada al cerrar), nada bloqueante en el hilo de UI y sin redibujados en reposo. Evitar dependencias nuevas y justificar cada una por su peso en el binario. No se pierde ni se degrada nada de lo ya construido. Los criterios de aceptación incluyen mediciones antes y después (--bench perf, memoria en reposo, arranque y tamaño del binario) con límites concretos.
-```
+Implementada en la [SPEC 32](../specs/32-panel-de-proyecto-y-buscador-rapido.md), junto con un buscador rápido (`Ctrl+P`).
 
 ## 33 · Búsqueda, mosaico y utilidades
 

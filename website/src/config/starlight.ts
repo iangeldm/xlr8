@@ -134,6 +134,11 @@ export const STARLIGHT_CONFIG: StarlightUserConfig = {
           slug: "docs/daily-use/api-client"
         },
         {
+          label: "Quick Search & Project",
+          translations: { es: "Buscador rápido y proyecto" },
+          slug: "docs/daily-use/project-panel"
+        },
+        {
           label: "Remote (phone)",
           translations: { es: "Remote (teléfono)" },
           slug: "docs/daily-use/remote"
