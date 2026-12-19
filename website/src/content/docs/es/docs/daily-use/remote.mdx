@@ -48,12 +48,32 @@ Se pueden emparejar hasta 10 dispositivos y solo uno está conectado a la vez. E
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Sessions** | Grupos y terminales en vivo. Crea una terminal sin mover el foco del PC, o cierra una.                                                                                                                                                                                                                             |
 | **Terminal** | La pantalla en vivo, con hasta 1.000 líneas de historial, barra de teclas (Esc, Tab, Ctrl, Alt, flechas, Ctrl+C, `\|`, `/`, `~`, Enter), un campo para comandos o mensajes a un agente y un botón de teclado para escribir directo en la terminal. En una computadora, las sesiones quedan al lado de la terminal. |
+| **Commands** | Tu historial de comandos y tus favoritos. Solo con control total.                                                                                                                                                                                                                                                  |
 | **Settings** | Tamaño de fuente, ajuste al ancho, bloqueo, nombre del dispositivo y **Forget this computer**.                                                                                                                                                                                                                     |
 
 - **Stop** interrumpe lo que corre y **Restart** lo vuelve a lanzar; una pulsación larga permite seleccionar texto.
 - **Copy** abre el texto de la pantalla y del historial; **Paste** envía el portapapeles del teléfono.
 - La terminal que abres toma el tamaño de tu pantalla, así se ve completa aunque en el PC sea un panel dividido (se desactiva en Settings). **Fit to my screen** hace lo mismo a mano. Escribir en ella desde el PC, pulsar **Take back**, salir de ella o desconectar devuelve el tamaño.
 - La app sigue el tema de xlr8.
+- Desliza sobre el título de la terminal para pasar a la siguiente o a la anterior. En una computadora lo hacen `Alt+↑` y `Alt+↓`, y el teclado escribe en la que está abierta.
+
+## Commands: historial y favoritos
+
+Desde xlr8 1.9. La pestaña lista hasta 100 entradas del historial de xlr8, ordenadas como `Ctrl+R` con prioridad para el proyecto de la terminal abierta, y las filtra mientras escribes. Al tocar una se copia al campo de comandos: **no se ejecuta hasta que pulsas Send**.
+
+La estrella guarda un favorito (hasta 100). Los favoritos se guardan en el teléfono, nunca en la computadora, se ven sin conexión y **Forget this computer** los borra. Si el historial está en pausa o desactivado, la pestaña lo dice.
+
+<Aside type="caution">
+  El historial abarca todos los proyectos y puede contener secretos escritos en
+  un comando. Solo se envía a dispositivos con **Full control**, cuando lo
+  piden. Un comando que empieza con un espacio no se guarda.
+</Aside>
+
+## Bloques
+
+Desde xlr8 1.9. El botón **Blocks** de una terminal cambia la pantalla en vivo por sus últimos 50 comandos: texto, estado, código de salida, duración y carpeta. Abre uno para leer su salida como texto plano, como máximo las últimas 500 líneas o 256 KB, y usa **Copy command**, **Copy output** o **Run again** (que solo rellena el campo de comandos). Un dispositivo de solo lectura puede leer los bloques, no ejecutarlos.
+
+Los bloques necesitan la [integración de shell](/es/docs/configuration/shell-integration/). Una salida que ya salió del historial de la terminal no se puede leer, y ninguna mientras hay un programa a pantalla completa como vim.
 
 ## En el PC
 
