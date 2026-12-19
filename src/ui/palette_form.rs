@@ -25,6 +25,10 @@ pub enum FormKind {
         /// Remember the approval of the repository's command.
         approve: bool,
         port: Option<u16>,
+        /// The command with the shell's references instead of `{{env.X}}`,
+        /// and the names it uses.
+        template: String,
+        env: Vec<String>,
     },
     /// The parameters of a `just` recipe: for its own terminal (`task`) or
     /// for the focused one.
@@ -113,6 +117,7 @@ impl Form {
         new_terminal: bool,
         approve: bool,
         port: Option<u16>,
+        (template, env): (String, Vec<String>),
     ) -> Self {
         let names = variables(&command.command);
         let fields = names
@@ -137,6 +142,8 @@ impl Form {
                 new_terminal,
                 approve,
                 port,
+                template,
+                env,
             },
             title,
             fields,
@@ -197,9 +204,9 @@ impl Form {
     fn update_preview(&mut self) {
         let values = self.values();
         match &self.kind {
-            FormKind::Run { command, port, .. } => {
+            FormKind::Run { template, port, .. } => {
                 let resolver = Resolver::from_values(values, *port);
-                self.preview = Some(resolver.resolve(&command.command));
+                self.preview = Some(resolver.resolve(template));
             }
             FormKind::Task { command, .. } => {
                 let resolver = Resolver::from_values(values, None);
@@ -293,7 +300,8 @@ mod tests {
             ..SavedCommand::default()
         };
         let last = |name: &str| (name == "dir").then(|| "my site".to_owned());
-        let mut form = Form::run(command, last, false, false, None);
+        let template = (command.command.clone(), Vec::new());
+        let mut form = Form::run(command, last, false, false, None, template);
         assert_eq!(
             form.preview.as_deref(),
             Some("serve my site -p 80 {{raw}} ")

@@ -668,6 +668,7 @@ impl App {
             ProjectEvent::Tasks { generation, tasks } => self.on_tasks(generation, *tasks),
             ProjectEvent::Ports { generation, result } => self.on_ports(generation, result),
             ProjectEvent::Env { generation, view } => self.on_env(generation, *view),
+            ProjectEvent::EnvRun { line, root, values } => self.on_env_run(&line, root, values),
             ProjectEvent::EnvValue {
                 generation,
                 file,
@@ -790,7 +791,7 @@ impl App {
                 }
             }
             Some(PaletteKind::Run(command)) => {
-                self.run_command_line(&command, new_terminal);
+                self.run_typed(&command, new_terminal);
             }
             Some(PaletteKind::File(file)) => {
                 if let Some(root) = p.root {

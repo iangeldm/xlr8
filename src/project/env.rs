@@ -224,6 +224,35 @@ pub fn compare(file: &[Pair], template: Option<&[Pair]>) -> Vec<EnvEntry> {
     out
 }
 
+/// The `.env` picked for `root` in `quick-open.json`.
+pub fn chosen(recents: Option<&Path>, root: &Path) -> Option<PathBuf> {
+    let file = super::recent::load(recents?).file;
+    let relative = file.project(root)?.env_file.clone()?;
+    Some(root.join(relative))
+}
+
+/// The values of `keys` in the chosen file; one that is not there is an
+/// unresolved variable.
+pub fn values(
+    cwd: &Path,
+    root: &Path,
+    recents: Option<&Path>,
+    keys: &[String],
+) -> Result<Vec<(String, Secret)>, String> {
+    let chosen = chosen(recents, root);
+    let file =
+        pick(&files(cwd, root), chosen.as_deref()).ok_or("There is no .env file in this folder")?;
+    let pairs = read(&file)?;
+    keys.iter()
+        .map(|key| {
+            let pair = pairs.iter().find(|p| p.key == *key).ok_or_else(|| {
+                format!("Unresolved variable {{{{env.{key}}}}}: it is not in the .env")
+            })?;
+            Ok((key.clone(), pair.value.clone()))
+        })
+        .collect()
+}
+
 /// Everything the section needs; `chosen` is the file picked before.
 pub fn view(cwd: &Path, root: &Path, chosen: Option<&Path>) -> EnvView {
     let files = files(cwd, root);

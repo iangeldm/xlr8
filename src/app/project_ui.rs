@@ -8,6 +8,7 @@ use crate::api::vars::Resolver;
 use crate::project::commands::{
     CommandList, CommandScope, SavedCommand, Store, duplicate, reorder,
 };
+use crate::project::env_ref::{self, Syntax};
 use crate::project::recent;
 use crate::project::run::TaskStatus;
 use crate::project::tasks::{self, Task, Tasks};
@@ -412,14 +413,22 @@ impl App {
         let approve = scope == CommandScope::Repo
             && approved != Some(stable_hash(command.command.as_bytes()));
         let port = self.latest_port();
+        let syntax = Syntax::of(&self.default_profile());
+        let refs = match env_ref::references(&command.command, syntax) {
+            Ok(refs) => refs,
+            Err(error) => {
+                self.push_toast(ToastKind::Error, error);
+                return;
+            }
+        };
         if variables(&command.command).is_empty() && !approve {
-            let line = Resolver::from_values(BTreeMap::new(), port).resolve(&command.command);
-            self.run_command_line(&line, new_terminal);
+            let line = Resolver::from_values(BTreeMap::new(), port).resolve(&refs.0);
+            self.run_line(line, refs.1, new_terminal);
             return;
         }
         let values = &self.command_values;
         let last = |name: &str| values.get(&(command.id.clone(), name.to_owned())).cloned();
-        let form = Form::run(command.clone(), last, new_terminal, approve, port);
+        let form = Form::run(command.clone(), last, new_terminal, approve, port, refs);
         self.open_form(form);
     }
 
@@ -440,6 +449,7 @@ impl App {
             command,
             new_terminal,
             approve,
+            env,
             ..
         } = &form.kind
         else {
@@ -459,7 +469,26 @@ impl App {
             });
         }
         if let Some(line) = &form.preview {
-            self.run_command_line(line, *new_terminal);
+            self.run_line(line.clone(), env.clone(), *new_terminal);
+        }
+    }
+
+    /// Runs a resolved line: with `.env` names in it, in a new terminal that
+    /// has their values.
+    pub(super) fn run_line(&mut self, line: String, keys: Vec<String>, new_terminal: bool) {
+        if keys.is_empty() {
+            self.run_command_line(&line, new_terminal);
+        } else {
+            self.run_with_env(line, keys);
+        }
+    }
+
+    /// A line typed or picked in the modal.
+    pub(super) fn run_typed(&mut self, line: &str, new_terminal: bool) {
+        let syntax = Syntax::of(&self.default_profile());
+        match env_ref::references(line, syntax) {
+            Ok((line, keys)) => self.run_line(line, keys, new_terminal),
+            Err(error) => self.push_toast(ToastKind::Error, error),
         }
     }
 

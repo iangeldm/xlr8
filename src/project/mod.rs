@@ -4,6 +4,7 @@
 
 pub mod commands;
 pub mod env;
+pub mod env_ref;
 pub mod files;
 pub mod ports;
 pub mod recent;
@@ -80,6 +81,12 @@ pub enum ProjectEvent {
         error: Option<String>,
         /// The repository commands approved on this machine.
         approved: std::collections::BTreeMap<String, u64>,
+    },
+    /// The values a command line refers to, to run it in a new terminal.
+    EnvRun {
+        line: String,
+        root: PathBuf,
+        values: Result<Vec<(String, env::Secret)>, String>,
     },
     /// The keys of the chosen `.env`.
     Env {

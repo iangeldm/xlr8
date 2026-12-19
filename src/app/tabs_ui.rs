@@ -132,7 +132,7 @@ impl App {
         self.spawn_launch_at(profile, launch, slot)
     }
 
-    fn spawn_launch_at(
+    pub(super) fn spawn_launch_at(
         &mut self,
         profile: Profile,
         mut launch: crate::session::Launch,

@@ -2,9 +2,11 @@
 //! is asked to `project-io` to be shown or copied, and dropped when hidden.
 
 use super::files_ui::{FileMenu, FileMenuAction, MenuReturnFocus};
+use super::tabs_ui::SpawnSlot;
 use super::*;
 use crate::project::env::{self, EnvKeyState, EnvView, Secret};
-use crate::project::{ProjectEvent, ProjectState, recent};
+use crate::project::env_ref;
+use crate::project::{ProjectEvent, ProjectState};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::project::{PanelAction, PanelRow, RowButton, RowKey, Section, SectionView, Tone};
 
@@ -18,10 +20,7 @@ impl App {
         let recents = self.recent_path();
         let proxy = self.proxy.clone();
         self.project_io.submit(move || {
-            let chosen = recents
-                .map(|path| recent::load(&path).file)
-                .and_then(|f| f.project(&root)?.env_file.clone())
-                .map(|relative| root.join(relative));
+            let chosen = env::chosen(recents.as_deref(), &root);
             let event = ProjectEvent::Env {
                 generation,
                 view: Box::new(env::view(&cwd, &root, chosen.as_deref())),
@@ -187,6 +186,63 @@ impl App {
         self.record_recent(move |f| f.project_mut(&root).env_file = Some(relative));
         // After the write: jobs run in order.
         self.load_env();
+    }
+
+    /// Runs `line`, which holds the shell's references to `keys`, in a new
+    /// terminal whose environment has those values and no others. The `.env`
+    /// is read now, on `project-io`.
+    pub(super) fn run_with_env(&self, line: String, keys: Vec<String>) {
+        let Some(root) = self.search_root() else {
+            return;
+        };
+        let cwd = self
+            .search_terminal()
+            .and_then(|t| t.cwd.clone())
+            .unwrap_or_else(|| root.clone());
+        let recents = self.recent_path();
+        let proxy = self.proxy.clone();
+        self.project_io.submit(move || {
+            let event = ProjectEvent::EnvRun {
+                line,
+                values: env::values(&cwd, &root, recents.as_deref(), &keys),
+                root,
+            };
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+        });
+    }
+
+    pub(super) fn on_env_run(
+        &mut self,
+        line: &str,
+        root: PathBuf,
+        values: Result<Vec<(String, Secret)>, String>,
+    ) {
+        let values = match values {
+            Ok(values) => values,
+            Err(error) => {
+                self.push_toast(ToastKind::Error, error);
+                return;
+            }
+        };
+        let profile = self.default_profile();
+        let mut launch = self.launch_in(&profile, Some(root));
+        if env_ref::is_wsl(&profile) {
+            let keys: Vec<String> = values.iter().map(|(k, _)| k.clone()).collect();
+            let current = std::env::var("WSLENV").ok();
+            launch
+                .command
+                .env("WSLENV", env_ref::wslenv(current.as_deref(), &keys));
+        }
+        for (key, value) in values {
+            launch.command.env(key, value.0);
+        }
+        let group = self.current_group();
+        let slot = SpawnSlot {
+            index: self.group_end(group),
+            custom_title: None,
+        };
+        self.next_spawn_command = Some(line.to_owned());
+        self.spawn_launch_at(profile, launch, slot);
     }
 
     pub(super) fn env_view(&self, state: &ProjectState) -> SectionView {
