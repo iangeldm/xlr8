@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-19
+
+Remote II: history, favorites and blocks on the phone ([SPEC 30](specs/30-remote-ii-comandos-bloques-y-escritorio.md), [guide](docs/remote.md)).
+
+### Added
+
+- Remote web app: **Commands** tab with xlr8's history ordered as `Ctrl+R`, and favorites kept on the phone. Full control only.
+- Remote web app: **Blocks** view of a terminal with each command's status, exit code, duration and output, to copy or run again.
+- Remote web app: swipe on the terminal's title to change sessions, `Alt+↑`/`Alt+↓` on a computer, and typing goes to the terminal just opened.
+
+### Changed
+
+- Remote protocol 2. xlr8 still accepts apps on protocol 1, and the app works with xlr8 1.7 and 1.8 without the new views.
+
+### Fixed
+
+- Remote: a device that asked without reading could make the queued answers grow; they are now limited in bytes.
+
 ## [1.8.0] - 2026-12-19
 
 Quick search and the Project panel ([SPEC 32](specs/32-panel-de-proyecto-y-buscador-rapido.md), [guide](docs/project-panel.md)).
@@ -887,7 +905,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/iangelmanuel/xlr8/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/iangelmanuel/xlr8/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/iangelmanuel/xlr8/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/iangelmanuel/xlr8/compare/v1.6.0...v1.7.0
