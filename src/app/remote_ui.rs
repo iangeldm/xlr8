@@ -1046,7 +1046,7 @@ impl App {
     }
 
     fn remote_note_typed(&mut self, tab: u64, typed: bool) {
-        let at_prompt = self.remote_at_prompt(TabId(tab));
+        let at_prompt = self.at_prompt(TabId(tab));
         if let Some(state) = &mut self.remote {
             if typed && at_prompt {
                 state.typed.insert(TabId(tab));
@@ -1057,7 +1057,7 @@ impl App {
     }
 
     /// Whether the shell with integration is waiting for a command.
-    fn remote_at_prompt(&self, id: TabId) -> bool {
+    pub(super) fn at_prompt(&self, id: TabId) -> bool {
         self.tabs.get(id).is_some_and(|t| {
             t.running_command.is_none()
                 && !t.session.mode().contains(TermMode::ALT_SCREEN)
@@ -1072,7 +1072,7 @@ impl App {
     /// The command field: as the PC's editor at a prompt, a paste and Enter
     /// inside a program. The PC editor's draft is not touched.
     fn remote_run(&mut self, id: TabId, text: &str) {
-        let at_prompt = self.remote_at_prompt(id);
+        let at_prompt = self.at_prompt(id);
         let dirty = self.remote.as_mut().is_some_and(|r| r.typed.remove(&id));
         let Some(tab) = self.tabs.get(id) else {
             return;

@@ -4605,7 +4605,8 @@ impl App {
                 if self.palette_needs_confirm() {
                     return;
                 }
-                self.palette_run(event_loop);
+                let new = self.modifiers.state().control_key();
+                self.palette_run(event_loop, new);
                 return;
             }
             let inside =

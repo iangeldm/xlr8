@@ -119,12 +119,17 @@ impl App {
 
     /// Spawns `profile` in `cwd` (its own folder when `None`); it goes at
     /// `slot` when ready and becomes the active terminal.
-    pub(super) fn spawn_tab_at(&mut self, profile: Profile, cwd: Option<PathBuf>, slot: SpawnSlot) {
+    pub(super) fn spawn_tab_at(
+        &mut self,
+        profile: Profile,
+        cwd: Option<PathBuf>,
+        slot: SpawnSlot,
+    ) -> TabId {
         let start_dir = cwd
             .filter(|d| d.is_dir())
             .or_else(|| profile.start_dir(&crate::shell::detect::RealSystem));
         let launch = self.launch_in(&profile, start_dir);
-        self.spawn_launch_at(profile, launch, slot);
+        self.spawn_launch_at(profile, launch, slot)
     }
 
     fn spawn_launch_at(
@@ -132,7 +137,7 @@ impl App {
         profile: Profile,
         mut launch: crate::session::Launch,
         slot: SpawnSlot,
-    ) {
+    ) -> TabId {
         let id = self.tabs.allocate_id();
         if let Some(command) = self.next_spawn_command.take() {
             self.spawn_commands.insert(id, command);
@@ -152,6 +157,7 @@ impl App {
             self.proxy.clone(),
             self.settings.config.clone(),
         );
+        id
     }
 
     /// A spawned terminal that has a [`SpawnSlot`]: placed there, active.

@@ -25,6 +25,8 @@ use super::text::TextCache;
 use super::widgets::{self, ButtonKind, Painter};
 
 pub const MAX_VISIBLE_ROWS: usize = 10;
+/// History commands listed by the Run mode.
+const MAX_RUN_MATCHES: usize = 50;
 
 /// Kind of item executable from the command palette.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -471,6 +473,10 @@ impl FuzzyQuery {
 pub struct PaletteState {
     /// The project whose files are searched.
     pub root: Option<PathBuf>,
+    /// History commands of the Run mode, best of the project first.
+    pub commands: Vec<String>,
+    /// The terminal where a command runs, for the footer.
+    pub target: Option<String>,
     /// Why the typed path was refused; typing clears it.
     pub error: Option<String>,
     /// The groups listed above the rest while the field is empty.
@@ -505,6 +511,8 @@ impl PaletteState {
             recent_files: Vec::new(),
             base: entries,
             root: None,
+            commands: Vec::new(),
+            target: None,
             error: None,
             index: None,
             mode,
@@ -625,6 +633,9 @@ impl PaletteState {
                 self.file_entries()
             };
             self.filtered = (0..self.entries.len()).collect();
+        } else if self.mode == PaletteMode::Run {
+            self.entries = self.run_entries();
+            self.filtered = (0..self.entries.len()).collect();
         } else if empty {
             self.entries = self.recent.iter().chain(&self.base).cloned().collect();
             self.filtered = (0..self.entries.len()).collect();
@@ -653,6 +664,48 @@ impl PaletteState {
         }
         self.selected = self.first_row();
         self.scroll = 0;
+    }
+
+    /// The typed text first, then the history commands that match it, in
+    /// their ranking.
+    fn run_entries(&self) -> Vec<PaletteEntry> {
+        let typed = self.query.trim();
+        let q = FuzzyQuery::new(typed);
+        let mut buf = Vec::new();
+        let mut run = command_entry(typed);
+        run.title = format!("Run `{typed}`");
+        let matches = self
+            .commands
+            .iter()
+            .filter(|c| c.as_str() != typed && q.score(c, &mut buf).is_some())
+            .take(MAX_RUN_MATCHES)
+            .map(|c| command_entry(c));
+        std::iter::once(run).chain(matches).collect()
+    }
+
+    /// The line under the list: where a command runs, or that the index
+    /// stopped at its cap.
+    fn footer(&self) -> Option<String> {
+        let runs = self.mode == PaletteMode::Run
+            || matches!(
+                self.selected_entry().map(|e| &e.kind),
+                Some(PaletteKind::Run(_))
+            );
+        if runs {
+            let enter = match &self.target {
+                Some(terminal) => format!("Runs in {terminal}"),
+                None => "Runs in a new terminal".to_owned(),
+            };
+            let new = if cfg!(target_os = "macos") {
+                "Cmd+Enter"
+            } else {
+                "Ctrl+Enter"
+            };
+            return Some(format!("{enter}  \u{b7}  {new}: new terminal"));
+        }
+        let truncated =
+            self.mode == PaletteMode::Files && self.index.as_ref().is_some_and(|i| i.truncated);
+        truncated.then(|| "Index truncated".to_owned())
     }
 
     fn file_entries(&mut self) -> Vec<PaletteEntry> {
@@ -868,7 +921,13 @@ pub fn render_palette(
     } else {
         state.filtered.len().clamp(1, MAX_VISIBLE_ROWS) as f32 * row_h + list_pad * 2.0
     };
-    let modal_h = (input_h + line + buttons_h + line + list_h)
+    let footer = state.footer();
+    let footer_h = if footer.is_some() {
+        p.s(CAPTION.line() + SPACE[2] * 2.0) + line
+    } else {
+        0.0
+    };
+    let modal_h = (input_h + line + buttons_h + line + list_h + footer_h)
         .min((viewport.h - margin).max(p.s(MIN_POPUP_W)));
     let modal_x = (viewport.x + (viewport.w - modal_w) * 0.5).round();
     let modal_y = (viewport.y + (viewport.h * 0.14).max(p.s(SPACE[7] + SPACE[4])))
@@ -964,7 +1023,21 @@ pub fn render_palette(
 
     // Results.
     let list_y = input.bottom() + line + buttons_h + line;
-    let list_rect = Rect::new(modal.x, list_y, modal.w, (modal.bottom() - list_y).max(0.0));
+    let list_bottom = modal.bottom() - footer_h;
+    let list_rect = Rect::new(modal.x, list_y, modal.w, (list_bottom - list_y).max(0.0));
+    if let Some(footer) = footer {
+        let rule = Rect::new(
+            modal.x + line,
+            list_bottom,
+            (modal.w - line * 2.0).max(0.0),
+            line,
+        );
+        p.rect(rule, rgba(t.border, 1.0), None, 0.0, modal);
+        let text = p.styled(&footer, CAPTION, Some(modal.w - pad_x * 2.0));
+        let muted = rgba(t.text_muted, 1.0);
+        let h = footer_h - line;
+        p.emit_centered_y(&text, modal.x + pad_x, list_bottom + line, h, muted, modal);
+    }
     state.list_rect = list_rect;
     if empty {
         if let PaletteMode::Create { folder } = state.mode {
@@ -1212,6 +1285,17 @@ mod tests {
             .map(|&i| p.entries[i].title.as_str())
             .collect();
         assert_eq!(titles, ["base"]);
+    }
+
+    #[test]
+    fn run_mode_lists_the_typed_text_first() {
+        let mut p = PaletteState::new(PaletteMode::Run, Vec::new());
+        p.commands = vec!["pnpm dev".to_owned(), "pnpm".to_owned(), "ls".to_owned()];
+        p.query = "pnpm".to_owned();
+        p.refilter();
+        let titles: Vec<&str> = p.entries.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["Run `pnpm`", "pnpm dev"]);
+        assert_eq!(p.entries[0].kind, PaletteKind::Run("pnpm".to_owned()));
     }
 
     #[test]

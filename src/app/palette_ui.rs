@@ -1,6 +1,7 @@
 //! The palette modal as the app sees it: opening, keys and running what was
 //! picked (SPEC 07, SPEC 32).
 
+use super::tabs_ui::SpawnSlot;
 use super::*;
 use crate::files::ops::{ALREADY_EXISTS, FsOpKind, FsOpOutcome};
 use crate::files::worker::{FsRequest, FsWorker};
@@ -36,11 +37,96 @@ impl App {
     /// Starts what the mode needs: the user's themes, or the file index.
     fn palette_entered(&mut self, mode: PaletteMode) {
         self.request_recents();
+        let target = self.run_target().map(|id| {
+            let at = self.tabs.index_of(id).unwrap_or_default();
+            format!("Terminal {}", at + 1)
+        });
+        let commands = match mode {
+            PaletteMode::Run => self.ranked_commands(),
+            _ => Vec::new(),
+        };
+        if let Prompt::Palette(p) = &mut self.prompt {
+            p.target = target;
+            p.commands = commands;
+        }
         match mode {
             PaletteMode::Actions => self.request_themes(),
             PaletteMode::Files => self.start_quick_index(),
             PaletteMode::Run | PaletteMode::Create { .. } => {}
         }
+    }
+
+    /// The history's one-line commands by frecency in the project.
+    fn ranked_commands(&self) -> Vec<String> {
+        let root = self.search_root();
+        let now = unix_secs(std::time::SystemTime::now());
+        let mut ranked: Vec<(f64, &str)> = self
+            .suggest
+            .history()
+            .entries()
+            .iter()
+            .filter(|e| !e.is_multiline())
+            .map(|e| (e.score(now, root.as_deref()), e.command.as_str()))
+            .collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
+        ranked.into_iter().map(|(_, c)| c.to_owned()).collect()
+    }
+
+    /// The focused terminal, when its shell is waiting for a command.
+    fn run_target(&self) -> Option<TabId> {
+        let id = self.search_terminal()?.id;
+        self.at_prompt(id).then_some(id)
+    }
+
+    /// Runs `command` in the focused terminal, or in a new one at the
+    /// project's root when it is busy, has no integration or `new` asks.
+    /// The input editor's draft stays.
+    pub(super) fn run_command_line(&mut self, command: &str, new: bool) -> Option<TabId> {
+        match self.run_target().filter(|_| !new) {
+            Some(id) => {
+                self.send_command(id, command);
+                if self.tabs.active_id() != Some(id) && self.tabs.activate_id(id) {
+                    self.on_active_tab_changed();
+                }
+                Some(id)
+            }
+            None => {
+                let root = self.search_root();
+                Some(self.spawn_running(command, root, None))
+            }
+        }
+    }
+
+    /// Types `command` at `id`'s prompt and runs it.
+    pub(super) fn send_command(&mut self, id: TabId, command: &str) {
+        let vh = self.block_viewport_rect().h;
+        let Some(tab) = self.tabs.get_mut(id) else {
+            return;
+        };
+        let bracketed = tab.session.mode().contains(TermMode::BRACKETED_PASTE);
+        let shell = tab.profile.kind();
+        let mut bytes = format_for_pty(command, bracketed, shell);
+        guard_after_resize(&mut bytes, shell, tab.session.take_resized());
+        tab.session.write(&bytes);
+        tab.blocks.scroll_to_bottom(vh);
+        self.schedule_redraw();
+    }
+
+    /// A new terminal in `cwd` that runs `command` as soon as it is up.
+    pub(super) fn spawn_running(
+        &mut self,
+        command: &str,
+        cwd: Option<PathBuf>,
+        title: Option<String>,
+    ) -> TabId {
+        let profile = self.default_profile();
+        let group = self.current_group();
+        let slot = SpawnSlot {
+            index: self.group_end(group),
+            custom_title: title,
+        };
+        self.next_spawn_command = Some(command.to_owned());
+        self.spawn_tab_at(profile, cwd, slot)
     }
 
     /// The git root of the focused terminal's folder, else the folder. With
@@ -620,7 +706,7 @@ impl App {
     }
 
     /// Runs the selected row and closes the modal.
-    pub(super) fn palette_run(&mut self, event_loop: &ActiveEventLoop) {
+    pub(super) fn palette_run(&mut self, event_loop: &ActiveEventLoop, new_terminal: bool) {
         if let Prompt::Palette(p) = &self.prompt {
             let create = match (p.mode, p.selected_entry().map(|e| &e.kind)) {
                 (PaletteMode::Create { folder }, _) => Some((p.query.clone(), folder)),
@@ -636,6 +722,9 @@ impl App {
             return;
         };
         match p.selected_entry().map(|e| e.kind.clone()) {
+            Some(PaletteKind::Run(command)) => {
+                self.run_command_line(&command, new_terminal);
+            }
             Some(PaletteKind::File(file)) => {
                 if let Some(root) = p.root {
                     let path = root.join(&file);
@@ -818,7 +907,12 @@ impl App {
                 if self.palette_needs_confirm() {
                     return;
                 }
-                self.palette_run(event_loop);
+                let new = if cfg!(target_os = "macos") {
+                    mods.super_key()
+                } else {
+                    mods.ctrl()
+                };
+                self.palette_run(event_loop, new);
             }
             Key::Named(NamedKey::Backspace) => {
                 if let Prompt::Palette(p) = &mut self.prompt {
