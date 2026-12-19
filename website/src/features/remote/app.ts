@@ -402,6 +402,24 @@ export async function start(): Promise<void> {
       render()
     })
 
+  // `Alt+↑` and `Alt+↓` walk the terminals. Taken before the terminal's own
+  // keys, so the program never gets them.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (!desktop.matches || !ready) return
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+        return
+      const step =
+        event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0
+      if (!step) return
+      event.preventDefault()
+      event.stopPropagation()
+      go(step)
+    },
+    { capture: true }
+  )
+
   // A link from the camera app; the fragment never leaves the browser.
   const linked: PairTarget | null = parsePairLink(location.hash)
   if (location.hash)

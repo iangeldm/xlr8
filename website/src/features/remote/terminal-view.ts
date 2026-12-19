@@ -87,6 +87,8 @@ export function terminalView(
     pending.forEach((run) => run())
     pending = []
     open()
+    // With a mouse, typing goes to the terminal just opened.
+    if (!readOnly && matchMedia("(pointer: fine)").matches) capture.focus()
   })
 
   const capture = keys(
