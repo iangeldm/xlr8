@@ -12,13 +12,16 @@ use crate::ui::design::*;
 use winit::window::{CursorIcon, ResizeDirection};
 
 use super::design::{SPACE, metric_titlebar_h};
-use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::state::{HitRegion, UiState, WidgetId};
-use super::widgets::{Interaction, Painter, text_on};
+use super::widgets::{Interaction, Painter};
+use crate::config::theme::Rgb;
 
 #[cfg(windows)]
 pub mod win;
+
+/// The red of Windows' own close button.
+const CLOSE_HOVER: Rgb = Rgb(0xc4, 0x2b, 0x1c);
 
 /// What a point of the window is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,8 +163,8 @@ pub fn draw_window_buttons(
         if button == WindowButton::Close && (state.hovered || state.pressed) {
             // Close turns red, as on every OS.
             let alpha = if state.pressed { 0.85 } else { 1.0 };
-            p.rect(rect, rgba(t.error, alpha), None, 0.0, titlebar);
-            fg = rgba(text_on(t.error), 1.0);
+            p.rect(rect, rgba(CLOSE_HOVER, alpha), None, 0.0, titlebar);
+            fg = [1.0; 4];
         } else {
             if let Some(tint) = state.tint(&t) {
                 p.rect(rect, tint, None, 0.0, titlebar);
@@ -184,8 +187,8 @@ pub fn draw_window_buttons(
     }
 }
 
-/// The 10 px glyph of a window button, drawn with rects (sharp at any
-/// scale) except close, which is the Lucide `x`.
+/// The 10 px glyph of a window button, drawn with one pixel rects like
+/// Windows' own: thin and sharp at any scale.
 fn draw_glyph(
     p: &mut Painter,
     button: WindowButton,
@@ -223,8 +226,16 @@ fn draw_glyph(
             );
         }
         WindowButton::Close => {
-            let icon = p.s(super::design::ICON_MD);
-            p.icon(Icon::Close, rect, icon, color, clip);
+            // Two diagonals, a pixel per step.
+            let steps = (size / line).round().max(1.0) as u32;
+            for i in 0..steps {
+                let along = i as f32 * line;
+                let back = size - line - along;
+                for dx in [along, back] {
+                    let dot = Rect::new(x + dx, y + along, line, line);
+                    p.rect(dot, color, None, 0.0, clip);
+                }
+            }
         }
     }
 }
