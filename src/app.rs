@@ -9061,6 +9061,15 @@ impl App {
                             remote_ui::phone_cursor(&term, content, area, cell.width, cell.height);
                         let snap = crate::renderer::snapshot_projected_rows(&term, &rows, lth);
                         drop(term);
+                        let mut p = Painter::new(
+                            renderer,
+                            &mut self.text_cache,
+                            &mut self.ui_draw,
+                            &self.settings.theme,
+                            ui_scale,
+                        );
+                        remote_ui::draw_phone_frame(&mut p, content, area, padding);
+                        self.ui_draw.finish_layer();
                         renderer.emit_projected_snapshot(
                             &snap,
                             &Highlights::default(),

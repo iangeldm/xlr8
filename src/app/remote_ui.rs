@@ -35,7 +35,7 @@ use crate::shell::profiles::Profile;
 use crate::shell::record::AbsLine;
 use crate::tabs::{Tab, TabActivity};
 use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
-use crate::ui::design::{LABEL, SPACE, metric_control_h};
+use crate::ui::design::{LABEL, SPACE, metric_control_h, radius_lg};
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::settings::fields::SettingsPage;
 use crate::ui::settings::remote::{DeviceView, PairingView, RemoteCommand, RemoteView, Status};
@@ -1295,6 +1295,22 @@ pub(super) fn phone_cursor<T>(
         cell_h,
     );
     (rect.y >= content.y && rect.right() <= content.right()).then_some(rect)
+}
+
+/// Frames the phone's column: the rest of the window takes the bars' color,
+/// so the narrow grid reads as the phone's screen and not as a cut one.
+pub(super) fn draw_phone_frame(p: &mut Painter, content: Rect, area: Rect, padding: f32) {
+    let t = *p.tokens();
+    p.rect(content, rgba(t.chrome, 1.0), None, 0.0, content);
+    let frame = Rect::new(
+        area.x - padding,
+        area.y - padding,
+        area.w + 2.0 * padding,
+        area.h + 2.0 * padding,
+    );
+    let background = rgba(p.theme.background, 1.0);
+    let border = Some(rgba(t.border, 1.0));
+    p.rect(frame, background, border, p.s(radius_lg()), content);
 }
 
 /// A chip in the top right corner of `area`: a label and one button.
