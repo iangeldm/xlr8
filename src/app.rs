@@ -108,6 +108,7 @@ mod mosaic_ui;
 mod notify_ui;
 mod palette_ui;
 mod ports_ui;
+mod project_env;
 mod project_ports;
 mod project_ui;
 mod remote_ui;

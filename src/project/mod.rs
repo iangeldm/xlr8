@@ -3,6 +3,7 @@
 //! with a [`ProjectEvent`].
 
 pub mod commands;
+pub mod env;
 pub mod files;
 pub mod ports;
 pub mod recent;
@@ -51,6 +52,10 @@ pub struct ProjectState {
     pub approved: std::collections::BTreeMap<String, u64>,
     pub tasks: tasks::Tasks,
     pub ports: PortsState,
+    /// `None` until read. Keys and states, never values.
+    pub env: Option<env::EnvView>,
+    /// The one value shown.
+    pub revealed: Option<(String, env::Secret)>,
     /// The task whose terminal waits for a second click to be closed.
     pub closing: Option<usize>,
     /// Command waiting for its second click to be deleted.
@@ -75,6 +80,19 @@ pub enum ProjectEvent {
         error: Option<String>,
         /// The repository commands approved on this machine.
         approved: std::collections::BTreeMap<String, u64>,
+    },
+    /// The keys of the chosen `.env`.
+    Env {
+        generation: u64,
+        view: Box<env::EnvView>,
+    },
+    /// One value, asked to show or copy it.
+    EnvValue {
+        generation: u64,
+        file: PathBuf,
+        key: String,
+        value: Option<env::Secret>,
+        copy: bool,
     },
     /// The answer to `Kill process`.
     Killed {

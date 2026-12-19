@@ -59,6 +59,8 @@ impl App {
             approved: BTreeMap::new(),
             tasks: Tasks::default(),
             ports: PortsState::default(),
+            env: None,
+            revealed: None,
             closing: None,
             deleting: None,
         }));
@@ -66,6 +68,7 @@ impl App {
         self.project_refresh_rows();
         self.change_commands(|_| Ok(()));
         self.load_tasks();
+        self.load_env();
     }
 
     /// Reads the tasks again on `project-io`.
@@ -283,12 +286,7 @@ impl App {
                 Section::Commands => commands_view(state),
                 Section::Tasks => self.tasks_view(state),
                 Section::Ports => self.ports_view(state),
-                _ => SectionView {
-                    section,
-                    badge: None,
-                    buttons: Vec::new(),
-                    rows: vec![PanelRow::note("Nothing here yet")],
-                },
+                Section::Environment => self.env_view(state),
             })
             .collect();
         self.sidebar.project.sections = sections;
@@ -298,11 +296,26 @@ impl App {
     pub(super) fn project_click(&mut self, hit: ProjectHit) {
         let Some(row) = hit.row else {
             if let Some(action) = hit.action {
-                self.ports_header(action);
+                match hit.section {
+                    Section::Ports => self.ports_header(action),
+                    Section::Environment => self.env_header(action),
+                    Section::Commands | Section::Tasks => {}
+                }
             } else {
                 self.sidebar.project.toggle(hit.section);
-                if hit.section == Section::Tasks && self.sidebar.project.is_open(hit.section) {
+                let open = self.sidebar.project.is_open(hit.section);
+                if hit.section == Section::Tasks && open {
                     self.load_tasks();
+                }
+                if hit.section == Section::Environment {
+                    // Folding hides the value again.
+                    if let Some(state) = &mut self.project {
+                        state.revealed = None;
+                    }
+                    self.project_refresh_rows();
+                    if open {
+                        self.load_env();
+                    }
                 }
                 self.mark_session_dirty();
                 self.schedule_redraw();
@@ -321,6 +334,7 @@ impl App {
             RowKey::Command(i) => self.command_action(i, action),
             RowKey::Task(i) => self.task_action(i, action),
             RowKey::Port(i) => self.port_action(i, action),
+            RowKey::Env(i) => self.env_action(i, action),
             RowKey::None => {}
         }
     }

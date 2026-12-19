@@ -162,6 +162,7 @@ impl App {
             });
             if idle {
                 self.load_tasks();
+                self.load_env();
                 if let Some(state) = &mut self.project {
                     state.ports.next_at = None;
                 }

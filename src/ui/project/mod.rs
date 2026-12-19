@@ -2,9 +2,6 @@
 //! as one scrolling list. The app builds the rows from the project's state;
 //! nothing here reads it.
 
-// Filled by the next steps of SPEC 32.
-#![allow(dead_code)]
-
 use winit::window::CursorIcon;
 
 use super::design::{
@@ -71,6 +68,9 @@ pub enum PanelAction {
     Refresh,
     Kill,
     ForceKill,
+    Reveal,
+    CopyValue,
+    OpenFile,
 }
 
 /// A region of the panel: a section's header (`row: None`), a row, or a
@@ -111,6 +111,8 @@ pub enum RowKey {
     Task(usize),
     /// Index in the listed ports.
     Port(usize),
+    /// Index in the `.env`'s keys.
+    Env(usize),
 }
 
 /// One line of a section.

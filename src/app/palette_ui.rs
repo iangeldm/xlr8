@@ -667,6 +667,14 @@ impl App {
             ProjectEvent::Recents(file) => self.show_recents(&file),
             ProjectEvent::Tasks { generation, tasks } => self.on_tasks(generation, *tasks),
             ProjectEvent::Ports { generation, result } => self.on_ports(generation, result),
+            ProjectEvent::Env { generation, view } => self.on_env(generation, *view),
+            ProjectEvent::EnvValue {
+                generation,
+                file,
+                key,
+                value,
+                copy,
+            } => self.on_env_value(generation, &file, key, value, copy),
             ProjectEvent::Killed {
                 generation,
                 pid,
