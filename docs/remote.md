@@ -54,6 +54,8 @@ Up to 10 devices can be paired; one is connected at a time.
   bar has Esc, Tab, Ctrl, Alt, the arrows, Ctrl+C, `|`, `/` and `~`. Ctrl and
   Alt apply to the next key; tap twice to lock them. The command field sends
   several lines at once.
+- Swipe on the terminal's title to go to the next or previous terminal. On a
+  computer, `Alt+↑` and `Alt+↓` do it and the keyboard goes to the open one.
 - **Copy** opens the screen and history as plain text. **Paste** sends the
   phone's clipboard.
 - **Fit to my screen** gives the terminal the phone's size. Typing in it on the
@@ -66,6 +68,31 @@ The **Remote** button in the title bar opens Settings › Remote; its icon turns
 blue while a phone is connected. Disconnect the phone or turn Remote off from
 that page. **Stop Remote** is also in the command palette (`remote_stop`, no
 default shortcut).
+
+## Commands: history and favorites
+
+Since 1.9. **Commands** lists up to 100 entries of xlr8's history, ordered as
+`Ctrl+R` with a bonus for the open terminal's project; xlr8 does the filtering.
+Tapping an entry copies it to the command field and **nothing runs until you
+press Send**. It needs full control.
+
+The star keeps a favorite on the phone (up to 100), never on the computer.
+Favorites show without a connection and **Forget this computer** deletes them.
+The tab says when the history is paused or turned off.
+
+## Blocks
+
+Since 1.9. A terminal's **Blocks** button lists its last 50 commands with their
+status, exit code, duration and folder. Opening one asks for its output as plain
+text: at most the last 500 lines and 256 KB. **Copy command**, **Copy output**
+and **Run again** (fills the command field; not on read-only devices).
+
+Blocks need [shell integration](shell-integration.md). An output that already
+left the scrollback is gone, and none can be read while a full-screen program
+is open. An open list is updated at most every 500 ms.
+
+Commands and Blocks need xlr8 1.9 on the computer. The web app keeps working
+with older versions without them.
 
 ## The lock
 
@@ -91,7 +118,7 @@ remove it from xlr8's device list.
 | Another machine or process in your tailnet, or on your computer | Every connection signs a fresh challenge with the device's private key, bound to this computer's address. Only paired devices get anything; before that no title, path or output is sent. |
 | Another web page in a browser | The `Origin` header must be the web app's. |
 | Guessing the pairing code | 50 bits, single use, two minutes, five tries; then ten failures in a minute block attempts for five. Pairing still needs your approval on the computer. |
-| A read-only device | The server, not the app, refuses everything that types, creates, closes or resizes. |
+| A read-only device | The server, not the app, refuses everything that types, creates, closes or resizes, and the history. It can read blocks and their output. |
 | A flood of connections or data | At most 4 unauthenticated connections, 5 s to authenticate, 8 KB of headers, 1 MB per message, bounded output queues. |
 | A secret in the logs | Codes, keys, challenges and terminal content are never logged. |
 | An imported settings file | The `remote` block is never exported or imported. |
@@ -105,6 +132,9 @@ remove it from xlr8's device list.
   accounts with two-factor authentication.
 - **An unlocked, stolen phone** with a paired app can use it until you revoke
   it. Turn the lock on.
+- **The history can hold secrets** you typed in a command. A full-control
+  device can read all of it, every project's. Start a command with a space to
+  keep it out, or turn the history off.
 - **Malware already on the computer** has your user's control anyway.
 - TLS ends on your computer; only the last hop, over `127.0.0.1`, is not
   encrypted. There is no second layer of end-to-end encryption.
@@ -123,7 +153,9 @@ the middle of its window, with **Take back**.
 
 Terminal content travels through your Tailscale network between your computer
 and your phone. Vercel only serves the web app's files and receives no terminal
-content. The pairing code travels in the part of the link after `#`, which
+content. The history and block output are sent only when the phone asks, and
+the only thing the phone keeps of them are the favorites you mark. The pairing
+code travels in the part of the link after `#`, which
 browsers do not send to servers.
 
 ## Limits
