@@ -2,6 +2,7 @@
 import { $, $$, on } from "@/libs/dom"
 import { getStorageItem, setStorageItem } from "@/libs/storage"
 import { type Assertion, Client, type ConnectionState } from "./client"
+import { type CommandsView, commandsView, forgetFavorites } from "./commands"
 import { icon } from "./icons"
 import { register, unlock } from "./lock"
 import { installView, needsInstall, pairView } from "./pair"
@@ -39,10 +40,12 @@ const HINTS: Partial<Record<ConnectionState, string>> = {
     "local network: allow it."
 }
 
-type View = "sessions" | "terminal" | "settings"
+type View = "sessions" | "terminal" | "commands" | "settings"
 
 /** The terminal on screen, so a reload comes back to it. */
 const OPEN_KEY = "xlr8-remote-open"
+/** Whether the computer had Commands, to show favorites without it. */
+const COMMANDS_KEY = "xlr8-remote-commands"
 
 function applyTheme(theme: ThemeColors): void {
   const root = document.documentElement
@@ -104,6 +107,8 @@ export async function start(): Promise<void> {
   if (open !== null) view = "terminal"
   let computer = ""
   let terminal: TerminalView | null = null
+  let commands: CommandsView | null = null
+  let hasCommands = getStorageItem(COMMANDS_KEY, false)
   /** Whether the computer accepted this device at least once. */
   let ready = false
   let locked = false
@@ -160,6 +165,35 @@ export async function start(): Promise<void> {
       el("small", { textContent: computer })
     )
 
+  /** Fills the command field and goes to the terminal it will run in. */
+  const pick = (text: string) => {
+    command.text = text
+    if (!ready) {
+      toast("Kept in the command field until the computer is back.")
+      return
+    }
+    open ??= list.groups[0]?.sessions[0]?.tab ?? null
+    view = "terminal"
+    render()
+  }
+
+  const commandsSection = () =>
+    commandsView({
+      ask: (query) => {
+        const tab = open ?? list.groups[0]?.sessions[0]?.tab
+        if (!ready || tab === undefined) return 0
+        return client.send({ t: "history", tab, query })
+      },
+      pick
+    })
+
+  /** Commands needs xlr8's history: protocol 2 and full control. */
+  const offerCommands = () => {
+    hasCommands = client.protocol >= 2 && client.permission === "full"
+    setStorageItem(COMMANDS_KEY, hasCommands)
+    if (!hasCommands && view === "commands") view = "sessions"
+  }
+
   const render = () => {
     const identity = client.paired
     tabs.hidden = !ready
@@ -171,7 +205,9 @@ export async function start(): Promise<void> {
         "aria-current",
         tab.dataset.view === view ? "page" : "false"
       )
+    $<HTMLButtonElement>('[data-view="commands"]', tabs).hidden = !hasCommands
     if (view !== "terminal") leaveTerminal()
+    if (view !== "commands") commands = null
     screen.classList.toggle("terminal-screen", view === "terminal")
     if (!ready || !identity) return
     if (view === "sessions") {
@@ -179,6 +215,12 @@ export async function start(): Promise<void> {
         el("h1", { textContent: "Terminals" }),
         ...sessionNodes()
       )
+    } else if (view === "commands") {
+      // Kept while it is on screen: its filter and focus survive updates.
+      if (!commands) {
+        commands = commandsSection()
+        screen.replaceChildren(...commands.nodes)
+      }
     } else if (view === "settings") {
       screen.replaceChildren(
         ...settingsView(identity, preferences, {
@@ -205,6 +247,8 @@ export async function start(): Promise<void> {
             toast("The computer gets the name on the next connection.")
           },
           forget: () => {
+            forgetFavorites()
+            setStorageItem(COMMANDS_KEY, false)
             client.forget()
             void forgetIdentity().then(() => location.reload())
           }
@@ -270,8 +314,14 @@ export async function start(): Promise<void> {
         ready = true
         computer = message.pc
         locked = message.lock
-        if (first || view === "settings") render()
-        else if (reconnected) terminal?.reopen()
+        const offered = hasCommands
+        offerCommands()
+        if (first || view === "settings" || offered !== hasCommands) {
+          // What was drawn without the computer is drawn again.
+          if (first) commands = null
+          render()
+        } else if (reconnected) terminal?.reopen()
+        else commands?.refresh()
         break
       }
       case "theme":
@@ -291,9 +341,14 @@ export async function start(): Promise<void> {
           } else terminal?.session(info)
         }
         refreshSwitcher()
+        // Asked before the list arrived, with no terminal to name.
+        if (view === "commands" && open === null) commands?.refresh()
         // After a reload the terminal is restored once the list is known.
         if (view === "sessions" || (view === "terminal" && !terminal)) render()
         else renderSidebar()
+        break
+      case "history":
+        commands?.history(message.seq, message.entries, message.paused)
         break
       case "size":
         if (message.tab === open)
@@ -340,6 +395,8 @@ export async function start(): Promise<void> {
 
   const begin = () => {
     if (client.paired) {
+      // Favorites are on the phone: usable before, or without, the computer.
+      if (hasCommands) screen.replaceChildren(...commandsSection().nodes)
       client.connect()
       return
     }

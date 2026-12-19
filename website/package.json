@@ -38,7 +38,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "test": "node --test src/features/remote/protocol.test.ts",
+    "test": "node --test \"src/features/remote/*.test.ts\"",
     "start": "astro dev",
     "astro": "astro",
     "check": "astro check",

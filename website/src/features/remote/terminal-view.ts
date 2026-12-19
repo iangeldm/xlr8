@@ -102,6 +102,8 @@ export function terminalView(
     field.rows = Math.min(4, field.value.split("\n").length)
   }
   field.oninput = changed
+  // A command picked from Commands may hold several lines.
+  changed()
   // The computer may have taken the size back since: ask for it again.
   field.onfocus = () => {
     if (autoFit() && !fitted) fit()

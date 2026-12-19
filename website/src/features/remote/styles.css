@@ -468,6 +468,64 @@ label {
   gap: 8px;
 }
 
+/* Commands: a command per row, its star beside it. */
+.commands {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+.command .pick {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 48px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  padding: 8px 4px;
+  text-align: left;
+}
+
+.command .pick:active {
+  background: var(--fill);
+}
+
+.command code {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font: 13px/18px var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.command small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.command .tool[aria-pressed="true"] {
+  background: none;
+}
+
+.command .tool[aria-pressed="true"] path {
+  fill: currentColor;
+}
+
 /* Terminal */
 .toolbar {
   display: flex;
@@ -959,7 +1017,7 @@ nav button[aria-current="page"] {
   }
 
   /* A session opens the terminal, so only Settings is a destination. */
-  nav button:not([data-view="settings"]) {
+  nav button:not([data-view="settings"], [data-view="commands"]) {
     display: none;
   }
 
