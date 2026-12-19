@@ -18,6 +18,8 @@ use super::ws;
 
 /// Most queued control messages: a peer that floods without reading.
 const CONTROL_LIMIT: usize = 1024;
+/// And most bytes of them: an answer to `output` holds up to 256 KB.
+const CONTROL_BYTES: usize = 8 * 1024 * 1024;
 /// Most queued terminal output.
 pub const QUEUE_LIMIT: usize = 1024 * 1024;
 /// At most this often a new snapshot.
@@ -105,6 +107,7 @@ pub enum Next {
 #[derive(Default)]
 struct State {
     control: VecDeque<Vec<u8>>,
+    control_bytes: usize,
     data: VecDeque<Vec<u8>>,
     data_bytes: usize,
     watch: Option<(u64, Arc<dyn Capture>)>,
@@ -116,6 +119,13 @@ struct State {
     /// that only reads looks dead.
     pinged: Option<Instant>,
     closing: bool,
+}
+
+impl State {
+    fn push_control(&mut self, frame: Vec<u8>) {
+        self.control_bytes += frame.len();
+        self.control.push_back(frame);
+    }
 }
 
 #[derive(Default)]
@@ -136,11 +146,12 @@ impl Outbox {
 
     pub fn send_frame(&self, frame: Vec<u8>) {
         let mut state = self.state();
-        if state.control.len() >= CONTROL_LIMIT {
+        if state.control.len() >= CONTROL_LIMIT || state.control_bytes + frame.len() > CONTROL_BYTES
+        {
             state.closing = true;
             self.ready.notify_one();
         } else if !state.closing {
-            state.control.push_back(frame);
+            state.push_control(frame);
             self.ready.notify_one();
         }
     }
@@ -219,6 +230,7 @@ impl Outbox {
         let mut state = self.state();
         loop {
             if let Some(frame) = state.control.pop_front() {
+                state.control_bytes -= frame.len();
                 return Next::Frame(frame);
             }
             if state.closing {
@@ -282,10 +294,8 @@ impl Outbox {
                 rows: captured.rows,
                 fitted: state.fitted,
             };
-            state
-                .control
-                .push_back(ws::encode_frame(ws::OP_TEXT, size.to_json().as_bytes()));
-            state.control.push_back(ws::encode_frame(
+            state.push_control(ws::encode_frame(ws::OP_TEXT, size.to_json().as_bytes()));
+            state.push_control(ws::encode_frame(
                 ws::OP_BINARY,
                 &output_frame(FRAME_SNAPSHOT, tab, &captured.bytes),
             ));
@@ -366,6 +376,19 @@ mod tests {
         let frames = drain(&outbox);
         assert_eq!(frames.len(), 2, "size and snapshot only");
         assert!(tap.active());
+    }
+
+    #[test]
+    fn unread_answers_are_bounded_in_bytes() {
+        let outbox = Outbox::default();
+        for _ in 0..40 {
+            outbox.send_frame(vec![0; 256 * 1024]);
+        }
+        let mut sent = 0;
+        while let Next::Frame(frame) = outbox.next(None) {
+            sent += frame.len();
+        }
+        assert!(sent <= CONTROL_BYTES, "{sent}");
     }
 
     #[test]
