@@ -2,6 +2,7 @@
 //! picked (SPEC 07, SPEC 32).
 
 use super::*;
+use crate::project::ProjectEvent;
 
 impl App {
     /// Opens the centered command palette modal over actions, open tabs,
@@ -184,21 +185,60 @@ impl App {
             });
         }
 
-        // 4. Themes (bundled + user `themes/*.json`).
-        let current_theme = self.settings.theme.name.clone();
-        for name in theme::list_available(self.themes_dir.as_deref()) {
-            let active = name.eq_ignore_ascii_case(&current_theme);
-            entries.push(PaletteEntry {
-                kind: PaletteKind::Theme(name.clone()),
-                category: "Theme",
-                title: name,
-                shortcut: active.then(|| "Active".to_owned()),
-                icon: Icon::Settings,
-            });
+        // 4. Themes: the bundled ones now; the user's `themes/*.json`
+        // arrive from `project-io`, which reads the folder.
+        for name in theme::list_available(None) {
+            entries.push(self.theme_entry(name));
         }
 
         self.prompt = Prompt::Palette(PaletteState::new(entries));
+        self.request_themes();
         self.schedule_redraw();
+    }
+
+    fn theme_entry(&self, name: String) -> PaletteEntry {
+        let active = name.eq_ignore_ascii_case(&self.settings.theme.name);
+        PaletteEntry {
+            kind: PaletteKind::Theme(name.clone()),
+            category: "Theme",
+            title: name,
+            shortcut: active.then(|| "Active".to_owned()),
+            icon: Icon::Settings,
+        }
+    }
+
+    /// Lists the user's themes on `project-io`.
+    fn request_themes(&self) {
+        let Some(dir) = self.themes_dir.clone() else {
+            return;
+        };
+        let proxy = self.proxy.clone();
+        self.project_io.submit(move || {
+            let names = theme::list_available(Some(&dir));
+            let event = ProjectEvent::Themes(names);
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+        });
+    }
+
+    pub(super) fn on_project_event(&mut self, event: ProjectEvent) {
+        match event {
+            ProjectEvent::Themes(names) => {
+                let new: Vec<PaletteEntry> = match &self.prompt {
+                    Prompt::Palette(p) => names
+                        .into_iter()
+                        .filter(|name| !p.has_theme(name))
+                        .map(|name| self.theme_entry(name))
+                        .collect(),
+                    _ => return,
+                };
+                if let Prompt::Palette(p) = &mut self.prompt
+                    && !new.is_empty()
+                {
+                    p.extend(new);
+                    self.schedule_redraw();
+                }
+            }
+        }
     }
 
     /// Executes an item selected from the command palette.

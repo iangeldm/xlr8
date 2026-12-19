@@ -140,6 +140,9 @@ pub struct App {
     api_pending_action: Option<Action>,
     /// A palette command waiting for the projects.
     api_pending_palette: Option<api_ui::PaletteApi>,
+    /// The `project-io` thread of the quick search and the Project tab
+    /// (SPEC 32). Not running until a job is submitted.
+    project_io: crate::api::io::IoHandle,
     /// The window whose field or body asked for the clipboard.
     api_paste_tab: Option<TabId>,
     /// The highlight and lint workers started after the client did.
@@ -896,6 +899,7 @@ impl App {
             api_dialog_behind: None,
             api_pending_action: None,
             api_pending_palette: None,
+            project_io: crate::project::io(),
             api_keyring_hinted: None,
             api_owns_highlighter: false,
             api_owns_linter: false,
@@ -7833,6 +7837,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Remote(event) => self.on_remote_event(*event),
             UserEvent::Update(event) => self.on_update_event(event, event_loop),
+            UserEvent::Project(event) => self.on_project_event(*event),
             UserEvent::SessionSaved => self.on_session_saved(event_loop),
             UserEvent::BrowserOpenFailed(message) => self.push_toast(ToastKind::Error, message),
             UserEvent::Browser(event) => self.on_browser_event(event),

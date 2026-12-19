@@ -367,6 +367,25 @@ impl PaletteState {
         state
     }
 
+    pub fn has_theme(&self, name: &str) -> bool {
+        self.entries
+            .iter()
+            .any(|e| matches!(&e.kind, PaletteKind::Theme(n) if n.eq_ignore_ascii_case(name)))
+    }
+
+    /// Adds entries that arrived after opening; the selected one stays.
+    pub fn extend(&mut self, entries: Vec<PaletteEntry>) {
+        self.cancel_confirm();
+        let (selected, scroll) = (self.filtered.get(self.selected).copied(), self.scroll);
+        self.entries.extend(entries);
+        self.refilter();
+        if let Some(at) = self.filtered.iter().position(|&i| Some(i) == selected) {
+            self.selected = at;
+            self.scroll = scroll;
+            self.ensure_selected_visible();
+        }
+    }
+
     /// Recomputes `filtered` using [`fuzzy_score`] over `category` + `title`.
     pub fn refilter(&mut self) {
         self.cancel_confirm();
@@ -741,6 +760,23 @@ mod tests {
             p.selected_entry().map(|e| &e.kind),
             Some(&PaletteKind::Theme("Tokyo Night".to_owned()))
         );
+    }
+
+    #[test]
+    fn late_entries_keep_the_selection() {
+        let entry = |title: &str| PaletteEntry {
+            kind: PaletteKind::Theme(title.to_owned()),
+            category: "Theme",
+            title: title.to_owned(),
+            shortcut: None,
+            icon: Icon::Settings,
+        };
+        let mut p = PaletteState::new(vec![entry("Nord"), entry("Paper")]);
+        p.move_down();
+        p.extend(vec![entry("Mine")]);
+        assert_eq!(p.selected_entry().map(|e| e.title.as_str()), Some("Paper"));
+        assert!(p.has_theme("mine"));
+        assert_eq!(p.filtered.len(), 3);
     }
 
     #[test]

@@ -40,6 +40,7 @@ mod notifications;
 mod persist;
 mod pointer;
 mod ports;
+mod project;
 mod remote;
 mod renderer;
 mod restore;

@@ -15,6 +15,7 @@ type Job = Box<dyn FnOnce() + Send>;
 /// Handle of the (possibly not running) `api-io` thread.
 #[derive(Clone)]
 pub struct IoHandle {
+    name: &'static str,
     slot: Arc<Mutex<Option<Sender<Job>>>>,
     idle: Duration,
 }
@@ -35,7 +36,13 @@ impl Default for IoHandle {
 
 impl IoHandle {
     pub fn new(idle: Duration) -> Self {
+        Self::named("api-io", idle)
+    }
+
+    /// The same kind of worker under another thread name (SPEC 32).
+    pub fn named(name: &'static str, idle: Duration) -> Self {
         Self {
+            name,
             slot: Arc::default(),
             idle,
         }
@@ -65,18 +72,20 @@ impl IoHandle {
         if tx.send(job).is_err() {
             return;
         }
+        let name = self.name;
         match thread::Builder::new()
-            .name("api-io".to_owned())
-            .spawn(move || run(&rx, &shared, idle))
+            .name(name.to_owned())
+            .spawn(move || run(name, &rx, &shared, idle))
         {
             Ok(_) => *slot = Some(tx),
-            Err(err) => log::warn!("api: cannot start api-io: {err}"),
+            Err(err) => log::warn!("cannot start {name}: {err}"),
         }
     }
 }
 
-fn run(rx: &Receiver<Job>, slot: &Mutex<Option<Sender<Job>>>, idle: Duration) {
-    let _alive = super::Alive::new();
+fn run(name: &str, rx: &Receiver<Job>, slot: &Mutex<Option<Sender<Job>>>, idle: Duration) {
+    // Only the API client's own thread counts for its bench.
+    let _alive = (name == "api-io").then(super::Alive::new);
     loop {
         match rx.recv_timeout(idle) {
             Ok(job) => job(),
