@@ -1267,9 +1267,7 @@ impl App {
         window: Option<TabId>,
     ) {
         let [x, y] = self.api_menu_anchor;
-        let mut menu = ContextMenu::new(items, Rect::new(x, y, 0.0, 0.0));
-        menu.roomy = true;
-        menu.min_width = crate::ui::design::MENU_W * self.effective_ui_scale();
+        let menu = ContextMenu::new(items, Rect::new(x, y, 0.0, 0.0));
         self.prompt = Prompt::ApiMenu(Box::new(ApiMenu {
             menu,
             row,
@@ -1673,6 +1671,8 @@ impl App {
         {
             menu.menu.anchor = card;
             menu.menu.min_width = card.w;
+            // It drops from a control: taller rows.
+            menu.menu.roomy = true;
         }
     }
 

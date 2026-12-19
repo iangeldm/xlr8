@@ -162,13 +162,14 @@ pub fn render_context_menu<A: Copy>(
     let sep_h = p.s(SPACE[3]);
     let icon_px = p.s(ICON_SM);
     let row_pad = p.s(SPACE[3]);
-    // As wide as the longest label, within the usual menu width bounds.
+    // Every menu has the app's menu width; a long label widens it, up to a
+    // limit.
     let mut label_w: f32 = 0.0;
     for item in &menu.items {
         label_w = label_w.max(p.styled(&item.label, BODY, None).width);
     }
     let width = (label_w + icon_px + row_pad * 3.0 + pad * 2.0)
-        .clamp(p.s(MIN_POPUP_W), p.s(MENU_W) * 1.4)
+        .clamp(p.s(MENU_W), p.s(MENU_W) * 1.4)
         .max(menu.min_width)
         .min((viewport.w - p.s(SPACE[5])).max(p.s(MIN_POPUP_W)));
     let seps = menu.items.iter().skip(1).filter(|i| i.separator).count();
