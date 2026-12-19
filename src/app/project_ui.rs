@@ -1,12 +1,16 @@
 //! The Project tab as the app sees it (SPEC 32): when its state exists, and
 //! what its rows do.
 
+use std::collections::BTreeMap;
+
 use super::*;
+use crate::api::vars::Resolver;
 use crate::project::commands::{
     CommandList, CommandScope, SavedCommand, Store, duplicate, reorder,
 };
-use crate::project::{ProjectEvent, ProjectState};
-use crate::ui::palette_form::Form;
+use crate::project::recent;
+use crate::project::{ProjectEvent, ProjectState, stable_hash};
+use crate::ui::palette_form::{Form, FormKind, variables};
 use crate::ui::project::{
     PanelAction, PanelRow, ProjectHit, RowButton, RowKey, Section, SectionView, Tone,
 };
@@ -50,6 +54,7 @@ impl App {
             cwd,
             generation: self.project_generation,
             commands: CommandList::default(),
+            approved: BTreeMap::new(),
             deleting: None,
         }));
         self.sidebar.project.first = 0;
@@ -70,6 +75,7 @@ impl App {
         let Some(data_dir) = self.data_dir.clone() else {
             return;
         };
+        let recents = self.recent_path();
         let store = Store { data_dir, root };
         let proxy = self.proxy.clone();
         self.project_io.submit(move || {
@@ -78,6 +84,7 @@ impl App {
                 generation,
                 list: Box::new(store.load()),
                 error,
+                approved: approved(recents.as_deref(), &store.root),
             };
             let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
         });
@@ -88,6 +95,7 @@ impl App {
         generation: u64,
         list: CommandList,
         error: Option<String>,
+        approved: BTreeMap<String, u64>,
     ) {
         if let Some(error) = error {
             self.push_toast(ToastKind::Error, error);
@@ -102,6 +110,7 @@ impl App {
             .cloned()
             .collect();
         state.commands = list;
+        state.approved = approved;
         state.deleting = None;
         for warning in new {
             self.push_toast(ToastKind::Warning, warning);
@@ -173,7 +182,8 @@ impl App {
         match action {
             PanelAction::Activate => {
                 let new = self.modifiers.state().control_key();
-                self.run_command_line(&command.command, new);
+                let approved = state.approved.get(&command.id).copied();
+                self.run_saved(scope, command, approved, new);
             }
             PanelAction::Edit => self.open_form(Form::command(scope, Some(&command))),
             PanelAction::Duplicate => self.change_commands(move |store| {
@@ -186,6 +196,87 @@ impl App {
             _ => {}
         }
         self.project_refresh_rows();
+    }
+
+    /// The saved commands for the Actions mode; the list does not wait.
+    pub(super) fn request_palette_commands(&self) {
+        let (Some(root), Some(data_dir)) = (self.search_root(), self.data_dir.clone()) else {
+            return;
+        };
+        let recents = self.recent_path();
+        let store = Store { data_dir, root };
+        let proxy = self.proxy.clone();
+        self.project_io.submit(move || {
+            let event = ProjectEvent::PaletteCommands {
+                list: Box::new(store.load()),
+                approved: approved(recents.as_deref(), &store.root),
+                root: store.root,
+            };
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+        });
+    }
+
+    /// Runs a saved command: through the form when it has variables or comes
+    /// from the repository and was never approved as it is now.
+    pub(super) fn run_saved(
+        &mut self,
+        scope: CommandScope,
+        command: SavedCommand,
+        approved: Option<u64>,
+        new_terminal: bool,
+    ) {
+        let approve = scope == CommandScope::Repo
+            && approved != Some(stable_hash(command.command.as_bytes()));
+        let port = self.latest_port();
+        if variables(&command.command).is_empty() && !approve {
+            let line = Resolver::from_values(BTreeMap::new(), port).resolve(&command.command);
+            self.run_command_line(&line, new_terminal);
+            return;
+        }
+        let values = &self.command_values;
+        let last = |name: &str| values.get(&(command.id.clone(), name.to_owned())).cloned();
+        let form = Form::run(command.clone(), last, new_terminal, approve, port);
+        self.open_form(form);
+    }
+
+    /// `{{$port}}`: the latest server seen in the focused terminal.
+    fn latest_port(&self) -> Option<u16> {
+        let tab = self.search_terminal()?;
+        tab.ports
+            .urls
+            .iter()
+            .rev()
+            .find(|u| u.state == crate::ports::PortState::Listening)
+            .map(|u| u.port)
+    }
+
+    /// `Enter` on the form of a command about to run.
+    pub(super) fn run_form(&mut self, form: &Form) {
+        let FormKind::Run {
+            command,
+            new_terminal,
+            approve,
+            ..
+        } = &form.kind
+        else {
+            return;
+        };
+        for (name, value) in form.values() {
+            self.command_values
+                .insert((command.id.clone(), name), value);
+        }
+        if *approve && let Some(root) = self.search_root() {
+            let (id, hash) = (command.id.clone(), stable_hash(command.command.as_bytes()));
+            if let Some(state) = &mut self.project {
+                state.approved.insert(id.clone(), hash);
+            }
+            self.record_recent(move |f| {
+                f.project_mut(&root).approved.insert(id, hash);
+            });
+        }
+        if let Some(line) = &form.preview {
+            self.run_command_line(line, *new_terminal);
+        }
     }
 
     /// A press on a command row may become a drag to reorder it.
@@ -312,6 +403,14 @@ fn commands_view(state: &ProjectState) -> SectionView {
         buttons: Vec::new(),
         rows,
     }
+}
+
+/// The repository commands approved for `root`, read on `project-io`.
+fn approved(recents: Option<&Path>, root: &Path) -> BTreeMap<String, u64> {
+    recents
+        .map(|path| recent::load(path).file)
+        .and_then(|file| file.project(root).map(|p| p.approved.clone()))
+        .unwrap_or_default()
 }
 
 /// Whether the Project tab's state must exist.

@@ -53,7 +53,10 @@ impl App {
             p.commands = commands;
         }
         match mode {
-            PaletteMode::Actions => self.request_themes(),
+            PaletteMode::Actions => {
+                self.request_themes();
+                self.request_palette_commands();
+            }
             PaletteMode::Files => self.start_quick_index(),
             PaletteMode::Run | PaletteMode::Create { .. } | PaletteMode::Form => {}
         }
@@ -216,7 +219,10 @@ impl App {
             return;
         };
         if let Some(form) = &mut p.form {
-            if let Some(field) = form.fields.get_mut(form.focus) {
+            if text.contains(['\n', '\r']) {
+                form.error = Some("A value cannot have line breaks".to_owned());
+                self.schedule_redraw();
+            } else if let Some(field) = form.fields.get_mut(form.focus) {
                 field.edit.insert_str(text);
                 form.edited();
                 self.schedule_redraw();
@@ -480,7 +486,7 @@ impl App {
         }
     }
 
-    fn recent_path(&self) -> Option<PathBuf> {
+    pub(super) fn recent_path(&self) -> Option<PathBuf> {
         // The benches never write the user's recent items.
         let data_dir = self.data_dir.as_deref().filter(|_| self.bench.is_none());
         data_dir.map(recent::path)
@@ -503,7 +509,7 @@ impl App {
     }
 
     /// Changes `quick-open.json` on `project-io`.
-    fn record_recent(&self, change: impl FnOnce(&mut QuickOpenFile) + Send + 'static) {
+    pub(super) fn record_recent(&self, change: impl FnOnce(&mut QuickOpenFile) + Send + 'static) {
         if let Some(path) = self.recent_path() {
             self.project_io
                 .submit(move || recent::update(&path, change));
@@ -663,7 +669,21 @@ impl App {
                 generation,
                 list,
                 error,
-            } => self.on_commands(generation, *list, error),
+                approved,
+            } => self.on_commands(generation, *list, error, approved),
+            ProjectEvent::PaletteCommands {
+                root,
+                list,
+                approved,
+            } => {
+                if let Prompt::Palette(p) = &mut self.prompt
+                    && p.mode == PaletteMode::Actions
+                    && p.root.as_ref() == Some(&root)
+                {
+                    p.set_saved(*list, approved);
+                    self.schedule_redraw();
+                }
+            }
             ProjectEvent::Themes(names) => {
                 let new: Vec<PaletteEntry> = match &self.prompt {
                     Prompt::Palette(p) if p.mode == PaletteMode::Actions => names
@@ -741,6 +761,12 @@ impl App {
             return;
         };
         match p.selected_entry().map(|e| e.kind.clone()) {
+            Some(PaletteKind::Command(i)) => {
+                if let Some((scope, command)) = p.saved.commands.get(i).cloned() {
+                    let approved = p.approved.get(&command.id).copied();
+                    self.run_saved(scope, command, approved, new_terminal);
+                }
+            }
             Some(PaletteKind::Run(command)) => {
                 self.run_command_line(&command, new_terminal);
             }
@@ -774,7 +800,10 @@ impl App {
                 self.perform(action, event_loop);
             }
             // `palette_run` opens files: it needs the modal's root.
-            PaletteKind::File(_) | PaletteKind::Header | PaletteKind::Create(_) => {}
+            PaletteKind::File(_)
+            | PaletteKind::Header
+            | PaletteKind::Create(_)
+            | PaletteKind::Command(_) => {}
             PaletteKind::Run(_) => {}
             PaletteKind::ClearRecents => {
                 self.record_recent(QuickOpenFile::clear_recents);
@@ -927,6 +956,11 @@ impl App {
                     }
                     Err(reason) => form.error = Some(reason.to_owned()),
                 }
+            }
+            FormKind::Run { .. } => {
+                let form = form.clone();
+                self.prompt = Prompt::None;
+                self.run_form(&form);
             }
         }
         self.schedule_redraw();

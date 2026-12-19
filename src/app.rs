@@ -149,6 +149,8 @@ pub struct App {
     /// The Project tab's state; `None` while the tab is not on screen.
     project: Option<Box<crate::project::ProjectState>>,
     project_generation: u64,
+    /// The last value of each variable of a saved command, this session.
+    command_values: std::collections::HashMap<(String, String), String>,
     /// Counts the quick search's index walks.
     quick_generation: u64,
     /// Terminals by focus, the last first: its project is searched while a
@@ -915,6 +917,7 @@ impl App {
             project_io: crate::project::io(),
             project: None,
             project_generation: 0,
+            command_values: std::collections::HashMap::new(),
             quick_generation: 0,
             terminal_mru: Vec::new(),
             quick_create: None,
@@ -7524,6 +7527,9 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     Prompt::FilesInlineEdit => {
                         self.files_inline_paste(first_line);
+                    }
+                    Prompt::Palette(p) if p.form.is_some() => {
+                        self.palette_type(text.trim_end_matches(['\n', '\r']));
                     }
                     Prompt::Palette(_) => self.palette_type(first_line),
                     _ => {}

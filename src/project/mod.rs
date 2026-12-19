@@ -27,6 +27,7 @@ pub struct ProjectState {
     /// Answers for an older folder are dropped.
     pub generation: u64,
     pub commands: commands::CommandList,
+    pub approved: std::collections::BTreeMap<String, u64>,
     /// Command waiting for its second click to be deleted.
     pub deleting: Option<(commands::CommandScope, String)>,
 }
@@ -47,6 +48,14 @@ pub enum ProjectEvent {
         generation: u64,
         list: Box<commands::CommandList>,
         error: Option<String>,
+        /// The repository commands approved on this machine.
+        approved: std::collections::BTreeMap<String, u64>,
+    },
+    /// The same, for the open modal's Actions mode.
+    PaletteCommands {
+        root: PathBuf,
+        list: Box<commands::CommandList>,
+        approved: std::collections::BTreeMap<String, u64>,
     },
     /// `quick-open.json`, for the open modal.
     Recents(Box<recent::QuickOpenFile>),

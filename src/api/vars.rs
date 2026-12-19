@@ -62,6 +62,23 @@ pub fn variable_account(project: &str, scope: &str, name: &str) -> String {
 }
 
 impl Resolver {
+    /// The variables of a saved command (SPEC 32): no API project.
+    pub fn from_values(values: BTreeMap<String, String>, port: Option<u16>) -> Self {
+        let entries = values
+            .into_iter()
+            .map(|(name, value)| {
+                let entry = Entry {
+                    value: Some(value),
+                    secret: false,
+                    scope: Scope::Project,
+                    account: None,
+                };
+                (name, entry)
+            })
+            .collect();
+        Self { entries, port }
+    }
+
     pub fn new(project: &ApiProject, local: &ProjectLocalState, port: Option<u16>) -> Self {
         let mut me = Self {
             entries: BTreeMap::new(),

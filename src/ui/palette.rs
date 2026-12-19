@@ -2,6 +2,7 @@
 //! profiles, themes, files and commands with fuzzy search, in one of
 //! [`PaletteMode`]'s modes, with a row of direct buttons.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use winit::window::CursorIcon;
@@ -9,6 +10,7 @@ use winit::window::CursorIcon;
 use crate::bindings::Action;
 use crate::config::theme::Theme;
 use crate::event::TabId;
+use crate::project::commands::CommandList;
 use crate::project::files::FileIndex;
 use crate::renderer::Renderer;
 #[allow(unused_imports)]
@@ -20,7 +22,7 @@ use super::design::{
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
-use super::palette_form::Form;
+use super::palette_form::{Form, FormKind};
 use super::primitives::UiDrawList;
 use super::settings::fields::SettingsPage;
 use super::state::{HitRegion, UiState, WidgetId};
@@ -37,6 +39,8 @@ pub enum PaletteKind {
     Action(Action),
     /// A file of the project, relative to its root (SPEC 32).
     File(String),
+    /// A saved command: its index in [`PaletteState::saved`].
+    Command(usize),
     /// A command of the history, run when picked.
     Run(String),
     /// The title of a group of rows; never selected.
@@ -331,6 +335,15 @@ pub fn file_entry(path: &str) -> PaletteEntry {
     }
 }
 
+/// `text` in lines of at most `max` characters.
+fn wrap_chars(text: &str, max: usize) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .chunks(max.max(1))
+        .map(|line| line.iter().collect())
+        .collect()
+}
+
 /// The title of a group of rows.
 pub fn header_entry(title: &str) -> PaletteEntry {
     PaletteEntry {
@@ -481,6 +494,10 @@ pub struct PaletteState {
     /// The project whose files are searched.
     pub root: Option<PathBuf>,
     pub form: Option<Form>,
+    /// The saved commands listed in Actions mode.
+    pub saved: CommandList,
+    /// The repository commands approved on this machine.
+    pub approved: BTreeMap<String, u64>,
     /// History commands of the Run mode, best of the project first.
     pub commands: Vec<String>,
     /// The terminal where a command runs, for the footer.
@@ -520,6 +537,8 @@ impl PaletteState {
             base: entries,
             root: None,
             form: None,
+            saved: CommandList::default(),
+            approved: BTreeMap::new(),
             commands: Vec::new(),
             target: None,
             error: None,
@@ -628,6 +647,28 @@ impl PaletteState {
         (0..self.filtered.len())
             .find(|&at| !self.is_header(at))
             .unwrap_or(0)
+    }
+
+    /// The saved commands arrive after opening.
+    pub fn set_saved(&mut self, list: CommandList, approved: BTreeMap<String, u64>) {
+        let entries = list
+            .commands
+            .iter()
+            .enumerate()
+            .map(|(i, (_, command))| PaletteEntry {
+                kind: PaletteKind::Command(i),
+                category: "Command",
+                title: command.name.clone(),
+                detail: Some(command.command.clone()),
+                shortcut: None,
+                icon: Icon::Terminal,
+            })
+            .collect();
+        self.saved = list;
+        self.approved = approved;
+        self.base
+            .retain(|e| !matches!(e.kind, PaletteKind::Command(_)));
+        self.extend(entries);
     }
 
     /// Recomputes `filtered` using [`fuzzy_score`] over `category` + `title`.
@@ -906,11 +947,27 @@ fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitR
     let field_h = p.s(metric_control_h());
     let block = label_h + field_h + gap;
     let hint_h = p.s(CAPTION.line() + SPACE[3] * 2.0);
+    let width = modal_w - pad * 2.0;
+    // The whole command, cut into lines: the shaper does not wrap.
+    let mono = TypeStyle {
+        font: UiFont::Mono,
+        ..CAPTION
+    };
+    let line_h = p.s(CAPTION.line());
+    let char_w = p.styled("0", mono, None).width.max(1.0);
+    let preview = form
+        .preview
+        .as_deref()
+        .map(|text| wrap_chars(text, (width / char_w) as usize));
+    let preview_h = preview
+        .as_ref()
+        .map_or(0.0, |lines| lines.len() as f32 * line_h + gap);
     // Fields that do not fit scroll with the focus.
-    let room = (viewport.h - margin - title_h - hint_h).max(block);
+    let room = (viewport.h - margin - title_h - hint_h - preview_h).max(block);
     let shown = ((room / block) as usize).clamp(1, form.fields.len().max(1));
     let first = form.focus.saturating_sub(shown - 1);
-    let modal_h = title_h + shown as f32 * block + hint_h;
+    let shown = shown.min(form.fields.len());
+    let modal_h = title_h + shown as f32 * block + preview_h + hint_h;
     let modal = Rect::new(
         (viewport.x + (viewport.w - modal_w) * 0.5).round(),
         (viewport.y + (viewport.h - modal_h) * 0.35)
@@ -921,7 +978,6 @@ fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitR
     );
     let radius = p.s(radius_lg());
     p.surface(modal, &style, radius, viewport);
-    let width = modal.w - pad * 2.0;
     let title = p.styled(&form.title, BODY, Some(width));
     let fg = p.fg(1.0);
     p.emit_centered_y(&title, modal.x + pad, modal.y, title_h, fg, modal);
@@ -951,12 +1007,27 @@ fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitR
         });
         y += block;
     }
+    if let Some(lines) = &preview {
+        for (i, text) in lines.iter().enumerate() {
+            let shaped = p.styled(text, mono, Some(width));
+            p.emit(
+                &shaped,
+                modal.x + pad,
+                y + i as f32 * line_h,
+                p.fg(1.0),
+                modal,
+            );
+        }
+        y += preview_h;
+    }
+    let submit = if matches!(form.kind, FormKind::Run { .. }) {
+        "Enter: run  \u{b7}  Tab: next field  \u{b7}  Esc: cancel"
+    } else {
+        "Enter: save  \u{b7}  Tab: next field  \u{b7}  Esc: cancel"
+    };
     let (hint, color) = match &form.error {
         Some(error) => (error.as_str(), t.error),
-        None => (
-            "Enter: save  \u{b7}  Tab: next field  \u{b7}  Esc: cancel",
-            t.text_muted,
-        ),
+        None => (submit, t.text_muted),
     };
     let hint = p.styled(hint, CAPTION, Some(width));
     p.emit_centered_y(&hint, modal.x + pad, y, hint_h, rgba(color, 1.0), modal);
@@ -1388,6 +1459,12 @@ mod tests {
         let titles: Vec<&str> = p.entries.iter().map(|e| e.title.as_str()).collect();
         assert_eq!(titles, ["Run `pnpm`", "pnpm dev"]);
         assert_eq!(p.entries[0].kind, PaletteKind::Run("pnpm".to_owned()));
+    }
+
+    #[test]
+    fn long_commands_wrap_without_losing_text() {
+        assert_eq!(wrap_chars("abcde", 2), ["ab", "cd", "e"]);
+        assert_eq!(wrap_chars("añ", 0), ["a", "ñ"]);
     }
 
     #[test]

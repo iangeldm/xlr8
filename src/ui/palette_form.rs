@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::settings::controls::LineEdit;
-use crate::api::vars::tokens;
+use crate::api::vars::{Resolver, tokens};
 use crate::project::commands::{CommandScope, SavedCommand, new_id};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +13,17 @@ pub enum FormKind {
     Command {
         scope: CommandScope,
         id: Option<String>,
+    },
+    /// The values of a saved command about to run, and the confirmation of
+    /// one that comes from the repository.
+    Run {
+        command: SavedCommand,
+        /// Variable names, in the order of the fields.
+        names: Vec<String>,
+        new_terminal: bool,
+        /// Remember the approval of the repository's command.
+        approve: bool,
+        port: Option<u16>,
     },
 }
 
@@ -47,6 +58,8 @@ pub struct Form {
     pub fields: Vec<FormField>,
     pub focus: usize,
     pub error: Option<String>,
+    /// Exactly what `Enter` will run.
+    pub preview: Option<String>,
 }
 
 /// The `{{variables}}` of `command` a form asks for, each once, in order.
@@ -78,9 +91,73 @@ impl Form {
             ],
             focus: 0,
             error: None,
+            preview: None,
         };
         form.sync_defaults(&c.defaults);
         form
+    }
+
+    /// The form shown before running `command`: one field per variable,
+    /// filled with its last value or its default.
+    pub fn run(
+        command: SavedCommand,
+        last: impl Fn(&str) -> Option<String>,
+        new_terminal: bool,
+        approve: bool,
+        port: Option<u16>,
+    ) -> Self {
+        let names = variables(&command.command);
+        let fields = names
+            .iter()
+            .map(|name| {
+                let value = last(name).or_else(|| command.defaults.get(name).cloned());
+                FormField::new(name.clone(), value.as_deref().unwrap_or(""), "")
+            })
+            .collect();
+        let title = if approve {
+            format!(
+                "\u{ab}{}\u{bb} comes from the repository: run it?",
+                command.name
+            )
+        } else {
+            command.name.clone()
+        };
+        let mut form = Self {
+            kind: FormKind::Run {
+                command,
+                names,
+                new_terminal,
+                approve,
+                port,
+            },
+            title,
+            fields,
+            focus: 0,
+            error: None,
+            preview: None,
+        };
+        form.update_preview();
+        form
+    }
+
+    /// The variables and their typed values.
+    pub fn values(&self) -> BTreeMap<String, String> {
+        match &self.kind {
+            FormKind::Run { names, .. } => names
+                .iter()
+                .cloned()
+                .zip(self.fields.iter().map(|f| f.edit.text.clone()))
+                .collect(),
+            FormKind::Command { .. } => BTreeMap::new(),
+        }
+    }
+
+    fn update_preview(&mut self) {
+        let values = self.values();
+        if let FormKind::Run { command, port, .. } = &self.kind {
+            let resolver = Resolver::from_values(values, *port);
+            self.preview = Some(resolver.resolve(&command.command));
+        }
     }
 
     /// One `Default for` field per variable of the command, keeping what was
@@ -117,7 +194,9 @@ impl Form {
     /// Call after the focused field changed.
     pub fn edited(&mut self) {
         self.error = None;
-        if self.focus == COMMAND {
+        if matches!(self.kind, FormKind::Run { .. }) {
+            self.update_preview();
+        } else if self.focus == COMMAND {
             self.sync_defaults(&BTreeMap::new());
         }
     }
@@ -139,7 +218,7 @@ impl Form {
         }
         let id = match &self.kind {
             FormKind::Command { id: Some(id), .. } => id.clone(),
-            FormKind::Command { id: None, .. } => new_id(),
+            _ => new_id(),
         };
         Ok(SavedCommand {
             id,
@@ -154,6 +233,30 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn running_shows_the_final_command() {
+        let command = SavedCommand {
+            id: "c_1".into(),
+            name: "Serve".into(),
+            command: r"serve {{dir}} -p {{port}} \{{raw}} {{missing}}".into(),
+            defaults: BTreeMap::from([("port".into(), "80".into()), ("dir".into(), ".".into())]),
+            ..SavedCommand::default()
+        };
+        let last = |name: &str| (name == "dir").then(|| "my site".to_owned());
+        let mut form = Form::run(command, last, false, false, None);
+        assert_eq!(
+            form.preview.as_deref(),
+            Some("serve my site -p 80 {{raw}} ")
+        );
+        form.focus = 1;
+        form.fields[1].edit.insert_str("80");
+        form.edited();
+        assert_eq!(
+            form.preview.as_deref(),
+            Some("serve my site -p 8080 {{raw}} ")
+        );
+    }
 
     #[test]
     fn a_command_form_asks_for_the_defaults_of_its_variables() {
