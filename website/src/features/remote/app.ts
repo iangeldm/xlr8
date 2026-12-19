@@ -3,6 +3,7 @@ import { $, $$, on } from "@/libs/dom"
 import { getStorageItem, setStorageItem } from "@/libs/storage"
 import { type Assertion, Client, type ConnectionState } from "./client"
 import { type CommandsView, commandsView, forgetFavorites } from "./commands"
+import { neighbor } from "./gestures"
 import { icon } from "./icons"
 import { register, unlock } from "./lock"
 import { installView, needsInstall, pairView } from "./pair"
@@ -129,6 +130,13 @@ export async function start(): Promise<void> {
     setStorageItem(OPEN_KEY, tab, sessionStorage)
     view = "terminal"
     render()
+  }
+
+  /** The previous or next terminal, in the list's order. */
+  const go = (step: -1 | 1) => {
+    const tabs = list.groups.flatMap((g) => g.sessions).map((s) => s.tab)
+    const next = neighbor(tabs, open, step)
+    if (next !== null) show(next)
   }
 
   const sessionNodes = (pick = show) => sessionsView(client, list, pick, open)
@@ -270,7 +278,8 @@ export async function start(): Promise<void> {
         preferences,
         theme,
         command,
-        switcher
+        switcher,
+        go
       )
       const info = sessionOf(open)
       if (info) terminal.session(info)

@@ -2,6 +2,7 @@
 import { type BlocksView, blocksView } from "./blocks"
 import { brandMark } from "./brands"
 import type { Client } from "./client"
+import { onSwipe } from "./gestures"
 import { icon } from "./icons"
 import { keys } from "./keys"
 import { processControl } from "./process"
@@ -42,7 +43,9 @@ export function terminalView(
   preferences: Preferences,
   theme: ThemeColors | null,
   command: { text: string },
-  switcher: () => void
+  switcher: () => void,
+  /** Goes to the previous or the next terminal. */
+  go: (step: -1 | 1) => void
 ): TerminalView {
   const container = el("div", { className: "viewport" })
   const title = el("strong")
@@ -295,6 +298,7 @@ export function terminalView(
     !readOnly && iconButton("paste", "Paste", () => void paste()),
     iconButton("refresh", "Refresh", () => open())
   )
+  onSwipe(toolbar, go)
   const line = el(
     "footer",
     { className: "statusline" },

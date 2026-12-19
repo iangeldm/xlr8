@@ -734,6 +734,13 @@ label {
   }
 }
 
+/* A swipe on the title bar changes terminals: it must not scroll. */
+@media (pointer: coarse) {
+  .toolbar {
+    touch-action: pan-y;
+  }
+}
+
 /* The terminal's text, selectable. */
 .selector {
   display: flex;
