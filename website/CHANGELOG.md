@@ -7,6 +7,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Added
 
+- Notas de versión de `v1.8.0` en inglés y español y docs del buscador rápido, la pestaña **Project** y `{{env.NOMBRE}}`.
+
+### Changed
+
+- Las descargas apuntan a `v1.8.0`.
+
+### Added
+
 - Notas de versión de `v1.7.1` en inglés y español y docs del actualizador, del arrastre de archivos y de **Stop**/**Restart**.
 - Remote: **Stop**, **Restart** y selección de texto.
 - Remote: la app reconecta al volver de segundo plano o al cambiar de red.
