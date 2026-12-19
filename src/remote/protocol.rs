@@ -23,6 +23,11 @@ pub const ROWS_RANGE: (usize, usize) = (5, 200);
 pub const HISTORY_ENTRIES: usize = 100;
 /// Characters of a `history` filter that are used.
 pub const QUERY_CHARS: usize = 200;
+/// Commands listed by `blocks`.
+pub const BLOCK_ITEMS: usize = 50;
+/// Limits of the text answered to `output`; the end is kept.
+pub const OUTPUT_LINES: usize = 500;
+pub const OUTPUT_BYTES: usize = 256 * 1024;
 
 /// `[type][terminal id, 8 bytes big endian][content]`.
 pub fn output_frame(kind: u8, tab: u64, content: &[u8]) -> Vec<u8> {
@@ -226,7 +231,6 @@ pub struct HistoryItem {
 }
 
 /// A command of a terminal's blocks.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct BlockItem {
     pub id: u64,
@@ -239,7 +243,6 @@ pub struct BlockItem {
 }
 
 /// Server → client.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerMsg {

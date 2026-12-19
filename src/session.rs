@@ -571,6 +571,14 @@ impl TermSession {
         self.local_input.swap(false, Ordering::Relaxed)
     }
 
+    /// Runs `f` with the grid and its count of lines in the history, read
+    /// together: the reader moves both under the `Term` lock.
+    pub fn with_grid<R>(&self, f: impl FnOnce(&Term<EventProxy>, u64) -> R) -> R {
+        let term = self.term.lock();
+        let lines_to_history = lock(&self.counter).lines_to_history();
+        f(&term, lines_to_history)
+    }
+
     /// The grid, for the `remote-write` thread.
     pub fn shared_term(&self) -> Arc<FairMutex<Term<EventProxy>>> {
         Arc::clone(&self.term)

@@ -5,6 +5,7 @@
 //! read costs one atomic load ([`tap::RemoteTap`]).
 
 pub mod auth;
+pub mod blocks;
 pub mod devices;
 pub mod protocol;
 pub mod server;

@@ -31,7 +31,7 @@ use crate::remote::protocol::{
 use crate::remote::server::{ServerConfig, ServerEvent, ServerHandle};
 use crate::remote::snapshot::TermCapture;
 use crate::remote::tap::Outbox;
-use crate::remote::{self, Ready, tailscale};
+use crate::remote::{self, Ready, blocks, tailscale};
 use crate::renderer::ProjectedRow;
 use crate::session::{TermSession, TermSize};
 use crate::shell::profiles::Profile;
@@ -66,6 +66,8 @@ const STOP: u8 = 3;
 
 /// How often the phone's session list is compared, at most.
 const SESSIONS_EVERY: Duration = Duration::from_millis(100);
+/// How often an open block list is sent again, at most.
+const BLOCKS_EVERY: Duration = Duration::from_millis(500);
 /// How long the approval dialog waits.
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 
@@ -122,6 +124,13 @@ pub struct Offer {
     pub expires: Instant,
 }
 
+/// The block list the phone has open.
+struct BlockWatch {
+    tab: TabId,
+    sent: Option<ServerMsg>,
+    compared_at: Option<Instant>,
+}
+
 /// Exists only while Remote is on.
 pub struct RemoteState {
     pub status: RemoteStatus,
@@ -139,6 +148,7 @@ pub struct RemoteState {
     theme_sent: Option<ServerMsg>,
     compared_at: Option<Instant>,
     size_sent: Option<TermSize>,
+    blocks: Option<BlockWatch>,
     /// Terminals whose shell line holds text the phone typed and did not run.
     typed: HashSet<TabId>,
     /// Terminals the phone asked for, still spawning.
@@ -426,6 +436,7 @@ impl App {
             theme_sent: None,
             compared_at: None,
             size_sent: None,
+            blocks: None,
             typed: HashSet::new(),
             spawning: HashSet::new(),
         }
@@ -592,6 +603,7 @@ impl App {
                     state.sessions_sent = None;
                     state.theme_sent = None;
                     state.compared_at = None;
+                    state.blocks = None;
                 }
                 self.push_toast(ToastKind::Info, toast);
             }
@@ -608,6 +620,7 @@ impl App {
                     self.remote_release_size();
                     if let Some(state) = &mut self.remote {
                         state.client = None;
+                        state.blocks = None;
                     }
                 }
             }
@@ -854,7 +867,8 @@ impl App {
             self.remote_release_size();
         }
         let again = self.remote_publish(now);
-        [wake, again].into_iter().flatten().min()
+        let blocks = self.remote_publish_blocks(now);
+        [wake, again, blocks].into_iter().flatten().min()
     }
 
     /// Sends the session list, the theme and size changes when they differ.
@@ -893,6 +907,88 @@ impl App {
             }
         }
         None
+    }
+
+    /// The open block list, when it changed: at most every 500 ms.
+    fn remote_publish_blocks(&mut self, now: Instant) -> Option<Instant> {
+        let state = self.remote.as_ref()?;
+        let outbox = Arc::clone(&state.client.as_ref()?.outbox);
+        let watch = state.blocks.as_ref()?;
+        if let Some(at) = watch.compared_at
+            && now < at + BLOCKS_EVERY
+        {
+            return Some(at + BLOCKS_EVERY);
+        }
+        let message = self.remote_blocks(watch.tab);
+        let state = self.remote.as_mut()?;
+        // The terminal was closed.
+        let Some(message) = message else {
+            state.blocks = None;
+            return None;
+        };
+        let watch = state.blocks.as_mut()?;
+        watch.compared_at = Some(now);
+        if watch.sent.as_ref() != Some(&message) {
+            outbox.send(&message);
+            watch.sent = Some(message);
+        }
+        None
+    }
+
+    fn remote_blocks(&self, id: TabId) -> Option<ServerMsg> {
+        let tab = self.remote_terminal(id.0)?;
+        let home = self.home_dir.as_deref();
+        let log = tab
+            .session
+            .command_log()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Some(ServerMsg::Blocks {
+            tab: id.0,
+            integrated: log.is_integrated(),
+            items: blocks::items(log.records().iter(), |cwd| {
+                crate::ui::statusbar::abbreviate_cwd(cwd, home, 60)
+            }),
+        })
+    }
+
+    /// The answer to `output`, or why there is none.
+    fn remote_output(&self, seq: u64, tab: &Tab, block: u64) -> ServerMsg {
+        // A full-screen program hides the grid the commands printed on.
+        if tab.session.mode().contains(TermMode::ALT_SCREEN) {
+            return ServerMsg::error(
+                Some(seq),
+                "full_screen",
+                "Not available while a full-screen program runs",
+            );
+        }
+        let record = tab
+            .session
+            .command_log()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .records()
+            .iter()
+            .rev()
+            .find(|r| r.id == block)
+            .cloned();
+        let output = match record {
+            Some(record) => tab
+                .session
+                .with_grid(|term, lines| blocks::output(term, &record, lines)),
+            None => blocks::Output {
+                gone: true,
+                ..blocks::Output::default()
+            },
+        };
+        ServerMsg::Output {
+            seq,
+            tab: tab.id.0,
+            block,
+            text: output.text,
+            truncated: output.truncated,
+            gone: output.gone,
+        }
     }
 
     fn remote_sessions(&self) -> ServerMsg {
@@ -959,6 +1055,11 @@ impl App {
             | ClientMsg::Unlock { .. }
             | ClientMsg::LockSet { .. } => {}
             ClientMsg::Open { tab, .. } => {
+                if let Some(state) = &mut self.remote
+                    && state.blocks.as_ref().is_some_and(|b| b.tab.0 != tab)
+                {
+                    state.blocks = None;
+                }
                 if self.remote_sized_tab().is_some_and(|id| id.0 != tab) {
                     self.remote_release_size();
                 }
@@ -977,6 +1078,9 @@ impl App {
                 }
             }
             ClientMsg::Leave { .. } => {
+                if let Some(state) = &mut self.remote {
+                    state.blocks = None;
+                }
                 self.remote_release_size();
                 outbox.stop_watching();
             }
@@ -1045,7 +1149,29 @@ impl App {
                 };
                 outbox.send(&self.remote_history(seq, t.project_root.as_deref(), &query));
             }
-            ClientMsg::Blocks { .. } | ClientMsg::Output { .. } => {}
+            ClientMsg::Blocks { tab, on, .. } => {
+                if on && self.remote_terminal(tab).is_none() {
+                    gone();
+                    return;
+                }
+                if let Some(state) = &mut self.remote {
+                    // The list itself goes out with the next publish.
+                    state.blocks = on.then_some(BlockWatch {
+                        tab: TabId(tab),
+                        sent: None,
+                        compared_at: None,
+                    });
+                }
+            }
+            ClientMsg::Output {
+                seq, tab, block, ..
+            } => {
+                let Some(t) = self.remote_terminal(tab) else {
+                    gone();
+                    return;
+                };
+                outbox.send(&self.remote_output(seq, t, block));
+            }
             ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {
                 let Some(profile) = self
