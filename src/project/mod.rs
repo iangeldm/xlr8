@@ -32,6 +32,10 @@ pub struct PortsState {
     pub next_at: Option<std::time::Instant>,
     /// A scan answered.
     pub loaded: bool,
+    /// Processes asked to end, and when (Unix offers `Force kill` later).
+    pub asked: std::collections::HashMap<u32, std::time::Instant>,
+    /// Why the last kill failed, shown in its row.
+    pub failed: Option<(u32, String)>,
     pub error: Option<String>,
 }
 
@@ -71,6 +75,12 @@ pub enum ProjectEvent {
         error: Option<String>,
         /// The repository commands approved on this machine.
         approved: std::collections::BTreeMap<String, u64>,
+    },
+    /// The answer to `Kill process`.
+    Killed {
+        generation: u64,
+        pid: u32,
+        result: Result<(), String>,
     },
     /// A port scan of the Project tab.
     Ports {

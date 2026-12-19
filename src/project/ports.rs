@@ -239,6 +239,42 @@ fn parse_ps(text: &str) -> HashMap<u32, Process> {
     text.lines().filter_map(line_of).collect()
 }
 
+/// Processes `Kill` is never offered for: the system's, xlr8 itself and WSL's
+/// relay (killing it drops every forwarded port).
+pub fn protected(pid: u32, name: &str) -> bool {
+    matches!(pid, 0 | 1 | 4)
+        || pid == std::process::id()
+        || name.eq_ignore_ascii_case("wslrelay.exe")
+}
+
+/// Why a kill did nothing.
+pub const PID_REUSED: &str = "That process is gone: its PID belongs to another one now";
+
+/// Ends the process `pid`, only if it still is the one that started at
+/// `started`. `force` (Unix) sends `SIGKILL` instead of `SIGTERM`; Windows
+/// always terminates. Only that process, not its tree.
+pub fn kill(pid: u32, started: u64, force: bool) -> Result<(), String> {
+    if protected(pid, "") {
+        return Err("xlr8 does not kill that process".to_owned());
+    }
+    platform::kill(pid, started, force)
+}
+
+#[cfg(unix)]
+fn signal(pid: u32, force: bool) -> Result<(), String> {
+    // A pid of 0 or below would signal a whole group.
+    let Some(pid) = libc::pid_t::try_from(pid).ok().filter(|&p| p > 1) else {
+        return Err("Invalid process".to_owned());
+    };
+    let signal = if force { libc::SIGKILL } else { libc::SIGTERM };
+    // SAFETY: a plain syscall on a positive pid.
+    if unsafe { libc::kill(pid, signal) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error().to_string())
+    }
+}
+
 /// Every listening port of the machine.
 pub fn scan() -> Result<Snapshot, String> {
     platform::scan()
@@ -260,7 +296,8 @@ mod platform {
         TH32CS_SNAPPROCESS,
     };
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+        TerminateProcess,
     };
 
     use super::{Listener, Process, Snapshot};
@@ -387,22 +424,56 @@ mod platform {
 
     /// Creation time, as a `FILETIME` number.
     fn started(pid: u32) -> Option<u64> {
-        // SAFETY: the handle is checked and closed; the four times are
-        // written into stack values.
+        // SAFETY: the handle is checked and closed.
         unsafe {
             let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if handle == 0 {
                 return None;
             }
+            let out = created(handle);
+            CloseHandle(handle);
+            out
+        }
+    }
+
+    /// # Safety
+    /// `handle` is an open process handle with query access.
+    unsafe fn created(handle: isize) -> Option<u64> {
+        // SAFETY: the four times are written into stack values.
+        unsafe {
             let mut creation: FILETIME = std::mem::zeroed();
             let mut exit: FILETIME = std::mem::zeroed();
             let mut kernel: FILETIME = std::mem::zeroed();
             let mut user: FILETIME = std::mem::zeroed();
             let ok = GetProcessTimes(handle, &mut creation, &mut exit, &mut kernel, &mut user);
-            CloseHandle(handle);
             (ok != 0).then(|| {
                 (u64::from(creation.dwHighDateTime) << 32) | u64::from(creation.dwLowDateTime)
             })
+        }
+    }
+
+    pub fn kill(pid: u32, expected: u64, _force: bool) -> Result<(), String> {
+        // SAFETY: the handle is checked and closed. The start time is read
+        // through the same handle that terminates, so the PID cannot change
+        // in between.
+        unsafe {
+            let access = PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION;
+            let handle = OpenProcess(access, 0, pid);
+            if handle == 0 {
+                return Err(match started(pid) {
+                    Some(now) if now == expected => "Permission denied".to_owned(),
+                    _ => super::PID_REUSED.to_owned(),
+                });
+            }
+            let result = if created(handle) != Some(expected) {
+                Err(super::PID_REUSED.to_owned())
+            } else if TerminateProcess(handle, 1) == 0 {
+                Err("Permission denied".to_owned())
+            } else {
+                Ok(())
+            };
+            CloseHandle(handle);
+            result
         }
     }
 }
@@ -413,6 +484,17 @@ mod platform {
     use std::fs;
 
     use super::{Listener, Snapshot, parse_proc_stat, parse_proc_tcp};
+
+    pub fn kill(pid: u32, expected: u64, force: bool) -> Result<(), String> {
+        let now = fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()
+            .and_then(|t| parse_proc_stat(&t))
+            .and_then(|p| p.started);
+        if now != Some(expected) {
+            return Err(super::PID_REUSED.to_owned());
+        }
+        super::signal(pid, force)
+    }
 
     pub fn scan() -> Result<Snapshot, String> {
         let mut sockets = Vec::new();
@@ -485,6 +567,14 @@ mod platform {
     use super::{Snapshot, parse_lsof, parse_ps};
 
     const TIMEOUT: Duration = Duration::from_secs(2);
+
+    pub fn kill(pid: u32, expected: u64, force: bool) -> Result<(), String> {
+        let processes = run("/bin/ps", &["-A", "-o", "pid=,ppid=,lstart=,comm="])?;
+        if parse_ps(&processes).get(&pid).and_then(|p| p.started) != Some(expected) {
+            return Err(super::PID_REUSED.to_owned());
+        }
+        super::signal(pid, force)
+    }
 
     pub fn scan() -> Result<Snapshot, String> {
         let listening = run(
@@ -628,6 +718,23 @@ mod tests {
         let got = &ps[&42];
         assert_eq!((got.parent, got.name.as_str()), (1, "node"));
         assert_eq!(got.started, Some(20_261_207_090_501));
+    }
+
+    #[test]
+    fn protected_processes_and_reused_pids_are_left_alone() {
+        assert!(protected(0, "x") && protected(4, "System") && protected(1, "init"));
+        assert!(protected(std::process::id(), "xlr8"));
+        assert!(protected(999, "WSLRelay.exe"));
+        assert!(!protected(999, "node.exe"));
+        let exe = std::env::current_exe().unwrap();
+        // A child of ours, asked for with the wrong start time.
+        let mut child = std::process::Command::new(exe)
+            .args(["--exact", "no_such_test"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        assert!(kill(child.id(), 1, false).is_err());
+        let _ = child.wait();
     }
 
     /// A listener of this process is found with its PID, on every system.

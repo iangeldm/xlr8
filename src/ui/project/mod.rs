@@ -69,6 +69,8 @@ pub enum PanelAction {
     /// Every port of the machine.
     ShowAll,
     Refresh,
+    Kill,
+    ForceKill,
 }
 
 /// A region of the panel: a section's header (`row: None`), a row, or a

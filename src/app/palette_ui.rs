@@ -667,6 +667,11 @@ impl App {
             ProjectEvent::Recents(file) => self.show_recents(&file),
             ProjectEvent::Tasks { generation, tasks } => self.on_tasks(generation, *tasks),
             ProjectEvent::Ports { generation, result } => self.on_ports(generation, result),
+            ProjectEvent::Killed {
+                generation,
+                pid,
+                result,
+            } => self.on_killed(generation, pid, result),
             ProjectEvent::Commands {
                 generation,
                 list,

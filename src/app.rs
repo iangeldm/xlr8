@@ -2865,6 +2865,18 @@ impl App {
             self.scm_confirm_key(event);
             return;
         }
+        if matches!(self.prompt, Prompt::KillConfirm(_)) {
+            // `Enter` and `Esc` press the first button: Cancel.
+            if event.state == ElementState::Pressed
+                && matches!(
+                    event.logical_key,
+                    Key::Named(NamedKey::Enter | NamedKey::Escape)
+                )
+            {
+                self.kill_confirm_button(0);
+            }
+            return;
+        }
         if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
             // `Enter` and `Esc` press the first button: Deny, or Close.
             if event.state == ElementState::Pressed
@@ -4185,6 +4197,19 @@ impl App {
         }
         // Remote (SPEC 29), before Settings takes the clicks: a phone pairs
         // while its page is open.
+        if matches!(self.prompt, Prompt::KillConfirm(_)) {
+            if pressed && button == MouseButton::Left {
+                let hit = self
+                    .ui_state
+                    .hit_test(pos[0], pos[1])
+                    .filter(|h| h.enabled)
+                    .map(|h| h.id);
+                if let Some(WidgetId::ConfirmButton(button)) = hit {
+                    self.kill_confirm_button(button);
+                }
+            }
+            return;
+        }
         if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
             if pressed && button == MouseButton::Left {
                 let hit = self
@@ -6970,6 +6995,8 @@ enum Prompt {
     ApiDialog(Box<api_ui::ApiDialog>),
     /// Allow a new device, or what to do with the connected one (SPEC 29).
     RemoteConfirm(Box<crate::ui::confirm_dialog::ConfirmDialog<remote_ui::RemoteAsk>>),
+    /// `Kill process` of the Project tab's ports (SPEC 32).
+    KillConfirm(Box<crate::ui::confirm_dialog::ConfirmDialog<project_ports::KillAsk>>),
 }
 
 /// What a key in the search bar asks for.
@@ -10561,6 +10588,23 @@ impl App {
                     }
                 }
                 if let Prompt::RemoteConfirm(dialog) = &self.prompt {
+                    self.ui_draw.finish_layer();
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    crate::ui::confirm_dialog::render(
+                        &mut p,
+                        &self.ui_state,
+                        &mut hits,
+                        viewport,
+                        dialog,
+                    );
+                }
+                if let Prompt::KillConfirm(dialog) = &self.prompt {
                     self.ui_draw.finish_layer();
                     let mut p = Painter::new(
                         renderer,

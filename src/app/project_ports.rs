@@ -6,10 +6,25 @@ use std::time::Duration;
 use super::*;
 use crate::project::ports::{self, ListeningPort, Terminals};
 use crate::project::{PortsState, ProjectEvent, ProjectState};
+use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
 use crate::ui::project::{PanelAction, PanelRow, RowButton, RowKey, Section, SectionView, Tone};
+use crate::ui::widgets::ButtonKind;
 
 /// Between scans while the section is on screen.
 const SCAN_EVERY: Duration = Duration::from_secs(3);
+/// How long `SIGTERM` gets before `Force kill` is offered.
+const TERM_WAIT: Duration = Duration::from_secs(3);
+/// Buttons of the confirmation: `0` is the default.
+const KILL_CANCEL: u8 = 0;
+const KILL_CONFIRM: u8 = 1;
+
+/// What `Kill process` asks to confirm.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KillAsk {
+    pid: u32,
+    started: u64,
+    force: bool,
+}
 
 impl App {
     /// The section is open in a window that can be seen.
@@ -88,7 +103,15 @@ impl App {
             Ok(list) => (list, None),
             Err(error) => (Vec::new(), Some(error)),
         };
-        let same = state.ports.loaded && state.ports.list == list && state.ports.error == error;
+        // Waiting on a process to end changes what its row offers.
+        let same = state.ports.loaded
+            && state.ports.list == list
+            && state.ports.error == error
+            && state.ports.asked.is_empty();
+        state
+            .ports
+            .asked
+            .retain(|pid, _| list.iter().any(|p| p.pid == Some(*pid)));
         state.ports.loaded = true;
         state.ports.list = list;
         state.ports.error = error;
@@ -123,9 +146,96 @@ impl App {
                     self.on_active_tab_changed();
                 }
             }
+            PanelAction::Kill | PanelAction::ForceKill => {
+                self.confirm_kill(&port, action == PanelAction::ForceKill);
+            }
             _ => {}
         }
         self.schedule_redraw();
+    }
+
+    fn confirm_kill(&mut self, port: &ListeningPort, force: bool) {
+        let (Some(pid), Some(started)) = (port.pid, port.started) else {
+            return;
+        };
+        let terminal = port.tab.and_then(|id| self.tabs.index_of(id)).map_or_else(
+            || "not started by xlr8".to_owned(),
+            |at| format!("Terminal {}", at + 1),
+        );
+        let verb = if force { "Force kill" } else { "Kill" };
+        self.prompt = Prompt::KillConfirm(Box::new(ConfirmDialog {
+            title: format!("{verb} {}?", port.process),
+            message: Some(format!(
+                "PID {pid} \u{b7} port {} \u{b7} {terminal}",
+                port.port
+            )),
+            warning: Some("Only this process is ended, not the ones it started.".to_owned()),
+            buttons: vec![
+                DialogButton::new("Cancel", ButtonKind::Secondary),
+                DialogButton::new(verb, ButtonKind::Danger),
+            ],
+            cancel: KILL_CANCEL,
+            dont_ask: None,
+            purpose: KillAsk {
+                pid,
+                started,
+                force,
+            },
+        }));
+        self.schedule_redraw();
+    }
+
+    /// A button of the confirmation.
+    pub(super) fn kill_confirm_button(&mut self, button: u8) {
+        let Prompt::KillConfirm(dialog) = &self.prompt else {
+            return;
+        };
+        let ask = dialog.purpose;
+        if button != KILL_CONFIRM && button != KILL_CANCEL {
+            return;
+        }
+        self.prompt = Prompt::None;
+        self.schedule_redraw();
+        if button != KILL_CONFIRM {
+            return;
+        }
+        let Some(state) = &mut self.project else {
+            return;
+        };
+        state.ports.failed = None;
+        let generation = state.generation;
+        let proxy = self.proxy.clone();
+        self.project_io.submit(move || {
+            let result = ports::kill(ask.pid, ask.started, ask.force);
+            let event = ProjectEvent::Killed {
+                generation,
+                pid: ask.pid,
+                result,
+            };
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+        });
+    }
+
+    pub(super) fn on_killed(&mut self, generation: u64, pid: u32, result: Result<(), String>) {
+        let Some(state) = self.project.as_mut().filter(|s| s.generation == generation) else {
+            return;
+        };
+        match result {
+            Ok(()) => {
+                state.ports.asked.insert(pid, Instant::now());
+                state.ports.next_at = None;
+            }
+            Err(error) => {
+                if error == ports::PID_REUSED {
+                    state.ports.next_at = None;
+                    self.push_toast(ToastKind::Warning, error.clone());
+                }
+                if let Some(state) = &mut self.project {
+                    state.ports.failed = Some((pid, error));
+                }
+            }
+        }
+        self.project_refresh_rows();
     }
 
     /// The header's buttons of the section.
@@ -149,6 +259,8 @@ impl App {
             show_all,
             loaded,
             error,
+            asked,
+            failed,
             ..
         } = &state.ports;
         let button = |action, icon, tip| RowButton { action, icon, tip };
@@ -176,11 +288,34 @@ impl App {
                         "Show terminal",
                     ));
                 }
+                let mut tone = Tone::Muted;
+                let killable = port.started.is_some()
+                    && port
+                        .pid
+                        .is_some_and(|pid| !ports::protected(pid, &port.process));
+                if killable {
+                    let slow = cfg!(unix)
+                        && port
+                            .pid
+                            .and_then(|pid| asked.get(&pid))
+                            .is_some_and(|at| at.elapsed() >= TERM_WAIT);
+                    buttons.push(if slow {
+                        button(PanelAction::ForceKill, Icon::Error, "Force kill")
+                    } else {
+                        button(PanelAction::Kill, Icon::Trash, "Kill process")
+                    });
+                }
+                if let Some((pid, why)) = failed
+                    && port.pid == Some(*pid)
+                {
+                    detail = why.clone();
+                    tone = Tone::Bad;
+                }
                 PanelRow {
                     key: RowKey::Port(i),
                     title: port.port.to_string(),
                     detail,
-                    tone: Tone::Muted,
+                    tone,
                     buttons,
                     ..PanelRow::default()
                 }

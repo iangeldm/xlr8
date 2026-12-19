@@ -518,6 +518,7 @@ impl App {
         let menu = match &self.prompt {
             Prompt::Palette(_)
             | Prompt::RemoteConfirm(_)
+            | Prompt::KillConfirm(_)
             | Prompt::Stats(_)
             | Prompt::Welcome(_)
             | Prompt::CloseConfirm(_)
