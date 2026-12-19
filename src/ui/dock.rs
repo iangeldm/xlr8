@@ -68,6 +68,9 @@ pub const TOOLS_WIDTH: f32 = 380.0;
 /// room): only the window bounds it, keeping [`MIN_CONTENT_WIDTH`] for the
 /// terminals.
 const TOOLS_MAX_WIDTH: f32 = 16_384.0;
+/// Narrowest tools panel: its five tabs and three header buttons, uncut
+/// (SPEC 32).
+pub const TOOLS_MIN_WIDTH: f32 = 280.0;
 /// Logical width the terminals always keep beside the side panels.
 pub const MIN_CONTENT_WIDTH: f32 = 200.0;
 
@@ -75,7 +78,7 @@ pub const MIN_CONTENT_WIDTH: f32 = 200.0;
 fn width_range(section: SidebarSection) -> (f32, f32) {
     let (min, max) = SIDEBAR_WIDTH_RANGE;
     match section {
-        SidebarSection::Files => (min, TOOLS_MAX_WIDTH),
+        SidebarSection::Files => (TOOLS_MIN_WIDTH, TOOLS_MAX_WIDTH),
         _ => (min, max),
     }
 }
