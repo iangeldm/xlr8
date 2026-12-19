@@ -125,7 +125,8 @@ img.icon {
   padding: 0;
 }
 
-#screen.terminal-screen > .viewport {
+#screen.terminal-screen > .viewport,
+#screen.terminal-screen > .selector {
   flex: 1;
 }
 
@@ -565,6 +566,54 @@ label {
 
 .statusline .grid {
   font-variant-numeric: tabular-nums;
+}
+
+.tool.stop.live {
+  color: var(--error);
+}
+
+/* Six of them and the name on the narrowest phone. */
+@media (pointer: coarse) {
+  .toolbar .tool {
+    width: 34px;
+  }
+}
+
+/* The terminal's text, selectable. */
+.selector {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.selector pre {
+  flex: 1;
+  overflow: auto;
+  font: 13px/18px var(--mono);
+  padding: 8px 10px;
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.selector footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  padding: 6px 8px;
+}
+
+.selector footer span {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 /* Takes the soft keyboard; what it holds is sent key by key. */

@@ -20,7 +20,9 @@ const PATHS = {
   plus: "M12 5v14M5 12h14",
   chevron: "M7 10l5 5 5-5",
   folder: "M3 6h6l2 2h10v11H3z",
-  prompt: "M9 6l6 6-6 6"
+  prompt: "M9 6l6 6-6 6",
+  stop: "M7 7h10v10H7z",
+  restart: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M10 9v6l5-3z"
 } as const
 
 export type IconName = keyof typeof PATHS

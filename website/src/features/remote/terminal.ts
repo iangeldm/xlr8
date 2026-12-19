@@ -18,6 +18,8 @@ export interface Screen {
   capacity(size: number): { cols: number; rows: number }
   /** The history and the screen as plain text. */
   text(): string
+  /** What is selected with the mouse, if anything. */
+  selection(): string
   bracketedPaste(): boolean
   /** Scrolls the view so the cursor's line stays in sight. */
   reveal(): void
@@ -158,6 +160,7 @@ export function screen(container: HTMLElement, webgl: boolean): Screen {
       }
       return text.replace(/\n+$/, "")
     },
+    selection: () => term.getSelection(),
     bracketedPaste: () => term.modes.bracketedPasteMode,
     reveal: () => {
       const line = cell().height * (term.options.fontSize ?? size)
