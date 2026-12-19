@@ -920,3 +920,36 @@ both binaries. Medians.
 | `--bench typing` ×3 | `key_to_present_editor_ms_p99` | `7.25` |
 | `--bench typing` ×3 | `key_to_present_classic_ms_p99` | `17.60` |
 | `--bench files` ×3 | `index_50k_ms` | `2,108` |
+
+### After (`v1.9.0`)
+
+Same machine, both binaries alternated, one benchmark at a time. Medians. The
+later throughput and file-index runs had a game running, so treat them as noisy.
+
+| Benchmark | Metric | `v1.7.1` | `v1.9.0` |
+| --------- | ------ | -------- | -------- |
+| release build | binary size | `41,783,296` B | `42,582,016` B (+798,720, over the 716,800 limit) |
+| `--bench perf` ×6 | `first_frame_ms` | `1,636` | `1,595` |
+| `--bench perf` ×6 | `idle_rss_bytes` | `251,467,776` | `251,725,824` |
+| `--bench perf` ×6 | `idle_private_bytes` | `251,588,608` | `250,638,336` |
+| `--bench perf` ×6 | `idle_threads` | `29` | `29` |
+| `--bench perf` ×6 | `idle_redraws` | `3` | `2` (usage meters on) |
+| `--bench perf` ×6 | `idle_cpu_pct` | `2.03` | `1.56` |
+| `--bench` ×6 | `mb_per_s` | `0.549` | `0.557` |
+| `--bench typing` ×3 | `key_to_present_editor_ms_p99` | `3.29` | `3.05` |
+| `--bench typing` ×3 | `key_to_present_classic_ms_p99` | `10.68` | `11.05` |
+| `--bench files` ×4 | `index_50k_ms` | `1,680` | `1,770` (+5.4%, not conclusive) |
+
+`--bench project` (50,000 files):
+
+| Metric | Value | Limit |
+| ------ | ----- | ----- |
+| `modal_on_screen_ms` | `8.6` | 16 |
+| `first_results_ms` | `32.7` | 100 |
+| `typing_frame_p99_ms` | `1.6` | < 8 |
+| `tab_open_frame_max_ms` | `4.5` | 8 |
+| `open_idle_redraws` | `0` | 0 |
+| `port_scan_cpu_ms` | `17.2` / `20.3` (two runs) | 20 |
+| `folded_scans` / `minimized_scans` | `0` / `0` | 0 |
+| `closed_rss_delta_bytes` | `4,050,944` / `6,074,368` (two runs) | 5 MB |
+| `cycles_rss_growth_bytes` | `872,448` / `245,760` | 1 MB |

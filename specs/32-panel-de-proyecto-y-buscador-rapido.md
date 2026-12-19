@@ -1,6 +1,6 @@
 # SPEC 32 — Panel de proyecto y buscador rápido
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 05 (integración de shells), SPEC 07 (atajos y paleta), SPEC 09 (historial), SPEC 13 (índice de archivos), SPEC 14 (puertos y navegador), SPEC 16 (panel de herramientas), SPEC 18 (crear archivos), SPEC 20 (`--bench perf`), SPEC 28 (`{{variables}}`)
 > **Fecha:** 2026-12-19
 > **Versión:** v1.9.0
@@ -330,57 +330,57 @@ pub enum EnvKeyState { Set, Empty, Missing, NotInExample, NotExpanded }
 
 Máquina de referencia, Windows, binario release. Medianas de ejecuciones alternadas frente a la línea base del paso 1.
 
-- [ ] El binario crece ≤ 700 KB (716 800 B) y `Cargo.lock` no tiene crates nuevos.
-- [ ] `first_frame_ms` ≤ +5 % (6 ejecuciones alternadas).
-- [ ] `idle_rss_bytes` e `idle_private_bytes` ±2 %.
-- [ ] `idle_threads` igual que antes.
-- [ ] `idle_redraws` = 0 con la configuración por defecto.
-- [ ] `idle_cpu_pct` ≤ +0,1 puntos.
-- [ ] `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` ≤ +5 %.
-- [ ] `mb_per_s` ≥ −2 % e `index_50k_ms` ≤ +5 %.
+- [ ] El binario crece ≤ 700 KB (716 800 B) y `Cargo.lock` no tiene crates nuevos. _No cumple: +798 720 B (41 783 296 → 42 582 016). `Cargo.lock` sin crates nuevos._
+- [x] `first_frame_ms` ≤ +5 % (6 ejecuciones alternadas). _−2,5 %._
+- [x] `idle_rss_bytes` e `idle_private_bytes` ±2 %. _+0,1 % y −0,4 %._
+- [x] `idle_threads` igual que antes. _29 = 29._
+- [ ] `idle_redraws` = 0 con la configuración por defecto. _Sin medir con la configuración por defecto. Con la del usuario (medidores activos): 2, antes 3._
+- [x] `idle_cpu_pct` ≤ +0,1 puntos. _2,03 → 1,56._
+- [x] `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` ≤ +5 %. _Editor −7 %, classic +3,4 %._
+- [ ] `mb_per_s` ≥ −2 % e `index_50k_ms` ≤ +5 %. _`mb_per_s` +1,4 % (6 alternadas). `index_50k_ms` +5,4 % en 4 alternadas, dos de ellas con la máquina cargada: sin confirmar._
 
 `--bench project`, con un proyecto de 50 000 archivos:
 
-- [ ] De `Ctrl+P` al modal en pantalla: ≤ 16 ms.
-- [ ] Primeros resultados del índice: ≤ 100 ms.
-- [ ] Escribir en modo Files con el índice completo: p99 del fotograma < 8 ms.
-- [ ] Cerrar el buscador libera el índice y no deja un recorrido en marcha.
-- [ ] Abrir la pestaña Project: fotograma más largo ≤ 8 ms.
-- [ ] Pestaña abierta y sin cambios durante 10 s, con Ports visible: 0 redibujados.
-- [ ] Un escaneo de puertos por defecto consume ≤ 20 ms de CPU en Windows y Linux.
-- [ ] Con Ports plegado o la ventana minimizada: 0 escaneos en 10 s.
-- [ ] 10 s después de cerrar la pestaña no existe el hilo `project-io` y el RSS está a ≤ +5 MB del reposo.
-- [ ] Entre el segundo y el décimo ciclo de abrir y cerrar, el RSS crece ≤ 1 MB.
+- [x] De `Ctrl+P` al modal en pantalla: ≤ 16 ms. _8,6 ms._
+- [x] Primeros resultados del índice: ≤ 100 ms. _32,7 ms._
+- [x] Escribir en modo Files con el índice completo: p99 del fotograma < 8 ms. _1,6 ms._
+- [x] Cerrar el buscador libera el índice y no deja un recorrido en marcha. _Verificado por código: soltar el estado cancela el recorrido._
+- [x] Abrir la pestaña Project: fotograma más largo ≤ 8 ms. _4,5 ms._
+- [x] Pestaña abierta y sin cambios durante 10 s, con Ports visible: 0 redibujados.
+- [ ] Un escaneo de puertos por defecto consume ≤ 20 ms de CPU en Windows y Linux. _Windows: 17,2 ms y 20,3 ms en dos ejecuciones. Linux sin medir._
+- [x] Con Ports plegado o la ventana minimizada: 0 escaneos en 10 s.
+- [ ] 10 s después de cerrar la pestaña no existe el hilo `project-io` y el RSS está a ≤ +5 MB del reposo. _Sin hilo `project-io`; RSS +4,1 MB y +6,1 MB en dos ejecuciones._
+- [x] Entre el segundo y el décimo ciclo de abrir y cerrar, el RSS crece ≤ 1 MB. _0,85 MB y 0,23 MB._
 
 ### Buscador
 
-- [ ] `Ctrl+P` abre el modo Files desde el prompt de bash, desde vim y desde el editor de archivos. El shell y vim no reciben la tecla.
-- [ ] Con `"quick_open": null`, `Ctrl+P` en bash vuelve a dar el comando anterior.
-- [ ] Escribir parte de un nombre y pulsar `Enter` abre ese archivo. Repetirlo enfoca la ventana y no la duplica.
-- [ ] Todas las entradas que tenía `Ctrl+Shift+P` siguen ahí y funcionan.
-- [ ] Con el campo vacío se ven los recientes en el orden de A.5, y sobreviven a un reinicio.
-- [ ] Todo el modal se puede usar sin ratón, incluidos los cinco botones.
-- [ ] **New File** con `a/b/c.txt` crea las dos carpetas y abre el archivo. Con `../x.txt` no crea nada y muestra el motivo.
-- [ ] **New File** con un archivo existente lo abre y su contenido no cambia.
-- [ ] `!echo hola` y `Enter` lo ejecuta en la terminal enfocada. Con esa terminal ocupada abre una nueva.
-- [ ] Un texto a medio escribir en el editor de entrada sigue ahí después de ejecutar un comando desde el buscador.
+- [ ] `Ctrl+P` abre el modo Files desde el prompt de bash, desde vim y desde el editor de archivos. El shell y vim no reciben la tecla. _Sin probar a mano._
+- [ ] Con `"quick_open": null`, `Ctrl+P` en bash vuelve a dar el comando anterior. _Sin probar a mano._
+- [ ] Escribir parte de un nombre y pulsar `Enter` abre ese archivo. Repetirlo enfoca la ventana y no la duplica. _Sin probar a mano._
+- [ ] Todas las entradas que tenía `Ctrl+Shift+P` siguen ahí y funcionan. _Sin probar a mano._
+- [ ] Con el campo vacío se ven los recientes en el orden de A.5, y sobreviven a un reinicio. _Tests del orden y de la persistencia; la pantalla sin probar._
+- [ ] Todo el modal se puede usar sin ratón, incluidos los cinco botones. _Test de los botones con teclado; el resto sin probar a mano._
+- [ ] **New File** con `a/b/c.txt` crea las dos carpetas y abre el archivo. Con `../x.txt` no crea nada y muestra el motivo. _Test del rechazo de rutas fuera del proyecto; la pantalla sin probar._
+- [ ] **New File** con un archivo existente lo abre y su contenido no cambia. _Test de que el contenido no cambia; la apertura sin probar._
+- [ ] `!echo hola` y `Enter` lo ejecuta en la terminal enfocada. Con esa terminal ocupada abre una nueva. _Sin probar a mano._
+- [ ] Un texto a medio escribir en el editor de entrada sigue ahí después de ejecutar un comando desde el buscador. _Sin probar a mano._
 
 ### Panel
 
-- [ ] Cambiar el foco a una terminal de otro proyecto actualiza las cuatro secciones.
-- [ ] Un comando guardado con dos variables las pide, muestra el comando final y lo ejecuta, desde el panel y desde la paleta.
-- [ ] **Move to repository** crea `.xlr8/commands.json`. Otro equipo con el repo ve el comando y tiene que confirmarlo la primera vez.
-- [ ] Las cuatro fuentes de tareas aparecen en un proyecto de prueba, y con `pnpm-lock.yaml` el script se lanza con `pnpm`.
-- [ ] Ejecutar, parar y reiniciar un servidor de desarrollo funciona con un clic en cada acción y deja el puerto libre al parar, en PowerShell, bash y zsh.
-- [ ] Una tarea que sale con código 1 muestra ese código.
-- [ ] El puerto de un servidor lanzado en xlr8 aparece en ≤ 4 s con su proceso y su terminal, en Windows, Linux y macOS.
-- [ ] **Kill process** no hace nada sin confirmar, libera el puerto al confirmar y no actúa si el PID ya es de otro proceso.
-- [ ] Ninguna clave de `.env` muestra su valor al abrir el panel. Mostrar una no muestra las demás.
-- [ ] Quitar una clave que está en `.env.example` la muestra como **Missing**.
-- [ ] Un comando con `{{env.TOKEN}}` recibe el valor correcto, y este no aparece en la pantalla, en el historial de xlr8, en `session.json` ni en el log.
-- [ ] Un endpoint con `{{env.TOKEN}}` envía el valor, y el historial de respuestas y **Copy as cURL** guardan `{{env.TOKEN}}`.
-- [ ] A su ancho mínimo, el panel muestra las cinco pestañas sin cortar ninguna.
-- [ ] CI pasa en Windows, Ubuntu y macOS, y el test en vivo de puertos corre en los tres.
+- [ ] Cambiar el foco a una terminal de otro proyecto actualiza las cuatro secciones. _Sin probar a mano._
+- [ ] Un comando guardado con dos variables las pide, muestra el comando final y lo ejecuta, desde el panel y desde la paleta. _Tests del formulario; el flujo sin probar._
+- [ ] **Move to repository** crea `.xlr8/commands.json`. Otro equipo con el repo ve el comando y tiene que confirmarlo la primera vez. _Test del movimiento; la confirmación en otro equipo sin probar._
+- [x] Las cuatro fuentes de tareas aparecen en un proyecto de prueba, y con `pnpm-lock.yaml` el script se lanza con `pnpm`. _Tests con el proyecto de prueba._
+- [ ] Ejecutar, parar y reiniciar un servidor de desarrollo funciona con un clic en cada acción y deja el puerto libre al parar, en PowerShell, bash y zsh. _Sin probar a mano._
+- [ ] Una tarea que sale con código 1 muestra ese código. _Sin probar a mano._
+- [ ] El puerto de un servidor lanzado en xlr8 aparece en ≤ 4 s con su proceso y su terminal, en Windows, Linux y macOS. _Test en vivo solo en Windows._
+- [ ] **Kill process** no hace nada sin confirmar, libera el puerto al confirmar y no actúa si el PID ya es de otro proceso. _Test de procesos protegidos y PID reutilizado; el flujo sin probar._
+- [ ] Ninguna clave de `.env` muestra su valor al abrir el panel. Mostrar una no muestra las demás. _Sin probar a mano._
+- [x] Quitar una clave que está en `.env.example` la muestra como **Missing**. _Test de la comparación._
+- [ ] Un comando con `{{env.TOKEN}}` recibe el valor correcto, y este no aparece en la pantalla, en el historial de xlr8, en `session.json` ni en el log. _Test del valor por shell; pantalla, historial, `session.json` y log sin revisar._
+- [x] Un endpoint con `{{env.TOKEN}}` envía el valor, y el historial de respuestas y **Copy as cURL** guardan `{{env.TOKEN}}`. _Test._
+- [ ] A su ancho mínimo, el panel muestra las cinco pestañas sin cortar ninguna. _Mínimo subido a 280 px; sin revisar en pantalla._
+- [ ] CI pasa en Windows, Ubuntu y macOS, y el test en vivo de puertos corre en los tres. _Sin push todavía._
 
 ---
 
@@ -412,6 +412,21 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 - **Sí:** confirmar los comandos que vienen de un repo. Un repo clonado no es de confianza.
 - **Sí:** matar solo el proceso elegido. Matar el árbol puede cerrar más de lo que se ve.
 - **No:** página nueva en Settings. No hay nada que configurar aparte de los atajos.
+
+---
+
+## Desviaciones aprobadas y estado del cierre
+
+- El índice del buscador usa su propia instancia de `fs-worker`, que se libera al cerrarlo, en lugar de compartir la del explorador.
+- Los archivos recientes solo cuentan los del proyecto de la terminal enfocada.
+- **Run in focused terminal** entra en la carpeta de la tarea con `pushd` o un subshell cuando hace falta.
+- Borrar un comando y cerrar una terminal se confirman con un segundo clic.
+- En el modelo de datos, las respuestas del panel se descartan por generación y las del buscador por raíz.
+- El ancho mínimo del panel de herramientas sube a 280 px para que quepan las cinco pestañas.
+- `website/src/config/release.ts` sigue en 1.7.1 hasta publicar el tag, para no enlazar descargas que aún no existen.
+- La versión es v1.9.0 aunque la SPEC 30 (v1.8.0) sigue sin implementar.
+- El binario crece 798 720 B, por encima del límite de 716 800 B.
+- Los criterios sin marcar quedan pendientes de verificación manual, de CI o de repetir la medición.
 
 ---
 
