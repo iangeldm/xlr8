@@ -3,7 +3,7 @@
 //! the disk or Tailscale: those run on the `remote-*` threads.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
@@ -21,10 +21,12 @@ use crate::config::RemoteConfig;
 use crate::config::patch::ConfigPatch;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
+use crate::history::History;
 use crate::input::{KeyInput, KeyState, KeyboardMode, Mods, encode_key};
 use crate::remote::devices::{DeviceBook, Permission, clean_name};
 use crate::remote::protocol::{
-    COLS_RANGE, ClientMsg, GroupInfo, KeyPress, ROWS_RANGE, ServerMsg, SessionInfo, ThemeColors,
+    COLS_RANGE, ClientMsg, GroupInfo, HISTORY_ENTRIES, HistoryItem, KeyPress, QUERY_CHARS,
+    ROWS_RANGE, ServerMsg, SessionInfo, ThemeColors,
 };
 use crate::remote::server::{ServerConfig, ServerEvent, ServerHandle};
 use crate::remote::snapshot::TermCapture;
@@ -37,6 +39,7 @@ use crate::shell::record::AbsLine;
 use crate::tabs::{Tab, TabActivity};
 use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
 use crate::ui::design::{LABEL, SPACE, metric_control_h, radius_lg};
+use crate::ui::history_search::search;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::settings::fields::SettingsPage;
 use crate::ui::settings::remote::{DeviceView, PairingView, RemoteCommand, RemoteView, Status};
@@ -74,6 +77,20 @@ pub enum RemoteEvent {
     /// `remote-ts` finished, for the start with this generation.
     Prepared(u64, Result<Ready, String>),
     Server(u64, ServerEvent),
+}
+
+impl RemoteEvent {
+    /// Whether it only asks for something: no window has to draw for it.
+    pub fn is_query(&self) -> bool {
+        matches!(self, Self::Server(_, ServerEvent::Message { msg, .. }) if is_query(msg))
+    }
+}
+
+fn is_query(msg: &ClientMsg) -> bool {
+    matches!(
+        msg,
+        ClientMsg::History { .. } | ClientMsg::Blocks { .. } | ClientMsg::Output { .. }
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,6 +320,21 @@ fn erase_line(shell: crate::shell::profiles::ShellKind, mode: &KeyboardMode) -> 
         )
         .unwrap_or_default(),
     }
+}
+
+fn history_items(
+    history: &History,
+    query: &str,
+    project: Option<&Path>,
+    now: u64,
+) -> Vec<HistoryItem> {
+    search(history, query, project, now, HISTORY_ENTRIES)
+        .into_iter()
+        .map(|entry| HistoryItem {
+            command: entry.command.clone(),
+            project: project.is_some_and(|root| entry.projects.iter().any(|u| u.root == root)),
+        })
+        .collect()
 }
 
 fn hex(rgb: crate::config::theme::Rgb) -> String {
@@ -563,7 +595,14 @@ impl App {
                 }
                 self.push_toast(ToastKind::Info, toast);
             }
-            ServerEvent::Message { conn, msg } => self.on_remote_message(conn, msg),
+            ServerEvent::Message { conn, msg } => {
+                let query = is_query(&msg);
+                self.on_remote_message(conn, msg);
+                // Answering the phone changes nothing on this screen.
+                if query {
+                    return;
+                }
+            }
             ServerEvent::Disconnected { conn } => {
                 if self.client_outbox(conn).is_some() {
                     self.remote_release_size();
@@ -999,7 +1038,14 @@ impl App {
                 }
                 self.schedule_redraw();
             }
-            ClientMsg::History { .. } | ClientMsg::Blocks { .. } | ClientMsg::Output { .. } => {}
+            ClientMsg::History { seq, tab, query } => {
+                let Some(t) = self.remote_terminal(tab) else {
+                    gone();
+                    return;
+                };
+                outbox.send(&self.remote_history(seq, t.project_root.as_deref(), &query));
+            }
+            ClientMsg::Blocks { .. } | ClientMsg::Output { .. } => {}
             ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {
                 let Some(profile) = self
@@ -1043,6 +1089,21 @@ impl App {
                 }
                 self.pending_force_closes.push(TabId(tab));
             }
+        }
+    }
+
+    /// The answer to `history`: the filter and the order are xlr8's.
+    fn remote_history(&self, seq: u64, project: Option<&Path>, query: &str) -> ServerMsg {
+        let history = self.suggest.history();
+        let query = query
+            .char_indices()
+            .nth(QUERY_CHARS)
+            .map_or(query, |(end, _)| &query[..end]);
+        let now = crate::history::unix_secs(std::time::SystemTime::now());
+        ServerMsg::History {
+            seq,
+            entries: history_items(history, query, project, now),
+            paused: history.is_paused() || !self.settings.config.history.enabled,
         }
     }
 
@@ -1412,6 +1473,44 @@ mod tests {
             shift: false,
         };
         assert_eq!(key_bytes(&up, &mode), Some(b"\x1bOA".to_vec()));
+    }
+
+    #[test]
+    fn the_history_is_filtered_ordered_and_capped() {
+        use crate::history::{HistoryEntry, ProjectUse};
+        let root = PathBuf::from("/work/app");
+        let entry = |command: &str, count: u32, project: bool| HistoryEntry {
+            command: command.to_owned(),
+            count,
+            last_used: 1_000,
+            projects: if project {
+                vec![ProjectUse {
+                    root: root.clone(),
+                    count,
+                    last_used: 1_000,
+                }]
+            } else {
+                Vec::new()
+            },
+        };
+        let mut entries: Vec<_> = (0..150)
+            .map(|i| entry(&format!("echo {i}"), 1, false))
+            .collect();
+        entries.push(entry("cargo test", 3, false));
+        entries.push(entry("cargo run", 2, true));
+        let history = History::from_entries(entries, 1_000);
+
+        let all = history_items(&history, "", Some(&root), 1_000);
+        assert_eq!(all.len(), HISTORY_ENTRIES);
+        // The project's bonus puts 2 uses over 3.
+        assert_eq!(all[0].command, "cargo run");
+        assert!(all[0].project);
+        assert_eq!(all[1].command, "cargo test");
+        assert!(!all[1].project);
+
+        let filtered = history_items(&history, "cargo", None, 1_000);
+        let commands: Vec<_> = filtered.iter().map(|i| i.command.as_str()).collect();
+        assert_eq!(commands, ["cargo test", "cargo run"]);
     }
 
     #[test]

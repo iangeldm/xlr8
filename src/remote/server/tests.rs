@@ -279,6 +279,7 @@ fn read_only_cannot_change_anything() {
         r#"{"t":"new","seq":4,"group":null,"profile":"x"}"#,
         r#"{"t":"close","seq":5,"tab":1}"#,
         r#"{"t":"fit","seq":6,"tab":1,"cols":40,"rows":20}"#,
+        r#"{"t":"history","seq":7,"tab":1,"query":""}"#,
     ]
     .iter()
     .enumerate()
@@ -289,8 +290,8 @@ fn read_only_cannot_change_anything() {
         assert_eq!(error["seq"], seq + 1);
     }
     // Only what it may send reaches the UI.
-    client.send(r#"{"t":"open","seq":7,"tab":1}"#);
-    assert_eq!(next_message(&h.events), ClientMsg::Open { seq: 7, tab: 1 });
+    client.send(r#"{"t":"open","seq":8,"tab":1}"#);
+    assert_eq!(next_message(&h.events), ClientMsg::Open { seq: 8, tab: 1 });
 }
 
 #[test]

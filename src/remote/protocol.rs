@@ -19,6 +19,11 @@ pub const FRAME_DATA: u8 = 1;
 pub const COLS_RANGE: (usize, usize) = (20, 500);
 pub const ROWS_RANGE: (usize, usize) = (5, 200);
 
+/// Entries answered to `history`.
+pub const HISTORY_ENTRIES: usize = 100;
+/// Characters of a `history` filter that are used.
+pub const QUERY_CHARS: usize = 200;
+
 /// `[type][terminal id, 8 bytes big endian][content]`.
 pub fn output_frame(kind: u8, tab: u64, content: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(content.len() + 9);
@@ -213,7 +218,6 @@ pub struct ThemeColors {
 }
 
 /// A command of the history.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HistoryItem {
     pub command: String,

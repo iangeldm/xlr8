@@ -7311,6 +7311,7 @@ impl ApplicationHandler<UserEvent> for App {
                 event,
                 UserEvent::PtyOutput(_) | UserEvent::AppUsageUpdated(_)
             )
+            && !matches!(&event, UserEvent::Remote(e) if e.is_query())
         {
             // Titles, git, highlights…: what a detached window shows may
             // change too.

@@ -7,6 +7,8 @@
 //! incremental: when the query extends the previous one, only the previous
 //! results are scanned again.
 
+use std::path::Path;
+
 use crate::config::theme::Theme;
 use crate::event::TabId;
 use crate::history::{History, HistoryEntry};
@@ -151,6 +153,36 @@ impl HistorySearchState {
         self.selected = 0;
         self.scroll = 0;
     }
+}
+
+/// The best `limit` entries for `query`, ordered as `Ctrl+R` (fuzzy score,
+/// then frecency) with the bonus of `project`. Remote's history (SPEC 30).
+pub fn search<'h>(
+    history: &'h History,
+    query: &str,
+    project: Option<&Path>,
+    now: u64,
+    limit: usize,
+) -> Vec<&'h HistoryEntry> {
+    let query = FuzzyQuery::new(query);
+    let mut buf = Vec::new();
+    let mut scored: Vec<(&HistoryEntry, i32, f64)> = history
+        .entries()
+        .iter()
+        .filter_map(|e| Some((e, query.score(&e.command, &mut buf)?, e.score(now, project))))
+        .collect();
+    let order = |a: &(&HistoryEntry, i32, f64), b: &(&HistoryEntry, i32, f64)| {
+        b.1.cmp(&a.1)
+            .then_with(|| b.2.total_cmp(&a.2))
+            .then_with(|| b.0.last_used.cmp(&a.0.last_used))
+    };
+    // Only the best `limit` are sorted: the history holds up to 50,000.
+    if scored.len() > limit && limit > 0 {
+        scored.select_nth_unstable_by(limit - 1, order);
+    }
+    scored.truncate(limit);
+    scored.sort_by(order);
+    scored.into_iter().map(|(e, ..)| e).collect()
 }
 
 /// `3d`-style age of a use `secs` ago.
