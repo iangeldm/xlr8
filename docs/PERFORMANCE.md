@@ -897,3 +897,26 @@ Both binaries alternated on the same machine; medians.
 The redraws counted while idle include the status bar's usage meters and the
 connection toast; the bench does not turn them off.
 
+
+## SPEC 32 — Project panel and quick search (`v1.7.1` baseline → `v1.9.0`)
+
+### Before (`v1.7.1`)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release build, the user's
+own configuration. The machine had other work running: `idle_cpu_pct`,
+`first_frame_ms` and `mb_per_s` are noisy, so the final comparison alternates
+both binaries. Medians.
+
+| Benchmark | Metric | Value |
+| --------- | ------ | ----- |
+| release build | binary size | `41,783,296` B |
+| `--bench perf` ×6 | `first_frame_ms` | `2,519` |
+| `--bench perf` ×6 | `idle_rss_bytes` | `244,951,040` |
+| `--bench perf` ×6 | `idle_private_bytes` | `235,929,600` |
+| `--bench perf` ×6 | `idle_threads` | `28` (two cold runs: `29`) |
+| `--bench perf` ×6 | `idle_redraws` | `2` (status bar usage meters on) |
+| `--bench perf` ×6 | `idle_cpu_pct` | `2.66` |
+| `--bench` ×3 | `mb_per_s` | `0.338` |
+| `--bench typing` ×3 | `key_to_present_editor_ms_p99` | `7.25` |
+| `--bench typing` ×3 | `key_to_present_classic_ms_p99` | `17.60` |
+| `--bench files` ×3 | `index_50k_ms` | `2,108` |
