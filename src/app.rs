@@ -75,7 +75,9 @@ use crate::ui::history_search::{HistorySearchState, render_history_search};
 use crate::ui::icons::Icon;
 use crate::ui::layout::Rect;
 use crate::ui::motion::{OverlayKind, OverlayMotion};
-use crate::ui::palette::{self, FilesCommand, PaletteEntry, PaletteKind, PaletteState};
+use crate::ui::palette::{
+    self, FilesCommand, PaletteButton, PaletteEntry, PaletteKind, PaletteMode, PaletteState,
+};
 use crate::ui::primitives::UiDrawList;
 use crate::ui::profile_menu::{self, ProfileMenuState};
 use crate::ui::scm::ScmView;
@@ -4560,6 +4562,13 @@ impl App {
                 .filter(|h| h.enabled)
                 .map(|h| h.id);
             if button == MouseButton::Left
+                && let Some(WidgetId::PaletteButton(idx)) = hit_id
+                && let Some(&pressed) = PaletteButton::ALL.get(idx)
+            {
+                self.palette_press(pressed, event_loop);
+                return;
+            }
+            if button == MouseButton::Left
                 && let Some(WidgetId::PaletteItem(idx)) = hit_id
             {
                 if let Prompt::Palette(palette) = &mut self.prompt {
@@ -6575,7 +6584,7 @@ impl App {
                 true
             }
             Action::OpenPalette => {
-                self.open_palette();
+                self.open_palette(PaletteMode::Actions);
                 true
             }
             Action::PrevBlock => {
@@ -7462,11 +7471,7 @@ impl ApplicationHandler<UserEvent> for App {
                     Prompt::FilesInlineEdit => {
                         self.files_inline_paste(first_line);
                     }
-                    Prompt::Palette(p) => {
-                        p.query.push_str(first_line);
-                        p.refilter();
-                        self.schedule_redraw();
-                    }
+                    Prompt::Palette(_) => self.palette_type(first_line),
                     _ => {}
                 }
             }

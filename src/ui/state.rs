@@ -63,6 +63,8 @@ pub enum WidgetId {
     SidebarTab(TabId),
     SidebarTabClose(TabId),
     PaletteItem(usize),
+    /// A direct button of the quick search (SPEC 32).
+    PaletteButton(usize),
     /// A part of a window of the mosaic (v0.17.0).
     Pane(TabId, super::mosaic::PanePart),
     /// A group's header in the Sessions list (v0.17.0).

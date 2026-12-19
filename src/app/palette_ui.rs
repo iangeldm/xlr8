@@ -5,12 +5,77 @@ use super::*;
 use crate::project::ProjectEvent;
 
 impl App {
-    /// Opens the centered command palette modal over actions, open tabs,
-    /// profiles, and themes.
-    pub(super) fn open_palette(&mut self) {
+    /// Opens the quick search modal in `mode`.
+    pub(super) fn open_palette(&mut self, mode: PaletteMode) {
         if matches!(self.prompt, Prompt::Search | Prompt::PasteConfirm(_)) {
             self.show_bar(None);
         }
+        let entries = self.palette_entries(mode);
+        self.prompt = Prompt::Palette(PaletteState::new(mode, entries));
+        if mode == PaletteMode::Actions {
+            self.request_themes();
+        }
+        self.schedule_redraw();
+    }
+
+    /// Shows another mode in the open modal.
+    fn palette_switch(&mut self, mode: PaletteMode) {
+        let entries = self.palette_entries(mode);
+        if let Prompt::Palette(p) = &mut self.prompt {
+            p.switch(mode, entries);
+            if mode == PaletteMode::Actions {
+                self.request_themes();
+            }
+            self.schedule_redraw();
+        }
+    }
+
+    fn palette_entries(&self, mode: PaletteMode) -> Vec<PaletteEntry> {
+        match mode {
+            PaletteMode::Actions => self.action_entries(),
+            PaletteMode::Run | PaletteMode::Create { .. } => Vec::new(),
+        }
+    }
+
+    /// Typed or pasted text: it goes to the field, whatever had the focus.
+    pub(super) fn palette_type(&mut self, text: &str) {
+        let Prompt::Palette(p) = &mut self.prompt else {
+            return;
+        };
+        if p.query.is_empty()
+            && !matches!(p.mode, PaletteMode::Create { .. })
+            && let Some(mode) = PaletteMode::from_prefix(text)
+        {
+            self.palette_switch(mode);
+            return;
+        }
+        p.button = None;
+        p.query.push_str(text);
+        p.refilter();
+        self.schedule_redraw();
+    }
+
+    /// One of the direct buttons, clicked or with `Enter`.
+    pub(super) fn palette_press(&mut self, button: PaletteButton, event_loop: &ActiveEventLoop) {
+        match button {
+            PaletteButton::NewFile => self.palette_switch(PaletteMode::Create { folder: false }),
+            PaletteButton::NewFolder => self.palette_switch(PaletteMode::Create { folder: true }),
+            PaletteButton::RunCommand => self.palette_switch(PaletteMode::Run),
+            PaletteButton::NewTerminal | PaletteButton::Settings => {
+                self.prompt = Prompt::None;
+                let action = if button == PaletteButton::NewTerminal {
+                    Action::NewTab
+                } else {
+                    Action::OpenSettings
+                };
+                self.perform(action, event_loop);
+                self.schedule_redraw();
+            }
+        }
+    }
+
+    /// Everything the Actions mode lists.
+    fn action_entries(&self) -> Vec<PaletteEntry> {
         let platform = Platform::current();
         let mut entries = Vec::new();
 
@@ -161,6 +226,16 @@ impl App {
             icon: Icon::Info,
         });
 
+        for page in SettingsPage::ALL {
+            entries.push(PaletteEntry {
+                kind: PaletteKind::SettingsPage(page),
+                category: "Action",
+                title: format!("Settings: {}", page.title()),
+                shortcut: None,
+                icon: Icon::Settings,
+            });
+        }
+
         // 2. Open tabs.
         let active_id = self.tabs.active_id();
         for (i, tab) in self.tabs.tabs().iter().enumerate() {
@@ -190,10 +265,7 @@ impl App {
         for name in theme::list_available(None) {
             entries.push(self.theme_entry(name));
         }
-
-        self.prompt = Prompt::Palette(PaletteState::new(entries));
-        self.request_themes();
-        self.schedule_redraw();
+        entries
     }
 
     fn theme_entry(&self, name: String) -> PaletteEntry {
@@ -224,7 +296,7 @@ impl App {
         match event {
             ProjectEvent::Themes(names) => {
                 let new: Vec<PaletteEntry> = match &self.prompt {
-                    Prompt::Palette(p) => names
+                    Prompt::Palette(p) if p.mode == PaletteMode::Actions => names
                         .into_iter()
                         .filter(|name| !p.has_theme(name))
                         .map(|name| self.theme_entry(name))
@@ -338,24 +410,59 @@ impl App {
     pub(super) fn palette_key(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) {
         let mods = Mods::from_winit(&self.modifiers);
         let base = event.key_without_modifiers();
+        let bound = self.settings.keymap.lookup(&base, mods);
+        // The shortcut of the current mode closes; another one switches.
+        if let Some(mode) = bound.and_then(palette_mode_of) {
+            if let Prompt::Palette(p) = &mut self.prompt {
+                if p.mode == mode {
+                    self.prompt = Prompt::None;
+                } else {
+                    p.opened = mode;
+                    self.palette_switch(mode);
+                }
+                self.schedule_redraw();
+            }
+            return;
+        }
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => {
                 self.prompt = Prompt::None;
                 self.schedule_redraw();
             }
+            Key::Named(NamedKey::Tab) => {
+                if let Prompt::Palette(p) = &mut self.prompt {
+                    p.cycle_focus(mods.shift());
+                    self.schedule_redraw();
+                }
+            }
+            Key::Named(key @ (NamedKey::ArrowLeft | NamedKey::ArrowRight)) => {
+                if let Prompt::Palette(p) = &mut self.prompt
+                    && p.move_button(*key == NamedKey::ArrowRight)
+                {
+                    self.schedule_redraw();
+                }
+            }
             Key::Named(NamedKey::ArrowUp) => {
                 if let Prompt::Palette(p) = &mut self.prompt {
+                    p.button = None;
                     p.move_up();
                     self.schedule_redraw();
                 }
             }
             Key::Named(NamedKey::ArrowDown) => {
                 if let Prompt::Palette(p) = &mut self.prompt {
+                    p.button = None;
                     p.move_down();
                     self.schedule_redraw();
                 }
             }
             Key::Named(NamedKey::Enter) => {
+                if let Prompt::Palette(p) = &self.prompt
+                    && let Some(&button) = p.button.and_then(|i| PaletteButton::ALL.get(i))
+                {
+                    self.palette_press(button, event_loop);
+                    return;
+                }
                 if self.palette_needs_confirm() {
                     return;
                 }
@@ -372,16 +479,17 @@ impl App {
             }
             Key::Named(NamedKey::Backspace) => {
                 if let Prompt::Palette(p) = &mut self.prompt {
-                    p.query.pop();
-                    p.refilter();
+                    p.button = None;
+                    if p.query.pop().is_some() {
+                        p.refilter();
+                    } else if p.mode != p.opened {
+                        let mode = p.opened;
+                        self.palette_switch(mode);
+                    }
                     self.schedule_redraw();
                 }
             }
-            _ if matches!(
-                self.settings.keymap.lookup(&base, mods),
-                Some(Action::Paste | Action::PasteOrLiteral)
-            ) =>
-            {
+            _ if matches!(bound, Some(Action::Paste | Action::PasteOrLiteral)) => {
                 self.clipboard
                     .load(ClipboardKind::Clipboard, PasteTarget::SearchQuery);
             }
@@ -392,13 +500,18 @@ impl App {
                     .filter(|t| !t.is_empty() && !t.chars().any(char::is_control));
                 if let Some(s) = input
                     && (!mods.ctrl() || mods.alt())
-                    && let Prompt::Palette(p) = &mut self.prompt
                 {
-                    p.query.push_str(s);
-                    p.refilter();
-                    self.schedule_redraw();
+                    self.palette_type(s);
                 }
             }
         }
+    }
+}
+
+/// The mode a palette shortcut opens.
+fn palette_mode_of(action: Action) -> Option<PaletteMode> {
+    match action {
+        Action::OpenPalette => Some(PaletteMode::Actions),
+        _ => None,
     }
 }

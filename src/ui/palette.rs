@@ -1,5 +1,6 @@
-//! Command palette modal (`Ctrl+Shift+P` / `Cmd+Shift+P`) with fuzzy search
-//! across actions, open tabs, shell profiles, and themes (SPEC 07).
+//! The quick search modal (SPEC 07, SPEC 32): actions, open tabs, shell
+//! profiles, themes, files and commands with fuzzy search, in one of
+//! [`PaletteMode`]'s modes, with a row of direct buttons.
 
 use crate::bindings::Action;
 use crate::config::theme::Theme;
@@ -9,8 +10,8 @@ use crate::renderer::Renderer;
 use crate::ui::design::*;
 
 use super::design::{
-    BODY, CAPTION, Elevation, ICON_MD, ICON_SM, SPACE, TITLE, TypeStyle, metric_input_h,
-    metric_row_h, radius_lg,
+    BODY, CAPTION, Elevation, ICON_MD, ICON_SM, LABEL, SPACE, TITLE, TypeStyle, metric_control_h,
+    metric_input_h, metric_row_h, radius_lg, radius_md,
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
@@ -18,7 +19,7 @@ use super::primitives::UiDrawList;
 use super::settings::fields::SettingsPage;
 use super::state::{HitRegion, UiState, WidgetId};
 use super::text::TextCache;
-use super::widgets::{self, Painter};
+use super::widgets::{self, ButtonKind, Painter};
 
 pub const MAX_VISIBLE_ROWS: usize = 10;
 
@@ -206,6 +207,76 @@ impl FilesCommand {
     }
 }
 
+/// What the modal searches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteMode {
+    /// Actions, terminals, profiles, themes and Settings pages.
+    Actions,
+    /// Commands of the history and the typed text.
+    Run,
+    /// Nothing is searched: a path is typed.
+    Create { folder: bool },
+}
+
+impl PaletteMode {
+    /// The label left of the field.
+    pub fn label(self) -> &'static str {
+        match self {
+            PaletteMode::Actions => "Actions",
+            PaletteMode::Run => "Run",
+            PaletteMode::Create { .. } => "Create",
+        }
+    }
+
+    fn placeholder(self) -> &'static str {
+        match self {
+            PaletteMode::Actions => "Type a command, tab, profile, or theme...",
+            PaletteMode::Run => "Type a command to run...",
+            PaletteMode::Create { folder: false } => "Path of the new file, like src/ui/new.rs",
+            PaletteMode::Create { folder: true } => "Path of the new folder, like src/ui",
+        }
+    }
+
+    /// The mode a character typed in an empty field switches to.
+    pub fn from_prefix(typed: &str) -> Option<PaletteMode> {
+        match typed {
+            ">" => Some(PaletteMode::Actions),
+            "!" => Some(PaletteMode::Run),
+            _ => None,
+        }
+    }
+}
+
+/// The direct buttons under the field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaletteButton {
+    NewFile,
+    NewFolder,
+    RunCommand,
+    NewTerminal,
+    Settings,
+}
+
+impl PaletteButton {
+    pub const ALL: [PaletteButton; 5] = [
+        PaletteButton::NewFile,
+        PaletteButton::NewFolder,
+        PaletteButton::RunCommand,
+        PaletteButton::NewTerminal,
+        PaletteButton::Settings,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            PaletteButton::NewFile => "New File",
+            PaletteButton::NewFolder => "New Folder",
+            PaletteButton::RunCommand => "Run Command",
+            PaletteButton::NewTerminal => "New Terminal",
+            PaletteButton::Settings => "Settings",
+        }
+    }
+}
+
 /// One searchable entry in the command palette.
 #[derive(Debug, Clone)]
 pub struct PaletteEntry {
@@ -339,6 +410,11 @@ impl FuzzyQuery {
 /// Interactive state of the open command palette.
 #[derive(Debug, Clone)]
 pub struct PaletteState {
+    pub mode: PaletteMode,
+    /// The mode it opened in: `Backspace` on an empty field goes back to it.
+    pub opened: PaletteMode,
+    /// The direct button with the keyboard focus; `None`: the field.
+    pub button: Option<usize>,
     pub query: String,
     pub entries: Vec<PaletteEntry>,
     pub filtered: Vec<usize>,
@@ -352,8 +428,11 @@ pub struct PaletteState {
 }
 
 impl PaletteState {
-    pub fn new(entries: Vec<PaletteEntry>) -> Self {
+    pub fn new(mode: PaletteMode, entries: Vec<PaletteEntry>) -> Self {
         let mut state = Self {
+            mode,
+            opened: mode,
+            button: None,
             query: String::new(),
             entries,
             filtered: Vec::new(),
@@ -365,6 +444,35 @@ impl PaletteState {
         };
         state.refilter();
         state
+    }
+
+    /// Shows another mode, with its entries and an empty field.
+    pub fn switch(&mut self, mode: PaletteMode, entries: Vec<PaletteEntry>) {
+        self.confirming = None;
+        self.mode = mode;
+        self.button = None;
+        self.entries = entries;
+        self.query.clear();
+        self.refilter();
+    }
+
+    /// `Tab` (`Shift+Tab` with `back`): the field, then each button, then
+    /// the field again.
+    pub fn cycle_focus(&mut self, back: bool) {
+        let n = PaletteButton::ALL.len();
+        let at = self.button.map_or(0, |i| i + 1);
+        let next = (at + if back { n } else { 1 }) % (n + 1);
+        self.button = next.checked_sub(1);
+    }
+
+    /// `←` / `→` between the buttons; `false` with the focus on the field.
+    pub fn move_button(&mut self, right: bool) -> bool {
+        let n = PaletteButton::ALL.len();
+        let Some(i) = self.button else {
+            return false;
+        };
+        self.button = Some((i + if right { 1 } else { n - 1 }) % n);
+        true
     }
 
     pub fn has_theme(&self, name: &str) -> bool {
@@ -543,13 +651,15 @@ pub fn render_palette(
     let row_h = p.s(metric_row_h());
     let list_pad = p.s(SPACE[2]);
     let line = p.hairline();
+    let buttons_h = p.s(metric_control_h() + SPACE[3] * 2.0);
     let empty = state.filtered.is_empty();
     let list_h = if empty {
         p.s(LIST_EMPTY_H)
     } else {
         state.filtered.len().clamp(1, MAX_VISIBLE_ROWS) as f32 * row_h + list_pad * 2.0
     };
-    let modal_h = (input_h + line + list_h).min((viewport.h - margin).max(p.s(MIN_POPUP_W)));
+    let modal_h = (input_h + line + buttons_h + line + list_h)
+        .min((viewport.h - margin).max(p.s(MIN_POPUP_W)));
     let modal_x = (viewport.x + (viewport.w - modal_w) * 0.5).round();
     let modal_y = (viewport.y + (viewport.h * 0.14).max(p.s(SPACE[7] + SPACE[4])))
         .min((viewport.bottom() - modal_h - p.s(SPACE[5])).max(viewport.y + p.s(SPACE[3])))
@@ -563,24 +673,32 @@ pub fn render_palette(
     let input = Rect::new(modal.x, modal.y, modal.w, input_h);
     let pad_x = p.s(SPACE[5]);
     let icon_px = p.s(ICON_MD);
-    p.icon(
-        Icon::Search,
-        Rect::new(input.x + pad_x, input.y, icon_px, input.h),
-        icon_px,
-        rgba(t.accent, 1.0),
+    // The mode, left of the field.
+    let mode = p.styled(state.mode.label(), LABEL, None);
+    let chip_h = p.s(LABEL.line() + SPACE[2] * 2.0);
+    let chip = Rect::new(
+        input.x + pad_x,
+        input.y + ((input.h - chip_h) * 0.5).floor(),
+        (mode.width + p.s(SPACE[3]) * 2.0).ceil(),
+        chip_h,
+    );
+    p.rect(
+        chip,
+        rgba(t.accent_soft, 1.0),
+        None,
+        p.s(radius_md()),
         input,
     );
-    let text_x = input.x + pad_x + icon_px + p.s(SPACE[3]);
+    let accent = rgba(t.accent, 1.0);
+    p.emit_centered_y(&mode, chip.x + p.s(SPACE[3]), chip.y, chip.h, accent, input);
+    let text_x = chip.right() + p.s(SPACE[4]);
     let text_w = (input.right() - pad_x - text_x).max(8.0);
     let query_style = TypeStyle {
         size: TITLE.size,
         ..BODY
     };
     let (display, color) = if state.query.is_empty() {
-        (
-            "Type a command, tab, profile, or theme...".to_owned(),
-            rgba(t.text_muted, 1.0),
-        )
+        (state.mode.placeholder().to_owned(), rgba(t.text_muted, 1.0))
     } else {
         (format!("{}|", state.query), p.fg(1.0))
     };
@@ -599,8 +717,43 @@ pub fn render_palette(
         modal,
     );
 
+    // Direct buttons.
+    let row_y = input.bottom() + line + p.s(SPACE[3]);
+    let mut x = modal.x + pad_x;
+    for (i, button) in PaletteButton::ALL.into_iter().enumerate() {
+        let rect = widgets::button(
+            &mut p,
+            ui_state,
+            hits,
+            x,
+            row_y,
+            button.title(),
+            None,
+            ButtonKind::Secondary,
+            WidgetId::PaletteButton(i),
+            modal,
+        );
+        if state.button == Some(i) {
+            let ring = rgba(t.accent, 1.0);
+            p.rect(rect, [0.0; 4], Some(ring), p.s(radius_md()), modal);
+        }
+        x = rect.right() + p.s(SPACE[2]);
+    }
+    p.rect(
+        Rect::new(
+            modal.x + line,
+            input.bottom() + line + buttons_h,
+            (modal.w - line * 2.0).max(0.0),
+            line,
+        ),
+        rgba(t.border, 1.0),
+        None,
+        0.0,
+        modal,
+    );
+
     // Results.
-    let list_y = input.bottom() + line;
+    let list_y = input.bottom() + line + buttons_h + line;
     let list_rect = Rect::new(modal.x, list_y, modal.w, (modal.bottom() - list_y).max(0.0));
     state.list_rect = list_rect;
     if empty {
@@ -638,7 +791,7 @@ pub fn render_palette(
             row_h,
         );
         let id = WidgetId::PaletteItem(vis_i);
-        let selected = vis_i == state.selected;
+        let selected = vis_i == state.selected && state.button.is_none();
         widgets::list_row(&mut p, ui_state, hits, row, selected, Some(id), list_rect);
 
         let inner_x = row.x + p.s(SPACE[3]);
@@ -744,7 +897,7 @@ mod tests {
                 icon: Icon::SquareTerminal,
             },
         ];
-        let mut p = PaletteState::new(entries);
+        let mut p = PaletteState::new(PaletteMode::Actions, entries);
         assert_eq!(p.filtered.len(), 3);
         p.move_down();
         assert_eq!(p.selected, 1);
@@ -763,6 +916,33 @@ mod tests {
     }
 
     #[test]
+    fn tab_and_arrows_reach_every_button() {
+        let mut p = PaletteState::new(PaletteMode::Actions, Vec::new());
+        assert!(!p.move_button(true), "the arrows stay in the field");
+        let mut seen = Vec::new();
+        for _ in 0..PaletteButton::ALL.len() {
+            p.cycle_focus(false);
+            seen.push(p.button);
+        }
+        assert_eq!(seen, [Some(0), Some(1), Some(2), Some(3), Some(4)]);
+        p.cycle_focus(false);
+        assert_eq!(p.button, None);
+        p.cycle_focus(true);
+        assert_eq!(p.button, Some(4));
+        assert!(p.move_button(true));
+        assert_eq!(p.button, Some(0));
+        p.switch(PaletteMode::Run, Vec::new());
+        assert_eq!((p.button, p.opened), (None, PaletteMode::Actions));
+    }
+
+    #[test]
+    fn prefixes_pick_a_mode() {
+        assert_eq!(PaletteMode::from_prefix(">"), Some(PaletteMode::Actions));
+        assert_eq!(PaletteMode::from_prefix("!"), Some(PaletteMode::Run));
+        assert_eq!(PaletteMode::from_prefix("a"), None);
+    }
+
+    #[test]
     fn late_entries_keep_the_selection() {
         let entry = |title: &str| PaletteEntry {
             kind: PaletteKind::Theme(title.to_owned()),
@@ -771,7 +951,7 @@ mod tests {
             shortcut: None,
             icon: Icon::Settings,
         };
-        let mut p = PaletteState::new(vec![entry("Nord"), entry("Paper")]);
+        let mut p = PaletteState::new(PaletteMode::Actions, vec![entry("Nord"), entry("Paper")]);
         p.move_down();
         p.extend(vec![entry("Mine")]);
         assert_eq!(p.selected_entry().map(|e| e.title.as_str()), Some("Paper"));
@@ -788,7 +968,10 @@ mod tests {
             shortcut: None,
             icon: Icon::Terminal,
         };
-        let mut p = PaletteState::new(vec![entry("Clear history"), entry("Other")]);
+        let mut p = PaletteState::new(
+            PaletteMode::Actions,
+            vec![entry("Clear history"), entry("Other")],
+        );
         assert!(!p.confirming_selected());
         p.ask_confirm("Confirm: clear 3 entries?".to_owned());
         assert!(p.confirming_selected());

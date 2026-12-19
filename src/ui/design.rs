@@ -392,7 +392,7 @@ pub const HISTORY_MAX_W: f32 = 720.0;
 /// Height of the empty state of the palette and `Ctrl+R`.
 pub const LIST_EMPTY_H: f32 = 160.0;
 /// Palette width.
-pub const PALETTE_W: f32 = 560.0;
+pub const PALETTE_W: f32 = 600.0;
 /// Profile menu width.
 pub const MENU_W: f32 = 224.0;
 /// Control column of a settings row.
