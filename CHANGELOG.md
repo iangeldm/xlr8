@@ -25,6 +25,7 @@ Updates from inside the app and fixes to Remote and the interface ([SPEC 31](spe
 
 ### Fixed
 
+- Remote web app: after the phone slept it could stay on a dead connection; it now reconnects when it comes back or the network changes.
 - Red buttons had black text.
 - The window buttons of the title bar were drawn thicker and larger than Windows' own.
 

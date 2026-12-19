@@ -29,6 +29,10 @@ export type ConnectionState =
 
 /** Seconds between attempts. */
 const BACKOFF = [1, 2, 5, 10]
+/** A socket still opening after this is given up and tried again. */
+const OPEN_WITHIN_MS = 10_000
+/** Away for longer than this, the socket is not trusted on return. */
+const AWAY_MS = 3_000
 
 export interface Assertion {
   authenticator_data: string
@@ -61,13 +65,20 @@ export class Client {
   private seq = 0
   private attempts = 0
   private timer = 0
+  private opening = 0
+  private hiddenAt = 0
   /** No more automatic attempts: replaced, revoked, forgotten. */
   private stopped = false
 
   constructor(events: ClientEvents, identity: Identity | null) {
     this.events = events
     this.identity = identity
-    document.addEventListener("visibilitychange", () => this.wake())
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") this.wake()
+      else this.hiddenAt = Date.now()
+    })
+    // The network came back (Wi-Fi to mobile data, the VPN waking up).
+    window.addEventListener("online", () => this.wake(true))
   }
 
   get paired(): Identity | null {
@@ -111,15 +122,23 @@ export class Client {
 
   private drop(): void {
     window.clearTimeout(this.timer)
+    window.clearTimeout(this.opening)
     const socket = this.socket
     this.socket = null
     socket?.close()
   }
 
-  /** Back in the foreground: try at once. */
-  private wake(): void {
+  /**
+   * Back in the foreground: try at once. A phone that slept keeps a socket
+   * that reads as open while the computer dropped it long ago, so after being
+   * away (or a network change) it is replaced.
+   */
+  private wake(changed = false): void {
     if (document.visibilityState !== "visible" || this.stopped) return
-    if (this.socket && this.socket.readyState <= WebSocket.OPEN) return
+    const away = this.hiddenAt > 0 && Date.now() - this.hiddenAt > AWAY_MS
+    this.hiddenAt = 0
+    const alive = this.socket && this.socket.readyState <= WebSocket.OPEN
+    if (alive && !away && !changed) return
     this.attempts = 0
     this.connect()
   }
@@ -138,6 +157,12 @@ export class Client {
     }
     socket.binaryType = "arraybuffer"
     this.socket = socket
+    this.opening = window.setTimeout(() => {
+      if (socket !== this.socket) return
+      this.drop()
+      this.retry()
+    }, OPEN_WITHIN_MS)
+    socket.onopen = () => window.clearTimeout(this.opening)
     socket.onmessage = (event) => {
       if (socket !== this.socket) return
       if (typeof event.data === "string") void this.receive(event.data)
@@ -148,6 +173,7 @@ export class Client {
     }
     socket.onclose = () => {
       if (socket !== this.socket) return
+      window.clearTimeout(this.opening)
       this.socket = null
       this.retry()
     }
