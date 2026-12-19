@@ -108,6 +108,7 @@ mod mosaic_ui;
 mod notify_ui;
 mod palette_ui;
 mod ports_ui;
+mod project_ports;
 mod project_ui;
 mod remote_ui;
 mod task_ui;
@@ -8108,6 +8109,7 @@ impl ApplicationHandler<UserEvent> for App {
         let gutter_resize_at = self.flush_gutter_resize(now);
         let remote_at = self.remote_tick(now);
         let tasks_at = self.tick_tasks(now);
+        let ports_at = self.tick_ports(now);
         let bench_remote_at = self.bench_remote_tick(now, event_loop);
         let next = [
             self.redraw_at,
@@ -8137,11 +8139,12 @@ impl ApplicationHandler<UserEvent> for App {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         };
-        // Non-visual timers (detached windows, `--bench perf`, session meta,
+        // Non-visual timers (the Project tab's ports, detached windows, `--bench perf`, session meta,
         // auto-fetch, settings validation, editor/files timers, shutdown) wake
         // the loop without forcing a redraw unless their tick schedules one.
         let pump_at = [
             pump_at,
+            ports_at,
             detached_at,
             perf_at,
             bench_api_at,

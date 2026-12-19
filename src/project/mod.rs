@@ -4,6 +4,7 @@
 
 pub mod commands;
 pub mod files;
+pub mod ports;
 pub mod recent;
 pub mod run;
 pub mod tasks;
@@ -20,6 +21,20 @@ pub fn stable_hash(bytes: &[u8]) -> u64 {
     })
 }
 
+/// What the Ports section knows.
+#[derive(Debug, Default)]
+pub struct PortsState {
+    pub list: Vec<ports::ListeningPort>,
+    /// Every port of the machine, not only xlr8's.
+    pub show_all: bool,
+    pub scanning: bool,
+    /// When the next scan is due; `None`: now.
+    pub next_at: Option<std::time::Instant>,
+    /// A scan answered.
+    pub loaded: bool,
+    pub error: Option<String>,
+}
+
 /// The Project tab's state. It exists only while the tab is on screen.
 #[derive(Debug)]
 pub struct ProjectState {
@@ -31,6 +46,7 @@ pub struct ProjectState {
     pub commands: commands::CommandList,
     pub approved: std::collections::BTreeMap<String, u64>,
     pub tasks: tasks::Tasks,
+    pub ports: PortsState,
     /// The task whose terminal waits for a second click to be closed.
     pub closing: Option<usize>,
     /// Command waiting for its second click to be deleted.
@@ -55,6 +71,11 @@ pub enum ProjectEvent {
         error: Option<String>,
         /// The repository commands approved on this machine.
         approved: std::collections::BTreeMap<String, u64>,
+    },
+    /// A port scan of the Project tab.
+    Ports {
+        generation: u64,
+        result: Result<Vec<ports::ListeningPort>, String>,
     },
     /// The tasks of the Project tab.
     Tasks {

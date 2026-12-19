@@ -162,6 +162,9 @@ impl App {
             });
             if idle {
                 self.load_tasks();
+                if let Some(state) = &mut self.project {
+                    state.ports.next_at = None;
+                }
             }
         }
         let Some((state, _)) = self.task_status(id) else {

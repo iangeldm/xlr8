@@ -65,6 +65,10 @@ pub enum PanelAction {
     CloseTerminal,
     /// The row's menu.
     Menu,
+    OpenBrowser,
+    /// Every port of the machine.
+    ShowAll,
+    Refresh,
 }
 
 /// A region of the panel: a section's header (`row: None`), a row, or a
@@ -103,6 +107,8 @@ pub enum RowKey {
     Command(usize),
     /// Index in the loaded tasks, through the folders.
     Task(usize),
+    /// Index in the listed ports.
+    Port(usize),
 }
 
 /// One line of a section.

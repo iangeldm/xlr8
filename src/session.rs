@@ -779,6 +779,11 @@ impl TermSession {
         }
     }
 
+    /// The shell's process id.
+    pub fn shell_pid(&self) -> Option<u32> {
+        self.shell_pid
+    }
+
     /// The shell exited.
     pub fn has_exited(&self) -> bool {
         self.exited.load(Ordering::Acquire)

@@ -11,7 +11,7 @@ use crate::project::commands::{
 use crate::project::recent;
 use crate::project::run::TaskStatus;
 use crate::project::tasks::{self, Task, Tasks};
-use crate::project::{ProjectEvent, ProjectState, stable_hash};
+use crate::project::{PortsState, ProjectEvent, ProjectState, stable_hash};
 use crate::ui::palette_form::{Form, FormKind, variables};
 use crate::ui::project::{
     PanelAction, PanelRow, ProjectHit, RowButton, RowKey, Section, SectionView, Tone,
@@ -58,6 +58,7 @@ impl App {
             commands: CommandList::default(),
             approved: BTreeMap::new(),
             tasks: Tasks::default(),
+            ports: PortsState::default(),
             closing: None,
             deleting: None,
         }));
@@ -281,6 +282,7 @@ impl App {
             .map(|section| match section {
                 Section::Commands => commands_view(state),
                 Section::Tasks => self.tasks_view(state),
+                Section::Ports => self.ports_view(state),
                 _ => SectionView {
                     section,
                     badge: None,
@@ -295,7 +297,9 @@ impl App {
 
     pub(super) fn project_click(&mut self, hit: ProjectHit) {
         let Some(row) = hit.row else {
-            if hit.action.is_none() {
+            if let Some(action) = hit.action {
+                self.ports_header(action);
+            } else {
                 self.sidebar.project.toggle(hit.section);
                 if hit.section == Section::Tasks && self.sidebar.project.is_open(hit.section) {
                     self.load_tasks();
@@ -316,6 +320,7 @@ impl App {
             },
             RowKey::Command(i) => self.command_action(i, action),
             RowKey::Task(i) => self.task_action(i, action),
+            RowKey::Port(i) => self.port_action(i, action),
             RowKey::None => {}
         }
     }
