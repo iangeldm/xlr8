@@ -565,7 +565,9 @@ impl App {
             // The browser cannot leave the main window.
             if matches!(
                 self.tools_tab,
-                crate::ui::sidebar::ToolsTab::Browser | crate::ui::sidebar::ToolsTab::Api
+                crate::ui::sidebar::ToolsTab::Browser
+                    | crate::ui::sidebar::ToolsTab::Api
+                    | crate::ui::sidebar::ToolsTab::Project
             ) {
                 self.tools_tab = crate::ui::sidebar::ToolsTab::Changes;
                 self.sidebar.section = SidebarSection::Changes;

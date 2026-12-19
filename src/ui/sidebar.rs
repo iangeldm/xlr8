@@ -92,12 +92,15 @@ pub enum ToolsTab {
     Browser,
     /// The API client (SPEC 28).
     Api,
+    /// Saved commands, tasks, ports and environment (SPEC 32).
+    Project,
 }
 
 impl ToolsTab {
-    pub const ALL: [ToolsTab; 4] = [
+    pub const ALL: [ToolsTab; 5] = [
         ToolsTab::Files,
         ToolsTab::Changes,
+        ToolsTab::Project,
         ToolsTab::Api,
         ToolsTab::Browser,
     ];
@@ -108,6 +111,7 @@ impl ToolsTab {
             ToolsTab::Files => "Files",
             ToolsTab::Browser => "Browser",
             ToolsTab::Api => "API",
+            ToolsTab::Project => "Project",
         }
     }
 
@@ -117,6 +121,7 @@ impl ToolsTab {
             ToolsTab::Files => Icon::ListTree,
             ToolsTab::Browser => Icon::Globe,
             ToolsTab::Api => Icon::Send,
+            ToolsTab::Project => Icon::FileCog,
         }
     }
 
@@ -125,7 +130,7 @@ impl ToolsTab {
         match self {
             ToolsTab::Changes => Some(SidebarSection::Changes),
             ToolsTab::Files => Some(SidebarSection::Files),
-            ToolsTab::Browser | ToolsTab::Api => None,
+            ToolsTab::Browser | ToolsTab::Api | ToolsTab::Project => None,
         }
     }
 }
@@ -140,6 +145,8 @@ pub struct SidebarState {
     /// The Source Control panel (SPEC 17; Changes until v0.17.0).
     pub scm: ScmPanel,
     /// The API tab (SPEC 28).
+    /// The Project tab (SPEC 32).
+    pub project: super::project::ProjectPanel,
     pub api: super::api::tree::ApiPanel,
     /// Text of the search field while Changes is the active section.
     pub changes_filter: String,
@@ -324,7 +331,7 @@ pub struct SidebarParams<'a> {
     /// button brings it back, no move or detach button.
     pub detached: bool,
     /// Shortcut labels of the tools tabs, for their tooltips.
-    pub tools_tips: [&'a str; 4],
+    pub tools_tips: [&'a str; 5],
     /// Listening local servers: the badge of the Browser tab.
     pub servers_count: usize,
     /// Tooltip of the «New group» button (with its shortcut).
@@ -548,6 +555,24 @@ pub fn render_panel(
             });
             return;
         }
+        if active == ToolsTab::Project {
+            let top = header.bottom() + p.s(SPACE[2]);
+            let area = Rect::new(
+                content.x,
+                top,
+                content.w,
+                (content.bottom() - top - p.s(SPACE[2])).max(0.0),
+            );
+            super::project::draw(p, &mut state.project, ui_state, hits, area.intersect(clip));
+            hits.push(HitRegion {
+                id: resize_id,
+                rect: handle_rect.intersect(params.clip),
+                cursor: CursorIcon::ColResize,
+                tooltip: None,
+                enabled: true,
+            });
+            return;
+        }
         if active == ToolsTab::Browser {
             // The browser fills the panel under its header.
             let top = header.bottom() + p.s(SPACE[2]);
@@ -740,7 +765,7 @@ fn render_tools_tabs(
     let gap = p.s(SPACE[1]);
     let h = area.h;
     // With titles when all three fit.
-    let mut widths = [0.0f32; 4];
+    let mut widths = [0.0f32; 5];
     let mut total = 0.0;
     for (i, tab) in ToolsTab::ALL.iter().enumerate() {
         let shaped = p.styled(tab.title(), LABEL, None);
@@ -802,7 +827,7 @@ fn render_tools_tabs(
         let count = match tab {
             ToolsTab::Changes => params.changes_count,
             ToolsTab::Browser => params.servers_count,
-            ToolsTab::Files | ToolsTab::Api => 0,
+            ToolsTab::Files | ToolsTab::Api | ToolsTab::Project => 0,
         };
         if count > 0 {
             let dot = p.s(ACTIVITY_DOT).max(4.0);

@@ -63,6 +63,8 @@ pub enum WidgetId {
     SidebarTab(TabId),
     SidebarTabClose(TabId),
     PaletteItem(usize),
+    /// A part of the Project tab (SPEC 32).
+    Project(super::project::ProjectHit),
     /// A direct button of the quick search (SPEC 32).
     PaletteButton(usize),
     /// A part of a window of the mosaic (v0.17.0).

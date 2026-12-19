@@ -554,6 +554,7 @@ impl App {
                 .width(crate::ui::sidebar::SidebarSection::Sessions),
             dock: Some(self.dock.clone()),
             sidebar_section: self.sidebar.section,
+            project_folded: self.sidebar.project.folded,
             expanded,
             explorer_mode: self.explorer_mode,
             explorer_float: self.explorer_float,

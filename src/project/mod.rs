@@ -5,7 +5,20 @@
 pub mod files;
 pub mod recent;
 
+use std::path::PathBuf;
+
 use crate::api::io::{IDLE, IoHandle};
+
+/// The Project tab's state. It exists only while the tab is on screen.
+#[derive(Debug)]
+pub struct ProjectState {
+    /// The git root of the focused terminal's folder, else the folder.
+    pub root: PathBuf,
+    pub cwd: PathBuf,
+    /// Answers for an older folder are dropped.
+    #[allow(dead_code)]
+    pub generation: u64,
+}
 
 /// Handle of `project-io`: it starts with the first job and ends after 5 s
 /// without one.

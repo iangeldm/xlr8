@@ -108,6 +108,7 @@ mod mosaic_ui;
 mod notify_ui;
 mod palette_ui;
 mod ports_ui;
+mod project_ui;
 mod remote_ui;
 pub use remote_ui::RemoteEvent;
 mod scm_ui;
@@ -145,6 +146,9 @@ pub struct App {
     /// The `project-io` thread of the quick search and the Project tab
     /// (SPEC 32). Not running until a job is submitted.
     project_io: crate::api::io::IoHandle,
+    /// The Project tab's state; `None` while the tab is not on screen.
+    project: Option<Box<crate::project::ProjectState>>,
+    project_generation: u64,
     /// Counts the quick search's index walks.
     quick_generation: u64,
     /// Terminals by focus, the last first: its project is searched while a
@@ -909,6 +913,8 @@ impl App {
             api_pending_action: None,
             api_pending_palette: None,
             project_io: crate::project::io(),
+            project: None,
+            project_generation: 0,
             quick_generation: 0,
             terminal_mru: Vec::new(),
             quick_create: None,
@@ -4939,7 +4945,11 @@ impl App {
                             }
                             WidgetId::ToolsTab(tab)
                                 if self.solo_tools()
-                                    && tab == crate::ui::sidebar::ToolsTab::Browser =>
+                                    && matches!(
+                                        tab,
+                                        crate::ui::sidebar::ToolsTab::Browser
+                                            | crate::ui::sidebar::ToolsTab::Project
+                                    ) =>
                             {
                                 // The browser stays in the main window: the
                                 // panel goes back there with it.
@@ -4964,6 +4974,7 @@ impl App {
                                 }
                             }
                             WidgetId::Pane(id, part) => self.pane_click(id, part),
+                            WidgetId::Project(hit) => self.project_click(hit),
                             WidgetId::SessionGroup(group) => self.focus_group(group),
                             WidgetId::SessionGroupAdd(group) => {
                                 let profile = self.default_profile();
@@ -5412,6 +5423,9 @@ impl App {
                 MouseScrollDelta::LineDelta(_, y) => -(y * 3.0).round() as i32,
                 MouseScrollDelta::PixelDelta(p) => -(p.y / 20.0).round() as i32,
             };
+            if rows != 0 && self.project_wheel(rows, px, py) {
+                return;
+            }
             if rows != 0 && self.api_wheel(rows, px, py) {
                 return;
             }
@@ -6604,6 +6618,10 @@ impl App {
             }
             Action::OpenPalette => {
                 self.open_palette(PaletteMode::Actions);
+                true
+            }
+            Action::ToggleProjectPanel => {
+                self.toggle_tools(crate::ui::sidebar::ToolsTab::Project);
                 true
             }
             Action::QuickOpen => {
@@ -7904,6 +7922,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.sync_project();
         for id in std::mem::take(&mut self.pending_force_closes) {
             self.close_tab(id, event_loop);
         }
@@ -9827,6 +9846,7 @@ impl App {
                 let tools_tips = [
                     Action::ToggleFiles,
                     Action::OpenChanges,
+                    Action::ToggleProjectPanel,
                     Action::ToggleApiPanel,
                     Action::OpenBrowser,
                 ]
@@ -9953,6 +9973,7 @@ impl App {
                                     tools_tips[1].as_str(),
                                     tools_tips[2].as_str(),
                                     tools_tips[3].as_str(),
+                                    tools_tips[4].as_str(),
                                 ],
                                 api_focused: matches!(self.prompt, Prompt::ApiTree),
                                 servers_count: tools_servers,
@@ -10118,7 +10139,7 @@ impl App {
                                 changes_count: self.changes.as_ref().map_or(0, |c| c.files.len()),
                                 tools: None,
                                 detached: false,
-                                tools_tips: ["", "", "", ""],
+                                tools_tips: ["", "", "", "", ""],
                                 api_focused: false,
                                 servers_count: 0,
                                 new_group_tip: "",

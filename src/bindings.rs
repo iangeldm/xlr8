@@ -148,11 +148,13 @@ pub enum Action {
     ToggleApiPanel,
     /// Turns Remote off (SPEC 29); no default combination.
     RemoteStop,
+    /// Opens and closes the Project tab (SPEC 32).
+    ToggleProjectPanel,
 }
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 79;
+    pub const COUNT: usize = 80;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -235,6 +237,7 @@ impl Action {
         Action::ApiSend,
         Action::ToggleApiPanel,
         Action::RemoteStop,
+        Action::ToggleProjectPanel,
     ];
 
     /// Name in `config.json`.
@@ -319,6 +322,7 @@ impl Action {
             Action::ApiSend => "api_send",
             Action::ToggleApiPanel => "toggle_api_panel",
             Action::RemoteStop => "remote_stop",
+            Action::ToggleProjectPanel => "toggle_project_panel",
         }
     }
 
@@ -405,6 +409,7 @@ impl Action {
             Action::ApiSend => "API: Send",
             Action::ToggleApiPanel => "API: Open Panel",
             Action::RemoteStop => "Stop Remote",
+            Action::ToggleProjectPanel => "Project: Open Panel",
         }
     }
 
@@ -800,6 +805,8 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         Some((named(NamedKey::Enter), primary_single)),
         None,
         // SPEC 29: `remote_stop` has no default combination.
+        None,
+        // SPEC 32: toggle_project_panel.
         None,
     ]
 }
@@ -1324,7 +1331,7 @@ mod tests {
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
             // viewer_* actions (SPEC 23); nor toggle_api_panel (SPEC 28); nor
             // remote_stop (SPEC 29).
-            let unbound = 32;
+            let unbound = 33;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

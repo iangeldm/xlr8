@@ -90,6 +90,8 @@ pub struct LayoutSnapshot {
     /// Logical pixels.
     pub sidebar_width: f32,
     pub sidebar_section: SidebarSection,
+    /// Folded sections of the Project tab (SPEC 32).
+    pub project_folded: u8,
     /// The side panels (v0.16.0); older files have only the `sidebar_*`
     /// fields above, which still describe the Sessions panel.
     pub dock: Option<crate::ui::dock::DockLayout>,
@@ -111,6 +113,7 @@ impl Default for LayoutSnapshot {
             sidebar_open: true,
             sidebar_width: 240.0,
             sidebar_section: SidebarSection::default(),
+            project_folded: 0,
             dock: None,
             expanded: Vec::new(),
             explorer_mode: PanelMode::Docked,
@@ -415,6 +418,7 @@ mod tests {
                 sidebar_open: true,
                 sidebar_width: 260.0,
                 sidebar_section: SidebarSection::Files,
+                project_folded: 0,
                 dock: None,
                 expanded: vec![ExpandedDirs {
                     root: PathBuf::from("C:/dev/app"),
