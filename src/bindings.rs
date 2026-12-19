@@ -47,6 +47,8 @@ pub enum Action {
     RenameTab,
     ToggleSidebar,
     OpenPalette,
+    /// The quick search in Files mode (SPEC 32).
+    QuickOpen,
     /// Navigate to the previous command block (SPEC 08).
     PrevBlock,
     /// Navigate to the next command block (SPEC 08).
@@ -150,7 +152,7 @@ pub enum Action {
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 78;
+    pub const COUNT: usize = 79;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -180,6 +182,7 @@ impl Action {
         Action::RenameTab,
         Action::ToggleSidebar,
         Action::OpenPalette,
+        Action::QuickOpen,
         Action::PrevBlock,
         Action::NextBlock,
         Action::HistorySearch,
@@ -263,6 +266,7 @@ impl Action {
             Action::RenameTab => "rename_tab",
             Action::ToggleSidebar => "toggle_sidebar",
             Action::OpenPalette => "open_palette",
+            Action::QuickOpen => "quick_open",
             Action::PrevBlock => "prev_block",
             Action::NextBlock => "next_block",
             Action::HistorySearch => "history_search",
@@ -348,6 +352,7 @@ impl Action {
             Action::RenameTab => "Rename Tab",
             Action::ToggleSidebar => "Toggle Sessions",
             Action::OpenPalette => "Command Palette",
+            Action::QuickOpen => "Quick Open",
             Action::PrevBlock => "Previous Block",
             Action::NextBlock => "Next Block",
             Action::HistorySearch => "Search History",
@@ -713,6 +718,8 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         // SPEC 12: Ctrl+B (Cmd+B) shows and hides the sidebar.
         Some((ch('b'), primary_single)),
         Some((ch('p'), secondary)),
+        // SPEC 32: quick_open wins over the shells' previous command.
+        Some((ch('p'), primary_single)),
         // SPEC 08: block navigation
         Some((named(NamedKey::ArrowUp), tab_num_mod)),
         Some((named(NamedKey::ArrowDown), tab_num_mod)),

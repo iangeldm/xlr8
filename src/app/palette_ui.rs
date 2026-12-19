@@ -2,7 +2,9 @@
 //! picked (SPEC 07, SPEC 32).
 
 use super::*;
+use crate::files::worker::{FsRequest, FsWorker};
 use crate::project::ProjectEvent;
+use crate::project::files::{FileIndex, QUICK_INDEX};
 
 impl App {
     /// Opens the quick search modal in `mode`.
@@ -11,10 +13,10 @@ impl App {
             self.show_bar(None);
         }
         let entries = self.palette_entries(mode);
-        self.prompt = Prompt::Palette(PaletteState::new(mode, entries));
-        if mode == PaletteMode::Actions {
-            self.request_themes();
-        }
+        let mut state = PaletteState::new(mode, entries);
+        state.root = self.search_root();
+        self.prompt = Prompt::Palette(Box::new(state));
+        self.palette_entered(mode);
         self.schedule_redraw();
     }
 
@@ -23,9 +25,84 @@ impl App {
         let entries = self.palette_entries(mode);
         if let Prompt::Palette(p) = &mut self.prompt {
             p.switch(mode, entries);
-            if mode == PaletteMode::Actions {
-                self.request_themes();
-            }
+            self.palette_entered(mode);
+            self.schedule_redraw();
+        }
+    }
+
+    /// Starts what the mode needs: the user's themes, or the file index.
+    fn palette_entered(&mut self, mode: PaletteMode) {
+        match mode {
+            PaletteMode::Actions => self.request_themes(),
+            PaletteMode::Files => self.start_quick_index(),
+            PaletteMode::Run | PaletteMode::Create { .. } => {}
+        }
+    }
+
+    /// The git root of the focused terminal's folder, else the folder. With
+    /// a file window focused, the last focused terminal's.
+    pub(super) fn search_root(&self) -> Option<PathBuf> {
+        let tab = self.search_terminal()?;
+        tab.project_root.clone().or_else(|| tab.cwd.clone())
+    }
+
+    pub(super) fn search_terminal(&self) -> Option<&Tab> {
+        let terminal = |t: &&Tab| t.view.is_terminal();
+        self.active_tab()
+            .filter(terminal)
+            .or_else(|| {
+                self.last_terminal
+                    .and_then(|id| self.tabs.get(id))
+                    .filter(terminal)
+            })
+            .or_else(|| self.tabs.tabs().iter().find(terminal))
+    }
+
+    /// Indexes the project once per opening of the modal.
+    fn start_quick_index(&mut self) {
+        let opts = self.walk_opts();
+        let Prompt::Palette(p) = &mut self.prompt else {
+            return;
+        };
+        let Some(root) = p.root.clone().filter(|_| p.index.is_none()) else {
+            return;
+        };
+        self.quick_generation += 1;
+        let generation = QUICK_INDEX | self.quick_generation;
+        let worker = FsWorker::spawn(self.proxy.clone());
+        worker.request(FsRequest::BuildIndex {
+            generation,
+            root,
+            opts,
+        });
+        p.index = Some(FileIndex::new(generation, Some(worker)));
+    }
+
+    /// `IndexProgress` of the quick search's walk.
+    pub(super) fn on_quick_index(
+        &mut self,
+        generation: u64,
+        paths: Vec<String>,
+        done: bool,
+        truncated: bool,
+    ) {
+        let Prompt::Palette(p) = &mut self.prompt else {
+            return;
+        };
+        let Some(index) = p.index.as_mut().filter(|i| i.generation == generation) else {
+            return;
+        };
+        index.paths.extend(paths);
+        index.done = done;
+        index.truncated = truncated;
+        // At most every 100 ms while indexing.
+        let now = Instant::now();
+        let due = index
+            .shown_at
+            .is_none_or(|at| now.duration_since(at) >= Duration::from_millis(100));
+        if done || due {
+            index.shown_at = Some(now);
+            p.refresh_files();
             self.schedule_redraw();
         }
     }
@@ -33,7 +110,7 @@ impl App {
     fn palette_entries(&self, mode: PaletteMode) -> Vec<PaletteEntry> {
         match mode {
             PaletteMode::Actions => self.action_entries(),
-            PaletteMode::Run | PaletteMode::Create { .. } => Vec::new(),
+            PaletteMode::Files | PaletteMode::Run | PaletteMode::Create { .. } => Vec::new(),
         }
     }
 
@@ -81,7 +158,7 @@ impl App {
 
         // 1. Actions (showing their current formatted shortcut).
         for action in Action::ALL {
-            if action == Action::OpenPalette {
+            if matches!(action, Action::OpenPalette | Action::QuickOpen) {
                 continue;
             }
             if action == Action::ApiSend && self.api_active().is_none() {
@@ -143,6 +220,7 @@ impl App {
                 kind: PaletteKind::Action(action),
                 category: "Action",
                 title: title.to_owned(),
+                detail: None,
                 shortcut: self.settings.keymap.combo_label(action, platform),
                 icon,
             });
@@ -157,6 +235,7 @@ impl App {
                 kind: PaletteKind::Api(what),
                 category: "Action",
                 title: title.to_owned(),
+                detail: None,
                 shortcut: None,
                 icon: Icon::Send,
             });
@@ -165,6 +244,7 @@ impl App {
             kind: PaletteKind::SettingsPage(SettingsPage::Themes),
             category: "Action",
             title: "Theme gallery".to_owned(),
+            detail: None,
             shortcut: None,
             icon: Icon::Settings,
         });
@@ -173,6 +253,7 @@ impl App {
                 kind: PaletteKind::Git(command),
                 category: "Action",
                 title: command.title().to_owned(),
+                detail: None,
                 shortcut: None,
                 icon: Icon::GitBranch,
             });
@@ -182,6 +263,7 @@ impl App {
                 kind: PaletteKind::Files(command),
                 category: "Action",
                 title: command.title().to_owned(),
+                detail: None,
                 shortcut: match command {
                     // Fixed key of the diff view (not in `keybindings`).
                     FilesCommand::ToggleDiffLayout => Some(bindings::format_combo_label(
@@ -206,6 +288,7 @@ impl App {
             kind: PaletteKind::OpenPort,
             category: "Action",
             title: "Open Port or URL in Browser…".to_owned(),
+            detail: None,
             shortcut: None,
             icon: Icon::Globe,
         });
@@ -214,6 +297,7 @@ impl App {
                 kind: PaletteKind::Browser(command),
                 category: "Action",
                 title: command.title().to_owned(),
+                detail: None,
                 shortcut: None,
                 icon: command.icon(),
             });
@@ -222,6 +306,7 @@ impl App {
             kind: PaletteKind::ShowWelcome,
             category: "Action",
             title: "Show welcome".to_owned(),
+            detail: None,
             shortcut: None,
             icon: Icon::Info,
         });
@@ -231,6 +316,7 @@ impl App {
                 kind: PaletteKind::SettingsPage(page),
                 category: "Action",
                 title: format!("Settings: {}", page.title()),
+                detail: None,
                 shortcut: None,
                 icon: Icon::Settings,
             });
@@ -243,6 +329,7 @@ impl App {
                 kind: PaletteKind::Tab(tab.id),
                 category: "Tab",
                 title: format!("{}: {}", i + 1, tab.display_title(self.home_dir.as_deref())),
+                detail: None,
                 shortcut: (Some(tab.id) == active_id).then(|| "Active".to_owned()),
                 icon: statusbar::profile_icon(Some(&tab.profile)),
             });
@@ -255,6 +342,7 @@ impl App {
                 kind: PaletteKind::Profile(profile.name.clone()),
                 category: "Profile",
                 title: format!("New Tab: {}", profile.name),
+                detail: None,
                 shortcut: None,
                 icon,
             });
@@ -274,6 +362,7 @@ impl App {
             kind: PaletteKind::Theme(name.clone()),
             category: "Theme",
             title: name,
+            detail: None,
             shortcut: active.then(|| "Active".to_owned()),
             icon: Icon::Settings,
         }
@@ -313,12 +402,31 @@ impl App {
         }
     }
 
+    /// Runs the selected row and closes the modal.
+    pub(super) fn palette_run(&mut self, event_loop: &ActiveEventLoop) {
+        let Prompt::Palette(p) = std::mem::replace(&mut self.prompt, Prompt::None) else {
+            return;
+        };
+        match p.selected_entry().map(|e| e.kind.clone()) {
+            Some(PaletteKind::File(path)) => {
+                if let Some(root) = &p.root {
+                    self.open_file(root.join(path));
+                }
+            }
+            Some(kind) => self.execute_palette_kind(kind, event_loop),
+            None => {}
+        }
+        self.schedule_redraw();
+    }
+
     /// Executes an item selected from the command palette.
     pub(super) fn execute_palette_kind(&mut self, kind: PaletteKind, event_loop: &ActiveEventLoop) {
         match kind {
             PaletteKind::Action(action) => {
                 self.perform(action, event_loop);
             }
+            // `palette_run` opens files: it needs the modal's root.
+            PaletteKind::File(_) => {}
             PaletteKind::Api(what) => self.api_palette(what),
             PaletteKind::Tab(id) => {
                 if self.tabs.activate_id(id) {
@@ -466,16 +574,7 @@ impl App {
                 if self.palette_needs_confirm() {
                     return;
                 }
-                let kind =
-                    if let Prompt::Palette(p) = std::mem::replace(&mut self.prompt, Prompt::None) {
-                        p.selected_entry().map(|e| e.kind.clone())
-                    } else {
-                        None
-                    };
-                if let Some(kind) = kind {
-                    self.execute_palette_kind(kind, event_loop);
-                }
-                self.schedule_redraw();
+                self.palette_run(event_loop);
             }
             Key::Named(NamedKey::Backspace) => {
                 if let Prompt::Palette(p) = &mut self.prompt {
@@ -512,6 +611,7 @@ impl App {
 fn palette_mode_of(action: Action) -> Option<PaletteMode> {
     match action {
         Action::OpenPalette => Some(PaletteMode::Actions),
+        Action::QuickOpen => Some(PaletteMode::Files),
         _ => None,
     }
 }

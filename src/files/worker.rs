@@ -116,6 +116,19 @@ pub struct FsWorker {
     wanted_index: Arc<AtomicU64>,
 }
 
+impl std::fmt::Debug for FsWorker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FsWorker")
+    }
+}
+
+impl Drop for FsWorker {
+    /// The thread ends with the channel; its walk must not outlive it.
+    fn drop(&mut self) {
+        self.cancel_index();
+    }
+}
+
 impl FsWorker {
     /// Starts `fs-worker`, answering through `proxy`.
     pub fn spawn(proxy: EventLoopProxy<UserEvent>) -> Self {
@@ -907,6 +920,45 @@ mod tests {
         // always completes and nothing of 1 follows it.
         assert_eq!(done_generations.last(), Some(&2));
         worker.cancel_index();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// The Files filter and the quick search index at once (SPEC 32): each
+    /// has its own worker, so neither cancels the other.
+    #[test]
+    fn two_indexes_run_at_once_and_dropping_one_keeps_the_other() {
+        let dir = index_dir("index-two", 30);
+        let (tx, rx) = mpsc::channel();
+        let spawn = |tx: mpsc::Sender<UserEvent>| {
+            FsWorker::spawn_with(move |ev| {
+                let _ = tx.send(ev);
+            })
+        };
+        let filter = spawn(tx.clone());
+        let quick = spawn(tx);
+        for (worker, generation) in [(&filter, 1), (&quick, 1 << 63)] {
+            worker.request(FsRequest::BuildIndex {
+                generation,
+                root: dir.clone(),
+                opts: ALL,
+            });
+        }
+        let mut done = Vec::new();
+        while done.len() < 2 {
+            let ev = rx.recv_timeout(Duration::from_secs(5)).expect("progress");
+            if let UserEvent::IndexProgress {
+                generation,
+                done: true,
+                ..
+            } = ev
+            {
+                done.push(generation);
+            }
+        }
+        done.sort_unstable();
+        assert_eq!(done, [1, 1 << 63]);
+        drop(quick);
+        assert_eq!(filter.wanted_index.load(Ordering::Acquire), 1);
         let _ = fs::remove_dir_all(&dir);
     }
 

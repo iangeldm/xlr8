@@ -2,6 +2,8 @@
 //! disk or looks at processes runs on the `project-io` thread and answers
 //! with a [`ProjectEvent`].
 
+pub mod files;
+
 use crate::api::io::{IDLE, IoHandle};
 
 /// Handle of `project-io`: it starts with the first job and ends after 5 s

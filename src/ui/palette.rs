@@ -2,9 +2,12 @@
 //! profiles, themes, files and commands with fuzzy search, in one of
 //! [`PaletteMode`]'s modes, with a row of direct buttons.
 
+use std::path::PathBuf;
+
 use crate::bindings::Action;
 use crate::config::theme::Theme;
 use crate::event::TabId;
+use crate::project::files::FileIndex;
 use crate::renderer::Renderer;
 #[allow(unused_imports)]
 use crate::ui::design::*;
@@ -27,6 +30,8 @@ pub const MAX_VISIBLE_ROWS: usize = 10;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteKind {
     Action(Action),
+    /// A file of the project, relative to its root (SPEC 32).
+    File(String),
     /// A command of the API client that is not a shortcut (SPEC 28).
     Api(crate::app::PaletteApi),
     Tab(TabId),
@@ -210,6 +215,8 @@ impl FilesCommand {
 /// What the modal searches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaletteMode {
+    /// The project's files.
+    Files,
     /// Actions, terminals, profiles, themes and Settings pages.
     Actions,
     /// Commands of the history and the typed text.
@@ -222,6 +229,7 @@ impl PaletteMode {
     /// The label left of the field.
     pub fn label(self) -> &'static str {
         match self {
+            PaletteMode::Files => "Files",
             PaletteMode::Actions => "Actions",
             PaletteMode::Run => "Run",
             PaletteMode::Create { .. } => "Create",
@@ -230,6 +238,7 @@ impl PaletteMode {
 
     fn placeholder(self) -> &'static str {
         match self {
+            PaletteMode::Files => "Search files by name...",
             PaletteMode::Actions => "Type a command, tab, profile, or theme...",
             PaletteMode::Run => "Type a command to run...",
             PaletteMode::Create { folder: false } => "Path of the new file, like src/ui/new.rs",
@@ -283,8 +292,26 @@ pub struct PaletteEntry {
     pub kind: PaletteKind,
     pub category: &'static str,
     pub title: String,
+    /// Muted text after the title: a file's folder.
+    pub detail: Option<String>,
     pub shortcut: Option<String>,
     pub icon: Icon,
+}
+
+/// The row of a file: its name, then its folder.
+fn file_entry(path: &str) -> PaletteEntry {
+    let (folder, name) = match path.rsplit_once('/') {
+        Some((folder, name)) => (Some(folder.to_owned()), name),
+        None => (None, path),
+    };
+    PaletteEntry {
+        kind: PaletteKind::File(path.to_owned()),
+        category: "",
+        title: name.to_owned(),
+        detail: folder,
+        shortcut: None,
+        icon: Icon::FileCode,
+    }
 }
 
 /// Fuzzy subsequence match score (higher is better; `None` if not a match).
@@ -408,8 +435,12 @@ impl FuzzyQuery {
 }
 
 /// Interactive state of the open command palette.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct PaletteState {
+    /// The project whose files are searched.
+    pub root: Option<PathBuf>,
+    /// Alive only while the Files mode has been used.
+    pub index: Option<FileIndex>,
     pub mode: PaletteMode,
     /// The mode it opened in: `Backspace` on an empty field goes back to it.
     pub opened: PaletteMode,
@@ -430,6 +461,8 @@ pub struct PaletteState {
 impl PaletteState {
     pub fn new(mode: PaletteMode, entries: Vec<PaletteEntry>) -> Self {
         let mut state = Self {
+            root: None,
+            index: None,
             mode,
             opened: mode,
             button: None,
@@ -497,7 +530,10 @@ impl PaletteState {
     /// Recomputes `filtered` using [`fuzzy_score`] over `category` + `title`.
     pub fn refilter(&mut self) {
         self.cancel_confirm();
-        if self.query.trim().is_empty() {
+        if self.mode == PaletteMode::Files {
+            self.entries = self.file_entries();
+            self.filtered = (0..self.entries.len()).collect();
+        } else if self.query.trim().is_empty() {
             self.filtered = (0..self.entries.len()).collect();
         } else {
             let mut scored: Vec<(i32, usize)> = self
@@ -522,6 +558,60 @@ impl PaletteState {
         }
         self.selected = 0;
         self.scroll = 0;
+    }
+
+    fn file_entries(&mut self) -> Vec<PaletteEntry> {
+        let query = self.query.trim();
+        let Some(index) = self.index.as_mut().filter(|_| !query.is_empty()) else {
+            return Vec::new();
+        };
+        index
+            .matches(query, &[])
+            .into_iter()
+            .map(file_entry)
+            .collect()
+    }
+
+    /// More paths arrived: the results are rebuilt and the selected file
+    /// stays selected.
+    pub fn refresh_files(&mut self) {
+        if self.mode != PaletteMode::Files {
+            return;
+        }
+        let kept = self.selected_entry().map(|e| e.kind.clone());
+        let (first, scroll) = (self.selected == 0, self.scroll);
+        self.refilter();
+        let at = self
+            .filtered
+            .iter()
+            .position(|&i| self.entries.get(i).map(|e| &e.kind) == kept.as_ref());
+        if let Some(at) = at.filter(|_| !first) {
+            self.selected = at;
+            self.scroll = scroll;
+            self.ensure_selected_visible();
+        }
+    }
+
+    /// Title and hint of an empty list.
+    fn empty_text(&self) -> (&'static str, &'static str) {
+        let indexing = self.index.as_ref().is_some_and(|i| !i.done);
+        match self.mode {
+            PaletteMode::Files if self.query.trim().is_empty() => {
+                ("Search files", "Type part of a file name.")
+            }
+            PaletteMode::Files if indexing => {
+                ("Indexing\u{2026}", "Results appear as they are found.")
+            }
+            PaletteMode::Files if self.index.as_ref().is_some_and(|i| i.truncated) => (
+                "No matches",
+                "Index truncated: the project has too many files to search them all.",
+            ),
+            PaletteMode::Files => ("No matches", "Try another part of the file name."),
+            _ => (
+                "No matches",
+                "Try another word, or part of a tab, profile or theme name.",
+            ),
+        }
     }
 
     pub fn move_up(&mut self) {
@@ -598,11 +688,6 @@ impl PaletteState {
 
     pub fn selected_entry(&self) -> Option<&PaletteEntry> {
         let &entry_idx = self.filtered.get(self.selected)?;
-        self.entries.get(entry_idx)
-    }
-
-    pub fn entry_at_filtered(&self, filtered_idx: usize) -> Option<&PaletteEntry> {
-        let &entry_idx = self.filtered.get(filtered_idx)?;
         self.entries.get(entry_idx)
     }
 
@@ -757,13 +842,8 @@ pub fn render_palette(
     let list_rect = Rect::new(modal.x, list_y, modal.w, (modal.bottom() - list_y).max(0.0));
     state.list_rect = list_rect;
     if empty {
-        widgets::empty_state(
-            &mut p,
-            list_rect,
-            Icon::Search,
-            "No matches",
-            "Try another word, or part of a tab, profile or theme name.",
-        );
+        let (title, hint) = state.empty_text();
+        widgets::empty_state(&mut p, list_rect, Icon::Search, title, hint);
         return;
     }
 
@@ -823,9 +903,11 @@ pub fn render_palette(
 
         // Category (muted CAPTION), then the title.
         let mut x = inner_x + icon_px + p.s(SPACE[3]);
-        let cat = p.styled(entry.category, CAPTION, None);
-        p.emit_centered_y(&cat, x, row.y, row.h, rgba(t.text_muted, 1.0), row);
-        x += cat.width.ceil() + p.s(SPACE[3]);
+        if !entry.category.is_empty() {
+            let cat = p.styled(entry.category, CAPTION, None);
+            p.emit_centered_y(&cat, x, row.y, row.h, rgba(t.text_muted, 1.0), row);
+            x += cat.width.ceil() + p.s(SPACE[3]);
+        }
         let title_w = (right - x).max(0.0);
         if title_w > 4.0 {
             let title = p.styled(&entry.title, BODY, Some(title_w));
@@ -838,6 +920,16 @@ pub fn render_palette(
                 fg,
                 Rect::new(x, row.y, title_w, row.h),
             );
+            if let Some(detail) = &entry.detail {
+                let x = x + title.width.ceil() + p.s(SPACE[3]);
+                let detail_w = right - x;
+                if detail_w > p.s(SPACE[6]) {
+                    let detail = p.styled(detail, CAPTION, Some(detail_w));
+                    let muted = rgba(t.text_muted, 1.0);
+                    let clip = Rect::new(x, row.y, detail_w, row.h);
+                    p.emit_centered_y(&detail, x, row.y, row.h, muted, clip);
+                }
+            }
         }
     }
 }
@@ -879,6 +971,7 @@ mod tests {
                 kind: PaletteKind::Action(Action::NewTab),
                 category: "Action",
                 title: "New Tab".to_owned(),
+                detail: None,
                 shortcut: Some("Ctrl+Shift+T".to_owned()),
                 icon: Icon::Plus,
             },
@@ -886,6 +979,7 @@ mod tests {
                 kind: PaletteKind::Theme("Tokyo Night".to_owned()),
                 category: "Theme",
                 title: "Tokyo Night".to_owned(),
+                detail: None,
                 shortcut: None,
                 icon: Icon::Settings,
             },
@@ -893,6 +987,7 @@ mod tests {
                 kind: PaletteKind::Profile("PowerShell".to_owned()),
                 category: "Profile",
                 title: "PowerShell".to_owned(),
+                detail: None,
                 shortcut: None,
                 icon: Icon::SquareTerminal,
             },
@@ -948,6 +1043,7 @@ mod tests {
             kind: PaletteKind::Theme(title.to_owned()),
             category: "Theme",
             title: title.to_owned(),
+            detail: None,
             shortcut: None,
             icon: Icon::Settings,
         };
@@ -965,6 +1061,7 @@ mod tests {
             kind: PaletteKind::Theme(title.to_owned()),
             category: "Action",
             title: title.to_owned(),
+            detail: None,
             shortcut: None,
             icon: Icon::Terminal,
         };

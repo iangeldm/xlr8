@@ -145,6 +145,11 @@ pub struct App {
     /// The `project-io` thread of the quick search and the Project tab
     /// (SPEC 32). Not running until a job is submitted.
     project_io: crate::api::io::IoHandle,
+    /// Counts the quick search's index walks.
+    quick_generation: u64,
+    /// The terminal focused last: its project is searched while a file
+    /// window has the focus.
+    last_terminal: Option<TabId>,
     /// The window whose field or body asked for the clipboard.
     api_paste_tab: Option<TabId>,
     /// The highlight and lint workers started after the client did.
@@ -902,6 +907,8 @@ impl App {
             api_pending_action: None,
             api_pending_palette: None,
             project_io: crate::project::io(),
+            quick_generation: 0,
+            last_terminal: None,
             api_keyring_hinted: None,
             api_owns_highlighter: false,
             api_owns_linter: false,
@@ -1863,6 +1870,9 @@ impl App {
                 .focus_moved(tab.group, previous, tab.id, restore);
         }
         self.clear_attention();
+        if let Some(tab) = self.tabs.active().filter(|t| t.view.is_terminal()) {
+            self.last_terminal = Some(tab.id);
+        }
         self.hover_link = None;
         self.completion = None;
         self.pending_tab = None;
@@ -2885,6 +2895,18 @@ impl App {
                     .lookup(&event.key_without_modifiers(), mods)
             {
                 self.perform(action, event_loop);
+            }
+            return;
+        }
+        // `quick_open` wins everywhere, also over the viewer's keys
+        // (SPEC 32).
+        let bound = self.settings.keymap.lookup(
+            &event.key_without_modifiers(),
+            Mods::from_winit(&self.modifiers),
+        );
+        if bound == Some(Action::QuickOpen) {
+            if event.state == ElementState::Pressed {
+                self.perform(Action::QuickOpen, event_loop);
             }
             return;
         }
@@ -4577,17 +4599,7 @@ impl App {
                 if self.palette_needs_confirm() {
                     return;
                 }
-                let kind = if let Prompt::Palette(palette) =
-                    std::mem::replace(&mut self.prompt, Prompt::None)
-                {
-                    palette.entry_at_filtered(idx).map(|e| e.kind.clone())
-                } else {
-                    None
-                };
-                if let Some(kind) = kind {
-                    self.execute_palette_kind(kind, event_loop);
-                }
-                self.schedule_redraw();
+                self.palette_run(event_loop);
                 return;
             }
             let inside =
@@ -6587,6 +6599,10 @@ impl App {
                 self.open_palette(PaletteMode::Actions);
                 true
             }
+            Action::QuickOpen => {
+                self.open_palette(PaletteMode::Files);
+                true
+            }
             Action::PrevBlock => {
                 if !self.blocks_view_active() {
                     return false;
@@ -6849,7 +6865,7 @@ enum Prompt {
     /// Profile selector dropdown menu.
     ProfileMenu(ProfileMenuState),
     /// Centered fuzzy command palette modal.
-    Palette(PaletteState),
+    Palette(Box<PaletteState>),
     /// `Ctrl+R` fuzzy history search above the input editor (SPEC 09).
     HistorySearch(Box<HistorySearchState>),
     /// Usage statistics modal (SPEC 09).
@@ -7784,7 +7800,13 @@ impl ApplicationHandler<UserEvent> for App {
                 paths,
                 done,
                 truncated,
-            } => self.on_index_progress(generation, paths, done, truncated),
+            } => {
+                if generation & crate::project::files::QUICK_INDEX != 0 {
+                    self.on_quick_index(generation, paths, done, truncated);
+                } else {
+                    self.on_index_progress(generation, paths, done, truncated);
+                }
+            }
             // Listings arrived: resolve a pending Tab press or refilter an open popup.
             UserEvent::SuggestCacheUpdated { path } => {
                 if self.pending_tab.is_some() {
