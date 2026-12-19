@@ -1,9 +1,18 @@
 /**
- * Protocol version 1 between the web app and xlr8 (SPEC 29). The fixtures of
- * `tests/fixtures/remote/` are checked here and by xlr8.
+ * Protocol version 2 between the web app and xlr8 (SPEC 29, SPEC 30). The
+ * fixtures of `tests/fixtures/remote/` are checked here and by xlr8.
  */
 
-export const PROTOCOL = 1
+export const PROTOCOL = 2
+
+/**
+ * The version to speak with a computer that speaks `server`, or `null` when
+ * this app is too old for it. A computer on 1 closes the connection on a
+ * message of 2, so what 2 added is not offered to it.
+ */
+export function negotiate(server: number): number | null {
+  return server >= 1 && server <= PROTOCOL ? server : null
+}
 
 /** Binary frame types. */
 export const FRAME_SNAPSHOT = 0
@@ -39,6 +48,21 @@ export interface ThemeColors {
   dark: boolean
 }
 
+export interface HistoryItem {
+  command: string
+  /** Used before in the open terminal's project. */
+  project: boolean
+}
+
+export interface BlockItem {
+  id: number
+  command: string
+  state: "running" | "succeeded" | "failed" | "interrupted"
+  exit: number | null
+  duration_ms: number | null
+  cwd: string
+}
+
 export type ServerMessage =
   | { t: "challenge"; protocol: number; nonce: string; host: string }
   | {
@@ -58,6 +82,17 @@ export type ServerMessage =
   | ({ t: "theme" } & ThemeColors)
   | { t: "sessions"; groups: GroupInfo[]; profiles: string[] }
   | { t: "size"; tab: number; cols: number; rows: number; fitted: boolean }
+  | { t: "history"; seq: number; entries: HistoryItem[]; paused: boolean }
+  | { t: "blocks"; tab: number; integrated: boolean; items: BlockItem[] }
+  | {
+      t: "output"
+      seq: number
+      tab: number
+      block: number
+      text: string
+      truncated: boolean
+      gone: boolean
+    }
   | { t: "closed"; reason: string }
   | { t: "error"; seq: number | null; code: string; message: string }
 
@@ -83,6 +118,9 @@ export type Command =
   | { t: "unfit" }
   | { t: "new"; group: number | null; profile: string }
   | { t: "close"; tab: number }
+  | { t: "history"; tab: number; query: string }
+  | { t: "blocks"; tab: number; on: boolean }
+  | { t: "output"; tab: number; block: number }
 
 export type ClientMessage =
   | (Command & { seq: number })
@@ -133,6 +171,16 @@ const SERVER_FIELDS: Record<ServerMessage["t"], Record<string, Kind>> = {
   },
   sessions: { groups: "array", profiles: "array" },
   size: { tab: "number", cols: "number", rows: "number", fitted: "boolean" },
+  history: { seq: "number", entries: "array", paused: "boolean" },
+  blocks: { tab: "number", integrated: "boolean", items: "array" },
+  output: {
+    seq: "number",
+    tab: "number",
+    block: "number",
+    text: "string",
+    truncated: "boolean",
+    gone: "boolean"
+  },
   closed: { reason: "string" },
   error: { code: "string", message: "string" }
 }

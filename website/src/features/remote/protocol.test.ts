@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
   FRAME_DATA,
+  PROTOCOL,
+  negotiate,
   parseOutputFrame,
   parsePairLink,
   parseServerMessage
@@ -41,9 +43,19 @@ test("client fixtures cover every message the app sends", () => {
       "fit",
       "unfit",
       "new",
-      "close"
+      "close",
+      "history",
+      "blocks",
+      "output"
     ]
   )
+})
+
+test("computers on 1 and 2 are spoken to in their version", () => {
+  assert.equal(negotiate(1), 1)
+  assert.equal(negotiate(PROTOCOL), 2)
+  assert.equal(negotiate(PROTOCOL + 1), null)
+  assert.equal(negotiate(0), null)
 })
 
 test("unknown messages are refused", () => {

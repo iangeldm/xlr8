@@ -1,7 +1,7 @@
 [
   {
     "t": "challenge",
-    "protocol": 1,
+    "protocol": 2,
     "nonce": "bm9uY2U=",
     "host": "pc.tail.ts.net:8443"
   },
@@ -81,6 +81,36 @@
     "cols": 80,
     "rows": 24,
     "fitted": false
+  },
+  {
+    "t": "history",
+    "seq": 11,
+    "entries": [{ "command": "cargo test", "project": true }],
+    "paused": false
+  },
+  {
+    "t": "blocks",
+    "tab": 2,
+    "integrated": true,
+    "items": [
+      {
+        "id": 3,
+        "command": "cargo test",
+        "state": "failed",
+        "exit": 101,
+        "duration_ms": 1500,
+        "cwd": "C:\\dev"
+      }
+    ]
+  },
+  {
+    "t": "output",
+    "seq": 13,
+    "tab": 2,
+    "block": 3,
+    "text": "test result: FAILED",
+    "truncated": false,
+    "gone": false
   },
   {
     "t": "closed",

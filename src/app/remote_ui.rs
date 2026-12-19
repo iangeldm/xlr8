@@ -999,6 +999,7 @@ impl App {
                 }
                 self.schedule_redraw();
             }
+            ClientMsg::History { .. } | ClientMsg::Blocks { .. } | ClientMsg::Output { .. } => {}
             ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {
                 let Some(profile) = self

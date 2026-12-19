@@ -19,7 +19,7 @@ use base64::engine::general_purpose::STANDARD;
 
 use super::auth::{self, Expected, Pairing, RateLimiter};
 use super::devices::{Device, DeviceBook, LockCredential, Permission, clean_name};
-use super::protocol::{ClientMsg, PROTOCOL, ServerMsg};
+use super::protocol::{ClientMsg, MIN_PROTOCOL, PROTOCOL, ServerMsg};
 use super::tap::{Next, Outbox};
 use super::ws::{self, Message, Reader, WsError};
 
@@ -622,10 +622,10 @@ fn authenticate(
 }
 
 fn check_protocol(protocol: u32, outbox: &Outbox) -> Result<(), Ended> {
-    if protocol == PROTOCOL {
+    if (MIN_PROTOCOL..=PROTOCOL).contains(&protocol) {
         return Ok(());
     }
-    let (code, message) = if protocol < PROTOCOL {
+    let (code, message) = if protocol < MIN_PROTOCOL {
         ("update_app", "Reload the web app to update it")
     } else {
         ("update_pc", "Update xlr8 on the computer")

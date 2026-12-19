@@ -1,12 +1,15 @@
-//! Protocol version 1 (SPEC 29): JSON control messages in text frames with
+//! Protocol version 2 (SPEC 29, SPEC 30): JSON control messages in text frames with
 //! the type in `t`, terminal output in binary frames. The fixtures of
 //! `tests/fixtures/remote/` are checked here and by the web app.
 
 use serde::{Deserialize, Serialize};
 
 use super::devices::Permission;
+use crate::shell::record::CommandState;
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
+/// The oldest web app still served: 1 never sends the messages added by 2.
+pub const MIN_PROTOCOL: u32 = 1;
 
 /// Binary frame types.
 pub const FRAME_SNAPSHOT: u8 = 0;
@@ -119,6 +122,22 @@ pub enum ClientMsg {
         seq: u64,
         tab: u64,
     },
+    History {
+        seq: u64,
+        tab: u64,
+        query: String,
+    },
+    /// Turns the block list of a terminal on or off.
+    Blocks {
+        seq: u64,
+        tab: u64,
+        on: bool,
+    },
+    Output {
+        seq: u64,
+        tab: u64,
+        block: u64,
+    },
 }
 
 impl ClientMsg {
@@ -139,7 +158,10 @@ impl ClientMsg {
             | Self::Fit { seq, .. }
             | Self::Unfit { seq }
             | Self::New { seq, .. }
-            | Self::Close { seq, .. } => Some(*seq),
+            | Self::Close { seq, .. }
+            | Self::History { seq, .. }
+            | Self::Blocks { seq, .. }
+            | Self::Output { seq, .. } => Some(*seq),
         }
     }
 
@@ -147,7 +169,11 @@ impl ClientMsg {
     pub fn read_only_allowed(&self) -> bool {
         matches!(
             self,
-            Self::Open { .. } | Self::Leave { .. } | Self::LockSet { .. }
+            Self::Open { .. }
+                | Self::Leave { .. }
+                | Self::LockSet { .. }
+                | Self::Blocks { .. }
+                | Self::Output { .. }
         )
     }
 }
@@ -186,7 +212,30 @@ pub struct ThemeColors {
     pub dark: bool,
 }
 
+/// A command of the history.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HistoryItem {
+    pub command: String,
+    /// Used before in the open terminal's project.
+    pub project: bool,
+}
+
+/// A command of a terminal's blocks.
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockItem {
+    pub id: u64,
+    pub command: String,
+    pub state: CommandState,
+    pub exit: Option<i32>,
+    /// `null` while running.
+    pub duration_ms: Option<u64>,
+    pub cwd: String,
+}
+
 /// Server → client.
+#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum ServerMsg {
@@ -223,6 +272,29 @@ pub enum ServerMsg {
         /// The phone set this size.
         fitted: bool,
     },
+    History {
+        seq: u64,
+        entries: Vec<HistoryItem>,
+        /// Paused or turned off: nothing new is being recorded.
+        paused: bool,
+    },
+    Blocks {
+        tab: u64,
+        /// Without shell integration there are no blocks.
+        integrated: bool,
+        /// Oldest first.
+        items: Vec<BlockItem>,
+    },
+    Output {
+        seq: u64,
+        tab: u64,
+        block: u64,
+        text: String,
+        /// Only the end is here.
+        truncated: bool,
+        /// It already left the terminal's history.
+        gone: bool,
+    },
     Closed {
         reason: String,
     },
@@ -258,7 +330,7 @@ mod tests {
     #[test]
     fn client_fixtures_parse() {
         let list: Vec<serde_json::Value> = serde_json::from_str(CLIENT).unwrap();
-        assert_eq!(list.len(), 13);
+        assert_eq!(list.len(), 16);
         for value in list {
             let msg = ClientMsg::parse(&value.to_string());
             assert!(msg.is_some(), "{value}");
@@ -321,6 +393,34 @@ mod tests {
                 cols: 80,
                 rows: 24,
                 fitted: false,
+            },
+            ServerMsg::History {
+                seq: 11,
+                entries: vec![HistoryItem {
+                    command: text("cargo test"),
+                    project: true,
+                }],
+                paused: false,
+            },
+            ServerMsg::Blocks {
+                tab: 2,
+                integrated: true,
+                items: vec![BlockItem {
+                    id: 3,
+                    command: text("cargo test"),
+                    state: CommandState::Failed,
+                    exit: Some(101),
+                    duration_ms: Some(1500),
+                    cwd: text("C:\\dev"),
+                }],
+            },
+            ServerMsg::Output {
+                seq: 13,
+                tab: 2,
+                block: 3,
+                text: text("test result: FAILED"),
+                truncated: false,
+                gone: false,
             },
             ServerMsg::Closed {
                 reason: text("replaced"),

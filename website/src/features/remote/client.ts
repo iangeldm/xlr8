@@ -6,9 +6,9 @@ import {
   type ClientMessage,
   type Command,
   type OutputFrame,
-  PROTOCOL,
   type Permission,
   type ServerMessage,
+  negotiate,
   parseOutputFrame,
   parseServerMessage
 } from "./protocol"
@@ -56,6 +56,8 @@ export interface PairRequest {
 
 export class Client {
   permission: Permission = "read_only"
+  /** The version spoken with the computer. */
+  protocol = 1
   private socket: WebSocket | null = null
   private identity: Identity | null
   private pairing: PairRequest | null = null
@@ -108,12 +110,12 @@ export class Client {
     this.pairing = null
   }
 
-  /** `false` when nothing was sent. */
-  send(command: Command): boolean {
-    if (this.socket?.readyState !== WebSocket.OPEN) return false
+  /** The message's `seq`, or `0` when nothing was sent. */
+  send(command: Command): number {
+    if (this.socket?.readyState !== WebSocket.OPEN) return 0
     this.seq += 1
     this.write({ ...command, seq: this.seq })
-    return true
+    return this.seq
   }
 
   private write(message: ClientMessage): void {
@@ -209,19 +211,17 @@ export class Client {
     const message = parseServerMessage(text)
     if (!message) return
     switch (message.t) {
-      case "challenge":
-        if (message.protocol !== PROTOCOL) {
-          this.stop(
-            "incompatible",
-            message.protocol > PROTOCOL
-              ? "Reload this app to update it."
-              : "Update xlr8 on the computer."
-          )
+      case "challenge": {
+        const version = negotiate(message.protocol)
+        if (version === null) {
+          this.stop("incompatible", "Reload this app to update it.")
           return
         }
+        this.protocol = version
         this.nonce = message.nonce
         await this.authenticate()
         break
+      }
       case "pair_result":
         await this.paired_(message.ok, message.device_id, message.error)
         break
@@ -274,7 +274,7 @@ export class Client {
       this.events.state("approval", "Allow this device on the computer.")
       this.write({
         t: "pair",
-        protocol: PROTOCOL,
+        protocol: this.protocol,
         code: this.pairing.code,
         name: this.pairing.name,
         public_key: publicKey
@@ -289,7 +289,7 @@ export class Client {
     )
     this.write({
       t: "auth",
-      protocol: PROTOCOL,
+      protocol: this.protocol,
       device_id: identity.deviceId,
       signature,
       ...(identity.renamed ? { name: identity.name } : {})
