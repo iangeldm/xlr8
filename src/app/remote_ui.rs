@@ -1230,25 +1230,45 @@ impl App {
     }
 }
 
-/// The visible rows of a terminal sized by the phone: aligned to the bottom
-/// left of its window and clipped to it.
+/// Where the grid of a terminal sized by the phone goes: a column of its own
+/// size in the middle of the window. A grid taller than the window keeps its
+/// bottom, where the prompt is.
+pub(super) fn phone_area<T>(
+    term: &Term<T>,
+    content: Rect,
+    padding: f32,
+    cell_w: f32,
+    cell_h: f32,
+) -> Rect {
+    let w = term.columns() as f32 * cell_w;
+    let h = term.screen_lines() as f32 * cell_h;
+    let x = content.x + ((content.w - w) * 0.5).max(padding).floor();
+    let spare = content.h - h - 2.0 * padding;
+    let y = if spare >= 0.0 {
+        content.y + padding + (spare * 0.5).floor()
+    } else {
+        content.bottom() - padding - h
+    };
+    Rect::new(x, y, w, h)
+}
+
+/// The visible rows of a terminal sized by the phone, in [`phone_area`] and
+/// clipped to its window.
 pub(super) fn phone_rows<T>(
     term: &Term<T>,
     lines_to_history: u64,
     content: Rect,
-    padding: f32,
+    area: Rect,
     cell_h: f32,
 ) -> Vec<ProjectedRow> {
-    let screen = term.screen_lines();
     let display = term.grid().display_offset().min(term.grid().history_size()) as i64;
-    let top = content.bottom() - padding - screen as f32 * cell_h;
-    (0..screen)
+    (0..term.screen_lines())
         .filter_map(|r| {
             let abs = i64::try_from(lines_to_history).ok()? + r as i64 - display;
-            let y_px = top + r as f32 * cell_h;
+            let y_px = area.y + r as f32 * cell_h;
             (y_px + cell_h > content.y).then_some(ProjectedRow {
                 abs_line: AbsLine(u64::try_from(abs).ok()?),
-                x_px: content.x + padding,
+                x_px: area.x,
                 y_px,
                 clip: content.clip_array(),
             })
@@ -1260,7 +1280,7 @@ pub(super) fn phone_rows<T>(
 pub(super) fn phone_cursor<T>(
     term: &Term<T>,
     content: Rect,
-    padding: f32,
+    area: Rect,
     cell_w: f32,
     cell_h: f32,
 ) -> Option<Rect> {
@@ -1268,10 +1288,9 @@ pub(super) fn phone_cursor<T>(
         return None;
     }
     let point = term.grid().cursor.point;
-    let top = content.bottom() - padding - term.screen_lines() as f32 * cell_h;
     let rect = Rect::new(
-        content.x + padding + point.column.0 as f32 * cell_w,
-        top + point.line.0 as f32 * cell_h,
+        area.x + point.column.0 as f32 * cell_w,
+        area.y + point.line.0 as f32 * cell_h,
         cell_w,
         cell_h,
     );

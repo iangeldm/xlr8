@@ -9054,14 +9054,11 @@ impl App {
                             .lines_to_history();
                         let mut term = tab.session.term().lock();
                         term.reset_damage();
-                        let rows = remote_ui::phone_rows(&term, lth, content, padding, cell.height);
-                        let cursor = remote_ui::phone_cursor(
-                            &term,
-                            content,
-                            padding,
-                            cell.width,
-                            cell.height,
-                        );
+                        let area =
+                            remote_ui::phone_area(&term, content, padding, cell.width, cell.height);
+                        let rows = remote_ui::phone_rows(&term, lth, content, area, cell.height);
+                        let cursor =
+                            remote_ui::phone_cursor(&term, content, area, cell.width, cell.height);
                         let snap = crate::renderer::snapshot_projected_rows(&term, &rows, lth);
                         drop(term);
                         renderer.emit_projected_snapshot(
@@ -9660,7 +9657,10 @@ impl App {
                                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                                 .lines_to_history();
                             let term = tab.session.term().lock();
-                            let rows = remote_ui::phone_rows(&term, lth, content, padding, line_h);
+                            let cell_w = cell_metrics.width;
+                            let area =
+                                remote_ui::phone_area(&term, content, padding, cell_w, line_h);
+                            let rows = remote_ui::phone_rows(&term, lth, content, area, line_h);
                             let snap = crate::renderer::snapshot_projected_rows(&term, &rows, lth);
                             drop(term);
                             renderer.emit_projected_snapshot(
