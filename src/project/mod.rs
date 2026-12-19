@@ -5,8 +5,7 @@
 pub mod commands;
 pub mod files;
 pub mod recent;
-// Read by the next step of SPEC 32.
-#[allow(dead_code)]
+pub mod run;
 pub mod tasks;
 
 use std::path::PathBuf;
@@ -31,6 +30,9 @@ pub struct ProjectState {
     pub generation: u64,
     pub commands: commands::CommandList,
     pub approved: std::collections::BTreeMap<String, u64>,
+    pub tasks: tasks::Tasks,
+    /// The task whose terminal waits for a second click to be closed.
+    pub closing: Option<usize>,
     /// Command waiting for its second click to be deleted.
     pub deleting: Option<(commands::CommandScope, String)>,
 }
@@ -54,11 +56,17 @@ pub enum ProjectEvent {
         /// The repository commands approved on this machine.
         approved: std::collections::BTreeMap<String, u64>,
     },
+    /// The tasks of the Project tab.
+    Tasks {
+        generation: u64,
+        tasks: Box<tasks::Tasks>,
+    },
     /// The same, for the open modal's Actions mode.
     PaletteCommands {
         root: PathBuf,
         list: Box<commands::CommandList>,
         approved: std::collections::BTreeMap<String, u64>,
+        tasks: Box<tasks::Tasks>,
     },
     /// `quick-open.json`, for the open modal.
     Recents(Box<recent::QuickOpenFile>),

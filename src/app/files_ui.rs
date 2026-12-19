@@ -62,6 +62,8 @@ pub(super) enum FilesConfirm {
 /// What an item of a row's context menu does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FileMenuAction {
+    /// «Run in focused terminal» of a task (SPEC 32).
+    TaskHere(usize),
     Open,
     OpenDiff,
     NewFile,
@@ -1336,6 +1338,7 @@ impl App {
                 });
             }
             FileMenuAction::Scm(action) => self.scm_menu_action(action, menu.change),
+            FileMenuAction::TaskHere(index) => self.run_task_here(index),
             FileMenuAction::Session(action) => {
                 if let Some(id) = menu.tab {
                     self.run_session_action(id, action);

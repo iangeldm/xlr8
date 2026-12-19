@@ -59,6 +59,12 @@ pub enum PanelAction {
     Delete,
     ToRepository,
     ToLocal,
+    Stop,
+    Restart,
+    ShowTerminal,
+    CloseTerminal,
+    /// The row's menu.
+    Menu,
 }
 
 /// A region of the panel: a section's header (`row: None`), a row, or a
@@ -95,6 +101,8 @@ pub enum RowKey {
     Scope(CommandScope),
     /// Index in the loaded commands.
     Command(usize),
+    /// Index in the loaded tasks, through the folders.
+    Task(usize),
 }
 
 /// One line of a section.

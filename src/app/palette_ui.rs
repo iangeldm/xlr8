@@ -665,6 +665,7 @@ impl App {
     pub(super) fn on_project_event(&mut self, event: ProjectEvent) {
         match event {
             ProjectEvent::Recents(file) => self.show_recents(&file),
+            ProjectEvent::Tasks { generation, tasks } => self.on_tasks(generation, *tasks),
             ProjectEvent::Commands {
                 generation,
                 list,
@@ -675,12 +676,14 @@ impl App {
                 root,
                 list,
                 approved,
+                tasks,
             } => {
                 if let Prompt::Palette(p) = &mut self.prompt
                     && p.mode == PaletteMode::Actions
                     && p.root.as_ref() == Some(&root)
                 {
-                    p.set_saved(*list, approved);
+                    let tasks = tasks.groups.into_iter().flat_map(|g| g.tasks).collect();
+                    p.set_saved(*list, approved, tasks);
                     self.schedule_redraw();
                 }
             }
@@ -761,6 +764,11 @@ impl App {
             return;
         };
         match p.selected_entry().map(|e| e.kind.clone()) {
+            Some(PaletteKind::Task(i)) => {
+                if let Some(task) = p.tasks.get(i) {
+                    self.activate_task(task.clone());
+                }
+            }
             Some(PaletteKind::Command(i)) => {
                 if let Some((scope, command)) = p.saved.commands.get(i).cloned() {
                     let approved = p.approved.get(&command.id).copied();
@@ -803,7 +811,8 @@ impl App {
             PaletteKind::File(_)
             | PaletteKind::Header
             | PaletteKind::Create(_)
-            | PaletteKind::Command(_) => {}
+            | PaletteKind::Command(_)
+            | PaletteKind::Task(_) => {}
             PaletteKind::Run(_) => {}
             PaletteKind::ClearRecents => {
                 self.record_recent(QuickOpenFile::clear_recents);
@@ -955,6 +964,17 @@ impl App {
                         });
                     }
                     Err(reason) => form.error = Some(reason.to_owned()),
+                }
+            }
+            FormKind::Task { task, .. } => {
+                let task = task.clone();
+                let line = form.preview.clone().unwrap_or_default();
+                self.prompt = Prompt::None;
+                match task {
+                    Some(key) => self.launch_task(key, &line),
+                    None => {
+                        self.run_command_line(&line, false);
+                    }
                 }
             }
             FormKind::Run { .. } => {

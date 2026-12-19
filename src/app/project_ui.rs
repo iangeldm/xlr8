@@ -9,6 +9,8 @@ use crate::project::commands::{
     CommandList, CommandScope, SavedCommand, Store, duplicate, reorder,
 };
 use crate::project::recent;
+use crate::project::run::TaskStatus;
+use crate::project::tasks::{self, Task, Tasks};
 use crate::project::{ProjectEvent, ProjectState, stable_hash};
 use crate::ui::palette_form::{Form, FormKind, variables};
 use crate::ui::project::{
@@ -55,11 +57,162 @@ impl App {
             generation: self.project_generation,
             commands: CommandList::default(),
             approved: BTreeMap::new(),
+            tasks: Tasks::default(),
+            closing: None,
             deleting: None,
         }));
         self.sidebar.project.first = 0;
         self.project_refresh_rows();
         self.change_commands(|_| Ok(()));
+        self.load_tasks();
+    }
+
+    /// Reads the tasks again on `project-io`.
+    pub(super) fn load_tasks(&self) {
+        let Some(state) = &self.project else {
+            return;
+        };
+        let (cwd, root, generation) = (state.cwd.clone(), state.root.clone(), state.generation);
+        let proxy = self.proxy.clone();
+        self.project_io.submit(move || {
+            let event = ProjectEvent::Tasks {
+                generation,
+                tasks: Box::new(tasks::load(&cwd, &root)),
+            };
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+        });
+    }
+
+    pub(super) fn on_tasks(&mut self, generation: u64, tasks: Tasks) {
+        let Some(state) = self
+            .project
+            .as_mut()
+            .filter(|s| s.generation == generation && s.tasks != tasks)
+        else {
+            return;
+        };
+        state.tasks = tasks;
+        state.closing = None;
+        self.project_refresh_rows();
+    }
+
+    /// The `index`-th task, counting through the folders.
+    pub(super) fn project_task(&self, index: usize) -> Option<Task> {
+        let tasks = &self.project.as_ref()?.tasks;
+        tasks
+            .groups
+            .iter()
+            .flat_map(|g| &g.tasks)
+            .nth(index)
+            .cloned()
+    }
+
+    fn tasks_view(&self, state: &ProjectState) -> SectionView {
+        let mut rows = Vec::new();
+        let grouped = state.tasks.groups.len() > 1;
+        let button = |action, icon, tip| RowButton { action, icon, tip };
+        let mut index = 0;
+        for group in &state.tasks.groups {
+            if grouped {
+                rows.push(PanelRow::group(group.label.clone()));
+            }
+            for task in &group.tasks {
+                let mut row = PanelRow {
+                    key: RowKey::Task(index),
+                    title: task.key.name.clone(),
+                    detail: task.command.clone(),
+                    tone: Tone::Muted,
+                    ..PanelRow::default()
+                };
+                let tab = self.task_tab(&task.key);
+                if let Some((status, stuck)) = tab.and_then(|id| self.task_status(id)) {
+                    (row.detail, row.tone) = match status {
+                        TaskStatus::Started => ("Started".to_owned(), Tone::Good),
+                        TaskStatus::Running => ("Running".to_owned(), Tone::Good),
+                        TaskStatus::Done => ("Done".to_owned(), Tone::Muted),
+                        TaskStatus::Failed(code) => (format!("Failed ({code})"), Tone::Bad),
+                        TaskStatus::Stopped => ("Stopped".to_owned(), Tone::Muted),
+                    };
+                    if matches!(status, TaskStatus::Running | TaskStatus::Started) {
+                        row.buttons = vec![
+                            button(PanelAction::Stop, Icon::Close, "Stop"),
+                            button(PanelAction::Restart, Icon::RotateCw, "Restart"),
+                        ];
+                    }
+                    if stuck {
+                        let armed = state.closing == Some(index);
+                        let tip = if armed {
+                            "Click again to close the terminal"
+                        } else {
+                            "Close terminal"
+                        };
+                        row.detail = if armed {
+                            "Click again to close its terminal".to_owned()
+                        } else {
+                            "Did not stop".to_owned()
+                        };
+                        row.tone = Tone::Warn;
+                        row.buttons
+                            .push(button(PanelAction::CloseTerminal, Icon::Trash, tip));
+                    }
+                    row.buttons.push(button(
+                        PanelAction::ShowTerminal,
+                        Icon::Terminal,
+                        "Show terminal",
+                    ));
+                }
+                row.buttons
+                    .push(button(PanelAction::Menu, Icon::ChevronDown, "More"));
+                rows.push(row);
+                index += 1;
+            }
+        }
+        if rows.is_empty() {
+            rows.push(PanelRow::note("No tasks in this folder"));
+        }
+        if state.tasks.truncated {
+            rows.push(PanelRow::note("List truncated"));
+        }
+        SectionView {
+            section: Section::Tasks,
+            badge: (index > 0).then(|| index.to_string()),
+            buttons: Vec::new(),
+            rows,
+        }
+    }
+
+    fn task_action(&mut self, index: usize, action: PanelAction) {
+        let Some(task) = self.project_task(index) else {
+            return;
+        };
+        let tab = self.task_tab(&task.key);
+        let Some(state) = &mut self.project else {
+            return;
+        };
+        let armed = state.closing.take() == Some(index);
+        match (action, tab) {
+            (PanelAction::Activate, _) => self.activate_task(task),
+            (PanelAction::Stop, Some(id)) => self.stop_task(id),
+            (PanelAction::Restart, Some(id)) => self.restart_task(id),
+            (PanelAction::ShowTerminal, Some(id)) => {
+                if self.tabs.activate_id(id) {
+                    self.on_active_tab_changed();
+                }
+            }
+            (PanelAction::CloseTerminal, Some(id)) => {
+                if armed {
+                    self.pending_closes.push(id);
+                } else {
+                    state.closing = Some(index);
+                }
+            }
+            (PanelAction::Menu, _) => {
+                let at = self.pointer_position();
+                self.open_task_menu(index, Rect::new(at[0], at[1], 0.0, 0.0));
+            }
+            _ => {}
+        }
+        self.project_refresh_rows();
     }
 
     /// Changes the saved commands on `project-io` and lists them again.
@@ -123,10 +276,11 @@ impl App {
         let Some(state) = &self.project else {
             return;
         };
-        self.sidebar.project.sections = Section::ALL
+        let sections = Section::ALL
             .into_iter()
             .map(|section| match section {
                 Section::Commands => commands_view(state),
+                Section::Tasks => self.tasks_view(state),
                 _ => SectionView {
                     section,
                     badge: None,
@@ -135,6 +289,7 @@ impl App {
                 },
             })
             .collect();
+        self.sidebar.project.sections = sections;
         self.schedule_redraw();
     }
 
@@ -142,6 +297,9 @@ impl App {
         let Some(row) = hit.row else {
             if hit.action.is_none() {
                 self.sidebar.project.toggle(hit.section);
+                if hit.section == Section::Tasks && self.sidebar.project.is_open(hit.section) {
+                    self.load_tasks();
+                }
                 self.mark_session_dirty();
                 self.schedule_redraw();
             }
@@ -157,6 +315,7 @@ impl App {
                 _ => {}
             },
             RowKey::Command(i) => self.command_action(i, action),
+            RowKey::Task(i) => self.task_action(i, action),
             RowKey::None => {}
         }
     }
@@ -198,16 +357,22 @@ impl App {
         self.project_refresh_rows();
     }
 
-    /// The saved commands for the Actions mode; the list does not wait.
+    /// The saved commands and tasks for the Actions mode; the list does
+    /// not wait.
     pub(super) fn request_palette_commands(&self) {
         let (Some(root), Some(data_dir)) = (self.search_root(), self.data_dir.clone()) else {
             return;
         };
+        let cwd = self
+            .search_terminal()
+            .and_then(|t| t.cwd.clone())
+            .unwrap_or_else(|| root.clone());
         let recents = self.recent_path();
         let store = Store { data_dir, root };
         let proxy = self.proxy.clone();
         self.project_io.submit(move || {
             let event = ProjectEvent::PaletteCommands {
+                tasks: Box::new(tasks::load(&cwd, &store.root)),
                 list: Box::new(store.load()),
                 approved: approved(recents.as_deref(), &store.root),
                 root: store.root,
@@ -279,6 +444,15 @@ impl App {
         }
     }
 
+    /// `false` for a row without a menu.
+    pub(super) fn project_row_menu(&mut self, hit: ProjectHit, at: [f32; 2]) -> bool {
+        let Some(RowKey::Task(index)) = hit.row.map(|r| self.row_key(hit.section, r)) else {
+            return false;
+        };
+        self.open_task_menu(index, Rect::new(at[0], at[1], 0.0, 0.0));
+        true
+    }
+
     /// A press on a command row may become a drag to reorder it.
     pub(super) fn project_drag_start(&mut self, hit: ProjectHit) {
         let command = hit
@@ -312,6 +486,11 @@ impl App {
             store.update(scope, |list| reorder(list, &moved, &target))
         });
         true
+    }
+
+    fn pointer_position(&self) -> [f32; 2] {
+        let at = self.pointer.position;
+        [at.x as f32, at.y as f32]
     }
 
     /// The wheel over the list; `false` elsewhere.

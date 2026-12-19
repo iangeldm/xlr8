@@ -110,6 +110,7 @@ mod palette_ui;
 mod ports_ui;
 mod project_ui;
 mod remote_ui;
+mod task_ui;
 pub use remote_ui::RemoteEvent;
 mod scm_ui;
 mod session_ui;
@@ -151,6 +152,8 @@ pub struct App {
     project_generation: u64,
     /// The last value of each variable of a saved command, this session.
     command_values: std::collections::HashMap<(String, String), String>,
+    /// Tasks whose terminal is still starting.
+    pending_tasks: std::collections::HashMap<TabId, crate::project::run::TaskRun>,
     /// Counts the quick search's index walks.
     quick_generation: u64,
     /// Terminals by focus, the last first: its project is searched while a
@@ -918,6 +921,7 @@ impl App {
             project: None,
             project_generation: 0,
             command_values: std::collections::HashMap::new(),
+            pending_tasks: std::collections::HashMap::new(),
             quick_generation: 0,
             terminal_mru: Vec::new(),
             quick_create: None,
@@ -1923,6 +1927,10 @@ impl App {
         let Some((mut tab, mut active_changed)) = self.tabs.close(id) else {
             return;
         };
+        // Its task's state goes with it.
+        if tab.task.take().is_some() {
+            self.project_refresh_rows();
+        }
         self.remember_closed(&tab, index);
         // The focus stays in the closed window's group while it has windows.
         if self.tabs.active().is_some_and(|t| t.group != tab.group) {
@@ -4710,6 +4718,15 @@ impl App {
             return;
         }
         // Right-click on a group's header: its menu.
+        // Right-click on a task of the Project tab: its menu.
+        if pressed
+            && button == MouseButton::Right
+            && let Some(hit) = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
+            && let WidgetId::Project(hit) = hit
+            && self.project_row_menu(hit, pos)
+        {
+            return;
+        }
         if pressed
             && button == MouseButton::Right
             && let Some(hit) = self.ui_state.hit_test(pos[0], pos[1]).cloned()
@@ -7330,6 +7347,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             UserEvent::CommandLogChanged(tab_id) => {
+                self.on_task_log(tab_id);
                 let is_active = self.tabs.active_id() == Some(tab_id);
                 let Some(tab) = self.tabs.get_mut(tab_id) else {
                     return;
@@ -7883,6 +7901,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if let Some(command) = self.spawn_commands.remove(&id) {
                     tab.session.write(format!("{command}\r").as_bytes());
                 }
+                tab.task = self.pending_tasks.remove(&id).map(Box::new);
                 tab.group = match self.spawn_groups.remove(&id) {
                     Some(group) => group,
                     None => self.current_group(),
@@ -7929,6 +7948,7 @@ impl ApplicationHandler<UserEvent> for App {
                 profile_name,
                 error,
             } => {
+                self.pending_tasks.remove(&id);
                 self.restored_tab_failed(id);
                 self.take_remote_spawn(id);
                 log::error!("failed to spawn tab ({profile_name}): {error}");
@@ -8087,6 +8107,7 @@ impl ApplicationHandler<UserEvent> for App {
         let detached_at = self.detached_tick(now);
         let gutter_resize_at = self.flush_gutter_resize(now);
         let remote_at = self.remote_tick(now);
+        let tasks_at = self.tick_tasks(now);
         let bench_remote_at = self.bench_remote_tick(now, event_loop);
         let next = [
             self.redraw_at,
@@ -8101,6 +8122,7 @@ impl ApplicationHandler<UserEvent> for App {
             spinner_at,
             animation_at,
             drawing_at,
+            tasks_at,
         ]
         .into_iter()
         .flatten()

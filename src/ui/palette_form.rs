@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use super::settings::controls::LineEdit;
 use crate::api::vars::{Resolver, tokens};
 use crate::project::commands::{CommandScope, SavedCommand, new_id};
+use crate::project::tasks::{Task, TaskKey};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FormKind {
@@ -24,6 +25,13 @@ pub enum FormKind {
         /// Remember the approval of the repository's command.
         approve: bool,
         port: Option<u16>,
+    },
+    /// The parameters of a `just` recipe: for its own terminal (`task`) or
+    /// for the focused one.
+    Task {
+        command: String,
+        names: Vec<String>,
+        task: Option<TaskKey>,
     },
 }
 
@@ -140,10 +148,44 @@ impl Form {
         form
     }
 
+    /// The required parameters of a recipe, for the task's own terminal.
+    pub fn task(task: &Task) -> Self {
+        Self::params(&task.command, &task.params, Some(task.key.clone()))
+    }
+
+    /// The same, to type at the focused terminal.
+    pub fn task_here(command: &str, params: &[String]) -> Self {
+        Self::params(command, params, None)
+    }
+
+    fn params(command: &str, params: &[String], task: Option<TaskKey>) -> Self {
+        let title = match &task {
+            Some(key) => key.name.clone(),
+            None => "Run in focused terminal".to_owned(),
+        };
+        let mut form = Self {
+            kind: FormKind::Task {
+                command: command.to_owned(),
+                names: params.to_vec(),
+                task,
+            },
+            title,
+            fields: params
+                .iter()
+                .map(|p| FormField::new(p.clone(), "", ""))
+                .collect(),
+            focus: 0,
+            error: None,
+            preview: None,
+        };
+        form.update_preview();
+        form
+    }
+
     /// The variables and their typed values.
     pub fn values(&self) -> BTreeMap<String, String> {
         match &self.kind {
-            FormKind::Run { names, .. } => names
+            FormKind::Run { names, .. } | FormKind::Task { names, .. } => names
                 .iter()
                 .cloned()
                 .zip(self.fields.iter().map(|f| f.edit.text.clone()))
@@ -154,9 +196,16 @@ impl Form {
 
     fn update_preview(&mut self) {
         let values = self.values();
-        if let FormKind::Run { command, port, .. } = &self.kind {
-            let resolver = Resolver::from_values(values, *port);
-            self.preview = Some(resolver.resolve(&command.command));
+        match &self.kind {
+            FormKind::Run { command, port, .. } => {
+                let resolver = Resolver::from_values(values, *port);
+                self.preview = Some(resolver.resolve(&command.command));
+            }
+            FormKind::Task { command, .. } => {
+                let resolver = Resolver::from_values(values, None);
+                self.preview = Some(resolver.resolve(command));
+            }
+            FormKind::Command { .. } => {}
         }
     }
 
@@ -194,7 +243,7 @@ impl Form {
     /// Call after the focused field changed.
     pub fn edited(&mut self) {
         self.error = None;
-        if matches!(self.kind, FormKind::Run { .. }) {
+        if matches!(self.kind, FormKind::Run { .. } | FormKind::Task { .. }) {
             self.update_preview();
         } else if self.focus == COMMAND {
             self.sync_defaults(&BTreeMap::new());

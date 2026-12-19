@@ -12,6 +12,7 @@ use crate::config::theme::Theme;
 use crate::event::TabId;
 use crate::project::commands::CommandList;
 use crate::project::files::FileIndex;
+use crate::project::tasks::Task;
 use crate::renderer::Renderer;
 #[allow(unused_imports)]
 use crate::ui::design::*;
@@ -41,6 +42,8 @@ pub enum PaletteKind {
     File(String),
     /// A saved command: its index in [`PaletteState::saved`].
     Command(usize),
+    /// A project task: its index in [`PaletteState::tasks`].
+    Task(usize),
     /// A command of the history, run when picked.
     Run(String),
     /// The title of a group of rows; never selected.
@@ -496,6 +499,8 @@ pub struct PaletteState {
     pub form: Option<Form>,
     /// The saved commands listed in Actions mode.
     pub saved: CommandList,
+    /// The project's tasks listed in Actions mode.
+    pub tasks: Vec<Task>,
     /// The repository commands approved on this machine.
     pub approved: BTreeMap<String, u64>,
     /// History commands of the Run mode, best of the project first.
@@ -538,6 +543,7 @@ impl PaletteState {
             root: None,
             form: None,
             saved: CommandList::default(),
+            tasks: Vec::new(),
             approved: BTreeMap::new(),
             commands: Vec::new(),
             target: None,
@@ -650,8 +656,13 @@ impl PaletteState {
     }
 
     /// The saved commands arrive after opening.
-    pub fn set_saved(&mut self, list: CommandList, approved: BTreeMap<String, u64>) {
-        let entries = list
+    pub fn set_saved(
+        &mut self,
+        list: CommandList,
+        approved: BTreeMap<String, u64>,
+        tasks: Vec<Task>,
+    ) {
+        let mut entries: Vec<PaletteEntry> = list
             .commands
             .iter()
             .enumerate()
@@ -664,10 +675,19 @@ impl PaletteState {
                 icon: Icon::Terminal,
             })
             .collect();
+        entries.extend(tasks.iter().enumerate().map(|(i, task)| PaletteEntry {
+            kind: PaletteKind::Task(i),
+            category: "Task",
+            title: task.key.name.clone(),
+            detail: Some(task.command.clone()),
+            shortcut: None,
+            icon: Icon::Terminal,
+        }));
         self.saved = list;
+        self.tasks = tasks;
         self.approved = approved;
         self.base
-            .retain(|e| !matches!(e.kind, PaletteKind::Command(_)));
+            .retain(|e| !matches!(e.kind, PaletteKind::Command(_) | PaletteKind::Task(_)));
         self.extend(entries);
     }
 
@@ -1020,7 +1040,7 @@ fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitR
         }
         y += preview_h;
     }
-    let submit = if matches!(form.kind, FormKind::Run { .. }) {
+    let submit = if matches!(form.kind, FormKind::Run { .. } | FormKind::Task { .. }) {
         "Enter: run  \u{b7}  Tab: next field  \u{b7}  Esc: cancel"
     } else {
         "Enter: save  \u{b7}  Tab: next field  \u{b7}  Esc: cancel"

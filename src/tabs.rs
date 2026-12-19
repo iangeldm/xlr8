@@ -72,6 +72,8 @@ pub struct Tab<S = TermSession> {
     /// Command line of the command running now (shell integration), for
     /// the title and the avatar (SPEC 12).
     pub running_command: Option<String>,
+    /// The project task this terminal runs (SPEC 32).
+    pub task: Option<Box<crate::project::run::TaskRun>>,
     /// What the terminal area shows: the grid, or a file view that
     /// replaces it (SPEC 13).
     pub view: crate::ui::viewer::TabView,
@@ -112,6 +114,7 @@ impl<S> Tab<S> {
             last_recorded_cmd_id: 0,
             history_nav: Vec::new(),
             running_command: None,
+            task: None,
             view: crate::ui::viewer::TabView::Terminal,
             ports: crate::ports::TabPorts::default(),
             attention: false,
