@@ -311,6 +311,17 @@
         }
       ]
     },
+    "updates": {
+      "default": {
+        "check": true
+      },
+      "description": "New versions of xlr8 (v1.7.1).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/UpdatesConfig"
+        }
+      ]
+    },
     "source_control": {
       "default": {
         "auto_fetch_minutes": 0,
@@ -1568,6 +1579,18 @@
         }
       },
       "description": "Desktop notifications (SPEC 14)."
+    },
+    "UpdatesConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "type": "boolean",
+          "description": "Ask GitHub for a newer release a few seconds after starting and then every six hours.",
+          "default": true
+        }
+      },
+      "description": "New versions of xlr8 (v1.7.1)."
     },
     "SourceControlConfig": {
       "type": "object",

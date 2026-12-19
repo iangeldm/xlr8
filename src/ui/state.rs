@@ -95,6 +95,8 @@ pub enum WidgetId {
     CloseDialogButton(u8),
     /// A button (or `Don't ask again`) of a confirmation dialog (SPEC 17).
     ConfirmButton(u8),
+    /// «New update» in the title bar (v1.7.1).
+    UpdateButton,
     /// The connected phone's chip (SPEC 29).
     RemoteIndicator,
     /// «Take back» on a terminal sized by the phone.

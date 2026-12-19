@@ -825,6 +825,13 @@ pub static FIELDS: &[FieldDesc] = &[
         help: "Notify when a command that ran at least this many seconds finishes (clamped to 0..=3600); 0 turns it off.",
         kind: int(LONG_COMMAND_SECS_RANGE, 1),
     },
+    FieldDesc {
+        path: "updates.check",
+        page: Session,
+        label: "Check for updates",
+        help: "Ask GitHub for a newer release a few seconds after starting and then every six hours.",
+        kind: Bool,
+    },
     // Source Control (SPEC 17)
     FieldDesc {
         path: "source_control.auto_fetch_minutes",

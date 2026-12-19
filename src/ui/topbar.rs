@@ -177,6 +177,8 @@ pub struct TopbarParams<'a> {
     /// The navigation buttons, left to right; the last one (Settings) is
     /// set apart by a divider.
     pub nav: &'a [NavButton],
+    /// The label of the update button, when there is a newer release.
+    pub update: Option<&'a str>,
 }
 
 /// State of the window buttons of a custom title bar.
@@ -297,6 +299,37 @@ pub fn render_topbar(
     }
     let _ = radius;
     let _ = icon_size;
+
+    // A newer release: see-through yellow, so it is noticed and not loud.
+    if let Some(label) = params.update {
+        let mut p = Painter::new(renderer, text_cache, out, theme, scale);
+        let yellow = p.tokens().warning;
+        let shaped = p.styled(label, super::design::LABEL, None);
+        let height = p.s(metric_control_h() - 4.0);
+        let slot = row.next_right(shaped.width + 2.0 * p.s(SPACE[4]), height);
+        let id = WidgetId::UpdateButton;
+        let alpha = if ui_state.hovered == Some(id) {
+            0.36
+        } else {
+            0.22
+        };
+        p.rect(
+            slot,
+            rgba(yellow, alpha),
+            Some(rgba(yellow, 0.7)),
+            p.s(radius_sm()),
+            bar,
+        );
+        let x = slot.x + ((slot.w - shaped.width) * 0.5).floor();
+        p.emit_centered_y(&shaped, x, slot.y, slot.h, rgba(theme.foreground, 1.0), bar);
+        hits.push(HitRegion {
+            id,
+            rect: slot,
+            cursor: CursorIcon::Pointer,
+            tooltip: Some("Download and install it".to_owned()),
+            enabled: true,
+        });
+    }
 
     if let Some(buttons) = params.window_buttons {
         let mut p = super::widgets::Painter::new(renderer, text_cache, out, theme, scale);

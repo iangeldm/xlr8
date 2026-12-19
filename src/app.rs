@@ -112,6 +112,7 @@ mod session_ui;
 mod shutdown_ui;
 mod tabs_ui;
 mod tools_ui;
+mod update_ui;
 mod viewer_ui;
 use crate::ui::stats_panel::{StatsData, StatsPage, StatsPanelState, render_stats_panel};
 use crate::ui::statusbar;
@@ -147,6 +148,8 @@ pub struct App {
     api_keyring_hinted: Option<Instant>,
     /// Remote (SPEC 29): `None` while it is off.
     remote: Option<Box<remote_ui::RemoteState>>,
+    /// The newer release, if the check found one (v1.7.1).
+    update: update_ui::UpdateState,
     /// Numbers each start, to drop the events of an older one.
     remote_generation: u64,
     window: Option<Arc<Window>>,
@@ -999,6 +1002,7 @@ impl App {
             float_front: crate::ui::float::PanelKind::Browser,
             detached: Vec::new(),
             remote: None,
+            update: update_ui::UpdateState::default(),
             remote_generation: 0,
             solo: None,
             prompt_ctx: None,
@@ -2513,6 +2517,7 @@ impl App {
             // Deferred background indexing & suggestions start right after the
             // first frame so they never delay startup (SPEC 20).
             self.command_index.start_indexing();
+            self.start_update_check();
             // Only a chosen code theme costs a read at startup (SPEC 22).
             if !self
                 .settings
@@ -3092,7 +3097,7 @@ impl App {
                     Key::Named(NamedKey::Enter | NamedKey::Escape)
                 )
             {
-                self.remote_confirm_button(0);
+                self.remote_confirm_button(0, event_loop);
             }
             return;
         }
@@ -4400,7 +4405,7 @@ impl App {
                     .filter(|h| h.enabled)
                     .map(|h| h.id);
                 if let Some(WidgetId::ConfirmButton(button)) = hit {
-                    self.remote_confirm_button(button);
+                    self.remote_confirm_button(button, event_loop);
                 }
             }
             return;
@@ -5296,6 +5301,7 @@ impl App {
                                     self.open_settings(SettingsPage::Remote);
                                 }
                             }
+                            WidgetId::UpdateButton => self.ask_to_update(),
                             WidgetId::Browser(part) => self.browser_click(part),
                             WidgetId::Float(kind, part) => self.float_click(kind, part),
                             WidgetId::FloatSearch => {
@@ -8183,6 +8189,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.bench_perf_on_tab_spawned(Instant::now());
             }
             UserEvent::Remote(event) => self.on_remote_event(*event),
+            UserEvent::Update(event) => self.on_update_event(event, event_loop),
             UserEvent::SessionSaved => self.on_session_saved(event_loop),
             UserEvent::BrowserOpenFailed(message) => self.push_toast(ToastKind::Error, message),
             UserEvent::Browser(event) => self.on_browser_event(event),
@@ -8686,6 +8693,7 @@ impl App {
                     self.resize_session(size);
                 }
                 let sidebar_sections = self.sidebar_sections();
+                let update_label = self.update_label();
                 // The top bar's navigation (v0.16.0).
                 let nav_buttons = {
                     use crate::ui::topbar::NavButton;
@@ -10055,6 +10063,7 @@ impl App {
                     now,
                     window_buttons,
                     nav: &nav_buttons,
+                    update: update_label.as_deref(),
                 };
                 #[cfg(windows)]
                 if let Some(snap) = &self.snap {

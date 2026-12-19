@@ -72,6 +72,7 @@ const CONFIG_KEYS: &[&str] = &[
     "appearance",
     "api",
     "remote",
+    "updates",
     "keybindings",
 ];
 
@@ -160,6 +161,8 @@ pub struct Config {
     pub browser: BrowserConfig,
     /// Desktop notifications (SPEC 14).
     pub notifications: NotificationsConfig,
+    /// New versions of xlr8 (v1.7.1).
+    pub updates: UpdatesConfig,
     /// Source Control panel and AI commit messages (SPEC 17).
     pub source_control: SourceControlConfig,
     /// Markdown preview settings (SPEC 24).
@@ -206,6 +209,7 @@ impl Default for Config {
             session: SessionConfig::default(),
             browser: BrowserConfig::default(),
             notifications: NotificationsConfig::default(),
+            updates: UpdatesConfig::default(),
             source_control: SourceControlConfig::default(),
             markdown: MarkdownConfig::default(),
             gpu: GpuConfig::default(),
@@ -1119,6 +1123,23 @@ impl Default for BrowserConfig {
     }
 }
 
+/// New versions of xlr8 (v1.7.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct UpdatesConfig {
+    /// Ask GitHub for a newer release a few seconds after starting and then
+    /// every six hours.
+    pub check: bool,
+}
+
+impl Default for UpdatesConfig {
+    fn default() -> Self {
+        Self { check: true }
+    }
+}
+
 /// Desktop notifications (SPEC 14).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(JsonSchema))]
@@ -2016,6 +2037,17 @@ pub fn parse_config(
         None => d.notifications,
     };
 
+    let updates = match r.section(root, "updates", "") {
+        Some(obj) => {
+            let p = "updates";
+            r.unknown_keys(obj, p, &["check"]);
+            UpdatesConfig {
+                check: r.boolean(obj, "check", p, d.updates.check),
+            }
+        }
+        None => d.updates,
+    };
+
     let source_control = match r.section(root, "source_control", "") {
         Some(obj) => r.source_control(obj, &d.source_control),
         None => d.source_control.clone(),
@@ -2079,6 +2111,7 @@ pub fn parse_config(
         session,
         browser,
         notifications,
+        updates,
         source_control,
         markdown,
         gpu,

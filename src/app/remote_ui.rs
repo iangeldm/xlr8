@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::SyncSender;
 use std::time::{Duration, Instant};
+use winit::event_loop::ActiveEventLoop;
 
 use alacritty_terminal::Term;
 use alacritty_terminal::grid::Dimensions;
@@ -50,6 +51,8 @@ pub enum RemoteAsk {
     Pair,
     /// The title bar's indicator.
     Indicator,
+    /// Installing a newer release (v1.7.1), which restarts xlr8.
+    Update,
 }
 
 /// The indicator's buttons.
@@ -658,11 +661,15 @@ impl App {
     }
 
     /// A button of either Remote dialog.
-    pub(super) fn remote_confirm_button(&mut self, button: u8) {
+    pub(super) fn remote_confirm_button(&mut self, button: u8, event_loop: &ActiveEventLoop) {
         let purpose = match &self.prompt {
             Prompt::RemoteConfirm(dialog) => dialog.purpose,
             _ => return,
         };
+        if purpose == RemoteAsk::Update {
+            self.answer_update(button, event_loop);
+            return;
+        }
         if purpose == RemoteAsk::Indicator {
             if button > STOP {
                 return;

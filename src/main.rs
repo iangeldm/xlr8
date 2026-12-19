@@ -52,6 +52,7 @@ mod shutdown;
 mod suggest;
 mod tabs;
 mod ui;
+mod update;
 mod usage;
 
 use std::path::{Path, PathBuf};

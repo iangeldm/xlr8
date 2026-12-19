@@ -115,7 +115,7 @@ fn render_session(
     let t = *p.tokens();
     let gap = p.s(SPACE[5]);
     let mut y = y0;
-    let sections: [(&str, Icon, &[&str]); 4] = [
+    let sections: [(&str, Icon, &[&str]); 5] = [
         (
             "Restore",
             Icon::History,
@@ -151,6 +151,7 @@ fn render_session(
                 "notifications.long_command_secs",
             ],
         ),
+        ("Updates", Icon::Download, &["updates.check"]),
     ];
     for (n, (title, icon, paths)) in sections.into_iter().enumerate() {
         if n > 0 {
