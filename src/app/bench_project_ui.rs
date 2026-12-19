@@ -121,6 +121,8 @@ impl App {
             return;
         }
         let mut next = phase;
+        // When the next phase's clock starts, if not at this tick.
+        let mut started = now;
         let mut wait = POLL;
         match phase {
             Phase::Done => return,
@@ -137,6 +139,8 @@ impl App {
                 report.idle_threads = sample.threads;
                 mark = self.project_frames();
                 next = Phase::Modal;
+                // The sample above is not part of the opening.
+                started = Instant::now();
                 self.open_palette(PaletteMode::Files);
                 self.palette_type("file4");
             }
@@ -278,7 +282,7 @@ impl App {
         }
         if let Some(run) = self.bench.as_mut().and_then(|b| b.project.as_mut()) {
             if next != run.phase {
-                run.since = now;
+                run.since = started;
             }
             run.phase = next;
             run.mark = mark;
