@@ -5,6 +5,9 @@
 pub mod commands;
 pub mod files;
 pub mod recent;
+// Read by the next step of SPEC 32.
+#[allow(dead_code)]
+pub mod tasks;
 
 use std::path::PathBuf;
 

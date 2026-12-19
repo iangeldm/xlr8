@@ -1,0 +1,19 @@
+set shell := ["bash", "-c"]
+version := "1"
+
+# Build it
+build:
+    cargo build
+
+deploy target port="80" *flags:
+    ./deploy {{target}}
+
+_hidden:
+    echo no
+
+[private]
+secret:
+    echo no
+
+@quiet +files:
+    echo {{files}}
