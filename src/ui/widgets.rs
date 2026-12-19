@@ -374,6 +374,9 @@ pub fn text_on(bg: Rgb) -> Rgb {
 // Buttons
 
 /// Look of a [`button`].
+/// Text on a red fill: white on every theme, as on the accent buttons.
+const ON_DANGER: Rgb = Rgb(0xff, 0xff, 0xff);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonKind {
     /// The main action: `accent` fill, `on_accent` text.
@@ -416,7 +419,7 @@ pub fn button(
     let state = Interaction::of(ui, id);
     let (fill, text, border) = match kind {
         ButtonKind::Primary => (rgba(t.accent, 1.0), t.on_accent, None),
-        ButtonKind::Danger => (rgba(t.error, 1.0), text_on(t.error), None),
+        ButtonKind::Danger => (rgba(t.error, 1.0), ON_DANGER, None),
         ButtonKind::Secondary => (
             rgba(t.surface_elevated, 1.0),
             p.theme.foreground,
@@ -489,7 +492,7 @@ pub fn button_in_rect(
     let state = Interaction::of(ui, id);
     let (fill, text, border) = match kind {
         ButtonKind::Primary => (rgba(t.accent, 1.0), t.on_accent, None),
-        ButtonKind::Danger => (rgba(t.error, 1.0), text_on(t.error), None),
+        ButtonKind::Danger => (rgba(t.error, 1.0), ON_DANGER, None),
         ButtonKind::Secondary => (
             rgba(t.surface_elevated, 1.0),
             p.theme.foreground,
