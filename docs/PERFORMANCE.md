@@ -988,3 +988,27 @@ the machine's noise, and the PTY reader did not change.
 | `output` of 500 lines of 200 columns, worst of 100 (`cargo test --release a_full_answer -- --ignored`, without LTO) | `0.81` ms | < 2 ms |
 | Initial JavaScript of `/remote`, gzip | `15.7` KB | ≤ 60 KB |
 | Landing page sources | unchanged | must not grow |
+
+## SPEC 33 — Remote III (`v1.9.0` baseline → `v1.10.0`)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release builds, the
+user's own configuration, Remote off, both binaries alternated, one benchmark
+at a time. Medians.
+
+| Benchmark | Metric | `v1.9.0` | `v1.10.0` | Target | Met |
+| --------- | ------ | -------- | --------- | ------ | --- |
+| release build | binary size | `42,642,944` B | `42,866,688` B (+`223,744`) | none set | — |
+| `--bench perf` ×8, order balanced | `first_frame_ms` | `1,448` | `1,503` (+3.8 %) | ≤ +5 % | Yes |
+| `--bench perf` ×3 | `idle_rss_bytes` | `255,885,312` | `256,430,080` | ±2 % | Yes |
+| `--bench perf` ×3 | `idle_private_bytes` | `251,420,672` | `250,642,432` | ±2 % | Yes |
+| `--bench perf` ×3 | `idle_threads` | `29` | `29` | equal | Yes |
+| `--bench perf` ×3 | `idle_redraws` | `3` | `3` | equal | Yes |
+| `--bench perf` ×3 | `idle_cpu_pct` | `2.19` | `1.87` | ≤ +0.3 | Yes |
+| `--bench` ×2 | `mb_per_s` | `0.524` | `0.533` | ≥ −2 % | Yes |
+
+`first_frame_ms` is noisy here (`1.38`–`2.89` s for the same binary). A first
+round that always started with `v1.10.0` gave +10.8 %; the balanced round is
+the one recorded.
+
+Initial JavaScript of `/remote`, gzip: `23.2` KB (limit 60 KB). `--bench
+remote` was not run for this release.

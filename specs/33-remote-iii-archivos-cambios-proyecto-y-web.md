@@ -106,7 +106,7 @@ xlr8 1.10 acepta clientes 1–3. La web acepta servidores 1–3 y solo ofrece lo
 - [x] Un `read_only` que pide cualquiera de los mensajes nuevos salvo `scroll` recibe `error`.
 - [ ] Compartir un puerto abre la página en el teléfono; apagar Remote retira la ruta.
 - [x] Todo lo anterior funciona a 390 px (táctil) y 1280 px (ratón).
-- [ ] Con Remote apagado, `--bench perf` y `--bench` en los márgenes de la SPEC 30.
+- [x] Con Remote apagado, `--bench perf` y `--bench` en los márgenes de la SPEC 30.
 - [x] El JS inicial de `/remote` sigue ≤ 60 KB gzip.
 
 **Cómo se verificó:** `fmt`, `clippy -D warnings`, `test` y `check --no-default-features`; la web compilada en Edge sin ventana contra un xlr8 **simulado**, a 390 px (táctil) y 1280 px. JS inicial: 23,2 KB.
