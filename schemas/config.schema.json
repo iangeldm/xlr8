@@ -377,7 +377,9 @@
         "light": {},
         "density": "normal",
         "corner_radius": 1.0,
-        "ui_font_size": null
+        "ui_font_size": null,
+        "opacity": 1.0,
+        "backdrop": "none"
       },
       "description": "Colors on top of the active theme (SPEC 27).",
       "allOf": [
@@ -1827,6 +1829,23 @@
           "minimum": 11.0,
           "maximum": 18.0,
           "default": null
+        },
+        "opacity": {
+          "type": "number",
+          "format": "float",
+          "description": "Opacity of the window's background; the text stays opaque. Below 1 it needs a GPU driver that composites the window.",
+          "minimum": 0.3,
+          "maximum": 1.0,
+          "default": 1.0
+        },
+        "backdrop": {
+          "default": "none",
+          "description": "What a translucent window shows behind it: \"none\" the desktop as it is, \"blur\" blurred, \"mica\" tinted with the wallpaper (Windows 11; \"blur\" elsewhere).",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Backdrop"
+            }
+          ]
         }
       },
       "description": "Look of the interface on top of the active theme."
@@ -2004,6 +2023,15 @@
         "compact"
       ],
       "description": "Height of the rows and bars of the interface."
+    },
+    "Backdrop": {
+      "type": "string",
+      "enum": [
+        "none",
+        "blur",
+        "mica"
+      ],
+      "description": "Effect behind a translucent window (`appearance.backdrop`)."
     },
     "ApiConfig": {
       "type": "object",

@@ -138,6 +138,18 @@ pub fn metric_statusbar_h() -> f32 {
     shape().statusbar_h()
 }
 
+/// Opacity of the window's background while it is translucent
+/// (`appearance.opacity`); `1.0` draws every surface as always.
+static OPACITY_BITS: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+
+pub fn set_window_opacity(opacity: f32) {
+    OPACITY_BITS.store(opacity.to_bits(), Ordering::Relaxed);
+}
+
+pub fn window_opacity() -> f32 {
+    f32::from_bits(OPACITY_BITS.load(Ordering::Relaxed))
+}
+
 /// Pill radius: half the height.
 #[allow(dead_code)] // Kept in the radius scale.
 pub fn radius_pill(height: f32) -> f32 {

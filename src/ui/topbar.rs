@@ -239,11 +239,14 @@ pub fn render_topbar(
     let border_h = (BORDER_HAIRLINE * scale).round().max(1.0);
 
     // Background + 1 px bottom separator.
-    out.push_rect(RectInstance::solid(
-        [bar.x, bar.y],
-        [bar.w, bar.h],
-        rgba(crate::config::theme::resolve_ui(theme).chrome, 1.0),
-    ));
+    out.push_surface(
+        RectInstance::solid(
+            [bar.x, bar.y],
+            [bar.w, bar.h],
+            rgba(crate::config::theme::resolve_ui(theme).chrome, 1.0),
+        ),
+        super::design::window_opacity(),
+    );
     out.push_rect(RectInstance::solid(
         [bar.x, bar.bottom() - border_h],
         [bar.w, border_h],

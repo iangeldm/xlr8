@@ -1666,7 +1666,7 @@ pub fn render_viewer(
 ) {
     let area = params.area;
     let mut p = Painter::new(renderer, text_cache, out, theme, scale);
-    p.rect(area, rgba(theme.background, 1.0), None, 0.0, area);
+    p.base(area, rgba(theme.background, 1.0), area);
     // In a mosaic window the bar is as compact as a terminal window's header.
     let header_h = if params.window.is_some() {
         p.s(crate::ui::mosaic::HEADER_H)
@@ -1997,7 +1997,7 @@ fn render_editor_tab_bar(
     if bar.h <= 1.0 || bar.w <= 1.0 {
         return;
     }
-    p.rect(bar, rgba(t.surface, 1.0), None, 0.0, bar);
+    p.base(bar, rgba(t.surface, 1.0), bar);
     let hl = p.hairline();
     p.rect(
         Rect::new(bar.x, bar.bottom() - hl, bar.w, hl),
@@ -2208,7 +2208,7 @@ fn render_header(
             enabled: true,
         });
     } else {
-        p.rect(header, rgba(t.surface, 1.0), None, 0.0, header);
+        p.base(header, rgba(t.surface, 1.0), header);
     }
     let line = p.hairline();
     p.rect(
@@ -2667,7 +2667,7 @@ fn render_replace_bar(
     }
     let t = *p.tokens();
     let hl = p.hairline();
-    p.rect(bar, rgba(t.surface, 1.0), None, 0.0, bar);
+    p.base(bar, rgba(t.surface, 1.0), bar);
     p.rect(
         Rect::new(bar.x, bar.bottom() - hl, bar.w, hl),
         rgba(t.border, 1.0),
@@ -2858,7 +2858,7 @@ fn render_editor_footer(
     }
     let t = *p.tokens();
     let hl = p.hairline();
-    p.rect(footer, rgba(t.surface, 1.0), None, 0.0, footer);
+    p.base(footer, rgba(t.surface, 1.0), footer);
     p.rect(
         Rect::new(footer.x, footer.y, footer.w, hl),
         rgba(t.border, 1.0),

@@ -12,9 +12,15 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering}
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMSBT_AUTO, DWMSBT_MAINWINDOW, DWMSBT_NONE,
+    DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmEnableBlurBehindWindow,
+    DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
-use windows_sys::Win32::Graphics::Gdi::{InvalidateRect, ScreenToClient};
+use windows_sys::Win32::Graphics::Gdi::{
+    CreateRectRgn, DeleteObject, InvalidateRect, ScreenToClient,
+};
+use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
 };
@@ -27,6 +33,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
+use crate::config::appearance::Backdrop;
 use crate::ui::layout::Rect;
 
 /// Id of xlr8's subclass on the window.
@@ -115,6 +122,64 @@ pub fn round_corners(window: &Window) {
     };
     if hr != 0 {
         log::debug!("chrome: DWM corner preference not applied ({hr:#x})");
+    }
+}
+
+/// Makes the window's transparent pixels show the desktop, or the system's
+/// `backdrop` (Windows 11; ignored before), in the dark or light tone.
+pub fn set_translucent(window: &Window, translucent: bool, backdrop: Backdrop, dark: bool) {
+    let Some(hwnd) = hwnd_of(window) else {
+        return;
+    };
+    let kind = match backdrop {
+        _ if !translucent => DWMSBT_AUTO,
+        Backdrop::None => DWMSBT_NONE,
+        Backdrop::Blur => DWMSBT_TRANSIENTWINDOW,
+        Backdrop::Mica => DWMSBT_MAINWINDOW,
+    };
+    let effect = translucent && backdrop != Backdrop::None;
+    // The backdrop is drawn where the frame reaches: all of the window.
+    // Without it, the 1 px that keeps the shadow of an undecorated window.
+    let margin = if effect {
+        -1
+    } else {
+        i32::from(!window.is_decorated())
+    };
+    let margins = MARGINS {
+        cxLeftWidth: margin,
+        cxRightWidth: margin,
+        cyTopHeight: margin,
+        cyBottomHeight: margin,
+    };
+    let dark = i32::from(dark);
+    // SAFETY: a valid window handle, pointers to live values of the sizes
+    // given, and a region this function creates and frees.
+    unsafe {
+        // An empty region: no blur, only the alpha of the window's pixels.
+        let region = CreateRectRgn(0, 0, -1, -1);
+        let behind = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+            fEnable: i32::from(translucent),
+            hRgnBlur: region,
+            fTransitionOnMaximized: 0,
+        };
+        let hr = DwmEnableBlurBehindWindow(hwnd, &behind);
+        if hr != 0 {
+            log::debug!("chrome: window transparency not applied ({hr:#x})");
+        }
+        DeleteObject(region);
+        for (attribute, value) in [
+            (DWMWA_USE_IMMERSIVE_DARK_MODE, dark),
+            (DWMWA_SYSTEMBACKDROP_TYPE, kind),
+        ] {
+            DwmSetWindowAttribute(
+                hwnd,
+                attribute as u32,
+                std::ptr::from_ref(&value).cast(),
+                std::mem::size_of_val(&value) as u32,
+            );
+        }
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
     }
 }
 

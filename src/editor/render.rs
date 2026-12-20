@@ -248,13 +248,7 @@ pub fn render_editor(
     {
         let mut p = Painter::new(renderer, text_cache, out, ctx.theme, ctx.scale);
         let t = *p.tokens();
-        p.rect(
-            ctx.area,
-            rgba(ctx.theme.background, 1.0),
-            None,
-            0.0,
-            ctx.area,
-        );
+        p.base(ctx.area, rgba(ctx.theme.background, 1.0), ctx.area);
         let line = p.hairline();
         p.rect(
             Rect::new(ctx.area.x, ctx.area.y, ctx.area.w, line),

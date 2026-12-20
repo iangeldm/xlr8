@@ -1106,6 +1106,47 @@ impl App {
         zoom_factor(self.settings.config.font.size, self.font_zoom)
     }
 
+    /// Applies `appearance.opacity` and `appearance.backdrop` to every window.
+    fn sync_transparency(&mut self) {
+        let opacity = self.settings.config.appearance.opacity;
+        let mut used = opacity;
+        if let Some(renderer) = &mut self.renderer {
+            used = renderer.set_opacity(opacity);
+        }
+        if used > opacity {
+            log::warn!("appearance.opacity: the GPU driver cannot composite the window");
+        }
+        crate::ui::design::set_window_opacity(used);
+        if let Some(window) = &self.window {
+            self.style_window(window, used < 1.0);
+        }
+        let mut detached = std::mem::take(&mut self.detached);
+        for d in &mut detached {
+            if let Some((window, renderer)) = d.window_and_renderer() {
+                renderer.set_opacity(opacity);
+                self.style_window(window, used < 1.0);
+            }
+        }
+        self.detached = detached;
+        self.schedule_redraw();
+    }
+
+    /// What the system draws behind a `translucent` window.
+    fn style_window(&self, window: &Window, translucent: bool) {
+        let backdrop = self.settings.config.appearance.backdrop;
+        #[cfg(windows)]
+        {
+            let dark = self.settings.theme.variant == crate::config::theme::Variant::Dark;
+            chrome::win::set_translucent(window, translucent, backdrop, dark);
+        }
+        #[cfg(not(windows))]
+        {
+            window.set_transparent(translucent);
+            let blur = backdrop != crate::config::appearance::Backdrop::None;
+            window.set_blur(translucent && blur);
+        }
+    }
+
     /// Whether the horizontal tab bar should be visible under the current
     /// layout mode and the Sessions panel's state.
     fn show_tabs(&self) -> bool {
@@ -2686,6 +2727,9 @@ impl App {
             }
             self.sync_watch();
             self.sync_layout_anims();
+        }
+        if diff.transparency {
+            self.sync_transparency();
         }
         if diff.shape {
             // Every measured text and every bar height may have changed.
@@ -6925,6 +6969,8 @@ struct SettingsDiff {
     /// Measures of the interface (SPEC 27): density, corner radius, text
     /// size, status bar or mosaic style.
     shape: bool,
+    /// `appearance.opacity` or `backdrop`, or the theme's tone under them.
+    transparency: bool,
     /// Anything else (keymap, behavior flags, default_profile…):
     /// stored, no work and no frame.
     other: bool,
@@ -6947,6 +6993,9 @@ impl SettingsDiff {
             || a.scrollback_lines != b.scrollback_lines
             || a.behavior.word_separators != b.behavior.word_separators;
         let option_as_meta = a.behavior.option_as_meta != b.behavior.option_as_meta;
+        let transparency = a.appearance.opacity != b.appearance.opacity
+            || a.appearance.backdrop != b.appearance.backdrop
+            || (b.appearance.opacity < 1.0 && old.theme.variant != new.theme.variant);
         let shape = a.appearance.shape() != b.appearance.shape()
             || a.layout.sessions_zoom != b.layout.sessions_zoom
             || a.layout.tools_zoom != b.layout.tools_zoom
@@ -6961,6 +7010,7 @@ impl SettingsDiff {
             term,
             option_as_meta,
             shape,
+            transparency,
             other: old != new
                 && !(font
                     || ui_scale
@@ -6986,6 +7036,7 @@ impl SettingsDiff {
             || self.theme
             || self.term
             || self.shape
+            || self.transparency
     }
 }
 
@@ -7373,6 +7424,9 @@ impl ApplicationHandler<UserEvent> for App {
         );
         window.request_redraw();
         self.window = Some(window);
+        if self.settings.config.appearance.opacity < 1.0 {
+            self.sync_transparency();
+        }
         self.request_git_refresh();
         // The other restored tabs start right after the first frame: their
         // shells and their saved output never delay it (SPEC 14).

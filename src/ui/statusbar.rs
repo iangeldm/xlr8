@@ -184,7 +184,7 @@ pub fn render_statusbar(
     }
     let mut p = Painter::new(renderer, text_cache, out, theme, scale);
     let t = *p.tokens();
-    p.rect(bar, rgba(t.chrome, 1.0), None, 0.0, bar);
+    p.base(bar, rgba(t.chrome, 1.0), bar);
     let line = p.hairline();
     p.rect(
         Rect::new(bar.x, bar.y, bar.w, line),

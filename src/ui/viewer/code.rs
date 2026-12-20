@@ -319,7 +319,7 @@ pub(crate) fn render_code(
     body: Rect,
 ) {
     let colors = params.code.colors;
-    p.rect(body, rgba(colors.background, 1.0), None, 0.0, body);
+    p.base(body, rgba(colors.background, 1.0), body);
     let line_count = view.line_count();
     if line_count == 0 {
         return;
@@ -394,7 +394,8 @@ pub(crate) fn render_code(
     let muted = rgba(colors.gutter_foreground, 1.0);
     let fg = rgba(colors.gutter_active_foreground, 1.0);
     let sel_color = rgba(colors.selection, 0.9);
-    let current_line_bg = rgba(colors.current_line, 1.0);
+    let opacity = crate::ui::design::window_opacity();
+    let current_line_bg = rgba(colors.current_line, if opacity < 1.0 { 0.4 } else { 1.0 });
     let bracket_bg = rgba(colors.bracket_match, 1.0);
     let bracket_border = Some(rgba(colors.indent_guide_active, 1.0));
     let bracket_radius = p.s(2.0);

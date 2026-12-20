@@ -152,6 +152,15 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     clear_color: wgpu::Color,
+    /// Opacity of the window's background (v1.9.1).
+    opacity: f32,
+    /// The mode that lets the desktop show through, if the driver has one.
+    see_through: Option<wgpu::CompositeAlphaMode>,
+    /// The mode without transparency.
+    opaque_mode: wgpu::CompositeAlphaMode,
+    /// Draws the surfaces of a translucent window; created with it.
+    backdrop_pipeline: Option<wgpu::RenderPipeline>,
+    ui_backdrops: Option<wgpu::Buffer>,
     /// Colors of the active theme.
     palette: Palette,
     fonts: FontSet,
@@ -262,6 +271,13 @@ impl Renderer {
         if let Some(warning) = warning {
             log::warn!("{warning}");
         }
+        // Metal calls PostMultiplied what it composites as premultiplied.
+        let see_through = [
+            wgpu::CompositeAlphaMode::PreMultiplied,
+            wgpu::CompositeAlphaMode::PostMultiplied,
+        ]
+        .into_iter()
+        .find(|mode| caps.alpha_modes.contains(mode));
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,
@@ -328,7 +344,12 @@ impl Renderer {
             surface,
             device,
             queue,
-            clear_color: clear_color(palette.background, format.is_srgb()),
+            clear_color: clear_color(palette.background, format.is_srgb(), 1.0),
+            opacity: 1.0,
+            see_through,
+            opaque_mode: config.alpha_mode,
+            backdrop_pipeline: None,
+            ui_backdrops: None,
             palette,
             cursor_bg,
             cursor_deco,
@@ -822,10 +843,40 @@ impl Renderer {
         if palette == self.palette {
             return;
         }
-        self.clear_color = clear_color(palette.background, self.config.format.is_srgb());
+        self.clear_color = clear_color(
+            palette.background,
+            self.config.format.is_srgb(),
+            self.opacity,
+        );
         self.grid.set_palette(palette.clone());
         self.palette = palette;
         self.full_damage = true;
+    }
+
+    /// Makes the window's background `opacity` opaque. Returns the opacity in
+    /// use: 1 when the driver cannot composite the window.
+    pub fn set_opacity(&mut self, opacity: f32) -> f32 {
+        let mode = self.see_through.filter(|_| opacity < 1.0);
+        let opacity = if mode.is_some() { opacity } else { 1.0 };
+        if opacity == self.opacity {
+            return opacity;
+        }
+        self.opacity = opacity;
+        self.clear_color = clear_color(
+            self.palette.background,
+            self.config.format.is_srgb(),
+            opacity,
+        );
+        let mode = mode.unwrap_or(self.opaque_mode);
+        if self.config.alpha_mode != mode {
+            self.config.alpha_mode = mode;
+            self.surface.configure(&self.device, &self.config);
+        }
+        if opacity < 1.0 && self.backdrop_pipeline.is_none() {
+            self.backdrop_pipeline =
+                Some(self.pipelines.backdrop(&self.device, self.config.format));
+        }
+        opacity
     }
 
     /// Reconfigures the surface for the new window size. Zero sizes
@@ -1159,6 +1210,16 @@ impl Renderer {
                 "xlr8 ui images",
             );
         }
+        if !ui.backdrops.is_empty() {
+            upload_growing(
+                &self.device,
+                &self.queue,
+                &mut self.ui_backdrops,
+                &ui.backdrops,
+                "xlr8 ui backdrops",
+            );
+        }
+        let backdrops = u32::try_from(ui.backdrops.len()).unwrap_or(0);
         self.images.frame(&ui.image_ids);
         // Taken while the layers borrow the list.
         let image_ids = std::mem::take(&mut ui.image_ids);
@@ -1238,10 +1299,20 @@ impl Renderer {
                     *active_bg = Some(bg);
                 }
             };
+            if backdrops > 0
+                && let (Some(pipeline), Some(buf)) = (&self.backdrop_pipeline, &self.ui_backdrops)
+            {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &self.pipelines.bg_bind_group, &[]);
+                pass.set_vertex_buffer(0, buf.slice(..));
+                pass.draw(0..4, 0..backdrops);
+                active_bg = Some(PassBg::Bg);
+            }
             if !self.suppress_native_grid {
                 // A smooth scroll moves the grid passes by a fraction of a
-                // line: keep them inside the terminal viewport.
-                let shifted = self.grid_scroll_dy != 0.0;
+                // line: keep them inside the terminal viewport. So does a
+                // translucent window, whose panels are under the grid.
+                let shifted = self.grid_scroll_dy != 0.0 || backdrops > 0;
                 if shifted {
                     let (w, h) = (self.config.width, self.config.height);
                     let top = (self.insets.top.round().max(0.0) as u32).min(h);
@@ -1393,6 +1464,24 @@ impl Renderer {
 }
 
 impl Pipelines {
+    /// The surfaces of a translucent window: they replace what is under
+    /// them, so overlapping ones do not add up.
+    fn backdrop(&self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("xlr8 ui backdrop layout"),
+            entries: &[globals_entry()],
+        });
+        cell_pipeline(
+            device,
+            format,
+            "xlr8 ui backdrop",
+            UI_RECT_SHADER,
+            &layout,
+            RectInstance::layout(),
+            None,
+        )
+    }
+
     fn new(device: &wgpu::Device, format: wgpu::TextureFormat, atlas: &GlyphAtlas) -> Self {
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("xlr8 globals"),
@@ -1695,9 +1784,16 @@ fn padding_px(padding: f32, scale: f32) -> f32 {
     (padding * scale).round()
 }
 
-/// Clear color for the theme background `rgb`.
-fn clear_color(rgb: [u8; 3], srgb_surface: bool) -> wgpu::Color {
-    wgpu_color(rgb.map(|c| f64::from(c) / 255.0), srgb_surface)
+/// Clear color for the theme background `rgb` at `opacity`, premultiplied.
+fn clear_color(rgb: [u8; 3], srgb_surface: bool, opacity: f32) -> wgpu::Color {
+    let color = wgpu_color(rgb.map(|c| f64::from(c) / 255.0), srgb_surface);
+    let a = f64::from(opacity);
+    wgpu::Color {
+        r: color.r * a,
+        g: color.g * a,
+        b: color.b * a,
+        a,
+    }
 }
 
 /// Converts sRGB components to a clear/uniform color. sRGB surfaces expect

@@ -4,7 +4,7 @@
 //! control.
 
 use crate::config::MOSAIC_GAP_RANGE;
-use crate::config::appearance::CORNER_RADIUS_RANGE;
+use crate::config::appearance::{CORNER_RADIUS_RANGE, OPACITY_RANGE};
 use crate::config::{
     AI_MAX_DIFF_KB_RANGE, AI_RECENT_COMMITS_RANGE, AREA_ZOOM_RANGE, AUTO_FETCH_MINUTES_RANGE,
     CODE_EDITOR_AUTO_SAVE_DELAY_RANGE, CODE_EDITOR_FONT_SIZE_RANGE, CODE_EDITOR_TAB_SIZE_RANGE,
@@ -314,6 +314,20 @@ pub static FIELDS: &[FieldDesc] = &[
             max: 18.0,
             step: 0.5,
         },
+    },
+    FieldDesc {
+        path: "appearance.opacity",
+        page: Customize,
+        label: "Background opacity",
+        help: "Opacity of the window's background; the text stays opaque. Below 1 it needs a GPU driver that composites the window.",
+        kind: float(OPACITY_RANGE, 0.05, true),
+    },
+    FieldDesc {
+        path: "appearance.backdrop",
+        page: Customize,
+        label: "Background effect",
+        help: "What a translucent window shows behind it: \"none\" the desktop as it is, \"blur\" blurred, \"mica\" tinted with the wallpaper (Windows 11; \"blur\" elsewhere).",
+        kind: Choice(&["none", "blur", "mica"]),
     },
     FieldDesc {
         path: "layout.panels.sessions",

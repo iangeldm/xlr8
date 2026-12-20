@@ -380,7 +380,7 @@ pub fn render_panel(
 
     // Pure chrome surface; a hairline on the inner edge (accent while its
     // resize handle is hovered or dragged).
-    p.rect(panel, rgba(t.chrome, 1.0), None, 0.0, clip);
+    p.base(panel, rgba(t.chrome, 1.0), clip);
     let resize_id = WidgetId::PanelResize(dock_section);
     let handle_hovered = ui_state.hovered == Some(resize_id) || params.resizing;
     let (sep_w, sep_color) = if handle_hovered {

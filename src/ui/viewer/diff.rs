@@ -469,7 +469,7 @@ pub(super) fn render_diff_body(
     };
     let search = view.search.take();
     let code = params.code;
-    p.rect(body, rgba(code.colors.background, 1.0), None, 0.0, body);
+    p.base(body, rgba(code.colors.background, 1.0), body);
     let line_h = view.layout.line_h;
     let char_w = view.layout.char_w;
     // In a mosaic window: one line number (the new one, the old one on a

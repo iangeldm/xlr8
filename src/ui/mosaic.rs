@@ -371,10 +371,11 @@ pub fn uncovered(area: Rect, holes: &[Rect]) -> Vec<Rect> {
 pub fn render_backdrop(p: &mut Painter, area: Rect, frames: &[Rect]) {
     let chrome = rgba(p.tokens().chrome, 1.0);
     for part in uncovered(area, frames) {
-        p.rect(part, chrome, None, 0.0, area);
+        p.base(part, chrome, area);
     }
     let radius = p.s(radius_lg());
-    if radius <= 0.0 {
+    // Translucent, the corners keep the background: the ring would add to it.
+    if radius <= 0.0 || crate::ui::design::window_opacity() < 1.0 {
         return;
     }
     // A ring around each frame, wide enough to reach its corners, clipped

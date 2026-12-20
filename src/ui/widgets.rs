@@ -143,6 +143,14 @@ impl<'a> Painter<'a> {
         });
     }
 
+    /// A surface of the window itself (a bar, a panel, the background of a
+    /// file): [`Painter::rect`], translucent with `appearance.opacity`.
+    pub fn base(&mut self, rect: Rect, color: [f32; 4], clip: Rect) {
+        let mut instance = RectInstance::solid([rect.x, rect.y], [rect.w, rect.h], color);
+        instance.clip = clip.clip_array();
+        self.out.push_surface(instance, design::window_opacity());
+    }
+
     /// Only the border of a rounded rectangle, `width` pixels inwards.
     pub fn ring(&mut self, rect: Rect, color: [f32; 4], width: f32, radius: f32, clip: Rect) {
         self.out.push_rect(RectInstance {

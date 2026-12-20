@@ -12,6 +12,7 @@ use crate::ui::design::{Shape, UI_FONT_SIZE};
 
 pub const CORNER_RADIUS_RANGE: (f32, f32) = (0.0, 2.0);
 pub const UI_FONT_SIZE_RANGE: (f32, f32) = (11.0, 18.0);
+pub const OPACITY_RANGE: (f32, f32) = (0.3, 1.0);
 
 impl AppearanceConfig {
     /// The measures of the interface this configuration asks for.
@@ -43,6 +44,25 @@ pub struct AppearanceConfig {
     /// terminal and editor fonts are not affected.
     #[cfg_attr(test, schemars(range(min = 11.0, max = 18.0)))]
     pub ui_font_size: Option<f32>,
+    /// Opacity of the window's background; the text stays opaque. Below 1 it
+    /// needs a GPU driver that composites the window.
+    #[cfg_attr(test, schemars(range(min = 0.3, max = 1.0)))]
+    pub opacity: f32,
+    /// What a translucent window shows behind it: "none" the desktop as it
+    /// is, "blur" blurred, "mica" tinted with the wallpaper (Windows 11;
+    /// "blur" elsewhere).
+    pub backdrop: Backdrop,
+}
+
+/// Effect behind a translucent window (`appearance.backdrop`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum Backdrop {
+    #[default]
+    None,
+    Blur,
+    Mica,
 }
 
 /// Height of the rows and bars of the interface.
@@ -63,6 +83,8 @@ impl Default for AppearanceConfig {
             density: Density::Normal,
             corner_radius: 1.0,
             ui_font_size: None,
+            opacity: 1.0,
+            backdrop: Backdrop::None,
         }
     }
 }
@@ -207,7 +229,15 @@ pub(super) fn parse(r: &mut Reader<'_>, obj: &Map<String, Value>) -> AppearanceC
     r.unknown_keys(
         obj,
         "appearance",
-        &["dark", "light", "density", "corner_radius", "ui_font_size"],
+        &[
+            "dark",
+            "light",
+            "density",
+            "corner_radius",
+            "ui_font_size",
+            "opacity",
+            "backdrop",
+        ],
     );
     let variant = |r: &mut Reader<'_>, key: &str| {
         let mut out = ColorOverrides::default();
@@ -264,6 +294,18 @@ pub(super) fn parse(r: &mut Reader<'_>, obj: &Map<String, Value>) -> AppearanceC
         density,
         corner_radius,
         ui_font_size,
+        opacity: r.float(obj, "opacity", "appearance", d.opacity, OPACITY_RANGE),
+        backdrop: r.choice(
+            obj,
+            "backdrop",
+            "appearance",
+            d.backdrop,
+            &[
+                ("none", Backdrop::None),
+                ("blur", Backdrop::Blur),
+                ("mica", Backdrop::Mica),
+            ],
+        ),
     }
 }
 

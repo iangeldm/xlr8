@@ -164,6 +164,9 @@ pub struct UiLayer {
 /// and drawn layer by layer.
 #[derive(Debug, Default)]
 pub struct UiDrawList {
+    /// The window's own surfaces while it is translucent (v1.9.1): drawn
+    /// first, replacing what is under them, with premultiplied colors.
+    pub backdrops: Vec<RectInstance>,
     pub rects: Vec<RectInstance>,
     pub glyphs: Vec<UiGlyphInstance>,
     pub images: Vec<ImageInstance>,
@@ -178,6 +181,7 @@ pub struct UiDrawList {
 impl UiDrawList {
     #[allow(dead_code)] // Used when App reuses a UiDrawList across frames.
     pub fn clear(&mut self) {
+        self.backdrops.clear();
         self.rects.clear();
         self.glyphs.clear();
         self.images.clear();
@@ -186,6 +190,19 @@ impl UiDrawList {
         self.layer_rect_start = 0;
         self.layer_glyph_start = 0;
         self.layer_image_start = 0;
+    }
+
+    /// A surface of the window itself: opaque, or `opacity` of the desktop
+    /// behind it when the window is translucent.
+    pub fn push_surface(&mut self, mut rect: RectInstance, opacity: f32) {
+        if opacity >= 1.0 {
+            self.push_rect(rect);
+            return;
+        }
+        for color in [&mut rect.color, &mut rect.border_color] {
+            *color = color.map(|c| c * opacity);
+        }
+        self.backdrops.push(snap_rect(rect));
     }
 
     #[allow(dead_code)] // Used by chrome bars, toasts and tooltips.
@@ -260,7 +277,10 @@ impl UiDrawList {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.rects.is_empty() && self.glyphs.is_empty() && self.images.is_empty()
+        self.backdrops.is_empty()
+            && self.rects.is_empty()
+            && self.glyphs.is_empty()
+            && self.images.is_empty()
     }
 
     /// Closes the current layer and returns where the next primitives

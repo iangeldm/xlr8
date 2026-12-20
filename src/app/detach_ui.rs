@@ -130,6 +130,10 @@ pub(super) struct Detached {
 }
 
 impl Detached {
+    pub(super) fn window_and_renderer(&mut self) -> Option<(&Window, &mut Renderer)> {
+        Some((self.ctx.window.as_deref()?, self.ctx.renderer.as_mut()?))
+    }
+
     pub(super) fn window_id(&self) -> Option<WindowId> {
         self.ctx.window.as_ref().map(|w| w.id())
     }
@@ -580,6 +584,9 @@ impl App {
             moved_at: None,
             created: Instant::now(),
         });
+        if self.settings.config.appearance.opacity < 1.0 {
+            self.sync_transparency();
+        }
         self.fix_main_active();
         let index = self.detached.len() - 1;
         self.in_detached(index, |app| {

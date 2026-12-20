@@ -321,6 +321,11 @@ pub fn render(
             ][..],
         ),
         (
+            "Transparency",
+            Icon::Eye,
+            &["appearance.opacity", "appearance.backdrop"],
+        ),
+        (
             "Panels",
             Icon::PanelLeft,
             &[
