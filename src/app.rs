@@ -3943,7 +3943,7 @@ impl App {
             };
             // The tools panel only keeps the terminals' room (v0.18.0);
             // Sessions keeps its 160–480 px and 45 % range.
-            let clamped = if section == SidebarSection::Files {
+            let clamped = if section == SidebarSection::Files || self.dock.merged {
                 let window_w = surface_w as f32 / eff_scale;
                 let max = self
                     .dock
@@ -4872,6 +4872,15 @@ impl App {
             self.open_viewer_menu(pos);
             return;
         }
+        // Right-click on a side panel's header: where it goes, how it closes.
+        if pressed
+            && button == MouseButton::Right
+            && !self.solo_tools()
+            && let Some(section) = self.sidebar.header_at(pos)
+        {
+            self.open_panel_menu(section, pos);
+            return;
+        }
         // Right-click on a session (sidebar row or top tab): its menu.
         if pressed
             && button == MouseButton::Right
@@ -5154,6 +5163,9 @@ impl App {
                                 self.tools_tab = tab;
                                 self.request_detach(detach_ui::DetachKind::Tools);
                             }
+                            WidgetId::SessionsTab => {
+                                self.toggle_panel_open(SidebarSection::Sessions);
+                            }
                             WidgetId::ToolsTab(tab) => {
                                 if tab == crate::ui::sidebar::ToolsTab::Browser
                                     && !self.browser_embedded()
@@ -5188,7 +5200,6 @@ impl App {
                                     .unwrap_or_default();
                                 self.open_cwd_menu(anchor);
                             }
-                            WidgetId::PanelMove(section) => self.move_panel(section),
                             WidgetId::PanelClose(_) if self.solo_tools() => {
                                 self.request_detach(detach_ui::DetachKind::Tools);
                             }
@@ -10293,6 +10304,7 @@ impl App {
                                     (Some(changes), true) => ScmView::Repo(changes),
                                 },
                                 changes_count: self.changes.as_ref().map_or(0, |c| c.files.len()),
+                                merged: self.dock.merged,
                                 tools: (section == SidebarSection::Files).then_some(self.tools_tab),
                                 detached: self.solo == Some(detach_ui::DetachKind::Tools),
                                 tools_tips: [
@@ -10473,6 +10485,7 @@ impl App {
                                     (Some(changes), true) => ScmView::Repo(changes),
                                 },
                                 changes_count: self.changes.as_ref().map_or(0, |c| c.files.len()),
+                                merged: false,
                                 tools: None,
                                 detached: false,
                                 tools_tips: ["", "", "", "", ""],

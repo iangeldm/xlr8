@@ -166,6 +166,8 @@ pub struct SidebarState {
     pub seen: Vec<TabId>,
     /// Sessions whose windows are folded.
     pub folded_windows: std::collections::HashSet<TabId>,
+    /// The panels' headers drawn last frame, for their menu.
+    pub headers: Vec<(SidebarSection, Rect)>,
     /// A session, or one of its windows, to scroll into view.
     pub reveal: Option<TabId>,
 }
@@ -175,6 +177,7 @@ impl SidebarState {
     /// them again.
     /// Per-frame rectangles of the Sessions panel, cleared before a frame.
     pub fn begin_sessions_frame(&mut self) {
+        self.headers.clear();
         self.item_rects.clear();
         self.panel_rect = Rect::default();
         self.list_rect = Rect::default();
@@ -185,6 +188,14 @@ impl SidebarState {
     pub fn begin_tools_frame(&mut self) {
         self.files.list_rect = Rect::default();
         self.scm.list_rect = Rect::default();
+    }
+
+    /// The side panel whose header is at `pos`.
+    pub fn header_at(&self, pos: [f32; 2]) -> Option<SidebarSection> {
+        self.headers
+            .iter()
+            .find(|(_, rect)| rect.contains(pos[0], pos[1]))
+            .map(|(section, _)| *section)
     }
 
     /// The search text of the active section (each section keeps its own).
@@ -358,6 +369,8 @@ pub struct SidebarParams<'a> {
     pub scm_busy_label: Option<&'a str>,
     /// Changed files: the badge of the Changes switcher icon.
     pub changes_count: usize,
+    /// The tools show inside the Sessions panel: its header has every tab.
+    pub merged: bool,
     /// `Some`: the tools panel, on this tab (its header shows the tabs).
     pub tools: Option<ToolsTab>,
     /// The tools panel is in a window of its own (v0.19.0): its close
@@ -460,44 +473,23 @@ pub fn render_panel(
     let mut hrow = Row::new(header, p.s(SPACE[1]), Align::Center);
     let btn = p.s(metric_control_h()).min(header.h);
     let icon_px = p.s(ICON_SM);
-    let close = hrow.next_right(btn, btn);
-    widgets::bar_button(
-        p,
-        ui_state,
-        hits,
-        close,
-        Icon::Close,
-        icon_px,
-        WidgetId::PanelClose(dock_section),
-        false,
-        Some(if params.detached {
-            "Return to the main window".to_owned()
-        } else if params.tools.is_some() {
-            "Close panel".to_owned()
-        } else {
-            format!("Close {}", section.title())
-        }),
-        clip,
-    );
-    if !params.detached {
-        let other = params.side.other();
-        let mv = hrow.next_right(btn, btn);
+    state.headers.push((
+        dock_section,
+        Rect::new(content.x, content.y, content.w, header.bottom() - content.y).intersect(clip),
+    ));
+    if params.detached {
+        // Its own window has no menu to come back from.
+        let close = hrow.next_right(btn, btn);
         widgets::bar_button(
             p,
             ui_state,
             hits,
-            mv,
-            match other {
-                DockSide::Left => Icon::PanelLeft,
-                DockSide::Right => Icon::PanelRight,
-            },
+            close,
+            Icon::Close,
             icon_px,
-            WidgetId::PanelMove(dock_section),
+            WidgetId::PanelClose(dock_section),
             false,
-            Some(match other {
-                DockSide::Left => "Move to the left".to_owned(),
-                DockSide::Right => "Move to the right".to_owned(),
-            }),
+            Some("Return to the main window".to_owned()),
             clip,
         );
     }
@@ -548,8 +540,11 @@ pub fn render_panel(
         );
     }
     let title_area = hrow.remaining_rect();
+    if params.merged && params.tools.is_none() {
+        render_tools_tabs(p, params, ui_state, hits, title_area, None, clip);
+    }
     if let Some(active) = params.tools {
-        render_tools_tabs(p, params, ui_state, hits, title_area, active, clip);
+        render_tools_tabs(p, params, ui_state, hits, title_area, Some(active), clip);
         if active == ToolsTab::Api {
             let top = header.bottom() + p.s(SPACE[3]);
             let area = Rect::new(
@@ -618,7 +613,7 @@ pub fn render_panel(
             });
             return;
         }
-    } else {
+    } else if !params.merged {
         let title_icon = Rect::new(title_area.x, title_area.y, icon_px, title_area.h);
         p.icon(
             section.icon(),
@@ -766,17 +761,17 @@ pub fn render_panel(
     });
 }
 
-/// The tabs of the tools panel's header: icon and title of each (the
-/// title only while there is room), the active one on `accent_soft` with
-/// an `accent` underline; Changes with its count, Browser with the number
-/// of local servers.
+/// The tabs of the tools panel's header, icons only, the active one on
+/// `accent_soft`; Changes and Browser with a dot while they have something,
+/// Project with the number of alerts. With the panels merged, Sessions comes
+/// first (`active: None` while it shows).
 fn render_tools_tabs(
     p: &mut Painter,
     params: &SidebarParams<'_>,
     ui_state: &UiState,
     hits: &mut Vec<HitRegion>,
     area: Rect,
-    active: ToolsTab,
+    active: Option<ToolsTab>,
     clip: Rect,
 ) {
     let t = *p.tokens();
@@ -784,42 +779,40 @@ fn render_tools_tabs(
     let pad = p.s(SPACE[2]);
     let gap = p.s(SPACE[1]);
     let h = area.h;
-    // With titles when all three fit.
-    let mut widths = [0.0f32; 5];
-    let mut total = 0.0;
-    for (i, tab) in ToolsTab::ALL.iter().enumerate() {
-        let shaped = p.styled(tab.title(), LABEL, None);
-        widths[i] = (icon_px + pad * 3.0 + shaped.width).ceil();
-        total += widths[i] + gap;
-    }
-    let with_titles = total <= area.w;
     let mut x = area.x;
+    if params.merged {
+        let rect = Rect::new(x, area.y, h, h);
+        x += h + gap;
+        let selected = active.is_none();
+        widgets::bar_button(
+            p,
+            ui_state,
+            hits,
+            rect,
+            SidebarSection::Sessions.icon(),
+            icon_px,
+            WidgetId::SessionsTab,
+            selected,
+            Some("Sessions".to_owned()),
+            clip,
+        );
+        if selected {
+            tab_line(p, rect, pad, clip);
+        }
+    }
     for (i, tab) in ToolsTab::ALL.into_iter().enumerate() {
-        let w = if with_titles { widths[i] } else { h };
-        let rect = Rect::new(x, area.y, w, h);
-        x += w + gap;
+        let rect = Rect::new(x, area.y, h, h);
+        x += h + gap;
         if rect.x >= area.right() {
             break;
         }
         let id = WidgetId::ToolsTab(tab);
-        let selected = tab == active;
+        let selected = active == Some(tab);
         let hover = ui_state.hovered == Some(id);
         let radius = p.s(radius_md());
         if selected {
             p.rect(rect, rgba(t.accent_soft, 1.0), None, radius, clip);
-            let line = p.s(INDICATOR).max(1.0);
-            p.rect(
-                Rect::new(
-                    rect.x + pad,
-                    rect.bottom() - line,
-                    (rect.w - pad * 2.0).max(1.0),
-                    line,
-                ),
-                rgba(t.accent, 1.0),
-                None,
-                line * 0.5,
-                clip,
-            );
+            tab_line(p, rect, pad, clip);
         } else if hover {
             let tint = p.hover_fill(1.0);
             p.rect(rect, tint, None, radius, clip);
@@ -829,21 +822,7 @@ fn render_tools_tabs(
         } else {
             rgba(t.text_muted, 1.0)
         };
-        let icon_slot = if with_titles {
-            Rect::new(rect.x + pad, rect.y, icon_px, rect.h)
-        } else {
-            rect
-        };
-        p.icon(tab.icon(), icon_slot, icon_px, color, clip);
-        if with_titles {
-            let shaped = p.styled(tab.title(), LABEL, None);
-            let fg = if selected {
-                p.fg(1.0)
-            } else {
-                rgba(t.text_muted, 1.0)
-            };
-            p.emit_centered_y(&shaped, icon_slot.right() + pad, rect.y, rect.h, fg, clip);
-        }
+        p.icon(tab.icon(), rect, icon_px, color, clip);
         let count = match tab {
             ToolsTab::Changes => params.changes_count,
             ToolsTab::Browser => params.servers_count,
@@ -876,6 +855,19 @@ fn render_tools_tabs(
             enabled: true,
         });
     }
+}
+
+/// The accent line under the active tab of a panel's header.
+fn tab_line(p: &mut Painter, tab: Rect, pad: f32, clip: Rect) {
+    let accent = rgba(p.tokens().accent, 1.0);
+    let line = p.s(INDICATOR).max(1.0);
+    let rect = Rect::new(
+        tab.x + pad,
+        tab.bottom() - line,
+        (tab.w - pad * 2.0).max(1.0),
+        line,
+    );
+    p.rect(rect, accent, None, line * 0.5, clip);
 }
 
 /// The number of alerts at the top right of the Project tab, in red.

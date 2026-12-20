@@ -22,6 +22,7 @@ use crate::git::RepoChanges;
 use crate::input::Mods;
 use crate::ui::confirm_dialog::{self, ConfirmDialog, DialogButton};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
+use crate::ui::dock::DockSide;
 use crate::ui::files::panel::{
     DRAG_EXPAND_DELAY, FileDrag, FilesHeaderAction, InlineEdit, InlineEditKind, PathIndex,
     SHELL_INTEGRATION_DOCS, TreeCommand,
@@ -92,6 +93,8 @@ pub(super) enum FileMenuAction {
     OpenFolder,
     /// «Open with»: the editor at this index of [`FileMenu::editors`].
     OpenWith(u8),
+    /// The menu of a side panel's header (v1.9.1).
+    Panel(SidebarSection, PanelMenuAction),
     /// A session's menu (v0.17.0): on [`FileMenu::tab`].
     Session(super::tabs_ui::SessionAction),
     /// A Source Control row's menu (SPEC 17): on [`FileMenu::change`].
@@ -110,6 +113,17 @@ pub(super) enum FileMenuAction {
     ScmMessageRedo,
     /// Open an HTML file in Live Preview (SPEC 25).
     PreviewHtml,
+}
+
+/// What the menu of a side panel's header does (v1.9.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PanelMenuAction {
+    Move,
+    /// The tools inside the Sessions panel.
+    Merge,
+    Split,
+    Detach,
+    Close,
 }
 
 /// Where keyboard focus returns after closing a [`FileMenu`].
@@ -276,6 +290,13 @@ impl App {
         self.schedule_redraw();
     }
 
+    /// The Sessions tab of merged panels: shows them, never closes.
+    pub(super) fn toggle_panel_open(&mut self, section: SidebarSection) {
+        if !self.panel_visible(section) {
+            self.toggle_panel(section);
+        }
+    }
+
     /// Settings › Customize › «Reset positions»: the panels dock where
     /// `layout.panels` says (SPEC 27).
     pub(super) fn reset_panel_positions(&mut self) {
@@ -297,6 +318,68 @@ impl App {
         }
         self.dock.move_to_other_side(section);
         self.sync_layout_anims();
+        self.schedule_redraw();
+    }
+
+    /// The menu of the header of `section`'s panel: where it goes and how it
+    /// closes, so the header keeps only what creates something.
+    pub(super) fn open_panel_menu(&mut self, section: SidebarSection, at: [f32; 2]) {
+        let tools = section == SidebarSection::Files;
+        let item = |label: &str, icon, action| {
+            MenuItem::new(label, Some(icon), FileMenuAction::Panel(section, action))
+        };
+        let mut items = vec![match self.dock.side_of(section).other() {
+            DockSide::Left => item("Move to the left", Icon::PanelLeft, PanelMenuAction::Move),
+            DockSide::Right => item("Move to the right", Icon::PanelRight, PanelMenuAction::Move),
+        }];
+        // Without a Sessions panel there is nothing to join.
+        if self.layout_mode != LayoutMode::Tabs {
+            items.push(if self.dock.merged {
+                item("Split panels", Icon::ExternalLink, PanelMenuAction::Split)
+            } else {
+                item("Merge panels", Icon::ListTree, PanelMenuAction::Merge)
+            });
+        }
+        if tools && !self.dock.merged {
+            items.push(item(
+                "Open in a new window",
+                Icon::PictureInPicture,
+                PanelMenuAction::Detach,
+            ));
+        }
+        items.push(item("Close panel", Icon::Close, PanelMenuAction::Close).group());
+        self.show_context_menu(FileMenu {
+            menu: ContextMenu::new(items, Rect::new(at[0], at[1], 0.0, 0.0)),
+            path: PathBuf::new(),
+            relative: String::new(),
+            is_dir: false,
+            change: None,
+            return_focus: MenuReturnFocus::None,
+            line: None,
+            editors: Vec::new(),
+            tab: None,
+            link: None,
+        });
+    }
+
+    fn panel_menu_action(&mut self, section: SidebarSection, action: PanelMenuAction) {
+        match action {
+            PanelMenuAction::Move => self.move_panel(section),
+            PanelMenuAction::Close => self.close_panel(section),
+            PanelMenuAction::Detach => {
+                self.request_detach(super::detach_ui::DetachKind::Tools);
+            }
+            PanelMenuAction::Merge | PanelMenuAction::Split => {
+                self.tools_side_from_config = false;
+                self.dock.set_merged(action == PanelMenuAction::Merge);
+                self.sync_files_root(false);
+                self.sync_tools_browser();
+                self.session_meta_dirty = true;
+                self.sync_watch();
+                self.sync_layout_anims();
+                self.relayout();
+            }
+        }
         self.schedule_redraw();
     }
 
@@ -1345,6 +1428,7 @@ impl App {
             FileMenuAction::Scm(action) => self.scm_menu_action(action, menu.change),
             FileMenuAction::TaskHere(index) => self.run_task_here(index),
             FileMenuAction::EnvFile(index) => self.choose_env_file(index),
+            FileMenuAction::Panel(section, action) => self.panel_menu_action(section, action),
             FileMenuAction::Session(action) => {
                 if let Some(id) = menu.tab {
                     self.run_session_action(id, action);

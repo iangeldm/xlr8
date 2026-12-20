@@ -56,8 +56,6 @@ pub enum WidgetId {
     PanelResize(super::sidebar::SidebarSection),
     /// The search field of a side panel.
     PanelSearch(super::sidebar::SidebarSection),
-    /// «Move to the other side» in a side panel's header.
-    PanelMove(super::sidebar::SidebarSection),
     /// «Close» in a side panel's header.
     PanelClose(super::sidebar::SidebarSection),
     SidebarTab(TabId),
@@ -85,6 +83,8 @@ pub enum WidgetId {
     NewGroup,
     /// A gutter of the mosaic, by index in its last layout.
     MosaicGutter(u16),
+    /// The Sessions tab of the merged panels (v1.9.1).
+    SessionsTab,
     /// A tab of the tools panel's header (v0.17.0).
     ToolsTab(super::sidebar::ToolsTab),
     StatusCwd,

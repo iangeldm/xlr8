@@ -79,7 +79,7 @@ fn width_range(section: SidebarSection) -> (f32, f32) {
     let (min, max) = SIDEBAR_WIDTH_RANGE;
     match section {
         SidebarSection::Files => (TOOLS_MIN_WIDTH, TOOLS_MAX_WIDTH),
-        _ => (min, max),
+        _ => (min.max(SESSIONS_MIN_WIDTH), max),
     }
 }
 
@@ -88,7 +88,13 @@ fn width_range(section: SidebarSection) -> (f32, f32) {
 #[serde(default)]
 pub struct DockLayout {
     pub panels: Vec<DockPanel>,
+    /// The tools show inside the Sessions panel (v1.9.1): both take the same
+    /// place, one at a time, with the same side and width.
+    pub merged: bool,
 }
+
+/// Narrowest Sessions panel: its icon, title and buttons, uncut.
+const SESSIONS_MIN_WIDTH: f32 = 200.0;
 
 impl Default for DockLayout {
     fn default() -> Self {
@@ -115,6 +121,7 @@ impl DockLayout {
                     width: TOOLS_WIDTH,
                 },
             ],
+            merged: false,
         };
         layout.normalize();
         layout
@@ -157,8 +164,21 @@ impl DockLayout {
                 });
             }
         }
+        if self.merged {
+            let side = self.side_of(SidebarSection::Sessions);
+            let tools = self.is_open(SidebarSection::Files);
+            for p in &mut self.panels {
+                p.side = side;
+                p.open = p.open && (p.section == SidebarSection::Files) == tools;
+            }
+        }
         for p in &mut self.panels {
-            let (min, max) = width_range(p.section);
+            let section = if self.merged {
+                SidebarSection::Files
+            } else {
+                p.section
+            };
+            let (min, max) = width_range(section);
             p.width = if p.width.is_finite() {
                 p.width.clamp(min, max)
             } else {
@@ -180,8 +200,39 @@ impl DockLayout {
     }
 
     pub fn set_open(&mut self, section: SidebarSection, open: bool) {
-        if let Some(p) = self.get_mut(section) {
-            p.open = open;
+        for p in &mut self.panels {
+            if p.section == section {
+                p.open = open;
+            } else if self.merged && open {
+                // One of them at a time.
+                p.open = false;
+            }
+        }
+    }
+
+    /// Puts the tools inside the Sessions panel, or back in their own.
+    pub fn set_merged(&mut self, merged: bool) {
+        if self.merged == merged {
+            return;
+        }
+        let sessions = SidebarSection::Sessions;
+        let tools = SidebarSection::Files;
+        self.merged = merged;
+        if merged {
+            let (side, width) = (self.side_of(sessions), self.width(sessions));
+            if let Some(p) = self.get_mut(tools) {
+                p.side = side;
+            }
+            self.set_width(tools, width);
+            // The tools stay in view where they are going.
+            let shown = if self.is_open(tools) { tools } else { sessions };
+            self.set_open(shown, true);
+        } else {
+            // Apart again, both show: the tools at the other side.
+            self.move_to_other_side(tools);
+            self.set_width(tools, TOOLS_WIDTH);
+            self.set_open(sessions, true);
+            self.set_open(tools, true);
         }
     }
 
@@ -200,6 +251,12 @@ impl DockLayout {
     /// Moves a panel to the other side, innermost there (next to the
     /// terminal).
     pub fn move_to_other_side(&mut self, section: SidebarSection) {
+        if self.merged {
+            for p in &mut self.panels {
+                p.side = p.side.other();
+            }
+            return;
+        }
         let Some(i) = self.panels.iter().position(|p| p.section == section) else {
             return;
         };
@@ -209,6 +266,14 @@ impl DockLayout {
     }
 
     pub fn set_width(&mut self, section: SidebarSection, width: f32) {
+        if self.merged {
+            // The tools need more room: their range is the panel's.
+            let (min, max) = width_range(SidebarSection::Files);
+            for p in &mut self.panels {
+                p.width = width.clamp(min, max);
+            }
+            return;
+        }
         let (min, max) = width_range(section);
         if let Some(p) = self.get_mut(section) {
             p.width = width.clamp(min, max);
@@ -302,6 +367,7 @@ mod tests {
                 open: true,
                 ..DockPanel::default()
             }],
+            merged: false,
         };
         d.normalize();
         assert_eq!(d.panels.len(), 2);
@@ -332,6 +398,32 @@ mod tests {
             d.side_width(DockSide::Right, 2000.0, |s| s != SidebarSection::Files),
             0.0
         );
+    }
+
+    #[test]
+    fn merged_tools_take_the_place_of_the_sessions() {
+        let (sessions, tools) = (SidebarSection::Sessions, SidebarSection::Files);
+        let mut d = DockLayout::default();
+        d.set_merged(true);
+        assert!(d.is_open(sessions) && !d.is_open(tools));
+        d.set_open(tools, true);
+        assert!(!d.is_open(sessions) && d.is_open(tools));
+        assert_eq!(d.side_of(tools), DockSide::Left);
+        assert_eq!(d.width(sessions), d.width(tools));
+        d.set_width(sessions, 350.0);
+        assert_eq!(d.width(tools), 350.0);
+        d.move_to_other_side(tools);
+        assert_eq!(d.side_of(sessions), DockSide::Right);
+        // Closing it closes the panel; a saved layout stays as it was.
+        let saved = d.clone();
+        d.normalize();
+        assert_eq!(d, saved);
+        d.set_open(tools, false);
+        assert_eq!(d.visible(DockSide::Right, 2000.0, |_| true).len(), 0);
+        // Apart again, each at its side.
+        d.set_merged(false);
+        assert!(d.is_open(sessions) && d.is_open(tools));
+        assert_ne!(d.side_of(sessions), d.side_of(tools));
     }
 
     #[test]
@@ -377,6 +469,7 @@ mod tests {
                     ..DockPanel::default()
                 },
             ],
+            merged: false,
         };
         d.normalize();
         assert_eq!(d.panels.len(), 2);
