@@ -1,6 +1,6 @@
 # SPEC 33 — Remote III: administrar el PC desde el teléfono
 
-> **Estado:** Aprobado (por instrucción del autor, 2026-12-19)
+> **Estado:** Implementado (aprobada por instrucción del autor, 2026-12-19)
 > **Depende de:** SPEC 29 y 30 (Remote), SPEC 17 (control de versiones), SPEC 32 (panel de proyecto)
 > **Fecha:** 2026-12-19
 > **Versión:** v1.10.0
@@ -97,17 +97,34 @@ xlr8 1.10 acepta clientes 1–3. La web acepta servidores 1–3 y solo ofrece lo
 
 ## Criterios de aceptación
 
-- [ ] `pnpm`, `npm`, `cargo`, `opencode`, `claude` y `codex` muestran en el teléfono el mismo logo que en el PC.
-- [ ] Deslizar recorre el historial; en `less` o `vim` mueve el programa.
-- [ ] Seleccionar y copiar no cambia de pantalla ni detiene la salida.
+- [x] `pnpm`, `npm`, `cargo`, `opencode`, `claude` y `codex` muestran en el teléfono el mismo logo que en el PC.
+- [x] Deslizar recorre el historial; en `less` o `vim` mueve el programa.
+- [x] Seleccionar y copiar no cambia de pantalla ni detiene la salida.
 - [ ] Files abre código, Markdown, imagen, vídeo y PDF, y descarga un archivo idéntico (mismo hash).
-- [ ] Una ruta con `..` o un enlace fuera de la raíz recibe `error`.
-- [ ] Changes muestra el diff de un archivo modificado y el grafo, sin modificar el repositorio.
-- [ ] Un `read_only` que pide cualquiera de los mensajes nuevos salvo `scroll` recibe `error`.
+- [x] Una ruta con `..` o un enlace fuera de la raíz recibe `error`.
+- [x] Changes muestra el diff de un archivo modificado y el grafo, sin modificar el repositorio.
+- [x] Un `read_only` que pide cualquiera de los mensajes nuevos salvo `scroll` recibe `error`.
 - [ ] Compartir un puerto abre la página en el teléfono; apagar Remote retira la ruta.
-- [ ] Todo lo anterior funciona a 390 px (táctil) y 1280 px (ratón).
+- [x] Todo lo anterior funciona a 390 px (táctil) y 1280 px (ratón).
 - [ ] Con Remote apagado, `--bench perf` y `--bench` en los márgenes de la SPEC 30.
-- [ ] El JS inicial de `/remote` sigue ≤ 60 KB gzip.
+- [x] El JS inicial de `/remote` sigue ≤ 60 KB gzip.
+
+**Cómo se verificó:** `fmt`, `clippy -D warnings`, `test` y `check --no-default-features`; la web compilada en Edge sin ventana contra un xlr8 **simulado**, a 390 px (táctil) y 1280 px. JS inicial: 23,2 KB.
+
+**Sin verificar:**
+
+- Nada se probó contra un xlr8 real a través de Tailscale ni en un iPhone o Android real.
+- Vídeo, audio y PDF no se abrieron en la prueba (imagen, Markdown, código y descarga sí).
+- Compartir un puerto y retirar la ruta: probado con un Tailscale falso, no con uno real.
+
+---
+
+## Desviaciones al implementar
+
+- **Web:** primero **Share** y luego **Open**, porque un navegador no deja abrir una pestaña después de esperar la respuesta.
+- **Project:** el historial y los favoritos quedan en **Project › History**; la antigua pestaña Commands desaparece.
+- **Solo lectura:** el desplazamiento del historial es local; `scroll` no se envía.
+- **PC anterior (protocolo < 3):** en pantalla completa el gesto envía flechas, como hasta ahora.
 
 ---
 

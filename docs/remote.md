@@ -48,51 +48,55 @@ Up to 10 devices can be paired; one is connected at a time.
 
 ## Use it
 
-- **Sessions** lists your groups and terminals. You can create a terminal (the
-  computer keeps its focus) and close one. The last terminal cannot be closed.
-- **Terminal** shows the screen live, with up to 1,000 lines of history. A key
-  bar has Esc, Tab, Ctrl, Alt, the arrows, Ctrl+C, `|`, `/` and `~`. Ctrl and
-  Alt apply to the next key; tap twice to lock them. The command field sends
-  several lines at once.
-- Swipe on the terminal's title to go to the next or previous terminal. On a
-  computer, `Alt+↑` and `Alt+↓` do it and the keyboard goes to the open one.
-- **Copy** opens the screen and history as plain text. **Paste** sends the
-  phone's clipboard.
-- **Fit to my screen** gives the terminal the phone's size. Typing in it on the
-  computer, **Take back**, leaving the terminal or disconnecting gives the
-  computer its size back.
-- **Settings** has the font size, fit to width, the lock, the device name and
-  **Forget this computer**.
+On a phone the views are tabs at the bottom; on a computer they are tabs above the terminal, with the sessions at the left. Sessions and Settings open from the terminal's title.
 
-The **Remote** button in the title bar opens Settings › Remote; its icon turns
-blue while a phone is connected. Disconnect the phone or turn Remote off from
-that page. **Stop Remote** is also in the command palette (`remote_stop`, no
-default shortcut).
+| View         | What it does                                                                        |
+| ------------ | ----------------------------------------------------------------------------------- |
+| **Terminal** | The screen live, its keys and the command field. Blocks of past commands.           |
+| **Files**    | The project's folders, a viewer and **Download**.                                   |
+| **Changes**  | Changed files with their diffs, and the commit graph.                               |
+| **Project**  | Saved commands, tasks, missing `.env` keys, history and favorites.                  |
+| **Web**      | The servers your terminals run.                                                     |
 
-## Commands: history and favorites
+Files, Changes, Project and Web need **Full control** and xlr8 1.10.
 
-Since 1.9. **Commands** lists up to 100 entries of xlr8's history, ordered as
-`Ctrl+R` with a bonus for the open terminal's project; xlr8 does the filtering.
-Tapping an entry copies it to the command field and **nothing runs until you
-press Send**. It needs full control.
+## The terminal
 
-The star keeps a favorite on the phone (up to 100), never on the computer.
-Favorites show without a connection and **Forget this computer** deletes them.
-The tab says when the history is paused or turned off.
+- Each session shows the logo of what it runs, as on the computer.
+- Drag to scroll the history. On a full-screen program such as `less` or `vim`, the drag scrolls the program.
+- Long press to select, move the two handles and tap **Copy**. The screen stays live.
+- **Stop** interrupts what runs and **Restart** runs it again.
+- **Paste** sends the phone's clipboard.
+- A terminal you open takes the size of your screen. **Fit to my screen** does the same by hand; typing on the computer, **Take back** or leaving gives the size back.
+- Swipe on the title to change terminals; `Alt+↑` and `Alt+↓` on a computer.
 
-## Blocks
+### Blocks
 
-Since 1.9. A terminal's **Blocks** button lists its last 50 commands with their
-status, exit code, duration and folder. Opening one asks for its output as plain
-text: at most the last 500 lines and 256 KB. **Copy command**, **Copy output**
-and **Run again** (fills the command field; not on read-only devices).
+The **Blocks** button swaps the live screen for the last 50 commands: status, exit code, duration and folder. Open one to read its output (at most 500 lines or 256 KB), then **Copy command**, **Copy output** or **Run again**, which only fills the command field. Blocks need [shell integration](shell-integration.md).
 
-Blocks need [shell integration](shell-integration.md). An output that already
-left the scrollback is gone, and none can be read while a full-screen program
-is open. An open list is updated at most every 500 ms.
+## Files
 
-Commands and Blocks need xlr8 1.9 on the computer. The web app keeps working
-with older versions without them.
+The folder of the terminal's project, or the terminal's folder. Nothing outside it can be read. Code with line numbers, Markdown rendered or as source, images, video, audio and PDF. **Download** brings any file up to 200 MB to the phone. Nothing can be edited.
+
+## Changes
+
+Staged and unstaged files with `+` and `−` lines and their diff, and the last 200 commits of every branch. Open a commit to read its message, files and diffs. Read only.
+
+## Project
+
+- **Run:** saved commands (project, repository and global) and tasks from `package.json`, Cargo, `make` and `just`. A tap asks for the `{{variables}}` and fills the command field; **nothing runs until you press Send**. Commands that use `{{env.NAME}}` run only on the computer.
+- **History:** up to 100 entries ordered as `Ctrl+R`, with a filter and favorites kept on the phone.
+
+> The history can hold secrets typed in a command. A command that starts with a
+> space is never stored.
+
+## Web
+
+The ports your terminals listen on, each with **Kill process**. To open one, turn on **Settings › Remote › Share local servers** on the computer (off by default) and tap **Share**, then **Open**: xlr8 publishes that port with Tailscale Serve and your phone loads the real page at `https://<computer>.<tailnet>.ts.net:<port>`.
+
+- A shared port is reachable by **anyone in your tailnet**, without a password. It is never public: xlr8 does not use Funnel.
+- **Stop sharing**, turning the setting off or turning Remote off removes it.
+- Some servers refuse unknown host names. With Vite, add the name to `server.allowedHosts`.
 
 ## The lock
 
@@ -118,7 +122,8 @@ remove it from xlr8's device list.
 | Another machine or process in your tailnet, or on your computer | Every connection signs a fresh challenge with the device's private key, bound to this computer's address. Only paired devices get anything; before that no title, path or output is sent. |
 | Another web page in a browser | The `Origin` header must be the web app's. |
 | Guessing the pairing code | 50 bits, single use, two minutes, five tries; then ten failures in a minute block attempts for five. Pairing still needs your approval on the computer. |
-| A read-only device | The server, not the app, refuses everything that types, creates, closes or resizes, and the history. It can read blocks and their output. |
+| A read-only device | The server, not the app, refuses everything that types, creates, closes or resizes, the history, and Files, Changes, Project and Web. It can read terminals, blocks and their output. |
+| A path from the phone leaving the project | Paths are resolved and compared with the project's real folder; `..`, absolute paths and links out of it are refused. |
 | A flood of connections or data | At most 4 unauthenticated connections, 5 s to authenticate, 8 KB of headers, 1 MB per message, bounded output queues. |
 | A secret in the logs | Codes, keys, challenges and terminal content are never logged. |
 | An imported settings file | The `remote` block is never exported or imported. |
@@ -135,6 +140,10 @@ remove it from xlr8's device list.
 - **The history can hold secrets** you typed in a command. A full-control
   device can read all of it, every project's. Start a command with a space to
   keep it out, or turn the history off.
+- **A full-control device can read every file of an open project**, secrets
+  included (it could already print them in the terminal).
+- **A shared local server has no password**: anyone in your tailnet can open it
+  while it is shared. Sharing is off by default.
 - **Malware already on the computer** has your user's control anyway.
 - TLS ends on your computer; only the last hop, over `127.0.0.1`, is not
   encrypted. There is no second layer of end-to-end encryption.
@@ -153,7 +162,8 @@ the middle of its window, with **Take back**.
 
 Terminal content travels through your Tailscale network between your computer
 and your phone. Vercel only serves the web app's files and receives no terminal
-content. The history and block output are sent only when the phone asks, and
+content. The history, block output, files, diffs and project information are
+sent only when the phone asks, and
 the only thing the phone keeps of them are the favorites you mark. The pairing
 code travels in the part of the link after `#`, which
 browsers do not send to servers.

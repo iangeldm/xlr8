@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-19
+
+Remote III: administer the computer from the phone ([SPEC 33](specs/33-remote-iii-archivos-cambios-proyecto-y-web.md), [guide](docs/remote.md)).
+
+### Added
+
+- Remote web app: **Files** view of the terminal's project, with code, Markdown, images, video, audio and PDF, and downloads up to 200 MB.
+- Remote web app: **Changes** view with the changed files, their diffs and the commit graph. Read only.
+- Remote web app: **Project** view with saved commands, tasks, missing `.env` keys and the history.
+- Remote web app: **Web** view with the terminals' listening ports, sharing them to the tailnet and **Kill process**.
+- `remote.share_ports` in `config.json` and Settings (off by default).
+
+### Changed
+
+- Remote protocol 3; apps on protocols 1 and 2 are still accepted.
+- Remote web app: new tabs for each view; sessions and settings open from the terminal's title.
+- Remote web app: a long press selects in the live terminal instead of opening a text page.
+
+### Fixed
+
+- Remote web app: tools such as npm, cargo, opencode or agy showed no logo.
+- Remote web app: the history of a terminal could not be scrolled with a finger.
+
 ## [1.9.0] - 2026-12-19
 
 Remote II: history, favorites and blocks on the phone ([SPEC 30](specs/30-remote-ii-comandos-bloques-y-escritorio.md), [guide](docs/remote.md)).
@@ -905,7 +928,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/iangelmanuel/xlr8/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/iangelmanuel/xlr8/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/iangelmanuel/xlr8/compare/v1.7.0...v1.7.1

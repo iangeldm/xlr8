@@ -399,7 +399,7 @@ settings export and import.
 
 ```json
 {
-  "remote": { "enabled": false, "local_port": 47710, "https_port": 8443 }
+  "remote": { "enabled": false, "local_port": 47710, "https_port": 8443, "share_ports": false }
 }
 ```
 
@@ -408,6 +408,7 @@ settings export and import.
 | `remote.enabled` | boolean | `false` | | Serve the terminals to approved devices. |
 | `remote.local_port` | number | `47710` | `1024`–`65535` | Port on `127.0.0.1`. |
 | `remote.https_port` | number | `8443` | `1`–`65535` | HTTPS port in the tailnet. |
+| `remote.share_ports` | boolean | `false` | | Let the phone publish a terminal's local server to the tailnet. |
 
 ## Keyboard shortcuts
 

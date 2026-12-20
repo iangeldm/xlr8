@@ -9,9 +9,9 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | 30 | [Remote II](../specs/30-remote-ii-comandos-bloques-y-escritorio.md) | v1.9.0 | Medio | Hecha |
 | 31 | [Actualizador y correcciones](../specs/31-actualizador-y-correcciones-de-interfaz.md) | v1.7.1 | Medio | Hecha |
 | 32 | [Panel de proyecto](../specs/32-panel-de-proyecto-y-buscador-rapido.md) | v1.8.0 | Medio | Hecha |
-| 33 | [Remote III](../specs/33-remote-iii-archivos-cambios-proyecto-y-web.md) | v1.10.0 | Alto | Aprobado |
-| 33 | [Búsqueda, mosaico y utilidades](#33--búsqueda-mosaico-y-utilidades) | v1.10.0 | Medio | Pendiente |
-| 34 | [Perfiles SSH](#34--perfiles-ssh) | v1.11.0 | Medio-alto | Pendiente |
+| 33 | [Remote III](../specs/33-remote-iii-archivos-cambios-proyecto-y-web.md) | v1.10.0 | Alto | Hecha |
+| 34 | [Búsqueda, mosaico y utilidades](#34--búsqueda-mosaico-y-utilidades) | v1.11.0 | Medio | Pendiente |
+| 35 | [Perfiles SSH](#35--perfiles-ssh) | v1.12.0 | Medio-alto | Pendiente |
 | 35 | [Cliente SQL](#35--cliente-sql-opcional) (opcional) | v1.12.0 | Alto | Pendiente |
 
 Todas las specs priorizan rendimiento, bajo consumo y optimización sin perder lo ya construido; cada prompt lo incluye como requisito.
@@ -69,7 +69,7 @@ Fuera de alcance: índice persistente del proyecto y refactorizaciones semántic
 Requisito prioritario: rendimiento, bajo consumo y optimización antes que funciones; ante una duda de diseño se elige la opción más ligera y se anota en la spec. Sin coste de arranque, memoria, CPU ni GPU mientras no se use (carga perezosa y memoria liberada al cerrar), nada bloqueante en el hilo de UI y sin redibujados en reposo. Evitar dependencias nuevas y justificar cada una por su peso en el binario. No se pierde ni se degrada nada de lo ya construido. Los criterios de aceptación incluyen mediciones antes y después (--bench perf, memoria en reposo, arranque y tamaño del binario) con límites concretos.
 ```
 
-## 34 · Perfiles SSH
+## 35 · Perfiles SSH
 
 ```text
 /spec Perfiles SSH: guardar hosts y conectarse desde xlr8 como un perfil más.
