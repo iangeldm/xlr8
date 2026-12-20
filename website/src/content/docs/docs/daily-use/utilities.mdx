@@ -1,0 +1,21 @@
+---
+title: Utilities
+description: Decode a JWT, Base64, URLs, timestamps, UUIDs, hashes, JSON and regular expressions from the command palette, all local.
+---
+
+xlr8 1.11 has small text utilities in the command palette. **Everything runs on your machine**: nothing is sent anywhere, saved or written to the log, and the input and the result are freed when you close the modal.
+
+Open the palette (`Ctrl+Shift+P`, `Cmd+Shift+P`) and pick one under **Utility**. The input is the selection of the focused window, else the clipboard, and you can edit it.
+
+| Utility                | Result                                                                                                                |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Decode JWT             | Header and payload as JSON, `iat`, `nbf` and `exp` as dates and whether it expired. The signature is **not verified** |
+| Base64 Encode / Decode | Standard and URL-safe, with or without padding; binary results show as hex with their size                            |
+| URL Encode / Decode    | Encoding of a URL component                                                                                           |
+| Convert Timestamp      | s, ms, µs or ns epochs, or an ISO 8601 date: UTC, local time and epoch. Empty input is now                            |
+| Generate UUID          | UUID v4, with a **New** button                                                                                        |
+| Hash Text              | MD5, SHA-1, SHA-256, SHA-384 and SHA-512                                                                              |
+| Format JSON            | Indented or minified; only spaces change, so key order and large numbers stay                                         |
+| Test Regex             | Pattern with `i`, `m` and `s`, matches highlighted with their groups (Rust `regex` syntax)                            |
+
+`Ctrl+Enter` (`Cmd+Enter`) copies the result, and each row has its own copy button. **Replace Selection** appears when the input came from a selection you can edit, and is one `Ctrl+Z` step. Inputs are limited to 1 MB and Test Regex to 1,000 matches.

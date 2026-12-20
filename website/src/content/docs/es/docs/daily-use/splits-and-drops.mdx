@@ -1,0 +1,23 @@
+---
+title: Splits y archivos soltados
+description: Reparte a mano las ventanas de una sesión con splits y suelta archivos en una terminal para pegar su ruta.
+---
+
+## Splits a mano
+
+Una sesión (grupo) reparte sus ventanas sola hasta su primer split. `split_right` (`Ctrl+Alt+D`, `Cmd+D`) y `split_down` (`Ctrl+Alt+S`, `Cmd+Shift+D`), la paleta de comandos y el menú del clic derecho en la cabecera de una ventana parten la ventana enfocada con una terminal nueva con el mismo perfil y carpeta. `Ctrl+D` sigue llegando a tu shell.
+
+- Con el primer split las ventanas conservan su sitio y tamaño.
+- Una ventana nueva (terminal, archivo, diff) parte la enfocada por su lado más largo; cerrar una da su espacio a la otra mitad de su split.
+- Cada split tiene su separador: arrástralo, o haz doble clic para igualar las dos mitades. Una ventana nunca baja de 160 × 90 px: un split que no cabe avisa con «Not enough room to split».
+- Arrastrar la cabecera de una ventana la intercambia con la que está debajo.
+- Una ventana en su propia ventana deja su espacio a su vecina y lo recupera al volver.
+- **Reset to Automatic Layout** (`reset_layout`) vuelve a repartir la sesión sola; no se cierra ninguna ventana.
+
+El reparto de cada sesión se guarda con la sesión y se recupera al abrir xlr8.
+
+`Ctrl+Alt` es `AltGr` en muchos teclados: si la combinación escribe un carácter, se escribe el carácter y el atajo no se ejecuta. Pon `split_right`, `split_down` o `find_in_project` a `null` en `keybindings` para devolver las teclas a Emacs u otra TUI.
+
+## Soltar archivos en una terminal
+
+Arrastra un archivo o carpeta de **Files** sobre una terminal, o suelta archivos del explorador de tu sistema en ella: se pega su ruta, escapada para el shell de la terminal (PowerShell, `cmd.exe`, bash, zsh y fish), seguida de un espacio y **nunca** de `Enter`. La ruta es relativa si el archivo está dentro de la carpeta de la terminal; con `Shift` al soltar es absoluta. En WSL es la ruta que ve la distribución. Soltar en Files sigue copiando.

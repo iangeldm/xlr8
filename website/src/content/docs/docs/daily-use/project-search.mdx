@@ -1,0 +1,41 @@
+---
+title: Project search and replace
+description: Find text in every file of the project and replace it with a preview, an atomic write and Undo Replace.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.11 searches and replaces text across the **project of the focused terminal** without leaving the app. Nothing is read until you search, and everything is freed when you close the tools panel.
+
+Press `Ctrl+Alt+F` (`Cmd+Shift+F` on macOS) to open **Files › Search** with the field focused; a one-line selection fills it. `Ctrl+Shift+F` still searches the terminal's output.
+
+## Search
+
+Type and press `Enter`. It does not search while you type.
+
+| Option     | Button | Effect                                                                           |
+| ---------- | ------ | -------------------------------------------------------------------------------- |
+| Match Case | `Aa`   | `Foo` does not match `foo`                                                       |
+| Whole Word | `ab`   | Skips matches inside a longer word                                               |
+| Use Regex  | `.*`   | The text is a regular expression (Rust `regex`: no lookaround or backreferences) |
+
+`…` shows **Include** and **Exclude**: `.gitignore` style globs separated by commas, like `*.rs, src/ui/`. **Include** never brings back ignored files.
+
+- It walks the project like the file tree (`files.show_hidden`, `files.respect_gitignore`) and skips binary files and files over 5 MB.
+- Files with unsaved changes are searched as they are in the editor.
+- Results stream in as they are found, grouped by file; it stops at 10,000 matches and **Stop** ends it earlier.
+- Click a match, or press `Enter`, to open the file on that line with the match selected.
+
+## Replace
+
+The chevron beside the field opens **Replace**, and every match shows the old text struck through and the new one. With **Use Regex**, `$1` and `${name}` insert groups.
+
+Replace one match, one file, or **Replace All** (it asks first and is off at the 10,000 cap). `×` leaves a match or a file out. Only the bytes of each match change, so line endings, BOM and encoding stay. A file that changed since the search is left alone, and one open with unsaved changes is changed in its tab as one `Ctrl+Z` step, not saved. **Undo Replace** puts the written files back while the search is open.
+
+<Aside
+  type="tip"
+  title="Keep git clean"
+>
+  If xlr8 closes in the middle of a replacement every file is whole, old or new,
+  but Undo Replace is gone. Replace with a clean `git status` when it matters.
+</Aside>

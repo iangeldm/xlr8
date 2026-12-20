@@ -1,0 +1,21 @@
+---
+title: Utilidades
+description: Decodifica un JWT, Base64, URLs, marcas de tiempo, UUID, hashes, JSON y expresiones regulares desde la paleta, todo en local.
+---
+
+xlr8 1.11 trae pequeñas utilidades de texto en la paleta de comandos. **Todo corre en tu equipo**: nada se envía, se guarda ni va al log, y la entrada y el resultado se liberan al cerrar el modal.
+
+Abre la paleta (`Ctrl+Shift+P`, `Cmd+Shift+P`) y elige una en **Utility**. La entrada es la selección de la ventana enfocada, si no el portapapeles, y puedes editarla.
+
+| Utilidad               | Resultado                                                                                                      |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Decode JWT             | Cabecera y contenido en JSON, `iat`, `nbf` y `exp` como fecha y si caducó. La firma **no se verifica**         |
+| Base64 Encode / Decode | Estándar y URL-safe, con o sin relleno; un resultado binario se ve en hexadecimal con su tamaño                |
+| URL Encode / Decode    | Codificación de un componente de URL                                                                           |
+| Convert Timestamp      | Epoch en s, ms, µs o ns, o una fecha ISO 8601: UTC, hora local y epoch. Sin entrada, ahora                     |
+| Generate UUID          | UUID v4, con botón **New**                                                                                     |
+| Hash Text              | MD5, SHA-1, SHA-256, SHA-384 y SHA-512                                                                         |
+| Format JSON            | Con sangría o minificado; solo cambian los espacios: el orden de las claves y los números grandes se conservan |
+| Test Regex             | Patrón con `i`, `m` y `s`, coincidencias resaltadas con sus grupos (sintaxis `regex` de Rust)                  |
+
+`Ctrl+Enter` (`Cmd+Enter`) copia el resultado y cada fila tiene su botón de copiar. **Replace Selection** aparece si la entrada venía de una selección editable, y es un solo paso de `Ctrl+Z`. Las entradas llegan a 1 MB y Test Regex a 1 000 coincidencias.

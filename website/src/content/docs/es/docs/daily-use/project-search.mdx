@@ -1,0 +1,42 @@
+---
+title: Búsqueda y reemplazo en el proyecto
+description: Busca texto en todos los archivos del proyecto y reemplázalo con vista previa, escritura atómica y Undo Replace.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.11 busca y reemplaza texto en el **proyecto de la terminal enfocada** sin salir de la app. No se lee nada hasta que buscas y todo se libera al cerrar el panel de herramientas.
+
+Pulsa `Ctrl+Alt+F` (`Cmd+Shift+F` en macOS) para abrir **Files › Search** con el campo enfocado; una selección de una línea lo rellena. `Ctrl+Shift+F` sigue buscando en la salida de la terminal.
+
+## Buscar
+
+Escribe y pulsa `Enter`. No busca mientras escribes.
+
+| Opción     | Botón | Efecto                                                                                   |
+| ---------- | ----- | ---------------------------------------------------------------------------------------- |
+| Match Case | `Aa`  | `Foo` no coincide con `foo`                                                              |
+| Whole Word | `ab`  | Salta lo que está dentro de una palabra más larga                                        |
+| Use Regex  | `.*`  | El texto es una expresión regular (`regex` de Rust: sin lookaround ni retrorreferencias) |
+
+`…` muestra **Include** y **Exclude**: globs estilo `.gitignore` separados por comas, como `*.rs, src/ui/`. **Include** nunca recupera archivos ignorados.
+
+- Recorre el proyecto como el árbol de archivos (`files.show_hidden`, `files.respect_gitignore`) y salta binarios y archivos de más de 5 MB.
+- Los archivos con cambios sin guardar se buscan como están en el editor.
+- Los resultados llegan según se encuentran, agrupados por archivo; termina en 10 000 coincidencias y **Stop** la corta antes.
+- Un clic en una coincidencia, o `Enter`, abre el archivo en esa línea con la coincidencia seleccionada.
+
+## Reemplazar
+
+La flecha junto al campo abre **Replace**, y cada coincidencia muestra el texto viejo tachado y el nuevo. Con **Use Regex**, `$1` y `${nombre}` insertan los grupos.
+
+Reemplaza una coincidencia, un archivo o **Replace All** (pregunta antes y se desactiva en el tope de 10 000). `×` deja fuera una coincidencia o un archivo. Solo cambian los bytes de cada coincidencia: se conservan fines de línea, BOM y codificación. Un archivo que cambió desde la búsqueda no se toca, y uno abierto con cambios sin guardar se cambia en su pestaña, en un paso de `Ctrl+Z`, sin guardar. **Undo Replace** devuelve los archivos escritos mientras la búsqueda siga abierta.
+
+<Aside
+  type="tip"
+  title="Git limpio"
+>
+  Si xlr8 se cierra a mitad de un reemplazo cada archivo queda entero, viejo o
+  nuevo, pero se pierde Undo Replace. Reemplaza con `git status` limpio cuando
+  importe.
+</Aside>

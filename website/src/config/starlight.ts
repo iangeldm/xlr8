@@ -139,6 +139,21 @@ export const STARLIGHT_CONFIG: StarlightUserConfig = {
           slug: "docs/daily-use/project-panel"
         },
         {
+          label: "Project Search & Replace",
+          translations: { es: "Búsqueda y reemplazo" },
+          slug: "docs/daily-use/project-search"
+        },
+        {
+          label: "Splits & Dropped Files",
+          translations: { es: "Splits y archivos soltados" },
+          slug: "docs/daily-use/splits-and-drops"
+        },
+        {
+          label: "Utilities",
+          translations: { es: "Utilidades" },
+          slug: "docs/daily-use/utilities"
+        },
+        {
           label: "Remote (phone)",
           translations: { es: "Remote (teléfono)" },
           slug: "docs/daily-use/remote"

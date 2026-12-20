@@ -1,0 +1,23 @@
+---
+title: Splits and dropped files
+description: Arrange the windows of a session by hand with splits, and drop files on a terminal to paste their path.
+---
+
+## Splits by hand
+
+A session (group) tiles its windows automatically until its first split. `split_right` (`Ctrl+Alt+D`, `Cmd+D`) and `split_down` (`Ctrl+Alt+S`, `Cmd+Shift+D`), the command palette and the right-click menu of a window's header halve the focused window with a new terminal that has the same profile and folder. `Ctrl+D` still reaches your shell.
+
+- At the first split the windows keep their place and size.
+- A new window (terminal, file, diff) halves the focused one along its longer side; closing one gives its space to the other half of its split.
+- Each split has its own divider: drag it, or double click to equalize both halves. A window is never under 160 × 90 px: a split that does not fit shows «Not enough room to split».
+- Dragging a window's header swaps it with the one under it.
+- A window in a window of its own gives its space to its neighbor and takes it back when it returns.
+- **Reset to Automatic Layout** (`reset_layout`) tiles the session automatically again; no window closes.
+
+The arrangement of every session is saved with the session and restored when xlr8 starts again.
+
+`Ctrl+Alt` is `AltGr` on many keyboards: if the combination types a character, the character is written and the shortcut does not run. Set `split_right`, `split_down` or `find_in_project` to `null` in `keybindings` to give the keys back to Emacs or another TUI.
+
+## Drop files on a terminal
+
+Drag a file or folder from **Files** onto a terminal, or drop files from the file explorer of your system on it: their path is pasted, quoted for the terminal's shell (PowerShell, `cmd.exe`, bash, zsh and fish), followed by a space and **never** `Enter`. The path is relative when the file is inside the terminal's folder; hold `Shift` when dropping for an absolute one. In WSL it is the path the distribution sees. Dropping on Files still copies.
