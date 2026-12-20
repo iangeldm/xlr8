@@ -6689,7 +6689,8 @@ impl App {
                 self.media_zoom(crate::ui::viewer::media::Zoom::Factor(1.0))
             }
             Action::ViewerTogglePreview => {
-                self.media_toggle_source()
+                self.env_toggle_values()
+                    || self.media_toggle_source()
                     || self.markdown_toggle_preview()
                     || self.html_toggle_preview()
             }
@@ -7063,6 +7064,7 @@ fn apply_ui_globals(config: &crate::config::Config) {
     crate::ui::design::set_shape(config.appearance.shape());
     statusbar::set_visible(config.layout.status_bar.visible);
     crate::ui::mosaic::set_style(config.layout.mosaic);
+    crate::project::env::set_hide_values(config.project.hide_env_values);
 }
 
 /// Side of the tools panel when it opens on `tab` (`layout.panels`).

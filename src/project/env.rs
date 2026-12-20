@@ -4,6 +4,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Files larger than this are not read.
 const MAX_FILE: u64 = 1024 * 1024;
@@ -53,6 +54,90 @@ pub struct EnvView {
     pub template: Option<String>,
     pub entries: Vec<EnvEntry>,
     pub error: Option<String>,
+}
+
+/// `project.hide_env_values`: a `.env` opens with its values hidden.
+static HIDE_VALUES: AtomicBool = AtomicBool::new(true);
+
+pub fn set_hide_values(on: bool) {
+    HIDE_VALUES.store(on, Ordering::Relaxed);
+}
+
+/// Whether `path` opens with its values hidden.
+pub fn opens_hidden(path: &Path) -> bool {
+    HIDE_VALUES.load(Ordering::Relaxed) && holds_values(path)
+}
+
+/// Whether `path` is a file of environment variables with real values: not
+/// an example or a template.
+pub fn holds_values(path: &Path) -> bool {
+    let Some(name) = path.file_name() else {
+        return false;
+    };
+    let name = name.to_string_lossy().to_lowercase();
+    let env = name == ".env"
+        || name.starts_with(".env.")
+        || name.ends_with(".env")
+        || matches!(name.as_str(), ".envrc" | ".dev.vars");
+    let sample = |part: &str| {
+        matches!(
+            part,
+            "example" | "examples" | "sample" | "template" | "dist" | "schema"
+        )
+    };
+    env && !name.split(['.', '-', '_']).any(sample)
+}
+
+/// What stands for a hidden value: always as long, whatever the value.
+const DOTS: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+
+/// The lines of a `.env` with every value hidden. The names and the comments
+/// stay; a commented-out variable and a value over several lines hide too.
+pub fn hidden_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
+    // The quote that a value over several lines is waiting for.
+    let mut open: Option<char> = None;
+    lines
+        .map(|line| {
+            if let Some(quote) = open {
+                if closes(line, quote) {
+                    open = None;
+                }
+                return DOTS.to_owned();
+            }
+            let start = line.trim_start();
+            if start.is_empty() {
+                return line.to_owned();
+            }
+            let comment = start.starts_with('#');
+            let Some((name, value)) = line.split_once('=') else {
+                return if comment { line } else { DOTS }.to_owned();
+            };
+            let value = value.trim_start();
+            if value.is_empty() {
+                return line.to_owned();
+            }
+            if !comment
+                && let Some(quote) = value
+                    .chars()
+                    .next()
+                    .filter(|c| matches!(c, '"' | '\'' | '`'))
+                && !closes(&value[1..], quote)
+            {
+                open = Some(quote);
+            }
+            format!("{name}={DOTS}")
+        })
+        .collect()
+}
+
+/// Whether `text` holds `quote` without a backslash before it.
+fn closes(text: &str, quote: char) -> bool {
+    let mut escaped = false;
+    text.chars().any(|c| {
+        let end = c == quote && !escaped;
+        escaped = c == '\\' && !escaped;
+        end
+    })
 }
 
 /// `.env` and `.env.*` of the folder, then of the root, without templates.
@@ -457,6 +542,57 @@ mod tests {
             assert!(!pairs[0].reference, "{out}");
             assert!(with_value("", "K", hard, false).is_err(), "{hard}");
         }
+    }
+
+    #[test]
+    fn only_files_with_real_values_hide() {
+        for name in [
+            ".env",
+            ".env.local",
+            ".env.production",
+            "prod.env",
+            ".envrc",
+            ".ENV",
+        ] {
+            assert!(holds_values(Path::new(name)), "{name}");
+        }
+        for name in [
+            ".env.example",
+            ".env.template",
+            ".env.local.example",
+            "env.ts",
+            "environment",
+            ".environment",
+        ] {
+            assert!(!holds_values(Path::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn hiding_leaves_no_trace_of_a_value() {
+        let text = concat!(
+            "# My app\n",
+            "\n",
+            "A=hunter2\n",
+            "export B = \"hunter2 x\" # note\n",
+            "#OLD=hunter2\n",
+            "EMPTY=\n",
+            "KEY=\"-----BEGIN\n",
+            "hunter2\n",
+            "END\"\n",
+            "C='it'\n",
+            "hunter2 alone\n",
+            "LAST=1",
+        );
+        let out = hidden_lines(text.lines());
+        assert_eq!(out.len(), text.lines().count());
+        assert!(!out.join("\n").contains("hunter2"), "{out:?}");
+        assert_eq!(out[0], "# My app");
+        assert_eq!(out[2], format!("A={DOTS}"));
+        assert_eq!(out[5], "EMPTY=");
+        assert_eq!(out[8], DOTS);
+        assert_eq!(out[9], format!("C={DOTS}"));
+        assert_eq!(out[11], format!("LAST={DOTS}"));
     }
 
     #[test]

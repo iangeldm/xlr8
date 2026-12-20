@@ -346,6 +346,7 @@ pub(crate) fn render_code(
             .word_wrap
             .then_some((fit.saturating_sub(1), tab_size)),
     );
+    view.sync_hidden();
     push_text_hit(hits, body);
     view.scroll_x = view.scroll_x.clamp(0.0, view.max_scroll_x());
     let scroll_x = view.scroll_x;
@@ -403,10 +404,15 @@ pub(crate) fn render_code(
     let beam_w = p.s(2.0).round().max(2.0);
     let gutter = Rect::new(body.x, body.y, gutter_w, body.h);
 
+    let (selection, search_hidden) = match view.hidden_values {
+        true => (None, true),
+        false => (selection, false),
+    };
+    let hidden_ref = view.hidden_values.then_some(&view.hidden_lines.1);
     let buf_ref = &view.buffer;
     let doc_ref = &view.doc;
     let highlight = &mut view.highlight;
-    let search_ref = &view.search;
+    let search_ref = view.search.as_ref().filter(|_| !search_hidden);
     let folds = &view.folds;
     let cli_stale = view.cli_diagnostics_stale;
     let diags: Vec<(&Diagnostic, bool)> = view
@@ -443,7 +449,9 @@ pub(crate) fn render_code(
             let (from, to) = (from.max(segment.start), to.min(segment.end));
             (from < to).then_some((from, to))
         };
-        let line = if let Some(buf) = buf_ref {
+        let line = if let Some(lines) = hidden_ref {
+            lines.get(i).map_or("", String::as_str)
+        } else if let Some(buf) = buf_ref {
             buf.line(i)
         } else {
             doc_ref.as_ref().map_or("", |d| d.line(i))
@@ -666,7 +674,11 @@ pub(crate) fn render_code(
             }
         }
 
-        let spans = highlight.get(i as u32).unwrap_or(&[]);
+        // The colors of a hidden value would tell its length and kind.
+        let spans = match hidden_ref {
+            Some(_) => &[],
+            None => highlight.get(i as u32).unwrap_or(&[]),
+        };
         let from = col0.max(segment.start);
         let count = cols.min(segment.end.saturating_sub(from));
         painted_runs_into(line, spans, from, count, tab_size, &mut runs_scratch);

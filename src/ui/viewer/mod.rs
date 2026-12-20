@@ -867,6 +867,11 @@ pub struct FileView {
     pub fold_due: Option<Instant>,
     /// Foldable and folded ranges, kept in memory only.
     pub folds: crate::files::fold::Folds,
+    /// A `.env` with its values hidden (v1.9.1): nothing of the file can be
+    /// edited, copied or searched until they show.
+    pub hidden_values: bool,
+    /// The lines drawn then, and the text version they come from.
+    hidden_lines: (u64, Vec<String>),
     /// The rows of the long lines while word wrap is on (v1.9.1).
     wrap: crate::files::wrap::WrapMap,
     /// Word wrap: the columns that fit and the tab width; `None` while off.
@@ -914,6 +919,7 @@ impl FileView {
     }
 
     pub fn new(path: PathBuf, relative: String, request: u64) -> Self {
+        let hidden_values = crate::project::env::opens_hidden(&path);
         Self {
             path,
             relative,
@@ -950,6 +956,8 @@ impl FileView {
             local_lint_due: None,
             fold_due: None,
             folds: crate::files::fold::Folds::default(),
+            hidden_values,
+            hidden_lines: (u64::MAX, Vec::new()),
             wrap: crate::files::wrap::WrapMap::default(),
             wrap_at: None,
             completion: None,
@@ -1015,7 +1023,7 @@ impl FileView {
 
     /// Whether this tab accepts direct text edits.
     pub fn is_editable(&self) -> bool {
-        self.buffer.is_some() && !self.read_only
+        !self.hidden_values && (self.buffer.is_some() && !self.read_only)
     }
 
     /// Short file name shown on an internal editor tab.
@@ -1090,6 +1098,15 @@ impl FileView {
         }
     }
 
+    /// Line `i` as it is drawn: a `.env` may hide its values.
+    #[cfg(test)]
+    pub fn shown_line(&self, i: usize) -> &str {
+        if self.hidden_values {
+            return self.hidden_lines.1.get(i).map_or("", String::as_str);
+        }
+        self.line_str(i)
+    }
+
     /// Highest first line: the last line at the bottom of the body.
     pub fn max_scroll_line(&self) -> f32 {
         (self.row_count() as f32 - self.layout.visible_lines()).max(0.0)
@@ -1117,18 +1134,52 @@ impl FileView {
         let key = crate::files::wrap::WrapKey {
             cols,
             tab,
-            text: self.buffer.as_ref().map_or(self.request, |buf| buf.version),
+            text: self.text_version() * 2 + u64::from(self.hidden_values),
             folds: self.folds.revision,
             lines: self.line_count(),
         };
         if self.wrap.is_current(key) {
             return;
         }
+        self.sync_hidden();
         let (buffer, doc) = (&self.buffer, &self.doc);
-        self.wrap.rebuild(key, &self.folds, |i| match buffer {
-            Some(buf) => buf.line(i),
-            None => doc.as_ref().map_or("", |d| d.line(i)),
-        });
+        let hidden = self.hidden_values.then_some(&self.hidden_lines.1);
+        self.wrap
+            .rebuild(key, &self.folds, |i| match (hidden, buffer) {
+                (Some(lines), _) => lines.get(i).map_or("", String::as_str),
+                (None, Some(buf)) => buf.line(i),
+                (None, None) => doc.as_ref().map_or("", |d| d.line(i)),
+            });
+    }
+
+    /// Changes with the text.
+    fn text_version(&self) -> u64 {
+        self.buffer.as_ref().map_or(self.request, |buf| buf.version)
+    }
+
+    /// Brings the hidden lines up to date with the text.
+    fn sync_hidden(&mut self) {
+        let version = self.text_version();
+        let current =
+            self.hidden_lines.0 == version && self.hidden_lines.1.len() == self.line_count();
+        if !self.hidden_values || current {
+            return;
+        }
+        let lines = (0..self.line_count()).map(|i| self.line_str(i));
+        self.hidden_lines = (version, crate::project::env::hidden_lines(lines));
+    }
+
+    /// Shows or hides the values of a `.env`; `false` for any other file.
+    pub fn toggle_hidden(&mut self) -> bool {
+        if !crate::project::env::holds_values(&self.path) || !self.is_loaded() {
+            return false;
+        }
+        self.hidden_values = !self.hidden_values;
+        self.hidden_lines = (u64::MAX, Vec::new());
+        self.search = None;
+        self.completion = None;
+        self.sync_wrap();
+        true
     }
 
     pub fn wraps(&self) -> bool {
@@ -1499,6 +1550,9 @@ impl FileView {
 
     /// The selected text (the full lines, even past what is painted).
     pub fn selected_text(&self) -> Option<String> {
+        if self.hidden_values {
+            return None;
+        }
         if let Some(buf) = &self.buffer {
             return buf.selected_text();
         }
@@ -1621,9 +1675,17 @@ pub struct ViewerWindow {
 /// Preview toggle button shown in the viewer header (SPEC 23 SVG, SPEC 24 Markdown, SPEC 25 HTML).
 #[derive(Debug, Clone, Copy)]
 enum PreviewToggle {
-    Svg { showing_source: bool },
-    Markdown { showing_preview: bool },
+    Svg {
+        showing_source: bool,
+    },
+    Markdown {
+        showing_preview: bool,
+    },
     Html,
+    /// The eye of a `.env` (v1.9.1).
+    Env {
+        hidden: bool,
+    },
 }
 
 struct HeaderInfo<'a> {
@@ -1782,6 +1844,12 @@ pub fn render_viewer(
                         })
                         .or_else(|| {
                             (view.is_html() && view.is_loaded()).then_some(PreviewToggle::Html)
+                        })
+                        .or_else(|| {
+                            let env = crate::project::env::holds_values(&view.path);
+                            (env && view.is_loaded()).then_some(PreviewToggle::Env {
+                                hidden: view.hidden_values,
+                            })
                         }),
                 };
                 render_header(&mut p, &info, params, ui, hits, header);
@@ -2318,6 +2386,14 @@ fn render_header(
                 if showing_preview { "Code" } else { "Preview" },
             ),
             PreviewToggle::Html => (Icon::Eye, "Live Preview"),
+            PreviewToggle::Env { hidden: true } => (Icon::Eye, "Show values"),
+            PreviewToggle::Env { hidden: false } => (Icon::Eye, "Hide values"),
+        };
+        // Ctrl+V pastes once the values show.
+        let keys = match (toggle, cfg!(target_os = "macos")) {
+            (PreviewToggle::Env { hidden: true }, true) => "Cmd+V",
+            (PreviewToggle::Env { hidden: true }, false) => "Ctrl+V",
+            _ => keys,
         };
         buttons.push((ViewerAction::ToggleSource, icon, format!("{what} ({keys})")));
     }
@@ -3365,6 +3441,23 @@ mod tests {
         v.set_wrap(None);
         assert_eq!(v.row_count(), 3);
         assert_eq!(v.place_of(1, 45), (1, 45));
+    }
+
+    #[test]
+    fn a_hidden_env_gives_nothing_away() {
+        let mut v = view("A=hunter2\nB=1");
+        v.path = PathBuf::from("/p/.env.local");
+        v.hidden_values = true;
+        v.select_all();
+        assert_eq!(v.selected_text(), None);
+        assert!(!v.is_editable());
+        v.set_wrap(Some((40, 4)));
+        assert!(v.shown_line(0).starts_with("A=") && !v.shown_line(0).contains("hunter2"));
+        assert!(v.toggle_hidden());
+        assert_eq!(v.shown_line(0), "A=hunter2");
+        assert!(v.selected_text().is_some_and(|t| t.contains("hunter2")));
+        v.path = PathBuf::from("/p/a.rs");
+        assert!(!v.toggle_hidden());
     }
 
     #[test]

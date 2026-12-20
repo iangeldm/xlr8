@@ -955,6 +955,17 @@ impl App {
         }
     }
 
+    /// Shows or hides the values of the focused `.env` (v1.9.1).
+    pub(super) fn env_toggle_values(&mut self) -> bool {
+        let done = self
+            .active_file_view_mut()
+            .is_some_and(FileView::toggle_hidden);
+        if done {
+            self.schedule_redraw();
+        }
+        done
+    }
+
     /// The menu's «Copy»: the selection, else the line clicked (in Markdown
     /// preview, only copies an active selection).
     pub(super) fn viewer_copy_or_line(&mut self, line: Option<u32>) {
@@ -969,6 +980,9 @@ impl App {
             if let Some(text) = view.markdown.as_ref().and_then(|md| md.selected_text()) {
                 self.clipboard.store(ClipboardKind::Clipboard, text);
             }
+            return;
+        }
+        if view.hidden_values {
             return;
         }
         let text = view.selected_text().or_else(|| {
@@ -1131,7 +1145,10 @@ impl App {
                 self.media_toggle_details();
             }
             ViewerAction::ToggleSource => {
-                if !self.media_toggle_source() && !self.markdown_toggle_preview() {
+                if !self.env_toggle_values()
+                    && !self.media_toggle_source()
+                    && !self.markdown_toggle_preview()
+                {
                     self.html_toggle_preview();
                 }
             }
@@ -1253,6 +1270,18 @@ impl App {
         // An endpoint window takes its own keys first (SPEC 28).
         if let Some(handled) = self.api_window_key(event) {
             return handled;
+        }
+        // The values of a `.env`: the preview's key, and while they hide
+        // Ctrl+V too (there is nothing to paste into).
+        let hidden = self.active_file_view().is_some_and(|v| v.hidden_values);
+        let paste = primary
+            && !mods.alt()
+            && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("v"));
+        if (self.is_preview_key(event, mods) || (hidden && paste)) && self.env_toggle_values() {
+            return true;
+        }
+        if hidden && event.logical_key == Key::Named(NamedKey::Escape) {
+            return true;
         }
         // Image/code of an SVG or preview/code of a Markdown file; only a
         // file view takes it, so the terminal keeps pasting with these keys.
@@ -1548,6 +1577,9 @@ impl App {
     /// `Ctrl+F` (`Cmd+F`) or the header's button: opens the search field
     /// (or gives it the keyboard back). Prefills from a single-line selection.
     pub(super) fn open_viewer_search(&mut self) {
+        if self.active_file_view().is_some_and(|v| v.hidden_values) {
+            return;
+        }
         let seed = self
             .active_file_view()
             .and_then(FileView::selected_text)
