@@ -288,6 +288,7 @@ impl App {
                 Section::Tasks => self.tasks_view(state),
                 Section::Ports => self.ports_view(state),
                 Section::Environment => self.env_view(state),
+                Section::Alerts => self.alerts_view(),
             })
             .collect();
         self.sidebar.project.sections = sections;
@@ -300,7 +301,7 @@ impl App {
                 match hit.section {
                     Section::Ports => self.ports_header(action),
                     Section::Environment => self.env_header(action),
-                    Section::Commands | Section::Tasks => {}
+                    Section::Commands | Section::Tasks | Section::Alerts => {}
                 }
             } else {
                 self.sidebar.project.toggle(hit.section);
@@ -336,6 +337,7 @@ impl App {
             RowKey::Task(i) => self.task_action(i, action),
             RowKey::Port(i) => self.port_action(i, action),
             RowKey::Env(i) => self.env_action(i, action),
+            RowKey::Alert(i) => self.alert_action(i, action),
             RowKey::None => {}
         }
     }

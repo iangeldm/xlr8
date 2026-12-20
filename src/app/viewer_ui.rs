@@ -3761,6 +3761,7 @@ impl App {
         if updated {
             self.schedule_redraw();
         }
+        self.project_refresh_rows();
     }
 
     /// `UserEvent::CliDiagnosticsReady`: applies external CLI linter diagnostics
@@ -3798,6 +3799,7 @@ impl App {
             }
             self.schedule_redraw();
         }
+        self.project_refresh_rows();
     }
 
     /// `UserEvent::DocumentFormatted`: applies formatted text as a single undoable

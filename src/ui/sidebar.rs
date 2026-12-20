@@ -367,6 +367,8 @@ pub struct SidebarParams<'a> {
     pub tools_tips: [&'a str; 5],
     /// Listening local servers: the badge of the Browser tab.
     pub servers_count: usize,
+    /// Alerts of the project: the red number on the Project tab.
+    pub alerts_count: usize,
     /// Tooltip of the «New group» button (with its shortcut).
     pub new_group_tip: &'a str,
     pub now: Instant,
@@ -845,9 +847,12 @@ fn render_tools_tabs(
         let count = match tab {
             ToolsTab::Changes => params.changes_count,
             ToolsTab::Browser => params.servers_count,
-            ToolsTab::Files | ToolsTab::Api | ToolsTab::Project => 0,
+            ToolsTab::Project => params.alerts_count,
+            ToolsTab::Files | ToolsTab::Api => 0,
         };
-        if count > 0 {
+        if tab == ToolsTab::Project && count > 0 {
+            alerts_badge(p, rect, count, clip);
+        } else if count > 0 {
             let dot = p.s(ACTIVITY_DOT).max(4.0);
             let at = Rect::new(
                 rect.right() - dot - p.s(SPACE[1]),
@@ -871,6 +876,28 @@ fn render_tools_tabs(
             enabled: true,
         });
     }
+}
+
+/// The number of alerts at the top right of the Project tab, in red.
+fn alerts_badge(p: &mut Painter, tab: Rect, count: usize, clip: Rect) {
+    let t = *p.tokens();
+    let text = if count > 9 {
+        "9+".to_owned()
+    } else {
+        count.to_string()
+    };
+    let small = TypeStyle {
+        size: 9.0,
+        weight: WEIGHT_SEMIBOLD,
+        ..CAPTION
+    };
+    let shaped = p.styled(&text, small, None);
+    let h = p.s(12.0);
+    let w = (shaped.width + p.s(SPACE[2])).max(h).ceil();
+    let badge = Rect::new(tab.right() - w + p.s(SPACE[1]), tab.y, w, h);
+    p.rect(badge, rgba(t.error, 1.0), None, h * 0.5, clip);
+    let x = badge.x + ((badge.w - shaped.width) * 0.5).floor();
+    p.emit_centered_y(&shaped, x, badge.y, badge.h, rgba(WHITE, 1.0), clip);
 }
 
 /// Files and Changes floating over the terminal (SPEC 14): the frame of

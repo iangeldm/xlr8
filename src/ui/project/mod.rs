@@ -11,6 +11,7 @@ use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::state::{HitRegion, UiState, WidgetId};
 use super::widgets::{self, Painter};
+use crate::config::theme::{ResolvedUiTokens, Rgb};
 use crate::project::commands::CommandScope;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -19,10 +20,13 @@ pub enum Section {
     Tasks,
     Ports,
     Environment,
+    /// Shown first; last here so the saved folded mask keeps its bits.
+    Alerts,
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [
+    pub const ALL: [Section; 5] = [
+        Section::Alerts,
         Section::Commands,
         Section::Tasks,
         Section::Ports,
@@ -35,6 +39,7 @@ impl Section {
             Section::Tasks => "Tasks",
             Section::Ports => "Ports",
             Section::Environment => "Environment",
+            Section::Alerts => "Alerts",
         }
     }
 
@@ -71,6 +76,8 @@ pub enum PanelAction {
     Reveal,
     CopyValue,
     OpenFile,
+    /// What fixes an alert.
+    Fix,
 }
 
 /// A region of the panel: a section's header (`row: None`), a row, or a
@@ -113,6 +120,8 @@ pub enum RowKey {
     Port(usize),
     /// Index in the `.env`'s keys.
     Env(usize),
+    /// Index in the alerts.
+    Alert(usize),
 }
 
 /// One line of a section.
@@ -124,6 +133,8 @@ pub struct PanelRow {
     pub detail: String,
     /// Colors the detail.
     pub tone: Tone,
+    /// Before the title, in its own color.
+    pub icon: Option<(Icon, Tone)>,
     /// A title of a group of rows (a scope, a folder): not clickable.
     pub group: bool,
     pub buttons: Vec<RowButton>,
@@ -304,6 +315,12 @@ pub fn draw(
                 let right = buttons(p, ui, hits, row, &item.buttons, hit, on, area);
                 // Under the section's title.
                 let mut x = row.x + p.s(ICON_SM + SPACE[2]);
+                if let Some((icon, tone)) = item.icon {
+                    let px = p.s(ICON_SM);
+                    let slot = Rect::new(x, row.y, px, row.h);
+                    p.icon(icon, slot, px, rgba(tone_color(&t, tone), 1.0), area);
+                    x = slot.right() + p.s(SPACE[3]);
+                }
                 if !item.title.is_empty() && right - x > 4.0 {
                     let style = if item.group { CAPTION } else { LABEL };
                     let title = p.styled(&item.title, style, Some(right - x));
@@ -318,17 +335,21 @@ pub fn draw(
                 }
                 if !item.detail.is_empty() && right - x > p.s(SPACE[6]) {
                     let detail = p.styled(&item.detail, CAPTION, Some(right - x));
-                    let color = match item.tone {
-                        Tone::Normal | Tone::Muted => t.text_muted,
-                        Tone::Good => t.success,
-                        Tone::Bad => t.error,
-                        Tone::Warn => t.warning,
-                    };
+                    let color = tone_color(&t, item.tone);
                     let clip = Rect::new(x, row.y, right - x, row.h);
                     p.emit_centered_y(&detail, x, row.y, row.h, rgba(color, 1.0), clip);
                 }
             }
         }
+    }
+}
+
+fn tone_color(t: &ResolvedUiTokens, tone: Tone) -> Rgb {
+    match tone {
+        Tone::Normal | Tone::Muted => t.text_muted,
+        Tone::Good => t.success,
+        Tone::Bad => t.error,
+        Tone::Warn => t.warning,
     }
 }
 
@@ -403,12 +424,12 @@ mod tests {
             list: Rect::new(0.0, 0.0, 100.0, 50.0),
             ..ProjectPanel::default()
         };
-        assert_eq!(panel.lines().len(), 19, "a gap between sections");
+        assert_eq!(panel.lines().len(), 24, "a gap between sections");
         panel.toggle(Section::Ports);
         assert!(!panel.is_open(Section::Ports) && panel.is_open(Section::Tasks));
-        assert_eq!(panel.lines().len(), 16);
+        assert_eq!(panel.lines().len(), 21);
         assert!(panel.scroll_by(100));
-        assert_eq!(panel.first, 11);
+        assert_eq!(panel.first, 16);
         assert!(!panel.scroll_by(1));
     }
 }

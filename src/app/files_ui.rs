@@ -619,6 +619,7 @@ impl App {
         if generation <= self.changes_generation {
             return;
         }
+        self.alerts_changed();
         let panel = &mut self.sidebar.files;
         let Some(tree) = panel.tree.as_ref().filter(|t| t.root == root) else {
             return;

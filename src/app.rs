@@ -109,6 +109,7 @@ mod mosaic_ui;
 mod notify_ui;
 mod palette_ui;
 mod ports_ui;
+mod project_alerts;
 mod project_env;
 mod project_ports;
 mod project_ui;
@@ -150,6 +151,9 @@ pub struct App {
     /// The `project-io` thread of the quick search and the Project tab
     /// (SPEC 32). Not running until a job is submitted.
     project_io: crate::api::io::IoHandle,
+    /// The alerts of the focused project and the thread that checks them.
+    alerts: project_alerts::AlertsState,
+    alerts_io: crate::api::io::IoHandle,
     /// The Project tab's state; `None` while the tab is not on screen.
     project: Option<Box<crate::project::ProjectState>>,
     project_generation: u64,
@@ -935,6 +939,8 @@ impl App {
             api_pending_action: None,
             api_pending_palette: None,
             project_io: crate::project::io(),
+            alerts: project_alerts::AlertsState::default(),
+            alerts_io: crate::project::alerts_io(),
             project: None,
             api_env: api_ui::ApiEnv::default(),
             project_generation: 0,
@@ -8329,6 +8335,7 @@ impl ApplicationHandler<UserEvent> for App {
         let gutter_resize_at = self.flush_gutter_resize(now);
         let remote_at = self.remote_tick(now);
         let tasks_at = self.tick_tasks(now);
+        let alerts_at = self.tick_alerts(now);
         let ports_at = self.tick_ports(now);
         let bench_remote_at = self.bench_remote_tick(now, event_loop);
         let next = [
@@ -8377,6 +8384,7 @@ impl ApplicationHandler<UserEvent> for App {
             validate_at,
             editor_timers_at,
             autoscroll_at,
+            alerts_at,
             api_at,
             files_drag_at,
             background_at,
@@ -8497,6 +8505,7 @@ impl App {
                     }
                 }
                 if focused {
+                    self.alerts_changed();
                     self.refresh_all_git_statuses();
                 }
                 self.schedule_redraw();
@@ -8818,6 +8827,7 @@ impl App {
                 let active_group = self.tabs.active().map(|t| t.group);
                 // The files, diffs and endpoints, under their terminals.
                 let session_windows = self.session_windows();
+                let alerts_count = self.alerts_count();
                 // The Sessions panel: each group's header over its sessions.
                 let group_heads: Vec<(TabId, u64, String, usize)> = {
                     let mut out = Vec::new();
@@ -10294,6 +10304,7 @@ impl App {
                                 ],
                                 api_focused: matches!(self.prompt, Prompt::ApiTree),
                                 servers_count: tools_servers,
+                                alerts_count,
                                 new_group_tip: &new_group_tip,
                                 now,
                             };
@@ -10467,6 +10478,7 @@ impl App {
                                 tools_tips: ["", "", "", "", ""],
                                 api_focused: false,
                                 servers_count: 0,
+                                alerts_count: 0,
                                 new_group_tip: "",
                                 now,
                             };

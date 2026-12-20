@@ -2,6 +2,7 @@
 //! disk or looks at processes runs on the `project-io` thread and answers
 //! with a [`ProjectEvent`].
 
+pub mod alerts;
 pub mod commands;
 pub mod env;
 pub mod env_ref;
@@ -69,6 +70,11 @@ pub fn io() -> IoHandle {
     IoHandle::named("project-io", IDLE)
 }
 
+/// Handle of `project-alerts`, apart so a slow check never delays the panel.
+pub fn alerts_io() -> IoHandle {
+    IoHandle::named("project-alerts", IDLE)
+}
+
 /// What `project-io` tells the app.
 #[derive(Debug)]
 pub enum ProjectEvent {
@@ -102,6 +108,11 @@ pub enum ProjectEvent {
         key: String,
         value: Option<env::Secret>,
         copy: bool,
+    },
+    /// What may be wrong in the project, from `project-alerts`.
+    Alerts {
+        generation: u64,
+        found: Vec<alerts::Alert>,
     },
     /// A value was written in a `.env`, or why not.
     EnvSaved {

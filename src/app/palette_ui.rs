@@ -678,6 +678,7 @@ impl App {
                 value,
                 copy,
             } => self.on_env_value(generation, &file, key, value, copy),
+            ProjectEvent::Alerts { generation, found } => self.on_alerts(generation, found),
             ProjectEvent::EnvSaved { key, result } => self.on_env_saved(&key, result),
             ProjectEvent::Killed {
                 generation,

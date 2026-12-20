@@ -116,6 +116,7 @@ impl App {
         }
         self.load_env();
         self.refresh_api_env();
+        self.alerts_changed();
     }
 
     pub(super) fn env_action(&mut self, index: usize, action: PanelAction) {
