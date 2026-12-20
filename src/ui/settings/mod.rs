@@ -498,6 +498,8 @@ pub fn render_settings(
     let fg = p.fg(1.0);
     let muted = rgba(t.text_muted, 1.0);
     p.rect(viewport, rgba(t.surface, 1.0), None, 0.0, viewport);
+    let viewport = p.view_frame(viewport);
+    state.area = viewport;
 
     // Header: title, search field, close button.
     let header = Rect::new(viewport.x, viewport.y, viewport.w, p.s(SETTINGS_HEADER_H));

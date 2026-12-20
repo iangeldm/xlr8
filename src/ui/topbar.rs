@@ -247,11 +247,6 @@ pub fn render_topbar(
         ),
         super::design::window_opacity(),
     );
-    out.push_rect(RectInstance::solid(
-        [bar.x, bar.bottom() - border_h],
-        [bar.w, border_h],
-        rgba(theme.ui.border, 1.0),
-    ));
 
     let pad_x = (SPACE[3] * scale).round();
     #[cfg(target_os = "macos")]
@@ -280,7 +275,6 @@ pub fn render_topbar(
     // Right: the navigation buttons, laid out right to left; Settings is
     // set apart by a divider.
     let nav_icon = (ICON_MD * scale).round();
-    let divider_h = (metric_control_h() * scale * 0.55).round();
     for (i, nav) in params.nav.iter().enumerate().rev() {
         let slot = row.next_right(btn_size, btn_size);
         let id = WidgetId::TopbarAction(nav.action);
@@ -315,13 +309,8 @@ pub fn render_topbar(
             p.emit_centered_y(&shaped, x, badge.y, badge.h, rgba(t.on_accent, 1.0), bar);
         }
         if i + 1 == params.nav.len() && params.nav.len() > 1 {
-            // The divider between the panels and Settings.
-            let line = row.next_right(border_h, divider_h);
-            out.push_rect(RectInstance::solid(
-                [line.x, line.y],
-                [line.w, line.h],
-                rgba(theme.ui.border, 1.0),
-            ));
+            // Settings stands apart from the panels.
+            row.next_right(border_h * 4.0, btn_size);
         }
     }
     let _ = radius;

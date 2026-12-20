@@ -47,6 +47,7 @@ pub fn draw(
     end: f32,
     clip: Rect,
 ) {
+    let before = std::mem::replace(&mut p.lines, true);
     let depth = depth.min(MAX_LEVELS);
     let color = rgba(p.tokens().border, 1.0);
     let w = p.hairline();
@@ -76,6 +77,7 @@ pub fn draw(
             );
         }
     }
+    p.lines = before;
 }
 
 #[cfg(test)]

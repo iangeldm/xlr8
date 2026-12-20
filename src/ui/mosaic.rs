@@ -414,6 +414,8 @@ pub fn render_frame(
     frame: Rect,
     clip: Rect,
 ) {
+    // The frames of the windows keep their lines.
+    p.lines = true;
     let t = *p.tokens();
     let radius = p.s(radius_lg());
     let header_h = p.s(HEADER_H);

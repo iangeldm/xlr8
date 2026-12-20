@@ -27,6 +27,13 @@ use super::primitives::{RectInstance, UiDrawList};
 use super::state::{HitRegion, UiState, WidgetId};
 use super::text::{ShapedText, TextCache, UiFont};
 
+/// Between the edge of the window and the frame of a whole view.
+const VIEW_FRAME_GAP: f32 = 6.0;
+
+fn same_rgb(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[..3] == b[..3]
+}
+
 /// Drawing helpers shared by every surface.
 pub(crate) struct Painter<'a> {
     pub renderer: &'a mut Renderer,
@@ -36,7 +43,16 @@ pub(crate) struct Painter<'a> {
     /// Effective scale: `ui_scale` × the window's scale factor.
     pub scale: f32,
     pub design: Design,
+    /// Grey lines draw (v1.9.1). Only the frames of the windows, the guides
+    /// of the trees and the lines of a document have them: everywhere else a
+    /// border or separator in the `border` color is left out.
+    pub lines: bool,
+    /// The popup being drawn: a fill in its own color would not show on it.
+    raised: Option<[f32; 4]>,
 }
+
+/// How much lighter a fill gets on a popup of its same color.
+const RAISED_FILL: f32 = 0.07;
 
 impl<'a> Painter<'a> {
     pub fn new(
@@ -53,7 +69,43 @@ impl<'a> Painter<'a> {
             theme,
             scale,
             design: Design::new(scale, resolve_ui(theme)),
+            lines: false,
+            raised: None,
         }
+    }
+
+    /// Runs `draw` with the grey lines on.
+    pub fn with_lines<T>(&mut self, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let before = std::mem::replace(&mut self.lines, true);
+        let out = draw(self);
+        self.lines = before;
+        out
+    }
+
+    /// Whether `color` is a grey line this painter leaves out.
+    fn left_out(&self, color: [f32; 4]) -> bool {
+        !self.lines && same_rgb(color, rgba(self.design.tokens.border, 1.0))
+    }
+
+    /// The frame of a whole view (Settings, Stats), like a window's. Returns
+    /// the room inside it.
+    pub fn view_frame(&mut self, area: Rect) -> Rect {
+        let gap = self.s(VIEW_FRAME_GAP);
+        let inner = Rect::new(
+            area.x + gap,
+            area.y + gap,
+            (area.w - gap * 2.0).max(0.0),
+            (area.h - gap * 2.0).max(0.0),
+        );
+        let (color, width) = (rgba(self.design.tokens.border, 1.0), self.hairline());
+        let radius = self.s(radius_lg());
+        self.ring(inner, color, width, radius, area);
+        Rect::new(
+            inner.x + width,
+            inner.y + width,
+            (inner.w - width * 2.0).max(0.0),
+            (inner.h - width * 2.0).max(0.0),
+        )
     }
 
     /// The resolved interface colors.
@@ -124,6 +176,20 @@ impl<'a> Painter<'a> {
         radius: f32,
         clip: Rect,
     ) {
+        let border = border.filter(|&c| !self.left_out(c));
+        let thin = rect.w.min(rect.h) <= self.hairline() * 1.5;
+        if border.is_none() && thin && self.left_out(color) {
+            return;
+        }
+        let color = match self.raised {
+            Some(popup) if same_rgb(color, popup) => {
+                let light = rgba(self.theme.foreground, 1.0);
+                let mixed: [f32; 3] =
+                    std::array::from_fn(|i| popup[i] + (light[i] - popup[i]) * RAISED_FILL);
+                [mixed[0], mixed[1], mixed[2], color[3]]
+            }
+            _ => color,
+        };
         let border_width = if border.is_some() {
             self.hairline()
         } else {
@@ -171,6 +237,7 @@ impl<'a> Painter<'a> {
     /// shadow (the scrim is the caller's, it covers the whole window).
     pub fn surface(&mut self, rect: Rect, style: &ElevationStyle, radius: f32, clip: Rect) {
         let instance = self.surface_instance(rect, style, radius, clip);
+        self.raised = Some(style.surface);
         self.out.push_rect(instance);
     }
 
@@ -184,6 +251,7 @@ impl<'a> Painter<'a> {
         clip: Rect,
     ) {
         let instance = self.surface_instance(rect, style, radius, clip);
+        self.raised = Some(style.surface);
         self.out.push_floating(instance);
     }
 
@@ -204,7 +272,11 @@ impl<'a> Painter<'a> {
             border_color: style.border,
             clip: clip.clip_array(),
             radius: [radius; 4],
-            border_width: self.hairline(),
+            border_width: if self.left_out(style.border) {
+                0.0
+            } else {
+                self.hairline()
+            },
             shadow_blur: blur,
             shadow_offset: [0.0, offset],
             shadow_color: shadow,
@@ -614,8 +686,8 @@ pub fn tinted_bar_button(
     let hover = ui.hover_t(id, Instant::now());
     let radius = p.s(radius_md());
     if active {
-        let tint = p.fg(StateAlpha::SELECTED);
-        p.rect(rect, tint, None, radius, clip);
+        let fill = rgba(p.tokens().accent_soft, 1.0);
+        p.rect(rect, fill, None, radius, clip);
     }
     if hover > 0.001 {
         let tint = if active {

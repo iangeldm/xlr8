@@ -250,6 +250,8 @@ pub fn render_stats_panel(
     let t = *p.tokens();
     state.modal_rect = area;
     p.rect(area, rgba(theme.background, 1.0), None, 0.0, area);
+    let area = p.view_frame(area);
+    state.modal_rect = area;
     hits.push(HitRegion {
         id: WidgetId::StatsPanel,
         rect: area,

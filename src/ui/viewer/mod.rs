@@ -1941,6 +1941,8 @@ pub fn render_viewer(
                 } else if view.showing_markdown() {
                     let base_dir = view.path.parent();
                     if let Some(md) = view.markdown.as_mut() {
+                        // The tables and rules of the document.
+                        p.lines = true;
                         markdown::render(
                             &mut p,
                             md,
@@ -2279,13 +2281,11 @@ fn render_header(
         p.base(header, rgba(t.surface, 1.0), header);
     }
     let line = p.hairline();
-    p.rect(
-        Rect::new(header.x, header.bottom() - line, header.w, line),
-        rgba(t.border, 1.0),
-        None,
-        0.0,
-        header,
-    );
+    // As under the header of a terminal's window.
+    p.with_lines(|p| {
+        let rect = Rect::new(header.x, header.bottom() - line, header.w, line);
+        p.rect(rect, rgba(t.border, 1.0), None, 0.0, header);
+    });
     // Compact (a mosaic window): small icons and plain text, like the
     // terminal windows' headers.
     let compact = params.window.is_some();
