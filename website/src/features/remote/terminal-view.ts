@@ -175,7 +175,7 @@ export function terminalView(
       .then(() => toast("Copied."))
       .catch(() => toast("Cannot write the clipboard."))
 
-  // A full-screen program scrolls itself. Computers before 1.10 do not take
+  // A full-screen program scrolls itself. Computers before 1.9 do not take
   // the wheel, so they get the arrows it stands for.
   const wheel = readOnly
     ? null

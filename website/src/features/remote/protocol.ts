@@ -29,7 +29,7 @@ export interface SessionInfo {
   cwd: string
   command: string | null
   activity: boolean
-  /** The logo xlr8 shows for it; missing from computers older than 1.10. */
+  /** The logo xlr8 shows for it; missing from computers older than 1.9. */
   brand?: string | null
 }
 

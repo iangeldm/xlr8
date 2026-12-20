@@ -989,13 +989,13 @@ the machine's noise, and the PTY reader did not change.
 | Initial JavaScript of `/remote`, gzip | `15.7` KB | ≤ 60 KB |
 | Landing page sources | unchanged | must not grow |
 
-## SPEC 33 — Remote III (`v1.9.0` baseline → `v1.10.0`)
+## SPEC 33 — Remote III (SPEC 30 build → `v1.9.0`)
 
 Windows reference machine (RTX 4050 Laptop, Vulkan), release builds, the
 user's own configuration, Remote off, both binaries alternated, one benchmark
 at a time. Medians.
 
-| Benchmark | Metric | `v1.9.0` | `v1.10.0` | Target | Met |
+| Benchmark | Metric | SPEC 30 | `v1.9.0` | Target | Met |
 | --------- | ------ | -------- | --------- | ------ | --- |
 | release build | binary size | `42,642,944` B | `42,866,688` B (+`223,744`) | none set | — |
 | `--bench perf` ×8, order balanced | `first_frame_ms` | `1,448` | `1,503` (+3.8 %) | ≤ +5 % | Yes |
@@ -1007,7 +1007,7 @@ at a time. Medians.
 | `--bench` ×2 | `mb_per_s` | `0.524` | `0.533` | ≥ −2 % | Yes |
 
 `first_frame_ms` is noisy here (`1.38`–`2.89` s for the same binary). A first
-round that always started with `v1.10.0` gave +10.8 %; the balanced round is
+round that always started with the newer binary gave +10.8 %; the balanced round is
 the one recorded.
 
 Initial JavaScript of `/remote`, gzip: `23.2` KB (limit 60 KB). `--bench

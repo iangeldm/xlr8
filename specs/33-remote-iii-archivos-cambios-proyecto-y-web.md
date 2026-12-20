@@ -3,7 +3,7 @@
 > **Estado:** Implementado (aprobada por instrucción del autor, 2026-12-19)
 > **Depende de:** SPEC 29 y 30 (Remote), SPEC 17 (control de versiones), SPEC 32 (panel de proyecto)
 > **Fecha:** 2026-12-19
-> **Versión:** v1.10.0
+> **Versión:** v1.9.0 (publicada junto con la SPEC 30)
 > **Objetivo:** Poder salir de casa y administrar el trabajo desde el teléfono: saber qué corre en cada terminal, leer y copiar su salida con naturalidad, ver y descargar archivos, revisar los cambios, lanzar lo del proyecto y abrir el servidor que se está desarrollando.
 
 ---
@@ -69,7 +69,7 @@
 
 ## Protocolo 3
 
-xlr8 1.10 acepta clientes 1–3. La web acepta servidores 1–3 y solo ofrece lo que el servidor entiende.
+xlr8 1.9 acepta clientes 1–3. La web acepta servidores 1–3 y solo ofrece lo que el servidor entiende.
 
 | Dirección | Mensajes |
 | --- | --- |

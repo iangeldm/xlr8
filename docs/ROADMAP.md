@@ -37,7 +37,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 28 | Cliente de APIs: proyectos, carpetas, endpoints, entornos, `{{variables}}`, auth, importar cURL/Postman/OpenAPI | v1.6.0 | Implementado |
 | 29 | Remote: terminales desde el teléfono o PC con una PWA en `website/` | v1.7.0 | Implementado |
 | 30 | Remote II: historial y favoritos, bloques, gestos y diseño para PC en la web app | v1.9.0 | Implementado |
-| 33 | Remote III: archivos, cambios, proyecto y servidores locales desde el teléfono | v1.10.0 | Implementado |
+| 33 | Remote III: archivos, cambios, proyecto y servidores locales desde el teléfono | v1.9.0 | Implementado |
 | 31 | Actualizador dentro de la app y correcciones de interfaz y Remote | v1.7.1 | Implementado |
 | 32 | Panel de proyecto: comandos guardados, tareas, puertos y procesos, `.env` | v1.8.0 | Hecha |
 | 34 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.11.0 | Pendiente |

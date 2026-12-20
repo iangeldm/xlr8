@@ -9,7 +9,7 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | 30 | [Remote II](../specs/30-remote-ii-comandos-bloques-y-escritorio.md) | v1.9.0 | Medio | Hecha |
 | 31 | [Actualizador y correcciones](../specs/31-actualizador-y-correcciones-de-interfaz.md) | v1.7.1 | Medio | Hecha |
 | 32 | [Panel de proyecto](../specs/32-panel-de-proyecto-y-buscador-rapido.md) | v1.8.0 | Medio | Hecha |
-| 33 | [Remote III](../specs/33-remote-iii-archivos-cambios-proyecto-y-web.md) | v1.10.0 | Alto | Hecha |
+| 33 | [Remote III](../specs/33-remote-iii-archivos-cambios-proyecto-y-web.md) | v1.9.0 | Alto | Hecha |
 | 34 | [Búsqueda, mosaico y utilidades](#34--búsqueda-mosaico-y-utilidades) | v1.11.0 | Medio | Pendiente |
 | 35 | [Perfiles SSH](#35--perfiles-ssh) | v1.12.0 | Medio-alto | Pendiente |
 | 35 | [Cliente SQL](#35--cliente-sql-opcional) (opcional) | v1.12.0 | Alto | Pendiente |

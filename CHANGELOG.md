@@ -7,45 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.10.0] - 2026-12-19
+## [1.9.0] - 2026-12-19
 
-Remote III: administer the computer from the phone ([SPEC 33](specs/33-remote-iii-archivos-cambios-proyecto-y-web.md), [guide](docs/remote.md)).
+Remote, from the phone to the whole computer ([SPEC 30](specs/30-remote-ii-comandos-bloques-y-escritorio.md), [SPEC 33](specs/33-remote-iii-archivos-cambios-proyecto-y-web.md), [guide](docs/remote.md)).
 
 ### Added
 
+- Remote web app: xlr8's history ordered as `Ctrl+R`, with favorites kept on the phone.
+- Remote web app: **Blocks** view of a terminal with each command's status, exit code, duration and output, to copy or run again.
 - Remote web app: **Files** view of the terminal's project, with code, Markdown, images, video, audio and PDF, and downloads up to 200 MB.
 - Remote web app: **Changes** view with the changed files, their diffs and the commit graph. Read only.
 - Remote web app: **Project** view with saved commands, tasks, missing `.env` keys and the history.
 - Remote web app: **Web** view with the terminals' listening ports, sharing them to the tailnet and **Kill process**.
+- Remote web app: swipe on the terminal's title to change sessions and `Alt+↑`/`Alt+↓` on a computer.
 - `remote.share_ports` in `config.json` and Settings (off by default).
 
 ### Changed
 
-- Remote protocol 3; apps on protocols 1 and 2 are still accepted.
-- Remote web app: new tabs for each view; sessions and settings open from the terminal's title.
+- Remote protocol 3; apps on protocols 1 and 2 are still accepted, and the app works with xlr8 1.7 and 1.8 without the new views.
+- Remote web app: tabs for each view; sessions and settings open from the terminal's title.
 - Remote web app: a long press selects in the live terminal instead of opening a text page.
 
 ### Fixed
 
 - Remote web app: tools such as npm, cargo, opencode or agy showed no logo.
 - Remote web app: the history of a terminal could not be scrolled with a finger.
-
-## [1.9.0] - 2026-12-19
-
-Remote II: history, favorites and blocks on the phone ([SPEC 30](specs/30-remote-ii-comandos-bloques-y-escritorio.md), [guide](docs/remote.md)).
-
-### Added
-
-- Remote web app: **Commands** tab with xlr8's history ordered as `Ctrl+R`, and favorites kept on the phone. Full control only.
-- Remote web app: **Blocks** view of a terminal with each command's status, exit code, duration and output, to copy or run again.
-- Remote web app: swipe on the terminal's title to change sessions, `Alt+↑`/`Alt+↓` on a computer, and typing goes to the terminal just opened.
-
-### Changed
-
-- Remote protocol 2. xlr8 still accepts apps on protocol 1, and the app works with xlr8 1.7 and 1.8 without the new views.
-
-### Fixed
-
 - Remote: a device that asked without reading could make the queued answers grow; they are now limited in bytes.
 
 ## [1.8.0] - 2026-12-19
@@ -928,8 +914,7 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.10.0...HEAD
-[1.10.0]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...v1.10.0
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...HEAD
 [1.9.0]: https://github.com/iangelmanuel/xlr8/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/iangelmanuel/xlr8/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/iangelmanuel/xlr8/compare/v1.7.0...v1.7.1
