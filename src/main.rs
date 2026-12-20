@@ -42,6 +42,7 @@ mod persist;
 mod pointer;
 mod ports;
 mod project;
+mod project_search;
 mod remote;
 mod renderer;
 mod restore;
