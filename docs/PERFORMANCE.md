@@ -1038,3 +1038,33 @@ thread none.
 Two costs per frame are gone: a copy of everything an open menu or dialog draws,
 kept for its fade out, and the lowercase copies of paths made to place each open
 file under its terminal. Their effect was not measured apart.
+
+## SPEC 35 — Project search, splits and utilities (`v1.10.0` baseline → `v1.11.0`)
+
+### Baseline (`v1.10.0`, before touching code)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release build of the `v1.10.0`
+tag, default configuration in an empty profile (`APPDATA` and `LOCALAPPDATA` pointing
+to empty folders), with other programs open, so the absolute
+numbers are noisier than in the older sections: only the alternated comparison at
+the end of the spec counts. Medians; the range is in brackets.
+
+| Metric | `v1.10.0` |
+| ------ | --------- |
+| binary size | `43,088,384` B |
+| `first_frame_ms` (`--bench perf` ×6) | `3,021` (1,705–4,754) |
+| `idle_rss_bytes` | `250.2` MB (239.3–271.5) |
+| `idle_private_bytes` | `245.1` MB (228.8–252.7) |
+| `idle_threads` | `28` (27–28) |
+| `idle_cpu_pct` | `1.72` (0.94–2.81) |
+| `idle_redraws` | `0` |
+| `tab_uncached_ms` | `11.2` (5.0–23.0) |
+| `context_menu_open_ms` | `10.1` (5.2–29.7) |
+| `--bench` throughput ×4: `mb_per_s` | `0.356` (0.338–0.389) |
+| `--bench` throughput: `frame_p99_ms` | `5.0` (4.7–5.2) |
+| `--bench typing` ×3: editor `key_to_present` mean / p99 | `2.82` / `7.56` ms |
+| `--bench typing`: classic `key_to_present` mean / p99 | `5.74` / `17.33` ms |
+
+`--bench files` (50,000 files plus a `git add` and `git commit` of 100,000 files
+on this machine takes over 15 minutes to prepare) was not run before the code: it
+is measured at the end with both binaries, alternated.
