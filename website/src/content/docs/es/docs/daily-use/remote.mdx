@@ -5,7 +5,7 @@ description: Ve y controla las terminales de xlr8 desde el teléfono a través d
 
 import { Aside } from "@astrojs/starlight/components"
 
-xlr8 1.7 añade **Remote**: las mismas terminales del PC, en vivo en el teléfono. Responde a un agente de IA, mira una compilación larga o corta un proceso desde otra habitación. Está **apagado por defecto** y apagado no cuesta nada.
+**Remote** lleva tu computadora al teléfono: las mismas terminales en vivo, los archivos y cambios del proyecto, lo que puedes ejecutar y los servidores que estás desarrollando. Responde a un agente de IA, mira una compilación larga o revisa una página desde donde estés. Está **apagado por defecto** y apagado no cuesta nada.
 
 La interfaz de xlr8 y de la app está en inglés; aquí se usan los nombres tal como aparecen en pantalla.
 
@@ -44,36 +44,57 @@ Se pueden emparejar hasta 10 dispositivos y solo uno está conectado a la vez. E
 
 ## Uso
 
-| Sección      | Qué hace                                                                                                                                                                                                                                                                                                           |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Sessions** | Grupos y terminales en vivo. Crea una terminal sin mover el foco del PC, o cierra una.                                                                                                                                                                                                                             |
-| **Terminal** | La pantalla en vivo, con hasta 1.000 líneas de historial, barra de teclas (Esc, Tab, Ctrl, Alt, flechas, Ctrl+C, `\|`, `/`, `~`, Enter), un campo para comandos o mensajes a un agente y un botón de teclado para escribir directo en la terminal. En una computadora, las sesiones quedan al lado de la terminal. |
-| **Commands** | Tu historial de comandos y tus favoritos. Solo con control total.                                                                                                                                                                                                                                                  |
-| **Settings** | Tamaño de fuente, ajuste al ancho, bloqueo, nombre del dispositivo y **Forget this computer**.                                                                                                                                                                                                                     |
+En el teléfono las vistas son pestañas abajo; en una computadora son pestañas sobre la terminal, con las sesiones a la izquierda. Las sesiones y los ajustes se abren desde el título de la terminal.
 
-- **Stop** interrumpe lo que corre y **Restart** lo vuelve a lanzar; una pulsación larga permite seleccionar texto.
-- **Copy** abre el texto de la pantalla y del historial; **Paste** envía el portapapeles del teléfono.
-- La terminal que abres toma el tamaño de tu pantalla, así se ve completa aunque en el PC sea un panel dividido (se desactiva en Settings). **Fit to my screen** hace lo mismo a mano. Escribir en ella desde el PC, pulsar **Take back**, salir de ella o desconectar devuelve el tamaño.
-- La app sigue el tema de xlr8.
-- Desliza sobre el título de la terminal para pasar a la siguiente o a la anterior. En una computadora lo hacen `Alt+↑` y `Alt+↓`, y el teclado escribe en la que está abierta.
+| Vista        | Qué hace                                                                                  |
+| ------------ | ----------------------------------------------------------------------------------------- |
+| **Terminal** | La pantalla en vivo, sus teclas y el campo de comandos. Bloques de los comandos pasados.  |
+| **Files**    | Las carpetas del proyecto, un visor y **Download**.                                       |
+| **Changes**  | Archivos cambiados con su diff y el grafo de commits.                                     |
+| **Project**  | Comandos guardados, tareas, claves que faltan en `.env`, historial y favoritos.           |
+| **Web**      | Los servidores que corren tus terminales.                                                 |
 
-## Commands: historial y favoritos
+Files, Changes, Project y Web requieren **Full control** y xlr8 1.10.
 
-Desde xlr8 1.9. La pestaña lista hasta 100 entradas del historial de xlr8, ordenadas como `Ctrl+R` con prioridad para el proyecto de la terminal abierta, y las filtra mientras escribes. Al tocar una se copia al campo de comandos: **no se ejecuta hasta que pulsas Send**.
+## La terminal
 
-La estrella guarda un favorito (hasta 100). Los favoritos se guardan en el teléfono, nunca en la computadora, se ven sin conexión y **Forget this computer** los borra. Si el historial está en pausa o desactivado, la pestaña lo dice.
+- Cada sesión muestra el logo de lo que ejecuta, igual que en la computadora.
+- Desliza para recorrer el historial. En un programa a pantalla completa como `less` o `vim`, el gesto desplaza el programa.
+- Mantén pulsado para seleccionar, mueve las dos asas y toca **Copy**. La pantalla sigue en vivo.
+- **Stop** interrumpe lo que corre y **Restart** lo vuelve a lanzar.
+- **Paste** envía el portapapeles del teléfono.
+- La terminal que abres toma el tamaño de tu pantalla. **Fit to my screen** hace lo mismo a mano; escribir en la computadora, **Take back** o salir devuelven el tamaño.
+- Desliza sobre el título para cambiar de terminal; en una computadora, `Alt+↑` y `Alt+↓`.
+
+### Bloques
+
+El botón **Blocks** cambia la pantalla en vivo por los últimos 50 comandos: estado, código de salida, duración y carpeta. Abre uno para leer su salida (como máximo 500 líneas o 256 KB) y usa **Copy command**, **Copy output** o **Run again**, que solo rellena el campo. Necesitan la [integración de shell](/es/docs/configuration/shell-integration/).
+
+## Files
+
+La carpeta del proyecto de la terminal, o la de la terminal. Fuera de ella no se puede leer nada. Código con números de línea, Markdown renderizado o su fuente, imágenes, vídeo, audio y PDF. **Download** baja al teléfono cualquier archivo de hasta 200 MB. No se puede editar nada.
+
+## Changes
+
+Los archivos preparados y sin preparar, con sus líneas `+` y `−` y su diff, y los últimos 200 commits de todas las ramas. Abre un commit para ver su mensaje, archivos y diffs. Solo lectura.
+
+## Project
+
+- **Run:** comandos guardados (del proyecto, del repositorio y globales) y tareas de `package.json`, Cargo, `make` y `just`. Al tocar uno se piden sus `{{variables}}` y pasa al campo de comandos; **no se ejecuta hasta que pulsas Send**. Los que usan `{{env.NOMBRE}}` solo se ejecutan en la computadora.
+- **History:** hasta 100 entradas ordenadas como `Ctrl+R`, con filtro y favoritos guardados en el teléfono.
 
 <Aside type="caution">
-  El historial abarca todos los proyectos y puede contener secretos escritos en
-  un comando. Solo se envía a dispositivos con **Full control**, cuando lo
-  piden. Un comando que empieza con un espacio no se guarda.
+  El historial puede contener secretos escritos en un comando. Un comando que
+  empieza con un espacio no se guarda.
 </Aside>
 
-## Bloques
+## Web
 
-Desde xlr8 1.9. El botón **Blocks** de una terminal cambia la pantalla en vivo por sus últimos 50 comandos: texto, estado, código de salida, duración y carpeta. Abre uno para leer su salida como texto plano, como máximo las últimas 500 líneas o 256 KB, y usa **Copy command**, **Copy output** o **Run again** (que solo rellena el campo de comandos). Un dispositivo de solo lectura puede leer los bloques, no ejecutarlos.
+Los puertos en los que escuchan tus terminales, cada uno con **Kill process**. Para abrir uno, activa en la computadora **Settings › Remote › Share local servers** (viene apagado) y toca **Share** y luego **Open**: xlr8 publica ese puerto con Tailscale Serve y el teléfono carga la página real en `https://<equipo>.<tailnet>.ts.net:<puerto>`.
 
-Los bloques necesitan la [integración de shell](/es/docs/configuration/shell-integration/). Una salida que ya salió del historial de la terminal no se puede leer, y ninguna mientras hay un programa a pantalla completa como vim.
+- Un puerto compartido queda accesible para **cualquiera de tu tailnet**, sin contraseña. Nunca es público: xlr8 no usa Funnel.
+- **Stop sharing**, apagar el ajuste o apagar Remote lo retiran.
+- Algunos servidores rechazan nombres de host desconocidos. Con Vite, agrega el nombre a `server.allowedHosts`.
 
 ## En el PC
 

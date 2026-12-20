@@ -7,12 +7,15 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Added
 
+- Remote: vistas **Files**, **Changes**, **Project** y **Web**, logos de las herramientas y desplazamiento y selección con el dedo.
+- Notas de versión de `v1.10.0` en inglés y español y docs de las vistas nuevas.
+
 - Remote: pestaña **Commands** (historial y favoritos), vista **Blocks**, gesto para cambiar de terminal y `Alt+↑`/`Alt+↓` en la computadora.
 - Notas de versión de `v1.9.0` en inglés y español y docs de Commands y Blocks.
 
 ### Changed
 
-- Las descargas apuntan a `v1.9.0`.
+- Las descargas apuntan a `v1.10.0`.
 
 ### Added
 

@@ -5,7 +5,7 @@ description: View and control xlr8's terminals from your phone over your own Tai
 
 import { Aside } from "@astrojs/starlight/components"
 
-xlr8 1.7 adds **Remote**: the same terminals you see on the computer, live on your phone. Answer an AI agent, watch a long build or stop a process from another room. It is **off by default** and costs nothing while off.
+**Remote** puts your computer on your phone: the same terminals live, the project's files and changes, what you can run and the servers you are developing. Answer an AI agent, watch a long build or check a page from anywhere. It is **off by default** and costs nothing while off.
 
 <Aside type="danger">
   **Whoever uses Remote can run any command on your computer.** Only pair
@@ -42,36 +42,57 @@ Up to 10 devices can be paired; one is connected at a time. A second one replace
 
 ## Use it
 
-| Section      | What it does                                                                                                                                                                                                                                                                              |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Sessions** | Groups and terminals, live. Create a terminal without moving the computer's focus, or close one.                                                                                                                                                                                          |
-| **Terminal** | The screen live, with up to 1,000 lines of history, a key bar (Esc, Tab, Ctrl, Alt, arrows, Ctrl+C, `\|`, `/`, `~`, Enter), a field for commands or messages to an agent, and a keyboard button to type straight into the terminal. On a computer, the sessions stay beside the terminal. |
-| **Commands** | Your command history and favorites. Full control only.                                                                                                                                                                                                                                    |
-| **Settings** | Font size, fit to width, lock, device name and **Forget this computer**.                                                                                                                                                                                                                  |
+On a phone the views are tabs at the bottom; on a computer they are tabs above the terminal, with the sessions at the left. Sessions and Settings open from the terminal's title.
 
-- **Stop** interrupts what runs and **Restart** runs it again; a long press selects text.
-- **Copy** opens the text of the screen and history; **Paste** sends the phone's clipboard.
-- A terminal you open takes the size of your screen, so it is seen whole even when it is a split pane on the computer (turn it off in Settings). **Fit to my screen** does the same by hand. Typing in it on the computer, pressing **Take back**, leaving it or disconnecting gives the size back.
-- The app follows xlr8's theme.
-- Swipe on the terminal's title to go to the next or previous terminal. On a computer, `Alt+↑` and `Alt+↓` do it, and your keyboard goes to the open one.
+| View         | What it does                                                                        |
+| ------------ | ----------------------------------------------------------------------------------- |
+| **Terminal** | The screen live, its keys and the command field. Blocks of past commands.           |
+| **Files**    | The project's folders, a viewer and **Download**.                                   |
+| **Changes**  | Changed files with their diffs, and the commit graph.                               |
+| **Project**  | Saved commands, tasks, missing `.env` keys, history and favorites.                  |
+| **Web**      | The servers your terminals run.                                                     |
 
-## Commands: history and favorites
+Files, Changes, Project and Web need **Full control** and xlr8 1.10.
 
-Since xlr8 1.9. The tab lists up to 100 entries of xlr8's history, ordered as `Ctrl+R` with the open terminal's project first, and filters them as you type. Tapping one copies it to the command field: **nothing runs until you press Send**.
+## The terminal
 
-The star saves a favorite (up to 100). Favorites are kept on the phone, never on the computer, show without a connection, and **Forget this computer** deletes them. If the history is paused or turned off, the tab says so.
+- Each session shows the logo of what it runs, as on the computer.
+- Drag to scroll the history. On a full-screen program such as `less` or `vim`, the drag scrolls the program.
+- Long press to select, move the two handles and tap **Copy**. The screen stays live.
+- **Stop** interrupts what runs and **Restart** runs it again.
+- **Paste** sends the phone's clipboard.
+- A terminal you open takes the size of your screen. **Fit to my screen** does the same by hand; typing on the computer, **Take back** or leaving gives the size back.
+- Swipe on the title to change terminals; `Alt+↑` and `Alt+↓` on a computer.
+
+### Blocks
+
+The **Blocks** button swaps the live screen for the last 50 commands: status, exit code, duration and folder. Open one to read its output (at most 500 lines or 256 KB), then **Copy command**, **Copy output** or **Run again**, which only fills the command field. Blocks need [shell integration](/docs/configuration/shell-integration/).
+
+## Files
+
+The folder of the terminal's project, or the terminal's folder. Nothing outside it can be read. Code with line numbers, Markdown rendered or as source, images, video, audio and PDF. **Download** brings any file up to 200 MB to the phone. Nothing can be edited.
+
+## Changes
+
+Staged and unstaged files with `+` and `−` lines and their diff, and the last 200 commits of every branch. Open a commit to read its message, files and diffs. Read only.
+
+## Project
+
+- **Run:** saved commands (project, repository and global) and tasks from `package.json`, Cargo, `make` and `just`. A tap asks for the `{{variables}}` and fills the command field; **nothing runs until you press Send**. Commands that use `{{env.NAME}}` run only on the computer.
+- **History:** up to 100 entries ordered as `Ctrl+R`, with a filter and favorites kept on the phone.
 
 <Aside type="caution">
-  The history covers every project and can hold secrets typed in a command. It
-  is only sent to **Full control** devices, when they ask. A command that starts
-  with a space is never stored.
+  The history can hold secrets typed in a command. A command that starts with a
+  space is never stored.
 </Aside>
 
-## Blocks
+## Web
 
-Since xlr8 1.9. The **Blocks** button of a terminal swaps the live screen for its last 50 commands: text, status, exit code, duration and folder. Open one to read its output as plain text, at most the last 500 lines or 256 KB, then **Copy command**, **Copy output** or **Run again** (which only fills the command field). Read-only devices can read blocks, not run them.
+The ports your terminals listen on, each with **Kill process**. To open one, turn on **Settings › Remote › Share local servers** on the computer (off by default) and tap **Share**, then **Open**: xlr8 publishes that port with Tailscale Serve and your phone loads the real page at `https://<computer>.<tailnet>.ts.net:<port>`.
 
-Blocks need [shell integration](/docs/configuration/shell-integration/). An output that already left the terminal's scrollback cannot be read, and none can while a full-screen program such as vim is open.
+- A shared port is reachable by **anyone in your tailnet**, without a password. It is never public: xlr8 does not use Funnel.
+- **Stop sharing**, turning the setting off or turning Remote off removes it.
+- Some servers refuse unknown host names. With Vite, add the name to `server.allowedHosts`.
 
 ## On the computer
 
