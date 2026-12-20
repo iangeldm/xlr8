@@ -155,6 +155,20 @@ pub enum Action {
 }
 
 impl Action {
+    /// Whether it opens and closes a side panel or one of its tabs.
+    pub fn is_panel(self) -> bool {
+        matches!(
+            self,
+            Action::ToggleSidebar
+                | Action::TogglePanel
+                | Action::ToggleFiles
+                | Action::OpenChanges
+                | Action::ToggleProjectPanel
+                | Action::ToggleApiPanel
+                | Action::OpenBrowser
+        )
+    }
+
     /// Total number of actions.
     pub const COUNT: usize = 81;
 
@@ -810,11 +824,12 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         // SPEC 28: Ctrl+Enter (Cmd+Enter on macOS), only taken by an
         // endpoint window; the panel has no combination.
         Some((named(NamedKey::Enter), primary_single)),
-        None,
+        // v1.9.1: toggle_api_panel.
+        Some((ch('a'), secondary)),
         // SPEC 29: `remote_stop` has no default combination.
         None,
-        // SPEC 32: toggle_project_panel.
-        None,
+        // SPEC 32: toggle_project_panel (its combination since v1.9.1).
+        Some((ch('j'), secondary)),
     ]
 }
 
@@ -1336,9 +1351,9 @@ mod tests {
             // editor_*/files_new_* actions (SPEC 18); nor the six editor
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
-            // viewer_* actions (SPEC 23); nor toggle_api_panel (SPEC 28); nor
-            // remote_stop (SPEC 29); nor editor_word_wrap (v1.9.1).
-            let unbound = 34;
+            // viewer_* actions (SPEC 23); nor remote_stop (SPEC 29); nor
+            // editor_word_wrap (v1.9.1).
+            let unbound = 32;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,
@@ -1502,7 +1517,6 @@ mod tests {
             let map = Keymap::defaults(platform);
             let combo = parse_combo(combo).expect("combo");
             assert_eq!(map.action_for(combo), Some(Action::ApiSend));
-            assert_eq!(map.combo_of(Action::ToggleApiPanel), None);
         }
     }
 

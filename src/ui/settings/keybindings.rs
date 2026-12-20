@@ -635,12 +635,12 @@ mod tests {
         let mut out = Outcome::default();
         press_button(&mut s, Action::OpenStats, KeyOp::Redefine, &mut out);
         assert_eq!(s.capture, Some(Action::OpenStats));
-        let out = s.capture_key(&ch("j"), mods(true, true, false));
+        let out = s.capture_key(&ch("y"), mods(true, true, false));
         assert_eq!(
             patches(&out),
             [ConfigPatch::Set {
                 path: parse_path(&format!("keybindings.{os}.open_stats")),
-                value: json!("ctrl+shift+j")
+                value: json!("ctrl+shift+y")
             }]
         );
         assert!(s.capture.is_none());
