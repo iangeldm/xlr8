@@ -7,6 +7,20 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Added
 
+- Notas de versión de `v1.10.0` en inglés y español, y docs de alertas, `.env` tapados, ajuste de línea, transparencia, tamaños por zona, paneles unidos y de las secciones `code_editor`, `markdown`, `project` y `source_control` de `config.json`.
+- Remote: menú **More**, `⇧Tab`, flechas que se repiten al mantenerlas, `.env` tapados y cierre de menús al tocar fuera.
+
+### Changed
+
+- Las descargas apuntan a `v1.10.0`.
+- Remote: mismo diseño que el escritorio, con un solo gris y sin bordes; iconos de archivos y de interfaz de xlr8.
+
+### Fixed
+
+- Docs: el atajo de Source Control es `Ctrl+Shift+X` y varios valores por defecto no coincidían con la aplicación.
+
+### Added
+
 - Remote: historial y favoritos, vista **Blocks**, gesto para cambiar de terminal y `Alt+↑`/`Alt+↓` en la computadora.
 - Remote: vistas **Files**, **Changes**, **Project** y **Web**, logos de las herramientas y desplazamiento y selección con el dedo.
 - Notas de versión de `v1.9.0` en inglés y español y docs de las vistas nuevas.

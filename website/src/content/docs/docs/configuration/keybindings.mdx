@@ -25,32 +25,33 @@ All primary shortcuts in xlr8 have platform-specific defaults designed to avoid 
 
 ### Tabs, Panels, and Navigation
 
-| Action in `config.json`          | Windows / Linux      | macOS              | Description                                                                                  |
-| -------------------------------- | -------------------- | ------------------ | -------------------------------------------------------------------------------------------- |
-| `new_tab`                        | `ctrl+shift+t`       | `cmd+t`            | Open a new tab with the default profile in the active `cwd`.                                 |
-| `new_tab_with_profile`           | `ctrl+shift+n`       | `cmd+shift+n`      | Open the profile picker menu.                                                                |
-| `close_tab`                      | `ctrl+shift+w`       | `cmd+w`            | Close the active tab (or the window if it is the last one).                                  |
-| `next_tab`                       | `ctrl+tab`           | `ctrl+tab`         | Switch to the next tab (wraps around).                                                       |
-| `prev_tab`                       | `ctrl+shift+tab`     | `ctrl+shift+tab`   | Switch to the previous tab (wraps around).                                                   |
-| `select_tab_1` .. `select_tab_8` | `ctrl+1` .. `ctrl+8` | `cmd+1` .. `cmd+8` | Jump directly to tab 1–8.                                                                    |
-| `select_tab_9`                   | `ctrl+9`             | `cmd+9`            | Jump to the last tab.                                                                        |
-| `rename_tab`                     | `f2`                 | `cmd+shift+r`      | Rename the active tab inline.                                                                |
-| `toggle_sidebar`                 | `ctrl+b`             | `cmd+b`            | Show/hide the **Sessions** panel (in full-screen TUIs like `tmux` or `vim`, passes through). |
-| `open_palette`                   | `ctrl+shift+p`       | `cmd+shift+p`      | Open the fuzzy command palette.                                                              |
-| `quick_open`                     | `ctrl+p`             | `cmd+p`            | Open the quick search in Files mode (wins over shells and full-screen apps).                 |
-| `toggle_project_panel`           | —                    | —                  | Open or close the Project tab.                                                               |
-| `open_settings`                  | `ctrl+,`             | `cmd+,`            | Open the Settings center.                                                                    |
-| `zoom_in`                        | `ctrl+=`             | `cmd+=`            | Increase font size for this session.                                                         |
-| `zoom_out`                       | `ctrl+-`             | `cmd+-`            | Decrease font size for this session.                                                         |
-| `zoom_reset`                     | `ctrl+0`             | `cmd+0`            | Reset to `font.size`.                                                                        |
-| `toggle_maximize_pane`           | `ctrl+shift+enter`   | `cmd+shift+enter`  | Maximize or restore the focused window of the session.                                       |
+| Action in `config.json`          | Windows / Linux      | macOS              | Description                                                                                                              |
+| -------------------------------- | -------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `new_tab`                        | `ctrl+shift+t`       | `cmd+t`            | Open a new tab with the default profile in the active `cwd`.                                                             |
+| `new_tab_with_profile`           | `ctrl+shift+n`       | `cmd+shift+n`      | Open the profile picker menu.                                                                                            |
+| `close_tab`                      | `ctrl+shift+w`       | `cmd+w`            | Close the active tab (or the window if it is the last one).                                                              |
+| `next_tab`                       | `ctrl+tab`           | `ctrl+tab`         | Switch to the next tab (wraps around).                                                                                   |
+| `prev_tab`                       | `ctrl+shift+tab`     | `ctrl+shift+tab`   | Switch to the previous tab (wraps around).                                                                               |
+| `select_tab_1` .. `select_tab_8` | `ctrl+1` .. `ctrl+8` | `cmd+1` .. `cmd+8` | Jump directly to tab 1–8.                                                                                                |
+| `select_tab_9`                   | `ctrl+9`             | `cmd+9`            | Jump to the last tab.                                                                                                    |
+| `rename_tab`                     | `f2`                 | `cmd+shift+r`      | Rename the active tab inline.                                                                                            |
+| `toggle_sidebar`                 | `ctrl+b`             | `cmd+b`            | Show/hide the **Sessions** panel, wherever the keyboard is (full-screen `tmux`, `vim`, `less` and similar keep the key). |
+| `toggle_panel`                   | `ctrl+alt+b`         | `cmd+alt+b`        | Show/hide the tools panel on its last tab.                                                                               |
+| `open_palette`                   | `ctrl+shift+p`       | `cmd+shift+p`      | Open the fuzzy command palette.                                                                                          |
+| `quick_open`                     | `ctrl+p`             | `cmd+p`            | Open the quick search in Files mode (wins over shells and full-screen apps).                                             |
+| `toggle_project_panel`           | `ctrl+shift+j`       | `cmd+shift+j`      | Open or close the Project tab.                                                                                           |
+| `open_settings`                  | `ctrl+,`             | `cmd+,`            | Open the Settings center.                                                                                                |
+| `zoom_in`                        | `ctrl+=`             | `cmd+=`            | Increase font size for this session.                                                                                     |
+| `zoom_out`                       | `ctrl+-`             | `cmd+-`            | Decrease font size for this session.                                                                                     |
+| `zoom_reset`                     | `ctrl+0`             | `cmd+0`            | Reset to `font.size`.                                                                                                    |
+| `toggle_maximize_pane`           | `ctrl+shift+enter`   | `cmd+shift+enter`  | Maximize or restore the focused window of the session.                                                                   |
 
 ### API client
 
-| Action in `config.json` | Windows / Linux | macOS       | Description                                                  |
-| ----------------------- | --------------- | ----------- | ------------------------------------------------------------ |
-| `api_send`              | `ctrl+enter`    | `cmd+enter` | Send the request; only with the focus in an endpoint window. |
-| `toggle_api_panel`      | _(unbound)_     | _(unbound)_ | Show/hide the **API** tab of the tools panel.                |
+| Action in `config.json` | Windows / Linux | macOS         | Description                                                  |
+| ----------------------- | --------------- | ------------- | ------------------------------------------------------------ |
+| `api_send`              | `ctrl+enter`    | `cmd+enter`   | Send the request; only with the focus in an endpoint window. |
+| `toggle_api_panel`      | `ctrl+shift+a`  | `cmd+shift+a` | Show/hide the **API** tab of the tools panel.                |
 
 ### Blocks, History, and Statistics
 
@@ -71,7 +72,9 @@ All primary shortcuts in xlr8 have platform-specific defaults designed to avoid 
 | Action in `config.json` | Windows / Linux | macOS         | Description                                                                           |
 | ----------------------- | --------------- | ------------- | ------------------------------------------------------------------------------------- |
 | `toggle_files`          | `ctrl+shift+e`  | `cmd+shift+e` | Show/hide the **Files** panel and focus the file tree.                                |
-| `open_changes`          | `ctrl+shift+g`  | `cmd+shift+g` | Open the **Changes** panel and load the diff of the first modified file.              |
+| `open_changes`          | `ctrl+shift+x`  | `cmd+shift+x` | Show/hide the **Source Control** tab.                                                 |
+| `new_group`             | `ctrl+shift+g`  | `cmd+shift+g` | New group with one terminal.                                                          |
+| `editor_word_wrap`      | _(unbound)_     | _(unbound)_   | Word wrap on or off (`Alt+Z` inside the editor).                                      |
 | `open_in_editor`        | `ctrl+shift+o`  | `cmd+shift+o` | Open the visible file (at its current line) or active folder in your external editor. |
 | `open_browser`          | `ctrl+shift+b`  | `cmd+shift+b` | Show/hide the embedded browser panel (also works while focused inside the page).      |
 | `clear_saved_session`   | _(unbound)_     | _(unbound)_   | Delete `session.json` and saved `.ansi` files.                                        |

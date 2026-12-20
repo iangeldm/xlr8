@@ -13,7 +13,7 @@ El panel **Files** muestra un árbol perezoso (_lazy_) del directorio de trabajo
 
 - **Respeto a Git:** usa la librería `ignore` en un hilo `fs-worker` dedicado, respetando `.gitignore`, `.ignore`, `.git/info/exclude` y los excludes globales de Git (configurable con `files.respect_gitignore`). La carpeta `.git/` siempre permanece oculta.
 - **Archivos ocultos:** visibles por defecto (`files.show_hidden: true`).
-- **Iconos y badges de Git:** carpetas primero, iconos Lucide coloreados por tipo de archivo, insignias de estado Git (`M`, `A`, `D`, `U`, `?`, `R`) y un indicador en las carpetas que contienen archivos modificados.
+- **Iconos y badges de Git:** carpetas primero, 147 iconos de archivos y carpetas a color con guías que unen cada carpeta con su contenido, insignias de estado Git (`M`, `A`, `D`, `U`, `?`, `R`) y un indicador en las carpetas que contienen archivos modificados.
 - **Repositorios grandes:** las carpetas con más de 5 000 entradas muestran las primeras 5 000 con un aviso para filtrar; el filtro difuso indexa hasta **50 000 rutas** en segundo plano la primera vez que escribes.
 - **Vigilancia automática:** un watcher acotado (máximo 256 carpetas, debounce de 200 ms) actualiza el árbol, los cambios y el archivo abierto en menos de un segundo cuando un agente o comando modifica archivos en disco.
 - **Navegación por teclado:** `↑` / `↓` mueven la selección, `→` expande una carpeta, `←` colapsa o sube al padre, `Enter` abre el archivo y `Shift+F10` (o tecla Menú) abre el menú contextual.
@@ -21,12 +21,12 @@ El panel **Files** muestra un árbol perezoso (_lazy_) del directorio de trabajo
 
 Arrastra archivos o carpetas desde el sistema y suéltalos sobre el árbol: se **copian** en la carpeta bajo el puntero, sin sobrescribir nada.
 
-## Panel Changes (`Ctrl+Shift+G` / `Cmd+Shift+G`)
+## Panel Changes (`Ctrl+Shift+X` / `Cmd+Shift+X`)
 
 El panel **Changes** lista los archivos modificados frente a `HEAD` agrupados en **Staged** y **Unstaged**, con el conteo de líneas `+N −M` por archivo y el resumen total (`N files · +A −D`):
 
 - Se actualiza mediante `git status --porcelain=v2` y `git diff --numstat` en el hilo `git-worker` (timeout de 5 s).
-- Pulsar `Ctrl+Shift+G` (`Cmd+Shift+G` en macOS) abre el panel **Changes** y carga automáticamente el diff del primer archivo modificado.
+- Pulsar `Ctrl+Shift+X` (`Cmd+Shift+X` en macOS) abre el panel **Changes** y carga automáticamente el diff del primer archivo modificado.
 - Tanto **Files** como **Changes** pueden **desacoplarse en un panel flotante** con el botón de flotar junto a su campo de búsqueda o mediante `Files: Float / Dock Files and Changes` en la paleta.
 - **Caja de mensaje de commit:** admite selección por arrastre con auto-scroll vertical, doble clic por palabra, triple clic por línea y menú contextual por clic derecho / `Shift+F10` (**Cut**, **Copy**, **Paste**, **Select All**, **Undo**, **Redo**) tanto acoplada como en la ventana flotante.
 
@@ -38,6 +38,19 @@ Al abrir un archivo desde **Files**, se muestra en lugar de la terminal dentro d
 - **Codificación y límites seguros:** soporta UTF-8 y UTF-16 con BOM. Los archivos binarios, archivos mayores a 5 MB o 100 000 líneas (con opción de abrir en texto plano) y archivos mayores a 64 MB muestran estados dedicados sin bloquear la app.
 - **Recarga automática:** si un agente de IA o tu editor modifica el archivo en disco, el visor se refresca automáticamente.
 - **Acciones por línea:** menú en cada línea para copiar texto, copiar `ruta:línea` o abrir ese archivo exactamente en esa línea en tu editor externo.
+
+## Ayudas al editar
+
+- **Ajuste de línea:** `Alt+Z` (`Option+Z`) corta las líneas largas en el borde de la vista y conserva su sangría. `code_editor.word_wrap` lo deja activado.
+- **Problemas junto al código:** la línea con un problema se tiñe y muestra su mensaje después del código (`code_editor.inline_diagnostics`).
+- **Markdown a color:** negrita, cursiva, tachado, código, enlaces, citas, listas y tablas tienen su color mientras escribes.
+- **Las selecciones** desplazan la vista al arrastrar más allá del borde.
+
+## Los `.env` se abren tapados
+
+Los archivos `.env` con valores reales se abren con cada valor sustituido por puntos. El ojo de la cabecera o `Ctrl+Shift+V` los muestran y ocultan; `Ctrl+V` también los muestra y, una vez visibles, pega. Tapado, el archivo no se puede editar, copiar ni buscar. Los ejemplos y plantillas se abren como siempre.
+
+El **diff** de un `.env` que está en git sí muestra sus valores. Se apaga con `project.hide_env_values`.
 
 ## Vista previa de Markdown y Live Preview de HTML (`Ctrl+Shift+V`)
 

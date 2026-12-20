@@ -30,12 +30,26 @@ Un comando se ejecuta en la terminal enfocada si está en el prompt; si no, en u
 
 ## Pestaña Project
 
-En el panel de herramientas, con cuatro secciones plegables.
+En el panel de herramientas (`Ctrl+Shift+J`, `Cmd+Shift+J` en macOS), con cinco secciones plegables.
 
+- **Alerts:** lo que puede ir mal, contado en rojo en la pestaña. Está [más abajo](#alertas).
 - **Commands:** guardados para este proyecto o para todos, con `{{variables}}` que se piden al ejecutar. **Move to repository** escribe `.xlr8/commands.json` para compartirlos con tu equipo; un comando del repositorio pide confirmación la primera vez.
 - **Tasks:** scripts de `package.json`, comandos de Cargo, targets de `make` y recetas de `just`. Un clic ejecuta cada una en su propia terminal, con **Stop** y **Restart**.
 - **Ports:** qué está escuchando, qué proceso y qué terminal. **Open in browser**, **Show terminal** o **Kill process** tras confirmar.
-- **Environment:** tus archivos `.env` con los valores ocultos, y las claves que faltan respecto a `.env.example`.
+- **Environment:** tus archivos `.env` con los valores ocultos, y las claves que faltan respecto a `.env.example`. `+` añade una: escribe o pega su valor, oculto, y elige **Wrap in quotes**. Nunca se sobrescribe un valor que ya tienes.
+
+## Alertas
+
+| Alerta                                     | Un clic                           |
+| ------------------------------------------ | --------------------------------- |
+| `.env` o una clave privada está en git     | Copia `git rm --cached <archivo>` |
+| Archivos con conflictos                    | Abre el primero                   |
+| Errores en los archivos abiertos           | Abre el archivo                   |
+| `.env` sin ignorar                         | Lo añade a `.gitignore`           |
+| Posible token o clave en un archivo de git | Abre el archivo                   |
+| Variables que faltan en `.env`             | Abre el `.env`                    |
+
+Si no hay nada que arreglar, lo dice. Un secreto que alguna vez se subió sigue en el historial de git: cámbialo. Los tokens se detectan por formatos conocidos, así que una lista limpia no prueba que no haya ninguno. `project.alerts: false` lo apaga.
 
 ## `{{env.NOMBRE}}`
 

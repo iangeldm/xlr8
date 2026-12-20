@@ -30,12 +30,26 @@ A command runs in the focused terminal when it is at its prompt, else in a new o
 
 ## Project tab
 
-In the tools panel, with four sections that fold.
+In the tools panel (`Ctrl+Shift+J`, `Cmd+Shift+J` on macOS), with five sections that fold.
 
+- **Alerts:** what may be going wrong, counted in red on the tab. See [below](#alerts).
 - **Commands:** saved for this project or for every one, with `{{variables}}` asked when you run them. **Move to repository** writes `.xlr8/commands.json` so your team gets them; a repository command asks for confirmation the first time.
 - **Tasks:** `package.json` scripts, Cargo commands, `make` targets and `just` recipes. One click runs each in its own terminal, with **Stop** and **Restart**.
 - **Ports:** what is listening, which process and which terminal. **Open in browser**, **Show terminal** or **Kill process** after confirming.
-- **Environment:** your `.env` files with hidden values, and the keys missing against `.env.example`.
+- **Environment:** your `.env` files with hidden values, and the keys missing against `.env.example`. `+` adds one: type or paste its value, hidden, and choose **Wrap in quotes**. A value you already have is never overwritten.
+
+## Alerts
+
+| Alert                                    | A click                         |
+| ---------------------------------------- | ------------------------------- |
+| `.env` or a private key is in git        | Copies `git rm --cached <file>` |
+| Files with conflicts                     | Opens the first one             |
+| Errors in the open files                 | Opens the file                  |
+| `.env` is not ignored                    | Adds it to `.gitignore`         |
+| A possible token or key in a file of git | Opens the file                  |
+| Variables missing in `.env`              | Opens the `.env`                |
+
+With nothing to fix, it says so. A secret that was ever committed stays in git's history: change it. Tokens are found by known formats, so a clean list does not prove there are none. `project.alerts: false` turns it off.
 
 ## `{{env.NAME}}`
 

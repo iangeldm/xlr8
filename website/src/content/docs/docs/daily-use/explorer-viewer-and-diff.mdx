@@ -13,7 +13,7 @@ The **Files** panel displays a _lazy_ tree of the active tab's working directory
 
 - **Git-aware filtering:** powered by the `ignore` crate on a dedicated `fs-worker` thread, respecting `.gitignore`, `.ignore`, `.git/info/exclude`, and global Git excludes (configurable via `files.respect_gitignore`). The `.git/` directory is always hidden.
 - **Hidden files:** visible by default (`files.show_hidden: true`).
-- **Icons and Git badges:** folders first, file-type colored Lucide icons, Git status badges (`M`, `A`, `D`, `U`, `?`, `R`), and an indicator on folders containing modified files.
+- **Icons and Git badges:** folders first, 147 colored file and folder icons with guides that join each folder with what it holds, Git status badges (`M`, `A`, `D`, `U`, `?`, `R`), and an indicator on folders containing modified files.
 - **Large repositories:** folders with more than 5,000 entries display the first 5,000 with a prompt to filter; the fuzzy filter indexes up to **50,000 paths** in the background the first time you type.
 - **Automatic watching:** a bounded watcher (up to 256 directories, 200 ms debounce) refreshes the tree, changes, and any open file in under a second when an agent or command modifies files on disk.
 - **Keyboard navigation:** `↑` / `↓` move selection, `→` expands a folder, `←` collapses or moves to the parent, `Enter` opens the file, and `Shift+F10` (or the Menu key) opens the context menu.
@@ -21,12 +21,12 @@ The **Files** panel displays a _lazy_ tree of the active tab's working directory
 
 Drag files or folders from your system and drop them on the tree: they are **copied** into the folder under the pointer, never overwriting.
 
-## Changes panel (`Ctrl+Shift+G` / `Cmd+Shift+G`)
+## Changes panel (`Ctrl+Shift+X` / `Cmd+Shift+X`)
 
 The **Changes** panel lists files modified relative to `HEAD`, grouped into **Staged** and **Unstaged**, with per-file `+N −M` line counts and a total summary (`N files · +A −D`):
 
 - Powered by `git status --porcelain=v2` and `git diff --numstat` on the `git-worker` thread (5 s timeout).
-- Pressing `Ctrl+Shift+G` (`Cmd+Shift+G` on macOS) opens the **Changes** panel and automatically loads the diff for the first modified file.
+- Pressing `Ctrl+Shift+X` (`Cmd+Shift+X` on macOS) opens the **Changes** panel and automatically loads the diff for the first modified file.
 - Both **Files** and **Changes** can be **undocked into a floating panel** using the float button next to their search field or via `Files: Float / Dock Files and Changes` in the command palette.
 - **Commit message box:** supports drag selection with vertical auto-scroll, double-click word selection, triple-click line selection, and a right-click / `Shift+F10` context menu (**Cut**, **Copy**, **Paste**, **Select All**, **Undo**, **Redo**) in both docked and detached panels.
 
@@ -38,6 +38,19 @@ Opening a file from **Files** displays it in place of the terminal inside the sa
 - **Encoding and safe limits:** supports UTF-8 and UTF-16 with BOM. Binary files, files over 5 MB or 100,000 lines (with an option to open in plain text), and files over 64 MB display dedicated states without freezing the app.
 - **Automatic reload:** if an AI agent or your editor modifies the file on disk, the viewer refreshes automatically.
 - **Per-line actions:** a menu on every line lets you copy text, copy `path:line`, or open that file at that exact line in your external editor.
+
+## Editing helpers
+
+- **Word wrap:** `Alt+Z` (`Option+Z`) breaks long lines at the edge of the view, keeping their indentation. `code_editor.word_wrap` keeps it on.
+- **Problems next to the code:** a line with a problem is tinted and shows its message after the code (`code_editor.inline_diagnostics`).
+- **Markdown in color:** bold, italic, strikethrough, code, links, quotes, lists and tables each have their color while you write.
+- **Selections** scroll the view when you drag past its edge.
+
+## `.env` files stay covered
+
+`.env` files with real values open with each value replaced by dots. The eye in the header or `Ctrl+Shift+V` shows and hides them; `Ctrl+V` shows them too, and pastes once they show. While covered, the file cannot be edited, copied or searched. Examples and templates open as usual.
+
+The **diff** of a `.env` tracked by git does show its values. Turn this off with `project.hide_env_values`.
 
 ## Markdown preview & HTML Live Preview (`Ctrl+Shift+V`)
 

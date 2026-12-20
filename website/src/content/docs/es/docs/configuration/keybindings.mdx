@@ -25,32 +25,33 @@ Todos los atajos principales de xlr8 tienen valores por defecto diseñados por p
 
 ### Pestañas, paneles y navegación
 
-| Acción en `config.json`          | Windows / Linux      | macOS              | Descripción                                                                                    |
-| -------------------------------- | -------------------- | ------------------ | ---------------------------------------------------------------------------------------------- |
-| `new_tab`                        | `ctrl+shift+t`       | `cmd+t`            | Nueva pestaña con perfil por defecto en el `cwd` activo.                                       |
-| `new_tab_with_profile`           | `ctrl+shift+n`       | `cmd+shift+n`      | Abrir menú selector de perfiles.                                                               |
-| `close_tab`                      | `ctrl+shift+w`       | `cmd+w`            | Cerrar pestaña activa (o la ventana si es la última).                                          |
-| `next_tab`                       | `ctrl+tab`           | `ctrl+tab`         | Siguiente pestaña (cíclico).                                                                   |
-| `prev_tab`                       | `ctrl+shift+tab`     | `ctrl+shift+tab`   | Pestaña anterior (cíclico).                                                                    |
-| `select_tab_1` .. `select_tab_8` | `ctrl+1` .. `ctrl+8` | `cmd+1` .. `cmd+8` | Saltar directamente a la pestaña 1–8.                                                          |
-| `select_tab_9`                   | `ctrl+9`             | `cmd+9`            | Saltar a la última pestaña.                                                                    |
-| `rename_tab`                     | `f2`                 | `cmd+shift+r`      | Renombrar pestaña activa en línea.                                                             |
-| `toggle_sidebar`                 | `ctrl+b`             | `cmd+b`            | Mostrar/ocultar el panel **Sessions** (en TUIs full-screen como `tmux` o `vim` pasa a la app). |
-| `open_palette`                   | `ctrl+shift+p`       | `cmd+shift+p`      | Abrir la paleta de comandos difusa.                                                            |
-| `quick_open`                     | `ctrl+p`             | `cmd+p`            | Abrir el buscador rápido en modo Files (gana a shells y apps de pantalla completa).            |
-| `toggle_project_panel`           | —                    | —                  | Abrir o cerrar la pestaña Project.                                                             |
-| `open_settings`                  | `ctrl+,`             | `cmd+,`            | Abrir el centro de configuración.                                                              |
-| `zoom_in`                        | `ctrl+=`             | `cmd+=`            | Aumentar fuente en esta sesión.                                                                |
-| `zoom_out`                       | `ctrl+-`             | `cmd+-`            | Reducir fuente en esta sesión.                                                                 |
-| `zoom_reset`                     | `ctrl+0`             | `cmd+0`            | Restaurar `font.size`.                                                                         |
-| `toggle_maximize_pane`           | `ctrl+shift+enter`   | `cmd+shift+enter`  | Maximiza o restaura la ventana enfocada de la sesión.                                          |
+| Acción en `config.json`          | Windows / Linux      | macOS              | Descripción                                                                                                                                   |
+| -------------------------------- | -------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `new_tab`                        | `ctrl+shift+t`       | `cmd+t`            | Nueva pestaña con perfil por defecto en el `cwd` activo.                                                                                      |
+| `new_tab_with_profile`           | `ctrl+shift+n`       | `cmd+shift+n`      | Abrir menú selector de perfiles.                                                                                                              |
+| `close_tab`                      | `ctrl+shift+w`       | `cmd+w`            | Cerrar pestaña activa (o la ventana si es la última).                                                                                         |
+| `next_tab`                       | `ctrl+tab`           | `ctrl+tab`         | Siguiente pestaña (cíclico).                                                                                                                  |
+| `prev_tab`                       | `ctrl+shift+tab`     | `ctrl+shift+tab`   | Pestaña anterior (cíclico).                                                                                                                   |
+| `select_tab_1` .. `select_tab_8` | `ctrl+1` .. `ctrl+8` | `cmd+1` .. `cmd+8` | Saltar directamente a la pestaña 1–8.                                                                                                         |
+| `select_tab_9`                   | `ctrl+9`             | `cmd+9`            | Saltar a la última pestaña.                                                                                                                   |
+| `rename_tab`                     | `f2`                 | `cmd+shift+r`      | Renombrar pestaña activa en línea.                                                                                                            |
+| `toggle_sidebar`                 | `ctrl+b`             | `cmd+b`            | Mostrar/ocultar el panel **Sessions**, esté donde esté el teclado (`tmux`, `vim`, `less` y similares a pantalla completa conservan la tecla). |
+| `toggle_panel`                   | `ctrl+alt+b`         | `cmd+alt+b`        | Mostrar/ocultar el panel de herramientas en su última pestaña.                                                                                |
+| `open_palette`                   | `ctrl+shift+p`       | `cmd+shift+p`      | Abrir la paleta de comandos difusa.                                                                                                           |
+| `quick_open`                     | `ctrl+p`             | `cmd+p`            | Abrir el buscador rápido en modo Files (gana a shells y apps de pantalla completa).                                                           |
+| `toggle_project_panel`           | `ctrl+shift+j`       | `cmd+shift+j`      | Abrir o cerrar la pestaña Project.                                                                                                            |
+| `open_settings`                  | `ctrl+,`             | `cmd+,`            | Abrir el centro de configuración.                                                                                                             |
+| `zoom_in`                        | `ctrl+=`             | `cmd+=`            | Aumentar fuente en esta sesión.                                                                                                               |
+| `zoom_out`                       | `ctrl+-`             | `cmd+-`            | Reducir fuente en esta sesión.                                                                                                                |
+| `zoom_reset`                     | `ctrl+0`             | `cmd+0`            | Restaurar `font.size`.                                                                                                                        |
+| `toggle_maximize_pane`           | `ctrl+shift+enter`   | `cmd+shift+enter`  | Maximiza o restaura la ventana enfocada de la sesión.                                                                                         |
 
 ### Cliente de APIs
 
 | Acción en `config.json` | Windows / Linux | macOS         | Descripción                                                     |
 | ----------------------- | --------------- | ------------- | --------------------------------------------------------------- |
 | `api_send`              | `ctrl+enter`    | `cmd+enter`   | Envía la petición; solo con el foco en una ventana de endpoint. |
-| `toggle_api_panel`      | _(sin atajo)_   | _(sin atajo)_ | Muestra u oculta la pestaña **API** del panel de herramientas.  |
+| `toggle_api_panel`      | `ctrl+shift+a`  | `cmd+shift+a` | Muestra u oculta la pestaña **API** del panel de herramientas.  |
 
 ### Bloques, historial y estadísticas
 
@@ -71,7 +72,9 @@ Todos los atajos principales de xlr8 tienen valores por defecto diseñados por p
 | Acción en `config.json` | Windows / Linux | macOS         | Descripción                                                                           |
 | ----------------------- | --------------- | ------------- | ------------------------------------------------------------------------------------- |
 | `toggle_files`          | `ctrl+shift+e`  | `cmd+shift+e` | Mostrar/ocultar el panel **Files** y enfocar el árbol.                                |
-| `open_changes`          | `ctrl+shift+g`  | `cmd+shift+g` | Abrir panel **Changes** y cargar el diff del primer archivo modificado.               |
+| `open_changes`          | `ctrl+shift+x`  | `cmd+shift+x` | Mostrar/ocultar la pestaña **Source Control**.                                        |
+| `new_group`             | `ctrl+shift+g`  | `cmd+shift+g` | Grupo nuevo con una terminal.                                                         |
+| `editor_word_wrap`      | _(sin atajo)_   | _(sin atajo)_ | Activar o no el ajuste de línea (`Alt+Z` dentro del editor).                          |
 | `open_in_editor`        | `ctrl+shift+o`  | `cmd+shift+o` | Abrir archivo visible (en su línea) o carpeta activa en editor externo.               |
 | `open_browser`          | `ctrl+shift+b`  | `cmd+shift+b` | Mostrar/ocultar panel del navegador integrado (también funciona dentro de la página). |
 | `clear_saved_session`   | _(sin atajo)_   | _(sin atajo)_ | Eliminar `session.json` y archivos `.ansi` guardados.                                 |

@@ -14,24 +14,33 @@ En **Windows y Linux**, xlr8 dibuja por defecto su propia barra de título perso
 La barra superior muestra los botones de navegación:
 
 - **Sessions** (`Ctrl+B` / `Cmd+B`)
-- **Files** (`Ctrl+Shift+E` / `Cmd+Shift+E`)
-- **Changes** (`Ctrl+Shift+G` / `Cmd+Shift+G`) — muestra el número de archivos modificados en Git
-- **Stats** — abre la vista de estadísticas en lugar de la terminal
-- **Browser** (`Ctrl+Shift+B` / `Cmd+Shift+B`) — muestra el número de servidores locales activos en la pestaña actual
-- **Settings** (`Ctrl+,` / `Cmd+,`) — separado a la derecha
+- **Tools** (`Ctrl+Alt+B` / `Cmd+Option+B`): el panel con Files, Source Control, Project, API y Browser
+- **Stats**: la vista de estadísticas, en lugar de la terminal
+- **Remote**: tus terminales en el teléfono
+- **Settings** (`Ctrl+,` / `Cmd+,`)
 
-Cada botón se marca como activo mientras su panel o vista está abierto y muestra su atajo en el tooltip al pasar el cursor.
+Cada icono de xlr8 dice qué hace al señalarlo, con su atajo si lo tiene.
 
-Files, Changes, [Project](/es/docs/daily-use/project-panel/), el [cliente de APIs](/es/docs/daily-use/api-client/) y el navegador son pestañas de un mismo panel de herramientas, en ese orden. El panel mide al menos `280` px para que quepan las cinco.
+## Panel de herramientas
 
-## Paneles laterales acoplables (v0.16)
+Cinco pestañas, cada una un icono:
 
-**Sessions**, **Files** y **Changes** son paneles independientes que puedes abrir **simultáneamente, uno junto al otro**, y mover libremente al borde **izquierdo** o **derecho** de la ventana:
+| Pestaña                                           | Windows / Linux | macOS         |
+| ------------------------------------------------- | --------------- | ------------- |
+| Files                                             | `Ctrl+Shift+E`  | `Cmd+Shift+E` |
+| Source Control                                    | `Ctrl+Shift+X`  | `Cmd+Shift+X` |
+| [Project](/es/docs/daily-use/project-panel/)      | `Ctrl+Shift+J`  | `Cmd+Shift+J` |
+| [API](/es/docs/daily-use/api-client/)             | `Ctrl+Shift+A`  | `Cmd+Shift+A` |
+| [Browser](/es/docs/daily-use/integrated-browser/) | `Ctrl+Shift+B`  | `Cmd+Shift+B` |
 
-- Cada panel incluye en su cabecera: título, botón para moverlo al lado opuesto (`Left` ↔ `Right`), botón para hacerlo flotante (en **Files** y **Changes**), botón de cierre y su propio campo de búsqueda.
-- Puedes redimensionar cada panel arrastrando su borde interior (entre `160` y `480` px lógicos; el conjunto de paneles abiertos ocupa como máximo el **70 %** del ancho de la ventana).
-- El panel **Sessions** abarca toda la altura de la ventana.
-- El lado, el ancho y el estado abierto/cerrado de cada panel se guardan automáticamente con la sesión (`session.json` → `layout.dock`).
+Un número rojo en Project cuenta sus [alertas](/es/docs/daily-use/project-panel/#alertas).
+
+## Mover, unir y redimensionar los paneles
+
+- **Clic derecho** en la cabecera de un panel para pasarlo al otro lado, dejarlo flotante, abrirlo en su propia ventana o cerrarlo.
+- **Merge panels** lleva todas las herramientas al panel Sessions como pestañas; **Split panels** las devuelve.
+- **Arrastra un borde** para redimensionar. Al señalarlo, un tirador muestra dónde agarrar; es igual entre dos terminales.
+- Los lados, los anchos y lo que está abierto vuelven con tu sesión.
 
 ## Modos de navegación (`layout.mode`)
 
@@ -47,6 +56,7 @@ Puedes ajustar cómo conviven las pestañas horizontales y el panel de sesiones 
 
 - **Creación sin bloqueo:** las nuevas pestañas se lanzan en un hilo `tab-spawn` dedicado heredando el directorio activo (`cwd`) reportado por `OSC 7`.
 - **Botón `+`:** abre siempre el menú con todos los perfiles disponibles. Para abrir directamente una pestaña con el perfil por defecto, usa `Ctrl+Shift+T` (`Cmd+T`).
+- **Archivos bajo su terminal:** Sessions muestra solo terminales. Los archivos, diffs y endpoints que abres se pliegan bajo la terminal cuya carpeta los contiene. Con el panel cerrado, las pestañas superiores muestran las terminales de todos los grupos.
 - **Reordenar y cerrar:** arrastra pestañas horizontalmente en la barra superior o verticalmente en el panel **Sessions** para reordenarlas; haz clic central o pulsa `×` para cerrar una pestaña.
 - **Renombrar en línea:** haz doble clic en una pestaña o pulsa `F2` (`Cmd+Shift+R` en macOS). Pulsa `Enter` para guardar, `Esc` para cancelar o déjalo vacío para restaurar el título automático.
 - **Filtro de sesiones:** el campo de búsqueda superior del panel **Sessions** filtra en vivo por título, directorio o rama Git (`Enter` activa la primera coincidencia, `Esc` limpia el filtro).
@@ -81,11 +91,14 @@ Debajo de la terminal (sin barra ni borde adicional) flota la **línea de estado
 
 ## Mosaico y ventanas maximizadas
 
-Las ventanas de una sesión se reparten en mosaico. Maximizar una (botón de monitor o `Ctrl+Shift+Enter`, `Cmd+Shift+Enter` en macOS) es un modo de la sesión: cualquier otra ventana que elijas o abras en ella se ve maximizada, y cada sesión recuerda su modo. Con `layout.maximize_on_switch: "restore"` se vuelve al mosaico.
+Las ventanas de una sesión se reparten en mosaico. Maximizar una (botón de flechas o `Ctrl+Shift+Enter`, `Cmd+Shift+Enter` en macOS) es un modo de la sesión: cualquier otra ventana que elijas o abras en ella se ve maximizada, y cada sesión recuerda su modo. Con `layout.maximize_on_switch: "restore"` se vuelve al mosaico.
 
 ## Hazlo tuyo
 
 **Settings › Customize** cambia colores, densidad, radio de las esquinas, tamaño del texto, lado de los paneles, piezas de la barra de estado y hueco, cabeceras y borde del mosaico.
+
+- **Transparencia:** la opacidad del fondo, con desenfoque o Mica detrás. El texto y los menús quedan opacos. Depende del controlador de tu GPU; si no lo admite, xlr8 se queda opaco.
+- **Tamaños:** sesiones, herramientas y contenido tienen cada uno su zoom (`layout.sessions_zoom`, `tools_zoom`, `content_zoom`).
 
 ## Zoom de sesión y toasts
 

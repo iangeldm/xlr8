@@ -25,7 +25,7 @@ import { Aside } from "@astrojs/starlight/components"
 | ------------------ | ---------------- | ------------------------ | ----------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `$schema`          | `string`         | `"./config.schema.json"` | Path to schema                | Used by editors for autocomplete and validation.                                                     |
 | `version`          | `integer`        | `1`                      | `>= 1`                        | Format version of `config.json`.                                                                     |
-| `ui_scale`         | `number`         | `1.0`                    | `0.5` – `3.0`                 | Global UI scaling factor (chrome, panels, UI text).                                                  |
+| `ui_scale`         | `number`         | `1.05`                   | `0.5` – `3.0`                 | Global UI scaling factor (chrome, panels, UI text).                                                  |
 | `padding`          | `number`         | `4.0`                    | `0.0` – `64.0`                | Space in logical pixels between the terminal edge and the text grid.                                 |
 | `scrollback_lines` | `integer`        | `10000`                  | `0` – `100000`                | Scrollback history lines kept above the viewport. Lowering it immediately discards the oldest lines. |
 | `theme`            | `string`         | `"xlr8 Dark"`            | Theme name (case-insensitive) | Active theme (built-in or in `themes/`). An unknown name falls back to `"xlr8 Dark"` with a notice.  |
@@ -41,7 +41,7 @@ Terminal typography and box-drawing character rendering settings.
 | Key                        | Type             | Default | Range / Values             | Description                                                                                                                                                                                                                                                                                             |
 | -------------------------- | ---------------- | ------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `font.family`              | `string \| null` | `null`  | Installed family or `null` | `null` uses the OS default font: **Cascadia Mono** or **Consolas** (Windows), **Menlo** (macOS), or system `monospace` (Linux). If the family does not exist, it falls back to the default with a notice.                                                                                               |
-| `font.size`                | `number`         | `16.0`  | `6.0` – `72.0`             | Font size in logical pixels (automatically scaled by monitor DPI).                                                                                                                                                                                                                                      |
+| `font.size`                | `number`         | `17.0`  | `6.0` – `72.0`             | Font size in logical pixels (automatically scaled by monitor DPI).                                                                                                                                                                                                                                      |
 | `font.line_height`         | `number`         | `1.3`   | `1.0` – `2.0`              | Line height as a multiple of `font.size`.                                                                                                                                                                                                                                                               |
 | `font.weight`              | `integer`        | `400`   | `100` – `900`              | Font weight for normal text.                                                                                                                                                                                                                                                                            |
 | `font.bold_weight`         | `integer`        | `700`   | `100` – `900`              | Font weight for bold text. If the font lacks that weight, xlr8 applies synthetic bold.                                                                                                                                                                                                                  |
@@ -111,7 +111,7 @@ Clipboard, paste, keyboard, and selection behavior.
 
 | Key                             | Type      | Default       | Values                                  | Description                                                                                                                |
 | ------------------------------- | --------- | ------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `behavior.copy_on_select`       | `boolean` | `false`       | `true` / `false`                        | Automatically copies selected text to the clipboard on mouse release (on Linux, `PRIMARY` is always updated).              |
+| `behavior.copy_on_select`       | `boolean` | `true`        | `true` / `false`                        | Automatically copies selected text to the clipboard on mouse release (on Linux, `PRIMARY` is always updated).              |
 | `behavior.paste_warn_multiline` | `boolean` | `true`        | `true` / `false`                        | Prompts for confirmation before pasting multiline text into an application without bracketed paste.                        |
 | `behavior.option_as_meta`       | `string`  | `"none"`      | `"none"`, `"both"`, `"left"`, `"right"` | Which `Option` key acts as `Alt`/`Meta` (**macOS** only; ignored on Windows and Linux).                                    |
 | `behavior.word_separators`      | `string`  | _(see below)_ | Any string                              | Characters that delimit words on double-click. Using `" "` makes double-click select full paths such as `src/app/main.rs`. |
@@ -132,18 +132,20 @@ The default value of `behavior.word_separators` is the standard Alacritty set:
 
 Initial layout of tabs and the sidebar.
 
-| Key                                            | Type      | Default  | Range / Values                         | Description                                                                                                                   |
-| ---------------------------------------------- | --------- | -------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `layout.mode`                                  | `string`  | `"both"` | `"both"`, `"tabs"`, `"sidebar"`        | `"both"` shows top tabs only when the Sessions sidebar is closed; `"tabs"` always shows top tabs; `"sidebar"` hides top tabs. |
-| `layout.sidebar_width`                         | `number`  | `240.0`  | `160.0` – `480.0`                      | Initial sidebar width in logical pixels (capped at 45% of window width).                                                      |
-| `layout.sidebar_open`                          | `boolean` | `true`   | `true` / `false`                       | Whether the sidebar starts open (in `"both"` and `"sidebar"` modes).                                                          |
-| `layout.maximize_on_switch`                    | `string`  | `"keep"` | `"keep"`, `"restore"`                  | What a maximized session does when another of its windows is focused.                                                         |
-| `layout.panels.sessions` / `files` / `changes` | `string`  | `"left"` | `"left"`, `"right"`                    | Default panel sides. Files and Changes share the tools panel, which takes the side of the tab it opens on.                    |
-| `layout.status_bar.visible`                    | `boolean` | `true`   | `true` / `false`                       | Show the status bar.                                                                                                          |
-| `layout.status_bar.items`                      | `array`   | all four | `profile`, `cwd`, `branch`, `activity` | Pieces shown, in order.                                                                                                       |
-| `layout.mosaic.gap`                            | `number`  | `6`      | `0` – `16`                             | Space between windows.                                                                                                        |
-| `layout.mosaic.pane_headers`                   | `boolean` | `true`   | `true` / `false`                       | Window headers.                                                                                                               |
-| `layout.mosaic.focus_border`                   | `boolean` | `true`   | `true` / `false`                       | Border of the focused window.                                                                                                 |
+| Key                                                    | Type      | Default  | Range / Values                         | Description                                                                                                                   |
+| ------------------------------------------------------ | --------- | -------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `layout.mode`                                          | `string`  | `"both"` | `"both"`, `"tabs"`, `"sidebar"`        | `"both"` shows top tabs only when the Sessions sidebar is closed; `"tabs"` always shows top tabs; `"sidebar"` hides top tabs. |
+| `layout.sidebar_width`                                 | `number`  | `240.0`  | `160.0` – `480.0`                      | Initial sidebar width in logical pixels (capped at 45% of window width).                                                      |
+| `layout.sidebar_open`                                  | `boolean` | `true`   | `true` / `false`                       | Whether the sidebar starts open (in `"both"` and `"sidebar"` modes).                                                          |
+| `layout.tools_width`                                   | `number`  | `380`    | `280` – `1200`                         | Width of the tools panel without a saved layout.                                                                              |
+| `layout.sessions_zoom` / `tools_zoom` / `content_zoom` | `number`  | `1.0`    | `0.7` – `1.6`                          | Size of the Sessions panel, the tools panel, and the terminals and files.                                                     |
+| `layout.maximize_on_switch`                            | `string`  | `"keep"` | `"keep"`, `"restore"`                  | What a maximized session does when another of its windows is focused.                                                         |
+| `layout.panels.sessions` / `files` / `changes`         | `string`  | `"left"` | `"left"`, `"right"`                    | Default panel sides. Files and Changes share the tools panel, which takes the side of the tab it opens on.                    |
+| `layout.status_bar.visible`                            | `boolean` | `true`   | `true` / `false`                       | Show the status bar.                                                                                                          |
+| `layout.status_bar.items`                              | `array`   | all four | `profile`, `cwd`, `branch`, `activity` | Pieces shown, in order.                                                                                                       |
+| `layout.mosaic.gap`                                    | `number`  | `6`      | `0` – `16`                             | Space between windows.                                                                                                        |
+| `layout.mosaic.pane_headers`                           | `boolean` | `true`   | `true` / `false`                       | Window headers.                                                                                                               |
+| `layout.mosaic.focus_border`                           | `boolean` | `true`   | `true` / `false`                       | Border of the focused window.                                                                                                 |
 
 ---
 
@@ -151,12 +153,14 @@ Initial layout of tabs and the sidebar.
 
 Changes on top of the active theme.
 
-| Key                                    | Type     | Default     | Range / Values                                                                                                                                       | Description                                                |
-| -------------------------------------- | -------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `appearance.dark` / `appearance.light` | `object` | `{}`        | `stage`, `surface`, `fill`, `border`, `switch_off`, `text`, `text_muted`, `accent`, `on_accent`, `focus`, `selection`, `success`, `warning`, `error` | `"#rrggbb"` overrides for every theme of that variant.     |
-| `appearance.density`                   | `string` | `"normal"`  | `"normal"`, `"compact"`                                                                                                                              | Height of rows and bars.                                   |
-| `appearance.corner_radius`             | `number` | `1.0`       | `0` – `2`                                                                                                                                            | Corner radius multiplier.                                  |
-| `appearance.ui_font_size`              | `number` | `null` (13) | `11` – `18`                                                                                                                                          | Interface text size; terminal and editor are not affected. |
+| Key                                    | Type     | Default     | Range / Values                                                                                                                                       | Description                                                                              |
+| -------------------------------------- | -------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `appearance.dark` / `appearance.light` | `object` | `{}`        | `stage`, `surface`, `fill`, `border`, `switch_off`, `text`, `text_muted`, `accent`, `on_accent`, `focus`, `selection`, `success`, `warning`, `error` | `"#rrggbb"` overrides for every theme of that variant.                                   |
+| `appearance.density`                   | `string` | `"normal"`  | `"normal"`, `"compact"`                                                                                                                              | Height of rows and bars.                                                                 |
+| `appearance.corner_radius`             | `number` | `1.0`       | `0` – `2`                                                                                                                                            | Corner radius multiplier.                                                                |
+| `appearance.ui_font_size`              | `number` | `null` (13) | `11` – `18`                                                                                                                                          | Interface text size; terminal and editor are not affected.                               |
+| `appearance.opacity`                   | `number` | `1.0`       | `0.3` – `1.0`                                                                                                                                        | Opacity of the window's background; text and menus stay opaque.                          |
+| `appearance.backdrop`                  | `string` | `"none"`    | `"none"`, `"blur"`, `"mica"`                                                                                                                         | What shows behind a translucent background. Mica needs Windows 11; elsewhere it is blur. |
 
 ---
 
@@ -228,6 +232,62 @@ File explorer and diff viewer.
 | `files.show_hidden`       | `boolean` | `true`   | `true` / `false`                       | Shows files and folders whose name starts with a dot (`.env`, `.github`, etc.).                                        |
 | `files.respect_gitignore` | `boolean` | `true`   | `true` / `false`                       | Hides paths listed in `.gitignore`, `.ignore`, `.git/info/exclude`, and global Git excludes. `.git/` is always hidden. |
 | `diff.default_view`       | `string`  | `"auto"` | `"auto"`, `"inline"`, `"side_by_side"` | `"auto"` uses side-by-side when the viewer has ≥ 160 columns and inline below that.                                    |
+
+---
+
+## `code_editor` and `markdown`
+
+The code editor and the Markdown preview.
+
+| Key                                    | Type      | Default  | Range / Values   | Description                                         |
+| -------------------------------------- | --------- | -------- | ---------------- | --------------------------------------------------- |
+| `code_editor.theme`                    | `string`  | `"xlr8"` | A code theme     | Colors of the editor and the diffs.                 |
+| `code_editor.font_size`                | `number`  | `null`   | `8` – `32`       | Font size; `null` is the terminal's minus 2.        |
+| `code_editor.line_height`              | `number`  | `1.5`    | `1.0` – `2.0`    | Line height as a multiple of the font size.         |
+| `code_editor.word_wrap`                | `boolean` | `false`  | `true` / `false` | Break long lines at the edge of the view (`Alt+Z`). |
+| `code_editor.inline_diagnostics`       | `boolean` | `true`   | `true` / `false` | Each line's problem, after the code.                |
+| `code_editor.indent_guides`            | `boolean` | `true`   | `true` / `false` | A guide per indentation level.                      |
+| `code_editor.bracket_matching`         | `boolean` | `true`   | `true` / `false` | Mark the bracket by the cursor and its partner.     |
+| `code_editor.folding`                  | `boolean` | `true`   | `true` / `false` | Fold blocks, sections and indented lines.           |
+| `code_editor.tab_size`                 | `integer` | `4`      | `1` – `8`        | Tab width in spaces.                                |
+| `code_editor.insert_spaces`            | `boolean` | `true`   | `true` / `false` | `Tab` inserts spaces.                               |
+| `code_editor.auto_close_brackets`      | `boolean` | `true`   | `true` / `false` | Close brackets and quotes while typing.             |
+| `code_editor.auto_save`                | `boolean` | `false`  | `true` / `false` | Save after a pause.                                 |
+| `code_editor.auto_save_delay_ms`       | `integer` | `1000`   | `300` – `10000`  | Length of that pause.                               |
+| `code_editor.trim_trailing_whitespace` | `boolean` | `false`  | `true` / `false` | Remove trailing spaces when saving.                 |
+| `code_editor.confirm_trash`            | `boolean` | `true`   | `true` / `false` | Ask before moving to the trash.                     |
+| `code_editor.local_validation`         | `boolean` | `true`   | `true` / `false` | Check JSON, TOML, YAML and brackets while typing.   |
+| `code_editor.lint_on_save`             | `boolean` | `true`   | `true` / `false` | Run the project's linter when saving.               |
+| `code_editor.format_on_save`           | `boolean` | `false`  | `true` / `false` | Format before saving.                               |
+| `code_editor.word_completions`         | `boolean` | `true`   | `true` / `false` | Suggest words of the file.                          |
+| `markdown.remote_images`               | `boolean` | `true`   | `true` / `false` | Load remote images in the preview.                  |
+| `markdown.mermaid`                     | `boolean` | `true`   | `true` / `false` | Draw Mermaid diagrams.                              |
+
+---
+
+## `project`
+
+The [Project panel](/docs/daily-use/project-panel/).
+
+| Key                       | Type      | Default | Range / Values   | Description                                                                |
+| ------------------------- | --------- | ------- | ---------------- | -------------------------------------------------------------------------- |
+| `project.alerts`          | `boolean` | `true`  | `true` / `false` | Look for [problems in the project](/docs/daily-use/project-panel/#alerts). |
+| `project.hide_env_values` | `boolean` | `true`  | `true` / `false` | Open `.env` files with their values covered.                               |
+| `project.env_quotes`      | `boolean` | `true`  | `true` / `false` | Start with **Wrap in quotes** on when adding a variable.                   |
+
+---
+
+## `source_control`
+
+Git in the tools panel.
+
+| Key                                 | Type      | Default | Range / Values                 | Description                                                                        |
+| ----------------------------------- | --------- | ------- | ------------------------------ | ---------------------------------------------------------------------------------- |
+| `source_control.auto_fetch_minutes` | `integer` | `0`     | `0` – `1440`                   | Minutes between automatic `git fetch`; `0` turns it off.                           |
+| `source_control.confirm_discard`    | `boolean` | `true`  | `true` / `false`               | Ask before discarding changes.                                                     |
+| `source_control.smart_commit`       | `string`  | `"ask"` | `"ask"`, `"always"`, `"never"` | What to do when nothing is staged.                                                 |
+| `source_control.graph_page_size`    | `integer` | `200`   | `50` – `2000`                  | Commits loaded per page in the graph.                                              |
+| `source_control.ai.model`           | `string`  | `""`    | OpenRouter model               | Writes commit messages; empty hides the button. The key is kept in the OS keyring. |
 
 ---
 
@@ -310,11 +370,12 @@ Access from the phone ([Remote](/docs/daily-use/remote/)), off by default.
 }
 ```
 
-| Key                 | Type      | Default | Values           | Description                              |
-| ------------------- | --------- | ------- | ---------------- | ---------------------------------------- |
-| `remote.enabled`    | `boolean` | `false` |                  | Serve the terminals to approved devices. |
-| `remote.local_port` | `number`  | `47710` | `1024` – `65535` | Port on `127.0.0.1`.                     |
-| `remote.https_port` | `number`  | `8443`  | `1` – `65535`    | HTTPS port in your tailnet.              |
+| Key                  | Type      | Default | Values           | Description                                                      |
+| -------------------- | --------- | ------- | ---------------- | ---------------------------------------------------------------- |
+| `remote.enabled`     | `boolean` | `false` |                  | Serve the terminals to approved devices.                         |
+| `remote.local_port`  | `number`  | `47710` | `1024` – `65535` | Port on `127.0.0.1`.                                             |
+| `remote.https_port`  | `number`  | `8443`  | `1` – `65535`    | HTTPS port in your tailnet.                                      |
+| `remote.share_ports` | `boolean` | `false` |                  | Let the phone publish a terminal's local server to your tailnet. |
 
 The `remote` block is left out of settings export and import.
 

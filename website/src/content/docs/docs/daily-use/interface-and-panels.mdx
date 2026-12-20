@@ -14,24 +14,33 @@ On **Windows and Linux**, xlr8 draws its own custom title bar by default (`windo
 The top bar displays the navigation buttons:
 
 - **Sessions** (`Ctrl+B` / `Cmd+B`)
-- **Files** (`Ctrl+Shift+E` / `Cmd+Shift+E`)
-- **Changes** (`Ctrl+Shift+G` / `Cmd+Shift+G`) — displays the number of Git-modified files
-- **Stats** — opens the statistics view in place of the terminal
-- **Browser** (`Ctrl+Shift+B` / `Cmd+Shift+B`) — displays the number of active local servers in the current tab
-- **Settings** (`Ctrl+,` / `Cmd+,`) — aligned to the right
+- **Tools** (`Ctrl+Alt+B` / `Cmd+Option+B`): the panel with Files, Source Control, Project, API and Browser
+- **Stats**: the statistics view, in place of the terminal
+- **Remote**: your terminals on your phone
+- **Settings** (`Ctrl+,` / `Cmd+,`)
 
-Each button highlights while its panel or view is open and shows its shortcut in a tooltip on hover.
+Every icon in xlr8 says what it does when you point at it, with its shortcut if it has one.
 
-Files, Changes, [Project](/docs/daily-use/project-panel/), the [API client](/docs/daily-use/api-client/) and the browser are tabs of one tools panel, in that order. The panel is at least `280` px wide, so the five tabs fit.
+## Tools panel
 
-## Dockable side panels (v0.16)
+Five tabs, each an icon:
 
-**Sessions**, **Files**, and **Changes** are independent panels that you can open **simultaneously, side by side**, and move freely to the **left** or **right** edge of the window:
+| Tab                                            | Windows / Linux | macOS         |
+| ---------------------------------------------- | --------------- | ------------- |
+| Files                                          | `Ctrl+Shift+E`  | `Cmd+Shift+E` |
+| Source Control                                 | `Ctrl+Shift+X`  | `Cmd+Shift+X` |
+| [Project](/docs/daily-use/project-panel/)      | `Ctrl+Shift+J`  | `Cmd+Shift+J` |
+| [API](/docs/daily-use/api-client/)             | `Ctrl+Shift+A`  | `Cmd+Shift+A` |
+| [Browser](/docs/daily-use/integrated-browser/) | `Ctrl+Shift+B`  | `Cmd+Shift+B` |
 
-- Each panel header includes: its title, a button to move it to the opposite edge (`Left` ↔ `Right`), a button to undock it as a floating panel (for **Files** and **Changes**), a close button, and its own search field.
-- Resize any panel by dragging its inner border (between `160` and `480` logical px; all open panels combined occupy at most **70%** of the window width).
-- The **Sessions** panel spans the full height of the window.
-- Each panel's dock side, width, and open/closed state are automatically saved with your session (`session.json` → `layout.dock`).
+A red number on Project counts its [alerts](/docs/daily-use/project-panel/#alerts).
+
+## Move, merge and resize the panels
+
+- **Right click** on a panel's header to move it to the other side, float it, open it in its own window or close it.
+- **Merge panels** puts every tool in the Sessions panel as a tab; **Split panels** takes them back.
+- **Drag an edge** to resize. Point at it and a grip shows where to hold; it is the same between two terminals.
+- Sides, widths and what is open come back with your session.
 
 ## Navigation modes (`layout.mode`)
 
@@ -47,6 +56,7 @@ You can configure how horizontal tabs and the sessions panel work together in `c
 
 - **Non-blocking creation:** new tabs spawn on a dedicated `tab-spawn` thread, inheriting the active working directory (`cwd`) reported by `OSC 7`.
 - **`+` button:** always opens the menu with all available profiles. To open a tab directly with your default profile, press `Ctrl+Shift+T` (`Cmd+T`).
+- **Files under their terminal:** Sessions lists only terminals. The files, diffs and endpoints you open fold under the one whose folder holds them. With the panel closed, the top tabs show the terminals of every group.
 - **Reorder and close:** drag tabs horizontally in the top bar or vertically in the **Sessions** panel to reorder them; middle-click or click `×` to close a tab.
 - **Inline rename:** double-click a tab or press `F2` (`Cmd+Shift+R` on macOS). Press `Enter` to save, `Esc` to cancel, or leave it empty to restore the automatic title.
 - **Session filter:** the search field at the top of the **Sessions** panel filters live by title, directory, or Git branch (`Enter` activates the first match, `Esc` clears the filter).
@@ -81,11 +91,14 @@ Below the terminal (with no extra bar or border) floats the **status line**, dis
 
 ## Mosaic and maximized windows
 
-The windows of a session tile side by side. Maximizing one (monitor button or `Ctrl+Shift+Enter`, `Cmd+Shift+Enter` on macOS) is a mode of the session: any other window you pick or open in it shows maximized, and each session remembers its own mode. Set `layout.maximize_on_switch` to `"restore"` to return to the mosaic instead.
+The windows of a session tile side by side. Maximizing one (arrows button or `Ctrl+Shift+Enter`, `Cmd+Shift+Enter` on macOS) is a mode of the session: any other window you pick or open in it shows maximized, and each session remembers its own mode. Set `layout.maximize_on_switch` to `"restore"` to return to the mosaic instead.
 
 ## Make it yours
 
 **Settings › Customize** changes colors, density, corner radius, interface text size, default panel sides, status bar items and the mosaic's gap, headers and focus border.
+
+- **Transparency:** the opacity of the background, and blur or Mica behind it. Text and menus stay opaque. It depends on your GPU driver; where it is not supported, xlr8 stays opaque.
+- **Sizes:** sessions, tools and content each have their own zoom (`layout.sessions_zoom`, `tools_zoom`, `content_zoom`).
 
 ## Session zoom and toasts
 
