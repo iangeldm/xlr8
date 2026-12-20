@@ -166,6 +166,10 @@ impl ColorOverrides {
         };
         set(&mut theme.background, self.stage);
         set(&mut theme.foreground, self.text);
+        if self.text.is_some() {
+            // The chosen text color is for the terminals too.
+            theme.terminal_foreground = None;
+        }
         set(&mut theme.selection_background, self.selection);
         let ui = &mut theme.ui;
         set(&mut ui.surface, self.surface);

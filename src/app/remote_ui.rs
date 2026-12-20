@@ -402,7 +402,7 @@ fn theme_colors(theme: &crate::config::theme::Theme) -> ThemeColors {
     let background = theme.background;
     ThemeColors {
         background: hex(background),
-        foreground: hex(theme.foreground),
+        foreground: hex(theme.terminal_foreground.unwrap_or(theme.foreground)),
         cursor: hex(theme.cursor),
         selection: hex(theme.selection_background),
         ansi: [

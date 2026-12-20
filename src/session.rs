@@ -177,6 +177,14 @@ impl EventListener for EventProxy {
                 write_all(&self.writer, text.as_bytes());
                 return;
             }
+            // OSC 4/10/11 queries: a program picks its colors for the theme.
+            Event::ColorRequest(index, format) => {
+                if let Some([r, g, b]) = crate::renderer::palette::active_color(index) {
+                    let reply = format(alacritty_terminal::vte::ansi::Rgb { r, g, b });
+                    write_all(&self.writer, reply.as_bytes());
+                }
+                return;
+            }
             Event::Title(title) if is_bench_done(&title) => UserEvent::BenchDone,
             Event::Title(title) => UserEvent::Title(self.tab_id, title),
             Event::ResetTitle => UserEvent::ResetTitle(self.tab_id),

@@ -73,6 +73,7 @@ const THEME_KEYS: &[&str] = &[
     "variant",
     "ansi",
     "foreground",
+    "terminal_foreground",
     "background",
     "cursor",
     "cursor_text",
@@ -167,8 +168,13 @@ pub struct Theme {
     pub variant: Variant,
     /// The 16 ANSI colors.
     pub ansi: AnsiColors,
-    /// Default text color.
+    /// Text color of the interface, and of the bold default text in the
+    /// terminals.
     pub foreground: Rgb,
+    /// Default text color of the programs in the terminals; `foreground` when
+    /// missing or `null`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_foreground: Option<Rgb>,
     /// Default background color.
     pub background: Rgb,
     /// Cursor color.
@@ -698,6 +704,7 @@ impl Theme {
             variant,
             ansi: AnsiColors::from_array([fg; 16]),
             foreground: fg,
+            terminal_foreground: None,
             background: bg,
             cursor: fg,
             cursor_text: bg,
@@ -863,6 +870,12 @@ fn theme_from_value(value: Value, warnings: &mut Vec<ConfigWarning>) -> Theme {
         variant,
         ansi,
         foreground: color(&mut r, root, "foreground", "", base.foreground),
+        // A theme with its own text color does not take the base's.
+        terminal_foreground: opt_color(&mut r, root, "terminal_foreground", "").or_else(|| {
+            let inherits =
+                !root.contains_key("foreground") && !root.contains_key("terminal_foreground");
+            base.terminal_foreground.filter(|_| inherits)
+        }),
         background: color(&mut r, root, "background", "", base.background),
         cursor: color(&mut r, root, "cursor", "", base.cursor),
         cursor_text: color(&mut r, root, "cursor_text", "", base.cursor_text),

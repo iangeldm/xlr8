@@ -6,6 +6,8 @@
 //! Colors are sRGB `u8` values; the surface is non-sRGB, so they go to the
 //! GPU unchanged.
 
+use std::sync::RwLock;
+
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor};
@@ -21,12 +23,33 @@ const CUBE_LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
 /// Alpha of the visual bell flash (10 %).
 const BELL_ALPHA: u8 = 0x1a;
 
+/// The palette the PTY readers answer color queries with (OSC 4/10/11), so a
+/// program can tell a dark theme from a light one.
+static ACTIVE: RwLock<Option<Palette>> = RwLock::new(None);
+
+/// Makes `palette` the one the programs are told about.
+pub fn set_active(palette: &Palette) {
+    if let Ok(mut active) = ACTIVE.write() {
+        *active = Some(palette.clone());
+    }
+}
+
+/// The color of entry `index` of the active palette.
+pub fn active_color(index: usize) -> Option<[u8; 3]> {
+    let active = ACTIVE.read().ok()?;
+    active.as_ref().map(|palette| palette.query(index))
+}
+
 /// Every color the renderer draws with, resolved from a [`Theme`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Palette {
     /// ANSI 16 colors, indexed 0..=15.
     pub ansi: [[u8; 3]; 16],
+    /// Default text of the programs.
     pub foreground: [u8; 3],
+    /// Default text with the bold attribute: one step brighter, as Windows
+    /// Terminal and most terminals draw it.
+    pub bright_foreground: [u8; 3],
     pub background: [u8; 3],
     pub cursor: [u8; 4],
     /// Glyph under a block cursor.
@@ -57,7 +80,8 @@ impl From<&Theme> for Palette {
         };
         Self {
             ansi: theme.ansi.to_array().map(rgb),
-            foreground: rgb(theme.foreground),
+            foreground: rgb(theme.terminal_foreground.unwrap_or(theme.foreground)),
+            bright_foreground: rgb(theme.foreground),
             background: rgb(theme.background),
             cursor: rgba(theme.cursor),
             cursor_text: rgba(theme.cursor_text),
@@ -107,7 +131,7 @@ impl Palette {
     /// Foreground color of `cell`, after dim, inverse and hidden. `colors`
     /// holds the OSC 4/10/11 overrides of the terminal.
     pub fn resolve_fg(&self, cell: &Cell, colors: &Colors) -> [u8; 4] {
-        let mut fg = self.color(cell.fg, colors);
+        let mut fg = self.text_color(cell, colors);
         if cell.flags.contains(Flags::DIM) {
             fg = dim(fg);
         }
@@ -128,7 +152,7 @@ impl Palette {
     /// Background color of `cell`, after inverse.
     pub fn resolve_bg(&self, cell: &Cell, colors: &Colors) -> [u8; 4] {
         let rgb = if cell.flags.contains(Flags::INVERSE) {
-            let fg = self.color(cell.fg, colors);
+            let fg = self.text_color(cell, colors);
             if cell.flags.contains(Flags::DIM) {
                 dim(fg)
             } else {
@@ -154,6 +178,32 @@ impl Palette {
                 })
             }
             None => self.resolve_fg(cell, colors),
+        }
+    }
+
+    /// The color of the text of `cell` before dim and inverse: the default
+    /// foreground is brighter in bold, unless the program dimmed it or set
+    /// its own (OSC 10).
+    fn text_color(&self, cell: &Cell, colors: &Colors) -> [u8; 3] {
+        let named = Color::Named(NamedColor::Foreground);
+        let bold = cell.flags.contains(Flags::BOLD) && !cell.flags.contains(Flags::DIM);
+        if bold && cell.fg == named && colors[NamedColor::Foreground].is_none() {
+            return self.bright_foreground;
+        }
+        self.color(cell.fg, colors)
+    }
+
+    /// The color a program gets when it asks for entry `index` (OSC 4, 10,
+    /// 11 and 12).
+    pub fn query(&self, index: usize) -> [u8; 3] {
+        match u8::try_from(index) {
+            Ok(i) => self.indexed(i),
+            Err(_) if index == NamedColor::Background as usize => self.background,
+            Err(_) if index == NamedColor::Cursor as usize => {
+                let [r, g, b, _] = self.cursor;
+                [r, g, b]
+            }
+            Err(_) => self.foreground,
         }
     }
 
@@ -183,9 +233,11 @@ impl Palette {
             None => self.ansi[i],
         };
         match named {
-            NamedColor::Foreground | NamedColor::BrightForeground | NamedColor::Cursor => {
-                foreground
-            }
+            NamedColor::Foreground | NamedColor::Cursor => foreground,
+            NamedColor::BrightForeground => match colors[NamedColor::Foreground] {
+                Some(_) => foreground,
+                None => self.bright_foreground,
+            },
             NamedColor::Background => self.background,
             NamedColor::DimForeground => dim(foreground),
             NamedColor::DimBlack => dim(ansi(0)),
@@ -230,7 +282,8 @@ mod tests {
     fn default_palette_matches_v0_4_0() {
         let p = Palette::default();
         // SPEC 27: black stage, #f5f5f5 text, selection from the accent.
-        assert_eq!(p.foreground, [0xf5, 0xf5, 0xf5]);
+        assert_eq!(p.foreground, [0xcc, 0xcc, 0xcc]);
+        assert_eq!(p.bright_foreground, [0xf5, 0xf5, 0xf5]);
         assert_eq!(p.background, [0x00, 0x00, 0x00]);
         assert_eq!(p.ansi[0], [0x30, 0x30, 0x30]);
         assert_eq!(p.ansi[15], [0xff, 0xff, 0xff]);
@@ -272,6 +325,35 @@ mod tests {
             Flags::empty(),
         );
         assert_eq!(p.resolve_fg(&red, &Colors::default()), [1, 2, 3, 255]);
+    }
+
+    #[test]
+    fn bold_default_text_is_brighter_and_colors_are_kept() {
+        let p = Palette::default();
+        let colors = Colors::default();
+        let default = Color::Named(NamedColor::Foreground);
+        let bg = Color::Named(NamedColor::Background);
+        let fg = |color, flags| p.resolve_fg(&cell(color, bg, flags), &colors);
+        assert_eq!(fg(default, Flags::empty()), opaque(p.foreground));
+        assert_eq!(fg(default, Flags::BOLD), opaque(p.bright_foreground));
+        assert_eq!(
+            fg(default, Flags::BOLD | Flags::DIM),
+            opaque(dim(p.foreground))
+        );
+        let grey = Color::Spec(TermRgb { r: 9, g: 9, b: 9 });
+        assert_eq!(fg(grey, Flags::BOLD), [9, 9, 9, 255]);
+        assert_eq!(
+            fg(Color::Named(NamedColor::Red), Flags::BOLD),
+            opaque(p.ansi[1])
+        );
+    }
+
+    #[test]
+    fn queries_answer_the_palette() {
+        let p = Palette::default();
+        assert_eq!(p.query(1), p.ansi[1]);
+        assert_eq!(p.query(NamedColor::Foreground as usize), p.foreground);
+        assert_eq!(p.query(NamedColor::Background as usize), p.background);
     }
 
     #[test]

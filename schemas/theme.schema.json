@@ -34,12 +34,23 @@
       ]
     },
     "foreground": {
-      "description": "Default text color.",
+      "description": "Text color of the interface, and of the bold default text in the terminals.",
       "allOf": [
         {
           "$ref": "#/definitions/Color"
         }
       ]
+    },
+    "terminal_foreground": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/Color"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Default text color of the programs in the terminals; `foreground` when missing or `null`."
     },
     "background": {
       "description": "Default background color.",

@@ -23,6 +23,7 @@
     "bright_white": "#a3a3a3"
   },
   "foreground": "#0a0a0a",
+  "terminal_foreground": "#383838",
   "background": "#ffffff",
   "cursor": "#000000",
   "cursor_text": "#ffffff",

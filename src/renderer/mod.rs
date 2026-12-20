@@ -8,7 +8,7 @@ mod fonts;
 mod grid;
 mod image;
 mod overlay;
-mod palette;
+pub mod palette;
 mod text_gamma;
 
 pub use self::grid::{

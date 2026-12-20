@@ -304,6 +304,7 @@ impl GridInstances {
     /// Colors used by the next rebuild. The caller requests a full rebuild
     /// so every line picks them up.
     pub fn set_palette(&mut self, palette: Palette) {
+        super::palette::set_active(&palette);
         self.palette = palette;
     }
 
