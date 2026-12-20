@@ -3,6 +3,7 @@
 //! focus by click (a window, or the app between them), drag to reorder,
 //! gutters to resize, maximize, and file/diff windows.
 
+use std::ffi::OsStr;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -759,12 +760,22 @@ fn owner_of(
 }
 
 /// Whether `dir` holds `path`; Windows paths differ in case and separators.
+/// Asked for every open file and terminal on each frame: it only allocates
+/// to compare names that are not ASCII.
 fn holds(dir: &Path, path: &Path) -> bool {
-    if !cfg!(windows) {
-        return path.starts_with(dir);
-    }
-    let plain = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
-    Path::new(&plain(path)).starts_with(plain(dir))
+    let same = |a: &OsStr, b: &OsStr| {
+        a == b
+            || cfg!(windows)
+                && (a.eq_ignore_ascii_case(b)
+                    || !(a.is_ascii() && b.is_ascii())
+                        && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase())
+    };
+    let mut parts = path.components();
+    dir.components().all(|d| {
+        parts
+            .next()
+            .is_some_and(|p| same(d.as_os_str(), p.as_os_str()))
+    })
 }
 
 /// A group of windows (a session of several terminals).
