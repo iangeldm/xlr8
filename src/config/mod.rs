@@ -235,6 +235,8 @@ pub struct RemoteConfig {
     /// Port of the Tailscale Serve route.
     #[cfg_attr(test, schemars(range(min = 1, max = 65535)))]
     pub https_port: u16,
+    /// Let the phone publish a terminal's local server to the tailnet.
+    pub share_ports: bool,
 }
 
 impl Default for RemoteConfig {
@@ -243,6 +245,7 @@ impl Default for RemoteConfig {
             enabled: false,
             local_port: 47_710,
             https_port: 8443,
+            share_ports: false,
         }
     }
 }
@@ -1843,7 +1846,11 @@ pub fn parse_config(
     let remote = match r.section(root, "remote", "") {
         Some(obj) => {
             let p = "remote";
-            r.unknown_keys(obj, p, &["enabled", "local_port", "https_port"]);
+            r.unknown_keys(
+                obj,
+                p,
+                &["enabled", "local_port", "https_port", "share_ports"],
+            );
             let dr = d.remote;
             RemoteConfig {
                 enabled: r.boolean(obj, "enabled", p, dr.enabled),
@@ -1861,6 +1868,7 @@ pub fn parse_config(
                     dr.https_port.into(),
                     REMOTE_HTTPS_PORT_RANGE,
                 ) as u16,
+                share_ports: r.boolean(obj, "share_ports", p, dr.share_ports),
             }
         }
         None => d.remote,

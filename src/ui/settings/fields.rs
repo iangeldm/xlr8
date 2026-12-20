@@ -954,6 +954,13 @@ pub static FIELDS: &[FieldDesc] = &[
         help: "Port of the Tailscale Serve route.",
         kind: int(REMOTE_HTTPS_PORT_RANGE, 1),
     },
+    FieldDesc {
+        path: "remote.share_ports",
+        page: Remote,
+        label: "Share local servers",
+        help: "Let the phone publish a terminal's local server to the tailnet.",
+        kind: Bool,
+    },
     // Keybindings
     FieldDesc {
         path: "keybindings",

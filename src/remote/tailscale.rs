@@ -348,6 +348,70 @@ pub fn disable(cli: &dyn Cli, https_port: u16, local_port: u16) -> Result<(), Er
     }
 }
 
+/// What a shared port proxies to; `localhost` reaches a server that only
+/// listens on `::1`.
+fn backend(port: u16, ipv6: bool) -> String {
+    if ipv6 {
+        format!("http://localhost:{port}")
+    } else {
+        proxy_of(port)
+    }
+}
+
+/// Whether the route on `port` is free, or a share of ours, for `ipv6`.
+fn share_state(config: &Value, port: u16, ipv6: bool) -> Route {
+    // `route_state` knows `127.0.0.1`: say the other form the same way.
+    let mut text = config.to_string();
+    if ipv6 {
+        text = text.replace(&backend(port, true), &proxy_of(port));
+    }
+    let config = serde_json::from_str(&text).unwrap_or(Value::Null);
+    route_state(&config, port, port)
+}
+
+/// Serves the local `port` on the same HTTPS port of the tailnet (SPEC 33),
+/// without touching anybody's route and never through Funnel.
+pub fn share(cli: &dyn Cli, port: u16, ipv6: bool) -> Result<(), Error> {
+    let config = json(cli, &["serve", "status", "--json"])?;
+    match share_state(&config, port, ipv6) {
+        Route::Funnel => Err(Error::Funnel(port)),
+        Route::Taken => Err(Error::Failed(format!(
+            "HTTPS port {port} already serves something else"
+        ))),
+        Route::Ours => Ok(()),
+        Route::Free => {
+            let output = cli.run(&[
+                "serve",
+                "--bg",
+                &format!("--https={port}"),
+                &backend(port, ipv6),
+            ])?;
+            if output.success {
+                Ok(())
+            } else {
+                Err(failure(&output))
+            }
+        }
+    }
+}
+
+/// Removes a share of `port`, if the route is still ours.
+pub fn unshare(cli: &dyn Cli, port: u16) -> Result<(), Error> {
+    let config = json(cli, &["serve", "status", "--json"])?;
+    let ours = [false, true]
+        .into_iter()
+        .any(|ipv6| share_state(&config, port, ipv6) == Route::Ours);
+    if !ours {
+        return Ok(());
+    }
+    let output = cli.run(&["serve", &format!("--https={port}"), "off"])?;
+    if output.success {
+        Ok(())
+    } else {
+        Err(failure(&output))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -363,6 +427,27 @@ mod tests {
         serve: String,
         change: Result<Output, Error>,
         ran: RefCell<Vec<String>>,
+    }
+
+    #[test]
+    fn a_share_never_takes_a_route_and_only_removes_its_own() {
+        let free = fake("{}");
+        share(&free, 3000, false).unwrap();
+        assert!(
+            free.ran
+                .borrow()
+                .iter()
+                .any(|c| c.contains("--https=3000 http://127.0.0.1:3000"))
+        );
+        let other =
+            fake(r#"{"Web":{"pc:3000":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:9"}}}}}"#);
+        assert!(share(&other, 3000, false).is_err());
+        unshare(&other, 3000).unwrap();
+        assert!(!other.ran.borrow().iter().any(|c| c.ends_with("off")));
+        let ours =
+            fake(r#"{"Web":{"pc:3000":{"Handlers":{"/":{"Proxy":"http://localhost:3000"}}}}}"#);
+        unshare(&ours, 3000).unwrap();
+        assert!(ours.ran.borrow().iter().any(|c| c.ends_with("off")));
     }
 
     fn fake(serve: &str) -> Fake {

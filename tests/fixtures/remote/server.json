@@ -171,6 +171,13 @@
     "missing": ["PORT"]
   },
   {
+    "t": "ports",
+    "seq": 22,
+    "sharing": true,
+    "host": "pc.tail.ts.net",
+    "ports": [{ "port": 3000, "process": "node", "terminal": "pnpm dev", "shared": false }]
+  },
+  {
     "t": "closed",
     "reason": "replaced"
   },

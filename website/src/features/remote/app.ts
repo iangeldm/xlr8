@@ -24,6 +24,7 @@ import { loadPreferences, settingsView } from "./settings"
 import { forgetIdentity, loadIdentity, saveIdentity } from "./store"
 import { type TerminalView, terminalView } from "./terminal-view"
 import { button, el, iconButton, sheet, toast } from "./ui"
+import { webView } from "./web"
 
 const STATE_TITLES: Record<ConnectionState, string> = {
   connecting: "Connecting…",
@@ -220,6 +221,11 @@ export async function start(): Promise<void> {
   }
 
   const panels: Partial<Record<PanelName, () => Panel>> = {
+    web: () =>
+      webView({
+        list: () => (ready ? client.send({ t: "ports" }) : 0),
+        act: (what, port) => (ready ? client.send({ t: what, port }) : 0)
+      }),
     changes: () =>
       changesView({
         changes: () => ask((tab) => ({ t: "changes", tab })),
@@ -254,7 +260,7 @@ export async function start(): Promise<void> {
   /** What this computer and this device's permission allow. */
   const offered = (name: PanelName) => {
     if (name === "project") return hasCommands
-    if (name === "files" || name === "changes")
+    if (name === "files" || name === "changes" || name === "web")
       return client.protocol >= 3 && client.permission === "full"
     return false
   }
@@ -455,6 +461,7 @@ export async function start(): Promise<void> {
       case "log":
       case "commit":
       case "project":
+      case "ports":
         panel?.message(message)
         break
       case "size":

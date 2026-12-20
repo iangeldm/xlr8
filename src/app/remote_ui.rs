@@ -32,7 +32,7 @@ use crate::remote::protocol::{
 use crate::remote::server::{ServerConfig, ServerEvent, ServerHandle};
 use crate::remote::snapshot::TermCapture;
 use crate::remote::tap::Outbox;
-use crate::remote::{self, Ready, blocks, jobs, tailscale};
+use crate::remote::{self, Ready, blocks, jobs, tailscale, web};
 use crate::renderer::ProjectedRow;
 use crate::scroll::alternate_scroll_bytes;
 use crate::session::{TermSession, TermSize};
@@ -105,6 +105,10 @@ fn is_query(msg: &ClientMsg) -> bool {
             | ClientMsg::Log { .. }
             | ClientMsg::Commit { .. }
             | ClientMsg::Project { .. }
+            | ClientMsg::Ports { .. }
+            | ClientMsg::Share { .. }
+            | ClientMsg::Unshare { .. }
+            | ClientMsg::Kill { .. }
     )
 }
 
@@ -442,6 +446,22 @@ impl App {
         match (wanted.enabled, running) {
             (false, None) => {}
             (true, Some(config)) if config == wanted => {}
+            // Only the sharing switch: the phone stays connected.
+            (true, Some(config))
+                if RemoteConfig {
+                    share_ports: wanted.share_ports,
+                    ..config
+                } == wanted =>
+            {
+                if let Some(state) = &mut self.remote {
+                    state.config = wanted;
+                    if !wanted.share_ports
+                        && let Some(book) = &state.book
+                    {
+                        remote::remove_shares(book.clone());
+                    }
+                }
+            }
             (false, Some(_)) => self.remote_shutdown(true),
             (true, Some(_)) => {
                 self.remote_shutdown(false);
@@ -1266,6 +1286,16 @@ impl App {
                 };
                 self.remote_job(&outbox, seq, tab, jobs::Kind::Project { cwd, data_dir });
             }
+            ClientMsg::Ports { seq } => self.remote_web(&outbox, seq, web::Action::List),
+            ClientMsg::Share { seq, port } => {
+                self.remote_web(&outbox, seq, web::Action::Share(port));
+            }
+            ClientMsg::Unshare { seq, port } => {
+                self.remote_web(&outbox, seq, web::Action::Unshare(port));
+            }
+            ClientMsg::Kill { seq, port } => {
+                self.remote_web(&outbox, seq, web::Action::Kill(port));
+            }
             ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {
                 let Some(profile) = self
@@ -1352,6 +1382,49 @@ impl App {
         };
         if !state.jobs.send(job) {
             refuse("busy", "The computer is busy. Try again");
+        }
+    }
+
+    /// A request of the Web view, with what only the UI thread knows.
+    fn remote_web(&mut self, outbox: &Arc<Outbox>, seq: u64, action: web::Action) {
+        let terminals = self.terminals();
+        let home = self.home_dir.as_deref();
+        let titles = self
+            .tabs
+            .tabs()
+            .iter()
+            .map(|t| (t.id, t.display_title(home)))
+            .collect();
+        let config = self.settings.config.remote;
+        let Some(state) = &mut self.remote else {
+            return;
+        };
+        let (Some(book), RemoteStatus::Ready { host }) = (&state.book, &state.status) else {
+            return;
+        };
+        let context = web::Context {
+            terminals,
+            titles,
+            book: book.clone(),
+            sharing: config.share_ports,
+            host: host.split(':').next().unwrap_or_default().to_owned(),
+            own: [config.local_port, config.https_port],
+        };
+        let job = jobs::Job {
+            outbox: Arc::clone(outbox),
+            seq,
+            root: PathBuf::new(),
+            kind: jobs::Kind::Web {
+                context: Box::new(context),
+                action,
+            },
+        };
+        if !state.jobs.send(job) {
+            outbox.send(&ServerMsg::error(
+                Some(seq),
+                "busy",
+                "The computer is busy. Try again",
+            ));
         }
     }
 

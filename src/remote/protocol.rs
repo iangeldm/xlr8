@@ -206,6 +206,22 @@ pub enum ClientMsg {
         seq: u64,
         tab: u64,
     },
+    /// The ports xlr8's terminals listen on.
+    Ports {
+        seq: u64,
+    },
+    Share {
+        seq: u64,
+        port: u16,
+    },
+    Unshare {
+        seq: u64,
+        port: u16,
+    },
+    Kill {
+        seq: u64,
+        port: u16,
+    },
 }
 
 impl ClientMsg {
@@ -237,7 +253,11 @@ impl ClientMsg {
             | Self::Diff { seq, .. }
             | Self::Log { seq, .. }
             | Self::Commit { seq, .. }
-            | Self::Project { seq, .. } => Some(*seq),
+            | Self::Project { seq, .. }
+            | Self::Ports { seq }
+            | Self::Share { seq, .. }
+            | Self::Unshare { seq, .. }
+            | Self::Kill { seq, .. } => Some(*seq),
         }
     }
 
@@ -359,6 +379,15 @@ pub struct ProjectItem {
     pub defaults: std::collections::BTreeMap<String, String>,
 }
 
+/// A listening port of one of xlr8's terminals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PortItem {
+    pub port: u16,
+    pub process: String,
+    pub terminal: String,
+    pub shared: bool,
+}
+
 /// Server → client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -455,6 +484,14 @@ pub enum ServerMsg {
         /// Keys of the `.env` example that `.env` lacks.
         missing: Vec<String>,
     },
+    Ports {
+        seq: u64,
+        /// «Share local servers» is on.
+        sharing: bool,
+        /// The PC's name in the tailnet.
+        host: String,
+        ports: Vec<PortItem>,
+    },
     Closed {
         reason: String,
     },
@@ -490,7 +527,7 @@ mod tests {
     #[test]
     fn client_fixtures_parse() {
         let list: Vec<serde_json::Value> = serde_json::from_str(CLIENT).unwrap();
-        assert_eq!(list.len(), 24);
+        assert_eq!(list.len(), 28);
         for value in list {
             let msg = ClientMsg::parse(&value.to_string());
             assert!(msg.is_some(), "{value}");
@@ -641,6 +678,17 @@ mod tests {
                     defaults: Default::default(),
                 }],
                 missing: vec![text("PORT")],
+            },
+            ServerMsg::Ports {
+                seq: 22,
+                sharing: true,
+                host: text("pc.tail.ts.net"),
+                ports: vec![PortItem {
+                    port: 3000,
+                    process: text("node"),
+                    terminal: text("pnpm dev"),
+                    shared: false,
+                }],
             },
             ServerMsg::Closed {
                 reason: text("replaced"),

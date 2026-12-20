@@ -104,6 +104,13 @@ export interface ProjectItem {
   defaults: Record<string, string>
 }
 
+export interface PortItem {
+  port: number
+  process: string
+  terminal: string
+  shared: boolean
+}
+
 export type ServerMessage =
   | { t: "challenge"; protocol: number; nonce: string; host: string }
   | {
@@ -159,6 +166,13 @@ export type ServerMessage =
       files: CommitItem[]
     }
   | { t: "project"; seq: number; items: ProjectItem[]; missing: string[] }
+  | {
+      t: "ports"
+      seq: number
+      sharing: boolean
+      host: string
+      ports: PortItem[]
+    }
   | { t: "closed"; reason: string }
   | { t: "error"; seq: number | null; code: string; message: string }
 
@@ -201,6 +215,10 @@ export type Command =
   | { t: "log"; tab: number }
   | { t: "commit"; tab: number; hash: string }
   | { t: "project"; tab: number }
+  | { t: "ports" }
+  | { t: "share"; port: number }
+  | { t: "unshare"; port: number }
+  | { t: "kill"; port: number }
 
 export type ClientMessage =
   | (Command & { seq: number })
@@ -283,6 +301,7 @@ const SERVER_FIELDS: Record<ServerMessage["t"], Record<string, Kind>> = {
     files: "array"
   },
   project: { seq: "number", items: "array", missing: "array" },
+  ports: { seq: "number", sharing: "boolean", host: "string", ports: "array" },
   closed: { reason: "string" },
   error: { code: "string", message: "string" }
 }

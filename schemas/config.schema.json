@@ -400,7 +400,8 @@
       "default": {
         "enabled": false,
         "local_port": 47710,
-        "https_port": 8443
+        "https_port": 8443,
+        "share_ports": false
       },
       "description": "Terminal access from the phone over Tailscale (SPEC 29).",
       "allOf": [
@@ -2028,6 +2029,11 @@
           "maximum": 65535,
           "description": "Port of the Tailscale Serve route.",
           "default": 8443
+        },
+        "share_ports": {
+          "type": "boolean",
+          "description": "Let the phone publish a terminal's local server to the tailnet.",
+          "default": false
         }
       },
       "description": "Remote (SPEC 29). The server always listens on `127.0.0.1`."

@@ -48,6 +48,9 @@ pub struct DeviceStore {
     /// `https_port` of the Serve route xlr8 created.
     #[serde(default)]
     pub route: Option<u16>,
+    /// Local ports shared to the tailnet (SPEC 33), to remove them.
+    #[serde(default)]
+    pub shares: Vec<u16>,
 }
 
 impl Default for DeviceStore {
@@ -56,6 +59,7 @@ impl Default for DeviceStore {
             format: FORMAT,
             devices: Vec::new(),
             route: None,
+            shares: Vec::new(),
         }
     }
 }

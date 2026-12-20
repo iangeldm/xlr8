@@ -22,5 +22,9 @@
   { "t": "diff", "seq": 18, "tab": 2, "path": "src/main.rs", "staged": false, "commit": null },
   { "t": "log", "seq": 19, "tab": 2 },
   { "t": "commit", "seq": 20, "tab": 2, "hash": "abcd1234" },
-  { "t": "project", "seq": 21, "tab": 2 }
+  { "t": "project", "seq": 21, "tab": 2 },
+  { "t": "ports", "seq": 22 },
+  { "t": "share", "seq": 23, "port": 3000 },
+  { "t": "unshare", "seq": 24, "port": 3000 },
+  { "t": "kill", "seq": 25, "port": 3000 }
 ]

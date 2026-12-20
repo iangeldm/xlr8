@@ -68,7 +68,7 @@ impl App {
         }
     }
 
-    fn terminals(&self) -> Terminals {
+    pub(super) fn terminals(&self) -> Terminals {
         let mut out = Terminals::default();
         for tab in self.tabs.tabs() {
             if let Some(pid) = tab.session.shell_pid() {

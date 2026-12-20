@@ -702,6 +702,36 @@ label {
   -webkit-user-select: text;
 }
 
+/* Web: a listening port per row. */
+.port {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  padding: 8px 0;
+}
+
+.port > div:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.port strong {
+  font: 600 14px var(--mono);
+}
+
+.port small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+a.button {
+  text-decoration: none;
+}
+
 /* Sessions, as the app's panel: logo, title and folder. */
 .button.new {
   flex: none;

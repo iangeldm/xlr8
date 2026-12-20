@@ -16,6 +16,7 @@ pub mod server;
 pub mod snapshot;
 pub mod tailscale;
 pub mod tap;
+pub mod web;
 pub mod ws;
 
 use std::path::{Path, PathBuf};
@@ -70,6 +71,8 @@ pub fn prepare(
         .spawn(move || {
             let result = DeviceBook::load(&devices_file(&data_dir)).and_then(|book| {
                 let cli = Installed::find().map_err(|e| e.message())?;
+                // Shared ports left by the last run.
+                web::unshare_all(&cli, &book);
                 let host = enable(&cli, &book, config).map_err(|e| e.message())?;
                 Ok(Ready { book, host })
             });
@@ -97,6 +100,9 @@ pub fn remove_route(book: DeviceBook, local_port: u16) {
     let spawned = thread::Builder::new()
         .name("remote-ts".into())
         .spawn(move || {
+            if let Ok(cli) = Installed::find() {
+                web::unshare_all(&cli, &book);
+            }
             let Some(port) = book.read(|s| s.route) else {
                 return;
             };
@@ -107,6 +113,19 @@ pub fn remove_route(book: DeviceBook, local_port: u16) {
         });
     if let Err(err) = spawned {
         log::warn!("remote: cannot remove the route: {err}");
+    }
+}
+
+/// Turning «Share local servers» off, on its own thread.
+pub fn remove_shares(book: DeviceBook) {
+    let spawned = thread::Builder::new()
+        .name("remote-ts".into())
+        .spawn(move || match Installed::find() {
+            Ok(cli) => web::unshare_all(&cli, &book),
+            Err(err) => log::warn!("remote: {}", err.message()),
+        });
+    if let Err(err) = spawned {
+        log::warn!("remote: cannot remove the shared ports: {err}");
     }
 }
 
