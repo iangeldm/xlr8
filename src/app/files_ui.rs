@@ -2373,15 +2373,27 @@ impl App {
     /// tree it is copied into the folder under the pointer (the root on empty
     /// space); anywhere else nothing happens.
     pub(super) fn files_drop_from_system(&mut self, source: PathBuf) {
-        if !self.explorer_visible() || self.sidebar.files.filtering() {
+        let pos = self.drop_position();
+        let on_tree = self.explorer_visible()
+            && !self.sidebar.files.filtering()
+            && pos.is_some_and(|p| self.sidebar.files.list_rect.contains(p[0], p[1]));
+        if !on_tree {
+            // On a terminal its path is pasted; the focused one when the
+            // pointer position is not known.
+            let terminal = pos.and_then(|p| self.terminal_at(p)).or_else(|| {
+                self.tabs
+                    .active()
+                    .filter(|t| t.view.is_terminal())
+                    .map(|t| t.id)
+            });
+            if let Some(terminal) = terminal {
+                self.paste_path(terminal, &source);
+            }
             return;
         }
-        let Some(pos) = self.drop_position() else {
+        let Some(pos) = pos else {
             return;
         };
-        if !self.sidebar.files.list_rect.contains(pos[0], pos[1]) {
-            return;
-        }
         let row = match self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id) {
             Some(WidgetId::FileRow(node)) => Some(node),
             _ => None,
@@ -2405,6 +2417,50 @@ impl App {
             source,
             dest_dir,
         });
+    }
+
+    /// The terminal of the mosaic under `pos`, if one is.
+    pub(super) fn terminal_at(&self, pos: [f32; 2]) -> Option<crate::event::TabId> {
+        self.mosaic
+            .pane_at(pos[0], pos[1])
+            .filter(|&id| !self.is_detached(id))
+            .filter(|&id| self.tabs.get(id).is_some_and(|t| t.view.is_terminal()))
+    }
+
+    /// Pastes the name of `file` in `terminal`, with a space after it and
+    /// never an `Enter` (SPEC 35). `Shift` makes it absolute.
+    pub(super) fn paste_path(&mut self, terminal: crate::event::TabId, file: &std::path::Path) {
+        let Some(tab) = self.tabs.get(terminal) else {
+            return;
+        };
+        let cwd = tab.cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
+        let syntax = crate::project::env_ref::Syntax::of(&tab.profile);
+        let wsl = crate::project::env_ref::is_wsl(&tab.profile);
+        let absolute = Mods::from_winit(&self.modifiers).shift();
+        let text = crate::shell::quote::path_text(
+            &file.to_string_lossy(),
+            cwd.as_deref(),
+            syntax,
+            wsl,
+            absolute,
+        );
+        let Some(mut text) = text else {
+            self.push_toast(
+                ToastKind::Warning,
+                "The path has a line break or a control character: not pasted".to_owned(),
+            );
+            return;
+        };
+        text.push(' ');
+        self.focus_pane(terminal);
+        if self.active_input_mode() == crate::blocks::InputMode::Editor {
+            if let Some(tab) = self.tabs.get_mut(terminal) {
+                tab.editor.paste(&text);
+            }
+        } else {
+            self.paste(&text);
+        }
+        self.schedule_redraw();
     }
 
     /// Where the pointer is during a drop. The system drag sends no cursor
@@ -2439,6 +2495,7 @@ impl App {
             pos,
             active: false,
             target_dir: None,
+            terminal: None,
             hover_expand: None,
         });
     }
@@ -2471,12 +2528,18 @@ impl App {
         } else {
             None
         };
+        let terminal = if inside_list {
+            None
+        } else {
+            self.terminal_at(pos)
+        };
         let now = std::time::Instant::now();
         let can_expand = hovered_row.filter(|&folder| {
             inside_list && self.sidebar.files.can_auto_expand_on_drag(source, folder)
         });
         if let Some(drag) = &mut self.sidebar.files.drag {
             drag.target_dir = target_dir;
+            drag.terminal = terminal;
             match (can_expand, drag.hover_expand) {
                 (Some(folder), Some((prev, _))) if prev == folder => {}
                 (Some(folder), _) => drag.hover_expand = Some((folder, now)),
@@ -2495,6 +2558,19 @@ impl App {
         };
         if !drag.active {
             return false;
+        }
+        if let Some(terminal) = drag.terminal {
+            if let Some(path) = self
+                .sidebar
+                .files
+                .tree
+                .as_ref()
+                .map(|t| t.path(drag.source))
+            {
+                self.paste_path(terminal, &path);
+            }
+            self.schedule_redraw();
+            return true;
         }
         if let Some(dest_dir) = drag.target_dir
             && let Some((source_path, dest_path)) = self

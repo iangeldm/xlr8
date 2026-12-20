@@ -9694,6 +9694,14 @@ impl App {
                     }
                     let active_id = self.tabs.active_id();
                     let dragged = pane_drag.map(|d| d.id);
+                    // The terminal a file of the tree is dragged over.
+                    let drop_target = self
+                        .sidebar
+                        .files
+                        .drag
+                        .as_ref()
+                        .filter(|d| d.active)
+                        .and_then(|d| d.terminal);
                     let mut order: Vec<&mosaic::PaneRect> =
                         targets.iter().filter(|p| Some(p.id) != dragged).collect();
                     order.extend(targets.iter().filter(|p| Some(p.id) == dragged));
@@ -9727,7 +9735,7 @@ impl App {
                             (frame.w - border * 2.0).max(0.0),
                             (frame.h - header - border).max(0.0),
                         );
-                        if Some(id) == dragged {
+                        if Some(id) == dragged || Some(id) == drop_target {
                             let mut p = Painter::new(
                                 renderer,
                                 &mut self.text_cache,

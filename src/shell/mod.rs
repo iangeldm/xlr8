@@ -8,7 +8,6 @@ pub mod integration;
 mod live_tests;
 pub mod marks;
 pub mod profiles;
-#[allow(dead_code)] // Used when files are dropped on a terminal, next step.
 pub mod quote;
 pub mod record;
 pub mod tracker;

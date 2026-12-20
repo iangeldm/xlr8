@@ -270,6 +270,9 @@ pub struct FileDrag {
     /// Validated destination folder (`ROOT` for empty list space), or `None`
     /// when outside the list or dropping here is disallowed (cycle / no-op).
     pub target_dir: Option<NodeId>,
+    /// The terminal of the mosaic under the pointer: dropping pastes the
+    /// path there (SPEC 35).
+    pub terminal: Option<crate::event::TabId>,
     /// Closed folder currently hovered and when the hover began, for
     /// auto-expansion after [`DRAG_EXPAND_DELAY`].
     pub hover_expand: Option<(NodeId, Instant)>,
