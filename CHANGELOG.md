@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-20
+
+Work on a project without leaving xlr8: search and replace in its files, splits by hand, files dropped on a terminal and local utilities ([SPEC 35](specs/35-busqueda-splits-y-utilidades.md), [search](docs/search.md), [utilities](docs/utilities.md)).
+
+### Added
+
+- **Project search** in Files › Search (`find_in_project`, `Ctrl+Alt+F`, `Cmd+Shift+F`): match case, whole word, regex, include and exclude globs, results streamed in batches, folded by file, up to 10,000 matches, and a **Stop** button. It searches unsaved editor text and skips binary files and files over 5 MB.
+- **Replace** with a preview of each match (`$1` and `${name}` with regex), replace one match, one file or all (it asks first), `×` to leave a match out, **Undo Replace**, atomic writes that keep line endings, BOM and encoding, and a check that the file did not change. Open files with unsaved changes are replaced in their tab as one `Ctrl+Z` step.
+- **Splits by hand**: `split_right` (`Ctrl+Alt+D`, `Cmd+D`), `split_down` (`Ctrl+Alt+S`, `Cmd+Shift+D`) and `reset_layout`, in the palette and the menu of a window's header. Each split has a divider (double click equalizes), a header drag swaps windows, and the arrangement of every group is saved in `session.json`.
+- **Drop files on a terminal**, from the Files tree or from the system, to paste their path quoted for PowerShell, `cmd.exe`, bash, zsh or fish (relative inside the terminal's folder, `Shift` for absolute, WSL paths translated).
+- **Utilities** in the palette: Decode JWT, Base64 Encode/Decode, URL Encode/Decode, Convert Timestamp, Generate UUID, Hash Text, Format JSON and Test Regex. Local, nothing saved or logged; **Replace Selection** puts the result in the editor.
+- `xlr8 --bench workspace`.
+
+### Changed
+
+- **`Ctrl+Alt+F`, `Ctrl+Alt+D` and `Ctrl+Alt+S` no longer reach the terminal's programs** (Emacs and other TUIs). Set `find_in_project`, `split_right` or `split_down` to `null` to give them back. A `Ctrl+Alt` combination that types a character (`AltGr`) is text, not a shortcut.
+- Each group keeps its own column and row sizes; they are saved with the session.
+
 ## [1.10.0] - 2026-12-20
 
 A cleaner interface with one language of icons, colors and menus, and a safer Project panel ([SPEC 34](specs/34-correcciones-y-mejoras-de-interfaz.md)).
@@ -951,7 +969,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/iangelmanuel/xlr8/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/iangelmanuel/xlr8/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/iangelmanuel/xlr8/compare/v1.7.1...v1.8.0

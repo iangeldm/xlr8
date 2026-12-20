@@ -7,7 +7,7 @@
 **accelerate**, shortened. A blazing fast, GPU-accelerated terminal emulator written in Rust.
 
 <p>
-  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.10.0"><img src="https://img.shields.io/badge/release-v1.10.0-3b82f6?style=flat-square" alt="Release v1.10.0"></a>
+  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.11.0"><img src="https://img.shields.io/badge/release-v1.11.0-3b82f6?style=flat-square" alt="Release v1.11.0"></a>
   <a href="https://github.com/iangelmanuel/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangelmanuel/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
@@ -58,6 +58,9 @@
 - **API client:** Postman-style projects, environments and `{{variables}}`, secrets in the OS keyring, formatted responses with history and diff, cURL, Postman and OpenAPI import. Costs nothing until opened.
 - **Remote:** your live terminals in an installable web app on your phone, over your own Tailscale network and only from devices you approve, with your command history and favorites, each command's output as blocks, the project's files and changes, its tasks and the servers you are developing. Off by default, with no cost while off. [Guide](docs/remote.md).
 - **Built-in localhost browser (`Ctrl+Shift+B`):** docked or floating webview that auto-detects local dev servers in your tabs, reloads on restart, and includes DevTools (`F12`), console error badge, and responsive viewports.
+- **Project search & replace (`Ctrl+Alt+F`):** find text in every file of the project with case, whole word, regex and `.gitignore` filters, results streamed as you wait, and replace one match, one file or all with a preview, an atomic write and **Undo Replace**. [Guide](docs/search.md).
+- **Splits & drops:** `Ctrl+Alt+D` / `Ctrl+Alt+S` halve a window by hand, each split with its own divider and saved with the session; drop a file on a terminal to paste its path, quoted for its shell.
+- **Utilities:** decode a JWT, Base64, URL, timestamps, UUID, hashes, JSON and a regex tester from the palette, all local. [Guide](docs/utilities.md).
 - **Quick search (`Ctrl+P` / `Ctrl+Shift+P`):** open files, create them by path, run commands and reach every action from one modal, with your recent items first.
 - **Project panel:** saved commands with `{{variables}}`, tasks from `package.json`, Cargo, `make` and `just` in one click, listening ports with their process, `.env` checks against `.env.example`, and alerts for secrets in git, conflicts and errors. [Guide](docs/project-panel.md).
 - **Local Stats:** command analytics plus token/cost/task tracking from local Claude Code, Codex CLI, Gemini CLI, and OpenCode logs — nothing leaves your machine.
@@ -75,12 +78,12 @@ Download prebuilt binaries and installers from [**GitHub Releases**](https://git
 
 ### Windows (`x86_64`)
 
-- **MSI Installer (recommended):** download `xlr8-v1.10.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
-- **Portable ZIP:** download `xlr8-v1.10.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
+- **MSI Installer (recommended):** download `xlr8-v1.11.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
+- **Portable ZIP:** download `xlr8-v1.11.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
 
 ### macOS (Apple Silicon & Intel — Universal)
 
-1. Download `xlr8-v1.10.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
+1. Download `xlr8-v1.11.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
 2. Because xlr8 is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
    ```bash
    xattr -cr /Applications/xlr8.app
@@ -93,17 +96,17 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./xlr8_1.10.0_amd64.deb
+  sudo apt install ./xlr8_1.11.0_amd64.deb
   ```
 - **AppImage:**
   ```bash
-  chmod +x xlr8-v1.10.0-linux-x86_64.AppImage
-  ./xlr8-v1.10.0-linux-x86_64.AppImage
+  chmod +x xlr8-v1.11.0-linux-x86_64.AppImage
+  ./xlr8-v1.11.0-linux-x86_64.AppImage
   ```
 - **Tarball (`.tar.gz`):**
   ```bash
-  tar -xzf xlr8-v1.10.0-linux-x86_64.tar.gz
-  ./xlr8-v1.10.0-linux-x86_64/xlr8
+  tar -xzf xlr8-v1.11.0-linux-x86_64.tar.gz
+  ./xlr8-v1.11.0-linux-x86_64/xlr8
   ```
 
 ### Build from Source
@@ -234,6 +237,8 @@ Full methodology, historical baselines, and terminal comparisons live in [docs/P
 | [Source Control](docs/source-control.md)               | Git panel, hunk staging, commit graph, OpenRouter AI commits    |
 | [API Client](docs/api-client.md)                       | Requests, variables, secrets, captures, history, imports        |
 | [Quick Search & Project](docs/project-panel.md)        | Quick open, saved commands, tasks, ports, `.env`                |
+| [Project Search](docs/search.md)                       | Search and replace across the project, with undo                |
+| [Utilities](docs/utilities.md)                         | JWT, Base64, URL, timestamp, UUID, hash, JSON, regex            |
 | [Sessions & Browser](docs/sessions.md)                 | Session restore, safe close, notifications, localhost browser   |
 | [Design System](docs/design.md)                        | Visual tokens, typography, spacing, motion, and UI primitives   |
 | [Performance](docs/PERFORMANCE.md)                     | Benchmarks, methodology, and terminal comparisons               |
