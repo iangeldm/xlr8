@@ -1,7 +1,9 @@
 /** The Files section: the project's folders, a viewer and the download. */
 import { iconFor } from "@/libs/file-icons"
 import { Transfers } from "./download"
+import { hiddenLines, holdsValues } from "./env"
 import { fileType, sizeLabel } from "./file-types"
+import { icon } from "./icons"
 import { type Block, type Span, blocks } from "./markdown"
 import type { Panel } from "./panel"
 import type { DirEntry } from "./protocol"
@@ -145,6 +147,7 @@ export function filesView(actions: FilesActions): Panel {
     const body = el("div", { className: "viewer" })
     let bytes: Uint8Array<ArrayBuffer> | null = null
     const { shown, mime } = fileType(file.name)
+    let hidden = holdsValues(file.name)
 
     const fetch = async () => {
       if (bytes) return bytes
@@ -197,7 +200,8 @@ export function filesView(actions: FilesActions): Panel {
         )
         return
       }
-      const lines = source.replace(/\n$/, "").split("\n")
+      const all = source.replace(/\n$/, "").split("\n")
+      const lines = hidden ? hiddenLines(all) : all
       body.replaceChildren(
         el(
           "div",
@@ -251,6 +255,16 @@ export function filesView(actions: FilesActions): Panel {
         void text(rendered).catch(failed)
       })
       tools.push(toggle)
+    }
+    if (hidden) {
+      const eye = iconButton("eye", "Show values", () => {
+        hidden = !hidden
+        const label = hidden ? "Show values" : "Hide values"
+        eye.title = eye.ariaLabel = label
+        eye.replaceChildren(icon(hidden ? "eye" : "eyeOff"))
+        void text(false).catch(failed)
+      })
+      tools.push(eye)
     }
     tools.push(download)
     node.replaceChildren(

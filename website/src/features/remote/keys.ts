@@ -8,14 +8,20 @@ import { button, el, iconButton } from "./ui"
 
 type Modifier = "off" | "once" | "locked"
 
-const BAR: [label: string, key: string, ctrl?: boolean][] = [
+/** Held for this long, a key of the bar repeats, this often. */
+const HOLD_MS = 400
+const REPEAT_MS = 60
+
+const BAR: [label: string, key: string, with_?: "ctrl" | "shift"][] = [
   ["Esc", "Escape"],
   ["Tab", "Tab"],
+  // What agents change mode with.
+  ["⇧Tab", "Tab", "shift"],
   ["Left", "ArrowLeft"],
   ["Down", "ArrowDown"],
   ["Up", "ArrowUp"],
   ["Right", "ArrowRight"],
-  ["^C", "c", true],
+  ["^C", "c", "ctrl"],
   ["|", "|"],
   ["/", "/"],
   ["~", "~"]
@@ -62,6 +68,35 @@ export interface Keys {
   capture: HTMLTextAreaElement
   /** Opens the soft keyboard. */
   focus(): void
+}
+
+/** Presses `node` again and again while it is held. */
+function repeats(node: HTMLElement, run: () => void): void {
+  let timer = 0
+  let held = false
+  const stop = () => window.clearTimeout(timer)
+  const again = () => {
+    held = true
+    run()
+    timer = window.setTimeout(again, REPEAT_MS)
+  }
+  node.addEventListener("pointerdown", () => {
+    held = false
+    stop()
+    timer = window.setTimeout(again, HOLD_MS)
+  })
+  for (const end of ["pointerup", "pointercancel", "pointerleave"])
+    node.addEventListener(end, stop)
+  node.addEventListener("contextmenu", (event) => event.preventDefault())
+  // The release after a hold is not one more press.
+  node.addEventListener(
+    "click",
+    (event) => {
+      if (held) event.stopImmediatePropagation()
+      held = false
+    },
+    { capture: true }
+  )
 }
 
 /** `enter` takes the bar's Enter when it has something else to send. */
@@ -142,16 +177,19 @@ export function keys(
     })
     toggles[name] = toggle
   }
-  const fixed = BAR.map(([label, key, ctrl]) => {
-    const run = () => press(key, { ctrl })
+  const fixed = BAR.map(([label, key, modifier]) => {
+    const run = () =>
+      press(key, { ctrl: modifier === "ctrl", shift: modifier === "shift" })
     const arrow = ARROWS[key as keyof typeof ARROWS]
-    return arrow
-      ? iconButton(arrow, label, run, "button arrow")
-      : button(label, run)
+    if (!arrow) return button(label, run)
+    const node = iconButton(arrow, label, () => {}, "button arrow")
+    repeats(node, run)
+    node.addEventListener("click", run)
+    return node
   })
   const scroll = el("div", { className: "keys-scroll" })
-  scroll.append(...fixed.slice(0, 2), toggles.ctrl!, toggles.alt!)
-  scroll.append(...fixed.slice(2))
+  scroll.append(...fixed.slice(0, 3), toggles.ctrl!, toggles.alt!)
+  scroll.append(...fixed.slice(3))
   const submit = () => {
     if (!enter()) press("Enter")
   }

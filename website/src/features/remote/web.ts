@@ -62,10 +62,14 @@ export function webView(actions: WebActions): Panel {
         )
       )
     tools.append(
-      button("Kill process", () => {
-        if (window.confirm(`Kill "${item.process}" on port ${item.port}?`))
-          send(actions.act("kill", item.port), "Stopping…")
-      })
+      button(
+        "Kill process",
+        () => {
+          if (window.confirm(`Kill "${item.process}" on port ${item.port}?`))
+            send(actions.act("kill", item.port), "Stopping…")
+        },
+        "button destructive"
+      )
     )
     return el(
       "div",

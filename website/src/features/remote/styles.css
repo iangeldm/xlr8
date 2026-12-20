@@ -31,11 +31,15 @@
 :root {
   --bg: #000000;
   --fg: #f5f5f5;
-  --panel: #080808;
+  --panel: #000000;
   --border: #202020;
   --muted: #a3a3a3;
   --accent: #61a4ff;
-  --fill: color-mix(in srgb, var(--fg) 8%, var(--bg));
+  /* The one dark grey: what is selected, fields, buttons and sheets. */
+  --fill: color-mix(in srgb, var(--fg) 7%, var(--bg));
+  --press: color-mix(in srgb, var(--fg) 13%, var(--bg));
+  --danger: #c9312b;
+  --danger-press: #a92722;
   --error: #f85149;
   --added: #3fb950;
   --radius-sm: 4px;
@@ -84,7 +88,7 @@ body {
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 1.75;
+  stroke-width: 1.5;
 }
 
 img.icon {
@@ -155,7 +159,6 @@ h3 {
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
 }
 
 h3 span {
@@ -195,7 +198,8 @@ select:focus-visible {
   outline-offset: 1px;
 }
 
-/* Secondary: raised with a hairline. */
+/* Grey lines are only for the terminal's window, as in xlr8: buttons, fields
+   and bars are told apart by their fill. */
 .button {
   display: inline-flex;
   align-items: center;
@@ -203,7 +207,7 @@ select:focus-visible {
   gap: 8px;
   min-width: 40px;
   min-height: 40px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius);
   background: var(--fill);
   color: var(--fg);
@@ -214,7 +218,7 @@ select:focus-visible {
 }
 
 .button:active {
-  background: var(--border);
+  background: var(--press);
 }
 
 .button:disabled {
@@ -222,7 +226,6 @@ select:focus-visible {
 }
 
 .button.primary {
-  border-color: var(--accent);
   background: var(--accent);
   color: #fff;
 }
@@ -231,21 +234,14 @@ select:focus-visible {
   background: color-mix(in srgb, var(--accent) 85%, #000);
 }
 
-.button.quiet {
-  border-color: transparent;
-  background: none;
-  color: var(--muted);
-}
-
 /* A red deep enough for white text to read on it. */
 .button.destructive {
-  border-color: #da3633;
-  background: #da3633;
+  background: var(--danger);
   color: #fff;
 }
 
 .button.destructive:active {
-  background: #b62324;
+  background: var(--danger-press);
 }
 
 /* The square icon button of the bars. */
@@ -267,7 +263,7 @@ select:focus-visible {
 }
 
 .tool:active {
-  background: var(--border);
+  background: var(--press);
 }
 
 .tool[aria-pressed="true"] {
@@ -279,8 +275,8 @@ input,
 select,
 textarea {
   width: 100%;
-  min-height: 40px;
-  border: 1px solid var(--border);
+  min-height: 44px;
+  border: 0;
   border-radius: var(--radius);
   background: var(--fill);
   color: var(--fg);
@@ -341,15 +337,6 @@ label {
   gap: 4px;
 }
 
-/* Settings: rows separated by hairlines, no cards. */
-.card {
-  border-top: 1px solid var(--border);
-}
-
-.card > * {
-  border-bottom: 1px solid var(--border);
-}
-
 .row {
   display: flex;
   flex-direction: row;
@@ -395,7 +382,6 @@ label {
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  border-bottom: 1px solid var(--border);
   background: var(--bg);
 }
 
@@ -414,11 +400,11 @@ label {
   gap: 10px;
   min-height: 44px;
   border: 0;
-  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius);
   background: none;
   color: var(--fg);
   font: inherit;
-  padding: 0 4px;
+  padding: 0 8px;
   text-align: left;
 }
 
@@ -458,7 +444,8 @@ label {
 
 .viewer iframe {
   height: 70dvh;
-  border: 1px solid var(--border);
+  border: 0;
+  border-radius: var(--radius);
   background: #fff;
 }
 
@@ -479,7 +466,6 @@ label {
 .code .numbers {
   position: sticky;
   left: 0;
-  border-right: 1px solid var(--border);
   background: var(--bg);
   color: var(--muted);
   text-align: right;
@@ -548,7 +534,7 @@ label {
 
 .segments button {
   flex: 1;
-  min-height: 34px;
+  min-height: 40px;
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -559,7 +545,7 @@ label {
 }
 
 .segments button[aria-pressed="true"] {
-  background: var(--bg);
+  background: var(--press);
   color: var(--fg);
 }
 
@@ -687,8 +673,8 @@ label {
 
 .ref {
   margin-right: 4px;
-  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
+  background: var(--fill);
   color: var(--accent);
   font: 11px var(--mono);
   padding: 0 4px;
@@ -709,7 +695,6 @@ label {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border-bottom: 1px solid var(--border);
   padding: 8px 0;
 }
 
@@ -845,7 +830,7 @@ a.button {
 .command {
   display: flex;
   align-items: center;
-  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 
 .command .pick {
@@ -860,7 +845,8 @@ a.button {
   background: none;
   color: var(--fg);
   font: inherit;
-  padding: 8px 4px;
+  border-radius: var(--radius);
+  padding: 8px;
   text-align: left;
 }
 
@@ -919,16 +905,11 @@ a.button {
 }
 
 .block {
-  border-bottom: 1px solid var(--border);
-  border-left: 2px solid transparent;
+  border-radius: var(--radius);
 }
 
-.block.failed {
-  border-left-color: var(--error);
-}
-
-.block.running {
-  border-left-color: var(--accent);
+.block:has([aria-expanded="true"]) {
+  background: var(--fill);
 }
 
 .block-head {
@@ -973,6 +954,10 @@ a.button {
   color: var(--error);
 }
 
+.block.running small b {
+  color: var(--accent);
+}
+
 .block-body {
   display: flex;
   flex-direction: column;
@@ -983,7 +968,7 @@ a.button {
 .block-body pre {
   max-height: 45dvh;
   overflow: auto;
-  border: 1px solid var(--border);
+  background: var(--bg);
   border-radius: var(--radius);
   font: 12px/16px var(--mono);
   padding: 8px;
@@ -999,12 +984,23 @@ a.button {
   gap: 6px;
 }
 
+.block-actions .button {
+  background: var(--press);
+}
+
+.block-actions .button.primary {
+  background: var(--accent);
+}
+
+.block-actions .button.destructive {
+  background: var(--danger);
+}
+
 /* Terminal */
 .toolbar {
   display: flex;
   align-items: center;
   gap: 2px;
-  border-bottom: 1px solid var(--border);
   background: var(--panel);
   padding: 0 4px;
 }
@@ -1015,7 +1011,7 @@ a.button {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  height: 40px;
+  height: 44px;
   border: 0;
   background: none;
   color: var(--fg);
@@ -1051,16 +1047,11 @@ a.button {
   overscroll-behavior: contain;
 }
 
-.viewport:has(~ .capture:focus) {
-  box-shadow: inset 0 -2px var(--accent);
-}
-
 .statusline {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 28px;
-  border-top: 1px solid var(--border);
   background: var(--panel);
   color: var(--muted);
   font-size: 12px;
@@ -1103,11 +1094,43 @@ a.button {
   color: var(--error);
 }
 
-/* Six of them and the name on the narrowest phone. */
-@media (pointer: coarse) {
-  .toolbar .tool {
-    width: 34px;
-  }
+/* On a phone the bar keeps what is used most, at a finger's size; the rest
+   waits behind «More» with its name. */
+.toolbar .tool {
+  width: 44px;
+  height: 44px;
+}
+
+.toolbar .extra {
+  display: none;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  padding: 0 12px;
+  text-align: left;
+}
+
+.menu-item .icon {
+  color: var(--muted);
+}
+
+.menu-item:active {
+  background: var(--fill);
 }
 
 /* A swipe on the title bar changes terminals: it must not scroll. */
@@ -1161,17 +1184,15 @@ a.button {
   gap: 6px;
   width: fit-content;
   margin: 0 auto;
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--panel);
-  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  background: var(--fill);
   padding: 6px;
 }
 
 .button.latest {
   display: flex;
   margin: 0 8px 0 auto;
-  background: var(--panel);
+  background: var(--press);
 }
 
 /* Takes the soft keyboard; what it holds is sent key by key. */
@@ -1210,14 +1231,14 @@ a.button {
 
 .keys .button {
   flex: 0 0 auto;
-  min-height: 34px;
-  border-radius: var(--radius-sm);
-  font: 12px var(--mono);
+  min-width: 42px;
+  min-height: 40px;
+  font: 13px var(--mono);
   padding: 0 10px;
 }
 
 .keys .button[aria-pressed="true"] {
-  border-color: var(--accent);
+  background: var(--press);
   color: var(--accent);
 }
 
@@ -1254,14 +1275,9 @@ p.composer {
   flex: 1;
   align-items: flex-start;
   min-width: 0;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--fill);
   padding-left: 8px;
-}
-
-.well:focus-within {
-  border-color: var(--accent);
 }
 
 .well > .icon {
@@ -1291,7 +1307,6 @@ p.composer {
 /* Bottom tabs */
 nav {
   display: flex;
-  border-top: 1px solid var(--border);
   background: var(--panel);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -1313,7 +1328,18 @@ nav button {
   line-height: 14px;
 }
 
+nav .icon {
+  box-sizing: content-box;
+  border-radius: 13px;
+  padding: 4px 16px;
+}
+
 nav button[aria-current="page"] {
+  color: var(--fg);
+}
+
+nav button[aria-current="page"] .icon {
+  background: var(--fill);
   color: var(--accent);
 }
 
@@ -1328,8 +1354,7 @@ nav button[aria-current="page"] {
   align-items: center;
   justify-content: center;
   gap: 4px 12px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
+  background: var(--fill);
   padding: 8px 12px;
   text-align: center;
 }
@@ -1346,9 +1371,11 @@ nav button[aria-current="page"] {
   max-height: 85dvh;
   margin: auto auto 0;
   overflow: auto;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  background: var(--panel);
+  background: color-mix(in srgb, var(--fg) 7%, var(--bg));
+  /* On the grey itself, what is filled is a step lighter. */
+  --fill: var(--press);
   color: var(--fg);
   padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
 }
@@ -1374,7 +1401,6 @@ nav button[aria-current="page"] {
 .sheet pre {
   max-height: 50dvh;
   overflow: auto;
-  border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--bg);
   font: 13px var(--mono);
@@ -1395,9 +1421,8 @@ nav button[aria-current="page"] {
   bottom: calc(190px + env(safe-area-inset-bottom));
   left: 12px;
   z-index: 10;
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--panel);
+  background: var(--press);
   padding: 12px 16px;
 }
 
@@ -1447,7 +1472,6 @@ nav button[aria-current="page"] {
     gap: 4px;
     min-height: 0;
     overflow: auto;
-    border-right: 1px solid var(--border);
     background: var(--panel);
     padding: 0 8px 8px;
   }
@@ -1483,8 +1507,35 @@ nav button[aria-current="page"] {
     grid-area: 3 / 2;
   }
 
+  /* The terminal's window, framed as in xlr8. */
   #screen.terminal-screen {
+    width: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    margin: 0 6px 6px;
     padding: 0;
+  }
+
+  /* Typing goes to it: a lighter frame, as the focused window's. */
+  #screen.terminal-screen:has(.capture:focus) {
+    border-color: color-mix(in srgb, var(--fg) 30%, var(--border));
+  }
+
+  .toolbar {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .toolbar .tool {
+    width: 28px;
+    height: 28px;
+  }
+
+  .toolbar .extra {
+    display: inline-flex;
+  }
+
+  .toolbar .more {
+    display: none;
   }
 
   .heading {
@@ -1500,8 +1551,6 @@ nav button[aria-current="page"] {
   nav {
     grid-area: 2 / 2;
     gap: 2px;
-    border-top: 0;
-    border-bottom: 1px solid var(--border);
     padding: 4px 8px;
   }
 
@@ -1513,6 +1562,10 @@ nav button[aria-current="page"] {
     border-radius: var(--radius);
     font-size: 13px;
     padding: 0 12px;
+  }
+
+  nav .icon {
+    padding: 0;
   }
 
   nav button[aria-current="page"] {
@@ -1534,11 +1587,11 @@ nav button[aria-current="page"] {
   }
 
   .button:hover {
-    background: var(--border);
+    background: var(--press);
   }
 
   .button.destructive:hover {
-    background: #b62324;
+    background: var(--danger-press);
   }
 
   .button.primary:hover {

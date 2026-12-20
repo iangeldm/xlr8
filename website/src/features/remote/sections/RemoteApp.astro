@@ -1,5 +1,14 @@
 ---
+import { PATHS } from "../icons"
 import "../styles.css"
+
+const TABS = [
+  ["terminal", "Terminal"],
+  ["files", "Files"],
+  ["changes", "Changes"],
+  ["web", "Web"],
+  ["project", "Project"]
+] as const
 ---
 
 <div class="app">
@@ -19,75 +28,22 @@ import "../styles.css"
     aria-label="Sections"
     hidden
   >
-    <button
-      type="button"
-      data-view="terminal"
-    >
-      <svg
-        class="icon"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
+    {TABS.map(([view, label], i) => (
+      <button
+        type="button"
+        data-view={view}
+        hidden={i > 0}
       >
-        <path d="M3 5h18v14H3zM7 9l3 3-3 3M13 15h4"></path>
-      </svg>
-      <span>Terminal</span>
-    </button>
-    <button
-      type="button"
-      data-view="files"
-      hidden
-    >
-      <svg
-        class="icon"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path d="M3 6h6l2 2h10v11H3z"></path>
-      </svg>
-      <span>Files</span>
-    </button>
-    <button
-      type="button"
-      data-view="changes"
-      hidden
-    >
-      <svg
-        class="icon"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path d="M7 4v10M7 18.5v.01M17 10v10M17 5.5v.01M7 14a2.5 2.5 0 1 0 0 5M17 5a2.5 2.5 0 1 0 0 5"></path>
-      </svg>
-      <span>Changes</span>
-    </button>
-    <button
-      type="button"
-      data-view="web"
-      hidden
-    >
-      <svg
-        class="icon"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"></path>
-      </svg>
-      <span>Web</span>
-    </button>
-    <button
-      type="button"
-      data-view="project"
-      hidden
-    >
-      <svg
-        class="icon"
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <path d="M4 6h16M4 12h16M4 18h10"></path>
-      </svg>
-      <span>Project</span>
-    </button>
+        <svg
+          class="icon"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path d={PATHS[view]} />
+        </svg>
+        <span>{label}</span>
+      </button>
+    ))}
   </nav>
 </div>
 

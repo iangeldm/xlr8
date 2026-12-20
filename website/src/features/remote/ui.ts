@@ -35,13 +35,20 @@ export function sheet(title: string, ...children: Child[]): () => void {
       "header",
       {},
       el("h2", { textContent: title }),
-      button("Close", close, "button quiet")
+      iconButton("close", "Close", close)
     ),
     ...children.filter((c): c is Node | string => Boolean(c))
   )
   document.body.append(dialog)
   dialog.showModal()
   dialog.addEventListener("cancel", close)
+  // A tap outside closes it, as any menu.
+  dialog.addEventListener("click", (event) => {
+    if (event.target !== dialog) return
+    const box = dialog.getBoundingClientRect()
+    if (event.clientY < box.top || event.clientY > box.bottom) close()
+    else if (event.clientX < box.left || event.clientX > box.right) close()
+  })
   return close
 }
 

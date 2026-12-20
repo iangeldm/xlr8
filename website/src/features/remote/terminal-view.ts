@@ -3,7 +3,7 @@ import { type BlocksView, blocksView } from "./blocks"
 import { brandMark } from "./brands"
 import type { Client } from "./client"
 import { onSwipe } from "./gestures"
-import { icon } from "./icons"
+import { type IconName, icon } from "./icons"
 import { keys } from "./keys"
 import { processControl } from "./process"
 import {
@@ -15,7 +15,7 @@ import {
 } from "./protocol"
 import type { Screen } from "./terminal"
 import { touch } from "./touch"
-import { el, iconButton, toast } from "./ui"
+import { el, iconButton, sheet, toast } from "./ui"
 
 export interface Preferences {
   fontSize: number
@@ -258,6 +258,34 @@ export function terminalView(
     title,
     icon("chevron")
   )
+  /** What is used less: buttons with room for them, else behind «More». */
+  const extras: [IconName, string, () => void][] = [["copy", "Copy", copy]]
+  if (!readOnly) extras.push(["paste", "Paste", () => void paste()])
+  extras.push(["refresh", "Refresh", () => open()])
+  const more = () => {
+    const rows = [...extras]
+    if (!readOnly && !restartButton.hidden)
+      rows.unshift(["restart", "Restart", () => job.restart()])
+    const close: () => void = sheet(
+      title.textContent ?? "Terminal",
+      el(
+        "div",
+        { className: "menu" },
+        ...rows.map(([name, label, run]) =>
+          iconButton(
+            name,
+            label,
+            () => {
+              close()
+              run()
+            },
+            "menu-item"
+          )
+        )
+      )
+    )
+  }
+  restartButton.classList.add("extra")
   const toolbar = el(
     "div",
     { className: "toolbar" },
@@ -266,9 +294,10 @@ export function terminalView(
     !readOnly && stopButton,
     !readOnly && restartButton,
     !readOnly && fitButton,
-    iconButton("copy", "Copy", copy),
-    !readOnly && iconButton("paste", "Paste", () => void paste()),
-    iconButton("refresh", "Refresh", () => open())
+    ...extras.map(([name, label, run]) =>
+      iconButton(name, label, run, "tool extra")
+    ),
+    iconButton("more", "More", more, "tool more")
   )
   onSwipe(toolbar, go)
   const line = el(

@@ -7,7 +7,9 @@ Every `assets/file-icons/svg/<name>.svg` (the Symbols icon theme and a few
 Lucide glyphs, see `assets/file-icons/LICENSE.md`) becomes
 `assets/file-icons/<name>.bin` at 48 px, quantized to at most 12 colors with an
 alpha channel per pixel, in 1 or 2 variants (dark background, light background)
-using the `XLB1` RLE format shared with `src/ui/brands.rs`.
+using the `XLB1` RLE format shared with `src/ui/brands.rs`. The website and
+Remote show the same artwork as SVG (`website/public/file-icons/`);
+`python scripts/file_icons.py --web` writes only those.
 """
 
 import os
@@ -15,11 +17,13 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 from PIL import Image
 
 SRC = os.path.join('assets', 'file-icons', 'svg')
 OUT = os.path.join('assets', 'file-icons')
+WEB = os.path.join('website', 'public', 'file-icons')
 SIDE = 48
 COLORS = 12
 
@@ -112,8 +116,32 @@ def square(im):
     return out
 
 
+def web(names):
+    """The same icons for the website, `-light` only where they differ."""
+    for stale in os.listdir(WEB):
+        if stale.endswith('.svg'):
+            os.remove(os.path.join(WEB, stale))
+    light_names = []
+    for name in names:
+        with open(os.path.join(SRC, f'{name}.svg'), encoding='utf-8') as f:
+            svg = f.read()
+        dark, light = variant(svg, False), variant(svg, True)
+        variants = [('', dark)]
+        if light != dark:
+            variants.append(('-light', light))
+            light_names.append(name)
+        for suffix, text in variants:
+            with open(os.path.join(WEB, f'{name}{suffix}.svg'), 'w', encoding='utf-8', newline='\n') as f:
+                f.write(text)
+    shutil.copyfile(os.path.join(OUT, 'LICENSE.md'), os.path.join(WEB, 'LICENSE.md'))
+    print('With a light variant:', ' '.join(light_names))
+
+
 def main():
     names = sorted(f[:-4] for f in os.listdir(SRC) if f.endswith('.svg'))
+    web(names)
+    if '--web' in sys.argv:
+        return
     for stale in os.listdir(OUT):
         if stale.endswith('.bin') and stale[:-4] not in names:
             os.remove(os.path.join(OUT, stale))
