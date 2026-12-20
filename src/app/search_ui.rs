@@ -411,6 +411,11 @@ impl App {
             }
             SearchWidget::Refresh => return self.run_project_search(),
             SearchWidget::Stop => search.stop(),
+            SearchWidget::RowDismiss(i) => match search.rows.get(i as usize).copied() {
+                Some(Row::File(f)) => search.dismiss_file(f),
+                Some(Row::Match(f, m)) => search.dismiss_match(f, m),
+                None => {}
+            },
             SearchWidget::Row(i) => {
                 search.field = None;
                 return self.project_search_activate(i as usize);

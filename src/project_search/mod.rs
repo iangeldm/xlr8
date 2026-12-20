@@ -5,6 +5,7 @@
 //! and the rows they show as. The walk runs on `search-io` ([`run`]).
 
 pub mod engine;
+pub mod template;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -18,6 +19,7 @@ use crate::api::io::IoHandle;
 use crate::files::worker::WalkOpts;
 use crate::ui::layout::Rect;
 use crate::ui::settings::controls::LineEdit;
+use template::Template;
 
 /// The `search-io` thread: it starts with the first search and ends after 5 s
 /// without one.
@@ -120,6 +122,8 @@ pub struct ProjectSearch {
     pub generation: u64,
     /// What the results were searched with.
     pub searched: Option<SearchQuery>,
+    /// The names of the expression's groups, from 0.
+    names: Vec<Option<String>>,
     /// Sorted by path.
     pub files: Vec<FileMatches>,
     pub total: usize,
@@ -166,6 +170,7 @@ impl ProjectSearch {
             root,
             generation: 0,
             searched: None,
+            names: Vec::new(),
             files: Vec::new(),
             total: 0,
             status: SearchStatus::Idle,
@@ -252,6 +257,11 @@ impl ProjectSearch {
         self.cancel = Arc::default();
         self.generation = generation;
         self.searched = Some(query);
+        self.names = pattern
+            .regex
+            .capture_names()
+            .map(|name| name.map(str::to_owned))
+            .collect();
         self.files = Vec::new();
         self.rows = Vec::new();
         self.total = 0;
@@ -260,6 +270,43 @@ impl ProjectSearch {
         self.scroll_y = 0.0;
         self.status = SearchStatus::Running;
         Some((pattern, Arc::clone(&self.cancel)))
+    }
+
+    /// How a match becomes its new text, with the field's text and the
+    /// options the results were searched with. `None`: Replace is folded.
+    pub fn template(&self) -> Option<Template> {
+        let replace = self.replace.as_ref()?;
+        Some(Template {
+            text: replace.text.clone(),
+            regex: self.searched.as_ref().is_some_and(|q| q.regex),
+            names: self.names.clone(),
+        })
+    }
+
+    /// The `×` of a match: it leaves the list and is not replaced.
+    pub fn dismiss_match(&mut self, file: u32, found: u32) {
+        self.keeping_view(|search| {
+            let Some(entry) = search.files.get_mut(file as usize) else {
+                return;
+            };
+            if (found as usize) < entry.matches.len() {
+                entry.matches.remove(found as usize);
+                search.total = search.total.saturating_sub(1);
+            }
+            if entry.matches.is_empty() {
+                search.files.remove(file as usize);
+            }
+        });
+    }
+
+    /// The `×` of a file.
+    pub fn dismiss_file(&mut self, file: u32) {
+        self.keeping_view(|search| {
+            if (file as usize) < search.files.len() {
+                let gone = search.files.remove(file as usize);
+                search.total = search.total.saturating_sub(gone.matches.len());
+            }
+        });
     }
 
     /// The **Stop** button.
@@ -477,6 +524,32 @@ mod tests {
         let cancel = Arc::clone(&search.cancel);
         drop(search);
         assert!(cancel.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn dismissing_takes_matches_and_files_out_of_the_list() {
+        let mut search = running();
+        search.on_batch(1, vec![file("a", 2), file("b", 1)]);
+        search.dismiss_match(0, 0);
+        assert_eq!((search.total, search.files[0].matches.len()), (2, 1));
+        search.dismiss_match(1, 0);
+        assert_eq!(search.files.len(), 1, "a file without matches goes");
+        search.dismiss_file(0);
+        assert_eq!((search.total, search.rows.len()), (0, 0));
+    }
+
+    #[test]
+    fn the_template_follows_the_searched_options() {
+        let mut search = running();
+        assert!(search.template().is_none());
+        search.replace = Some(line_edit("$1"));
+        assert!(!search.template().expect("template").regex);
+        search.regex = true;
+        search.text = line_edit("(x)");
+        assert!(search.start(2).is_some());
+        let template = search.template().expect("template");
+        assert!(template.regex);
+        assert_eq!(template.names.len(), 2);
     }
 
     #[test]

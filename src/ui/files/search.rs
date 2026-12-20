@@ -35,6 +35,8 @@ pub enum SearchWidget {
     Stop,
     /// A row of the results.
     Row(u32),
+    /// The `×` of a row: the match or file leaves the list.
+    RowDismiss(u32),
 }
 
 fn id(widget: SearchWidget) -> WidgetId {
@@ -461,6 +463,9 @@ fn render_rows(
     let cursor = (focused && search.field.is_none())
         .then_some(search.selected)
         .flatten();
+    let template = search.template();
+    let replacing = template.is_some();
+    let dismiss_w = if replacing { row_h } else { 0.0 };
     for i in first..(first + visible).min(search.rows.len()) {
         let rect = Rect::new(
             list.x + pad,
@@ -503,7 +508,7 @@ fn render_rows(
                 );
                 x += icon_px + gap;
                 let count = p.styled(&group_thousands(file.matches.len()), CAPTION, None);
-                let count_x = right - count.width;
+                let count_x = right - count.width - dismiss_w;
                 p.emit_centered_y(
                     &count,
                     count_x,
@@ -521,6 +526,7 @@ fn render_rows(
                     p.emit_centered_y(&shaped, x, rect.y, rect.h, rgba(t.text_muted, 1.0), clip);
                 }
                 push(hits, widget, clip, CursorIcon::Pointer, Some(&file.path));
+                dismiss_button(p, ui, hits, rect, i, replacing, list);
             }
             Row::Match(f, m) => {
                 let found = &search.files[f as usize].matches[m as usize];
@@ -535,57 +541,120 @@ fn render_rows(
                     clip,
                 );
                 let mut x = number_x + number.width + gap;
+                let right = right - dismiss_w;
                 let (s, e) = (
                     usize::from(found.highlight.start),
                     usize::from(found.highlight.end),
                 );
-                let parts = [
+                let old = found.text.get(s..e).unwrap_or("");
+                let new = template.as_ref().map(|t| t.expand(old, &found.groups));
+                let mut parts = vec![
                     (
                         flat(found.text.get(..s).unwrap_or("").trim_start()),
                         Part::Plain,
                     ),
-                    (flat(found.text.get(s..e).unwrap_or("")), Part::Match),
-                    (flat(found.text.get(e..).unwrap_or("")), Part::Plain),
+                    (
+                        flat(old),
+                        if new.is_some() {
+                            Part::Old
+                        } else {
+                            Part::Match
+                        },
+                    ),
                 ];
+                if let Some(new) = &new {
+                    parts.push((flat(new), Part::New));
+                }
+                parts.push((flat(found.text.get(e..).unwrap_or("")), Part::Plain));
                 // The match stays in view: the text before it gives way.
                 let before = p.styled(&parts[0].0, BODY, None).width;
                 let room = (right - x).max(0.0);
                 let shift = (before - room * 0.4).max(0.0);
                 let text_clip = clip.intersect(Rect::new(x, rect.y, room, rect.h));
                 x -= shift;
+                let pad_y = p.s(SPACE[1]);
                 for (text, part) in parts {
                     if text.is_empty() || x >= right {
                         continue;
                     }
                     let shaped = p.styled(&text, BODY, None);
-                    if part == Part::Match {
-                        let back = Rect::new(
-                            x,
-                            rect.y + p.s(SPACE[1]),
-                            shaped.width,
-                            (rect.h - p.s(SPACE[1]) * 2.0).max(0.0),
-                        );
-                        p.rect(
-                            back.intersect(text_clip),
-                            rgba(t.warning, 0.28),
-                            None,
-                            0.0,
-                            text_clip,
-                        );
+                    let back = Rect::new(
+                        x,
+                        rect.y + pad_y,
+                        shaped.width,
+                        (rect.h - pad_y * 2.0).max(0.0),
+                    );
+                    let color = match part {
+                        Part::Plain => p.fg(0.86),
+                        Part::Match => p.fg(0.95),
+                        Part::Old => rgba(t.text_muted, 1.0),
+                        Part::New => rgba(t.success, 1.0),
+                    };
+                    match part {
+                        Part::Match => {
+                            p.rect(back, rgba(t.warning, 0.28), None, 0.0, text_clip);
+                        }
+                        Part::Old => {
+                            p.rect(back, rgba(t.error, 0.22), None, 0.0, text_clip);
+                        }
+                        Part::New => {
+                            p.rect(back, rgba(t.success, 0.18), None, 0.0, text_clip);
+                        }
+                        Part::Plain => {}
                     }
-                    p.emit_centered_y(&shaped, x, rect.y, rect.h, p.fg(0.86), text_clip);
+                    p.emit_centered_y(&shaped, x, rect.y, rect.h, color, text_clip);
+                    if part == Part::Old {
+                        let line = p.hairline();
+                        let y = rect.y + ((rect.h - line) * 0.5).floor();
+                        let strike = Rect::new(x, y, shaped.width, line);
+                        p.rect(strike, color, None, 0.0, text_clip);
+                    }
                     x += shaped.width;
                 }
                 push(hits, widget, clip, CursorIcon::Pointer, None);
+                dismiss_button(p, ui, hits, rect, i, replacing, list);
             }
         }
     }
+}
+
+/// The `×` at the right end of a row of the results, while Replace is open.
+fn dismiss_button(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    row: Rect,
+    index: usize,
+    replacing: bool,
+    clip: Rect,
+) {
+    if !replacing {
+        return;
+    }
+    let side = row.h;
+    let slot = Rect::new(row.right() - side, row.y, side, row.h);
+    widgets::bar_button(
+        p,
+        ui,
+        hits,
+        slot,
+        Icon::Close,
+        p.s(ICON_SM),
+        id(SearchWidget::RowDismiss(index as u32)),
+        false,
+        Some("Dismiss".to_owned()),
+        clip,
+    );
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
     Plain,
     Match,
+    /// What Replace takes out, struck through.
+    Old,
+    /// What it puts there.
+    New,
 }
 
 /// Tabs and control characters as spaces, to paint a line of code.
