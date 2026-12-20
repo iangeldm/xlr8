@@ -1071,10 +1071,47 @@ is measured at the end with both binaries, alternated.
 
 ### After (`v1.11.0`)
 
-Not measured yet. The code of the spec was written while the machine could not
-open bench windows, so the alternated comparison with the binary above, and
-`--bench workspace` (`xlr8 --bench workspace`: first results, a search of 50,000
-files, cancel, scrolling 10,000 results, replacing in 1,000 files, idle redraws,
-freeing after close, ten cycles, 16 split windows and a utility on screen), are
-still to run. With the Step 7 code (before the splits) the release binary is
-`43,367,424` B, `+279,040` B over `v1.10.0`; the criterion is `+512,000` B.
+Release builds of both tags, alternated, `--bench perf` ×4 (medians) and
+`--bench typing` ×2 (a run each), the same machine and profile as above.
+
+| Metric | `v1.10.0` | `v1.11.0` |
+| ------ | --------- | --------- |
+| binary size | `43,088,384` B | `43,597,824` B (+`509,440`, limit +512,000) |
+| `first_frame_ms` | `2,225` | `2,167` |
+| `idle_rss_bytes` | `250.1` MB | `250.2` MB |
+| `idle_private_bytes` | `244.6` MB | `245.9` MB (+0.5 %) |
+| `idle_threads` | `28` | `28` |
+| `idle_cpu_pct` | `2.03` | `1.87` |
+| `idle_redraws` | `0` | `0` |
+| `tab_uncached_ms` | `4.5` | `5.3` |
+| editor `key_to_present` p99 | `6.1`, `3.9` ms | `6.4`, `6.5` ms |
+| classic `key_to_present` p99 | `13.6`, `16.4` ms | `5.2`, `16.3` ms |
+
+Typing latencies swing between runs of the same binary by more than the
+difference (the baseline alone went from 3.9 to 7.6 ms), so two runs do not tell
+a regression from noise. `--bench` throughput and `--bench files` (`index_50k_ms`)
+were not repeated for the final binary: the spec changes nothing in the terminal's
+output path or in the tree's index.
+
+### `--bench workspace` (`v1.11.0`, one run)
+
+The 50,000 file project of `--bench project`.
+
+| Metric | Result | Limit |
+| ------ | ------ | ----- |
+| first results from `Enter` | `13.8` ms | 100 ms |
+| search of 50,000 files, nothing found, cache warm | `2.59` s | 3 s |
+| frame p99 while searching | `6.6` ms | < 8 ms |
+| cancel until the walk ends | `2.4` ms | 100 ms |
+| frame p99 scrolling 10,000 results | `2.5` ms | < 8 ms |
+| frame p99 replacing in 1,000 files | `1.9` ms | < 8 ms |
+| redraws in 10 s with results in view | `0` | 0 |
+| `search-io` 10 s after closing | gone | gone |
+| RSS 10 s after closing, over idle | **`+8.2` MB** | +5 MB |
+| RSS growth, 2nd to 10th search and close | **`+1.9` MB** | 1 MB |
+| laying out 16 split windows | `0.0016` ms | 0.1 ms |
+| choosing a utility until it is on screen | `6.7` ms | 16 ms |
+
+The two memory limits are not met: the allocator keeps part of what the results
+and the walk used (the risk the spec names for SPEC 28, 29 and 32). They stay
+open for a later release.

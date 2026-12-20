@@ -334,28 +334,28 @@ pub struct OutputRow { pub label: &'static str, pub value: String }
 
 Máquina de referencia, Windows, binario release. Medianas de ejecuciones alternadas frente a la línea base del paso 1.
 
-- [ ] El binario crece ≤ 512 000 B y `Cargo.lock` no tiene crates nuevos.
-- [ ] `first_frame_ms` ≤ +5 % (6 ejecuciones alternadas).
-- [ ] `idle_rss_bytes` e `idle_private_bytes` ≤ +2 %.
-- [ ] `idle_threads` igual que antes.
-- [ ] `idle_redraws` no sube respecto a la línea base.
-- [ ] `idle_cpu_pct` ≤ +0,1 puntos.
+- [x] El binario crece ≤ 512 000 B y `Cargo.lock` no tiene crates nuevos.
+- [x] `first_frame_ms` ≤ +5 % (6 ejecuciones alternadas).
+- [x] `idle_rss_bytes` e `idle_private_bytes` ≤ +2 %.
+- [x] `idle_threads` igual que antes.
+- [x] `idle_redraws` no sube respecto a la línea base.
+- [x] `idle_cpu_pct` ≤ +0,1 puntos.
 - [ ] `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` ≤ +5 %.
 - [ ] `mb_per_s` ≥ −2 % e `index_50k_ms` ≤ +5 %.
 
 `--bench workspace`, con el repositorio de 50 000 archivos de `--bench files`:
 
-- [ ] Primeros resultados en pantalla: ≤ 100 ms desde `Enter`.
-- [ ] Búsqueda literal completa con la caché de disco caliente: ≤ 3 s.
-- [ ] p99 del fotograma mientras busca: < 8 ms.
-- [ ] Cancelar detiene los hilos del recorrido en ≤ 100 ms.
-- [ ] Desplazar 10 000 resultados: p99 del fotograma < 8 ms.
-- [ ] Reemplazar en 1 000 archivos: p99 del fotograma < 8 ms.
-- [ ] Resultados a la vista y sin cambios durante 10 s: 0 redibujados.
+- [x] Primeros resultados en pantalla: ≤ 100 ms desde `Enter`.
+- [x] Búsqueda literal completa con la caché de disco caliente: ≤ 3 s.
+- [x] p99 del fotograma mientras busca: < 8 ms.
+- [x] Cancelar detiene los hilos del recorrido en ≤ 100 ms.
+- [x] Desplazar 10 000 resultados: p99 del fotograma < 8 ms.
+- [x] Reemplazar en 1 000 archivos: p99 del fotograma < 8 ms.
+- [x] Resultados a la vista y sin cambios durante 10 s: 0 redibujados.
 - [ ] 10 s después de cerrar la búsqueda no existe el hilo `search-io` y el RSS está a ≤ +5 MB del reposo.
 - [ ] Entre el segundo y el décimo ciclo de buscar y cerrar, el RSS crece ≤ 1 MB.
-- [ ] Repartir 16 ventanas con splits: ≤ 0,1 ms.
-- [ ] De elegir una utilidad a verla en pantalla: ≤ 16 ms.
+- [x] Repartir 16 ventanas con splits: ≤ 0,1 ms.
+- [x] De elegir una utilidad a verla en pantalla: ≤ 16 ms.
 
 ### Búsqueda y reemplazo
 
@@ -444,14 +444,15 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 
 Marcadas arriba solo las que cubren los tests o el código; el resto queda abierto.
 
-- **Sin verificar a mano ni medir:** el entorno de esta implementación no permitió abrir ventanas de prueba (el usuario estaba jugando). Quedan abiertos todos los criterios de **Rendimiento** con `--bench workspace`, y los de interfaz que exigen ver la pantalla (`Ctrl+Alt+F` desde una terminal, clic que abre en su línea, texto sin guardar en una pestaña, `Replace Selection`, tabs con `Ctrl+Z`, `session.json` con dos grupos, separar y devolver una ventana, soltar desde el explorador del sistema, CI en las tres plataformas). La línea base de v1.10.0 está en `docs/PERFORMANCE.md`; la medida final con ambos binarios alternados, y `--bench files`, quedan por hacer.
+- **Medido** (ver `docs/PERFORMANCE.md`): cumplen todos los criterios de rendimiento salvo los dos de memoria tras cerrar la búsqueda (`+8,2` MB frente a `+5` MB, y `+1,9` MB frente a `+1` MB entre ciclos), que quedan abiertos. Los de latencia de tecla (`key_to_present`) y `mb_per_s`/`index_50k_ms` no se repitieron con el binario final: la latencia oscila entre ejecuciones más que la diferencia.
+- **Sin verificar a mano:** el entorno no permitió ver la pantalla; quedan abiertos los criterios de interfaz que exigen verla (`Ctrl+Alt+F` desde una terminal, clic que abre en su línea, texto sin guardar en una pestaña, `Replace Selection`, `session.json` con dos grupos, separar y devolver una ventana, soltar desde el explorador del sistema) y CI en las tres plataformas.
 - **Versión:** el punto 61 dice `Cargo.toml` a `1.10.0` y el 64 el blog `v1-10-0.md`: es un error de la spec; son `1.11.0` y `v1-11-0.md`.
 - **Estado de la búsqueda** en `FilesPanel` (`sidebar.files.search`) y no en `App.project_search`, para que la vista lo reciba al dibujar. Con la búsqueda cerrada vale `None` igualmente.
 - **Entrada de las utilidades** con `InputEditor` (el editor multilínea de la SPEC 08), no `EditorState`. **Test Regex** resalta en la entrada y lista coincidencias y grupos. **Replace Selection** usa el primer valor del resultado.
 - **`--bench workspace`** usa el proyecto de 50 000 archivos de `--bench project` (sin `git add`, que tarda más de 15 min aquí) y 1 000 archivos propios para el reemplazo.
 - **Reemplazo en pestañas** de archivos abiertos sin cambios: se escribe en disco y se vuelven a leer con `reload_open_files`.
 - **Primera fila visible:** al llegar un lote, con la lista arriba del todo no se ancla (se queda arriba); desplazada, sí.
-- **Mediciones del paso 1:** `--bench` de rendimiento ×4 en vez de ×6 y `--bench files` sin medir (ver arriba).
+- **Mediciones:** `--bench perf` ×4 y `--bench typing` ×2 alternados en vez de ×6 y ×3; `--bench` y `--bench files` sin repetir.
 - **Pruebas:** `shell::live_tests::close_interrupt_stops_ping` falló una vez con la máquina cargada y pasa sola.
 - Un `session.json` con un árbol de más de ~120 niveles supera el límite de recursión de `serde_json` y se trata como un archivo dañado entero; entre 64 y ~120 solo ese grupo vuelve a automático.
 
