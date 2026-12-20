@@ -250,13 +250,8 @@ pub fn render_editor(
         let t = *p.tokens();
         p.base(ctx.area, rgba(ctx.theme.background, 1.0), ctx.area);
         let line = p.hairline();
-        p.rect(
-            Rect::new(ctx.area.x, ctx.area.y, ctx.area.w, line),
-            rgba(t.border, 1.0),
-            None,
-            0.0,
-            ctx.area,
-        );
+        let top = Rect::new(ctx.area.x, ctx.area.y, ctx.area.w, line);
+        p.with_lines(|p| p.rect(top, rgba(t.border, 1.0), None, 0.0, ctx.area));
         if ctx.dimmed_direct {
             render_direct_strip(&mut p, panel, ctx, hits);
         }
