@@ -140,7 +140,7 @@ impl App {
                     };
                     if matches!(status, TaskStatus::Running | TaskStatus::Started) {
                         row.buttons = vec![
-                            button(PanelAction::Stop, Icon::Close, "Stop"),
+                            button(PanelAction::Stop, Icon::Stop, "Stop"),
                             button(PanelAction::Restart, Icon::RotateCw, "Restart"),
                         ];
                     }
@@ -167,7 +167,7 @@ impl App {
                     ));
                 }
                 row.buttons
-                    .push(button(PanelAction::Menu, Icon::ChevronDown, "More"));
+                    .push(button(PanelAction::Menu, Icon::Ellipsis, "More"));
                 rows.push(row);
                 index += 1;
             }

@@ -1,4 +1,5 @@
-//! Embedded Lucide icon font subset (`assets/icons/lucide-subset.ttf`).
+//! Embedded Lucide icon font subset (`assets/icons/lucide-subset.ttf`), drawn
+//! with a thin stroke by `scripts/icons.py`.
 
 /// Embedded TTF bytes of the subsetted Lucide icon font (ISC license, see
 /// `assets/icons/LICENSE.md`).
@@ -78,72 +79,115 @@ pub enum Icon {
     Cpu,
     Gpu,
     MemoryStick,
+    /// Maximize and restore a window.
+    Maximize,
+    Restore,
+    /// Files: new file, new folder, collapse and refresh.
+    FilePlus,
+    FolderPlus,
+    CollapseAll,
+    Refresh,
+    /// Hide the values of a `.env`.
+    EyeOff,
+    /// Tabs of the tools panel.
+    Files,
+    FolderCog,
+    /// New group.
+    LayersPlus,
+    /// Merge and split the side panels.
+    Merge,
+    Split,
+    /// Discard changes.
+    Undo,
+    /// Stop a task.
+    Stop,
+    /// More actions.
+    Ellipsis,
+    /// Stats.
+    BarChart,
 }
 
 impl Icon {
-    /// Unicode PUA codepoint of this icon in `lucide-subset.ttf`.
+    /// Unicode PUA codepoint of this icon in `lucide-subset.ttf`, with its
+    /// Lucide name: `scripts/icons.py` builds the font from this list.
     #[allow(dead_code)] // Used by UI widgets in Steps 5–7.
     pub const fn codepoint(self) -> char {
         match self {
-            Self::Terminal => '\u{E181}',
-            Self::SquareTerminal => '\u{E20A}',
-            Self::Folder => '\u{E0D7}',
-            Self::FolderOpen => '\u{E247}',
-            Self::Globe => '\u{E0E8}',
-            Self::Settings => '\u{E154}',
-            Self::GitBranch => '\u{E0E2}',
-            Self::ArrowUp => '\u{E04A}',
-            Self::Send => '\u{E152}',
-            Self::ArrowDown => '\u{E042}',
-            Self::Close => '\u{E1B2}',
-            Self::Info => '\u{E0F9}',
-            Self::Warning => '\u{E193}',
-            Self::AlertCircle => '\u{E077}',
-            Self::Error => '\u{E084}',
-            Self::Success => '\u{E226}',
-            Self::Plus => '\u{E13D}',
-            Self::Search => '\u{E151}',
-            Self::PanelLeft => '\u{E12A}',
-            Self::ChevronRight => '\u{E06F}',
-            Self::ChevronDown => '\u{E06D}',
-            Self::File => '\u{E0C0}',
-            Self::FileCode => '\u{E0C3}',
-            Self::Copy => '\u{E09E}',
-            Self::Check => '\u{E06C}',
-            Self::Chart => '\u{E2A3}',
-            Self::RotateCcw => '\u{E148}',
-            Self::Minus => '\u{E11C}',
-            Self::ChevronUp => '\u{E070}',
-            Self::Download => '\u{E0B2}',
-            Self::Upload => '\u{E19E}',
-            Self::Trash => '\u{E18E}',
-            Self::Pencil => '\u{E1F9}',
-            Self::FileText => '\u{E0CC}',
-            Self::FileJson => '\u{E36B}',
-            Self::FileImage => '\u{E31C}',
-            Self::FileArchive => '\u{E30D}',
-            Self::FileLock => '\u{E31E}',
-            Self::FileCog => '\u{E316}',
-            Self::GitCompare => '\u{E359}',
-            Self::ListTree => '\u{E408}',
-            Self::ExternalLink => '\u{E0B9}',
-            Self::FolderSearch => '\u{E339}',
-            Self::Eye => '\u{E0BA}',
-            Self::Bell => '\u{E059}',
-            Self::History => '\u{E1F5}',
-            Self::ArrowLeft => '\u{E048}',
-            Self::ArrowRight => '\u{E049}',
-            Self::RotateCw => '\u{E149}',
-            Self::Smartphone => '\u{E163}',
-            Self::Tablet => '\u{E17E}',
-            Self::Monitor => '\u{E11D}',
-            Self::Bug => '\u{E20C}',
-            Self::PanelRight => '\u{E431}',
-            Self::PictureInPicture => '\u{E3AF}',
-            Self::House => '\u{E0F5}',
-            Self::Cpu => '\u{E0A9}',
-            Self::Gpu => '\u{E66A}',
-            Self::MemoryStick => '\u{E445}',
+            Self::Terminal => '\u{E181}',         // terminal
+            Self::SquareTerminal => '\u{E20A}',   // square-terminal
+            Self::Folder => '\u{E0D7}',           // folder
+            Self::FolderOpen => '\u{E247}',       // folder-open
+            Self::Globe => '\u{E0E8}',            // globe
+            Self::Settings => '\u{E154}',         // settings
+            Self::GitBranch => '\u{E0E2}',        // git-branch
+            Self::ArrowUp => '\u{E04A}',          // arrow-up
+            Self::Send => '\u{E152}',             // send
+            Self::ArrowDown => '\u{E042}',        // arrow-down
+            Self::Close => '\u{E1B2}',            // x
+            Self::Info => '\u{E0F9}',             // info
+            Self::Warning => '\u{E193}',          // triangle-alert
+            Self::AlertCircle => '\u{E077}',      // circle-alert
+            Self::Error => '\u{E084}',            // circle-x
+            Self::Success => '\u{E226}',          // circle-check
+            Self::Plus => '\u{E13D}',             // plus
+            Self::Search => '\u{E151}',           // search
+            Self::PanelLeft => '\u{E12A}',        // panel-left
+            Self::ChevronRight => '\u{E06F}',     // chevron-right
+            Self::ChevronDown => '\u{E06D}',      // chevron-down
+            Self::File => '\u{E0C0}',             // file
+            Self::FileCode => '\u{E0C3}',         // file-code
+            Self::Copy => '\u{E09E}',             // copy
+            Self::Check => '\u{E06C}',            // check
+            Self::Chart => '\u{E2A3}',            // chart-column
+            Self::RotateCcw => '\u{E148}',        // rotate-ccw
+            Self::Minus => '\u{E11C}',            // minus
+            Self::ChevronUp => '\u{E070}',        // chevron-up
+            Self::Download => '\u{E0B2}',         // download
+            Self::Upload => '\u{E19E}',           // upload
+            Self::Trash => '\u{E18E}',            // trash-2
+            Self::Pencil => '\u{E1F9}',           // pencil
+            Self::FileText => '\u{E0CC}',         // file-text
+            Self::FileJson => '\u{E36B}',         // file-braces
+            Self::FileImage => '\u{E31C}',        // file-image
+            Self::FileArchive => '\u{E30D}',      // file-archive
+            Self::FileLock => '\u{E31E}',         // file-lock
+            Self::FileCog => '\u{E316}',          // file-cog
+            Self::GitCompare => '\u{E359}',       // git-compare
+            Self::ListTree => '\u{E408}',         // list-tree
+            Self::ExternalLink => '\u{E0B9}',     // external-link
+            Self::FolderSearch => '\u{E339}',     // folder-search
+            Self::Eye => '\u{E0BA}',              // eye
+            Self::Bell => '\u{E059}',             // bell
+            Self::History => '\u{E1F5}',          // history
+            Self::ArrowLeft => '\u{E048}',        // arrow-left
+            Self::ArrowRight => '\u{E049}',       // arrow-right
+            Self::RotateCw => '\u{E149}',         // rotate-cw
+            Self::Smartphone => '\u{E163}',       // smartphone
+            Self::Tablet => '\u{E17E}',           // tablet
+            Self::Monitor => '\u{E11D}',          // monitor
+            Self::Bug => '\u{E20C}',              // bug
+            Self::PanelRight => '\u{E431}',       // panel-right
+            Self::PictureInPicture => '\u{E3AF}', // picture-in-picture-2
+            Self::House => '\u{E0F5}',            // house
+            Self::Cpu => '\u{E0A9}',              // cpu
+            Self::Gpu => '\u{E66A}',              // gpu
+            Self::MemoryStick => '\u{E445}',      // memory-stick
+            Self::Maximize => '\u{E113}',         // maximize-2
+            Self::Restore => '\u{E11B}',          // minimize-2
+            Self::FilePlus => '\u{E0C9}',         // file-plus
+            Self::FolderPlus => '\u{E0D9}',       // folder-plus
+            Self::CollapseAll => '\u{E3FC}',      // copy-minus
+            Self::Refresh => '\u{E145}',          // refresh-cw
+            Self::EyeOff => '\u{E0BB}',           // eye-off
+            Self::Files => '\u{E0CF}',            // files
+            Self::FolderCog => '\u{E331}',        // folder-cog
+            Self::LayersPlus => '\u{E6E6}',       // layers-plus
+            Self::Merge => '\u{E44C}',            // combine
+            Self::Split => '\u{E098}',            // columns-2
+            Self::Undo => '\u{E2A1}',             // undo-2
+            Self::Stop => '\u{E167}',             // square
+            Self::Ellipsis => '\u{E0B6}',         // ellipsis
+            Self::BarChart => '\u{E068}',         // chart-no-axes-column
         }
     }
 

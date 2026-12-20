@@ -2406,7 +2406,7 @@ impl App {
             side.push(
                 MenuItem::new(
                     "Discard Changes",
-                    Some(Icon::RotateCcw),
+                    Some(Icon::Undo),
                     FileMenuAction::Scm(ScmMenuAction::Discard),
                 )
                 .danger(),

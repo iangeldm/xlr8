@@ -2328,12 +2328,12 @@ fn render_header(
         None => {}
     }
     if let Some(window) = params.window.filter(|w| w.can_maximize || w.maximized) {
-        let tip = if window.maximized {
-            "Restore"
+        let (icon, tip) = if window.maximized {
+            (Icon::Restore, "Restore")
         } else {
-            "Maximize"
+            (Icon::Maximize, "Maximize")
         };
-        buttons.push((ViewerAction::Maximize, Icon::Monitor, tip.to_owned()));
+        buttons.push((ViewerAction::Maximize, icon, tip.to_owned()));
     }
     if !info.in_memory {
         buttons.push((ViewerAction::CopyPath, Icon::Copy, "Copy path".to_owned()));
@@ -2387,7 +2387,7 @@ fn render_header(
             ),
             PreviewToggle::Html => (Icon::Eye, "Live Preview"),
             PreviewToggle::Env { hidden: true } => (Icon::Eye, "Show values"),
-            PreviewToggle::Env { hidden: false } => (Icon::Eye, "Hide values"),
+            PreviewToggle::Env { hidden: false } => (Icon::EyeOff, "Hide values"),
         };
         // Ctrl+V pastes once the values show.
         let keys = match (toggle, cfg!(target_os = "macos")) {

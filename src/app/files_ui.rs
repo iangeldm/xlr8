@@ -335,9 +335,9 @@ impl App {
         // Without a Sessions panel there is nothing to join.
         if self.layout_mode != LayoutMode::Tabs {
             items.push(if self.dock.merged {
-                item("Split panels", Icon::ExternalLink, PanelMenuAction::Split)
+                item("Split panels", Icon::Split, PanelMenuAction::Split)
             } else {
-                item("Merge panels", Icon::ListTree, PanelMenuAction::Merge)
+                item("Merge panels", Icon::Merge, PanelMenuAction::Merge)
             });
         }
         if tools && !self.dock.merged {
@@ -1061,7 +1061,7 @@ impl App {
             }
         }
         if is_files_panel {
-            let new_file = MenuItem::new("New File", Some(Icon::File), FileMenuAction::NewFile);
+            let new_file = MenuItem::new("New File", Some(Icon::FilePlus), FileMenuAction::NewFile);
             items.push(if items.is_empty() {
                 new_file
             } else {
@@ -1069,7 +1069,7 @@ impl App {
             });
             items.push(MenuItem::new(
                 "New Folder",
-                Some(Icon::Folder),
+                Some(Icon::FolderPlus),
                 FileMenuAction::NewFolder,
             ));
             if !is_root_bg {

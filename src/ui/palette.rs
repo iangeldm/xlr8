@@ -1043,7 +1043,8 @@ fn render_form(
         if let FormKind::Env { shown, .. } = form.kind {
             let eye = Rect::new(rect.right() - field_h, rect.y, field_h, field_h);
             let icon_px = p.s(ICON_SM);
-            p.icon(Icon::Eye, eye, icon_px, rgba(t.text_muted, 1.0), modal);
+            let icon = if shown { Icon::EyeOff } else { Icon::Eye };
+            p.icon(icon, eye, icon_px, rgba(t.text_muted, 1.0), modal);
             hits.push(HitRegion {
                 id: WidgetId::PaletteField(SHOW_VALUE),
                 rect: eye,

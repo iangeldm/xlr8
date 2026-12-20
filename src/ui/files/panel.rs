@@ -885,22 +885,22 @@ pub(crate) fn render_files(
     }
     header_btn(
         WidgetId::FilesHeaderAction(FilesHeaderAction::Refresh),
-        Icon::RotateCw,
+        Icon::Refresh,
         "Refresh",
     );
     header_btn(
         WidgetId::FilesHeaderAction(FilesHeaderAction::CollapseAll),
-        Icon::Minus,
+        Icon::CollapseAll,
         "Collapse All",
     );
     header_btn(
         WidgetId::FilesHeaderAction(FilesHeaderAction::NewFolder),
-        Icon::Folder,
+        Icon::FolderPlus,
         "New Folder",
     );
     header_btn(
         WidgetId::FilesHeaderAction(FilesHeaderAction::NewFile),
-        Icon::File,
+        Icon::FilePlus,
         "New File",
     );
     let filtering = state.filtering();

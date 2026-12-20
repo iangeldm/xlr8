@@ -86,7 +86,7 @@ def build_document(packages: list[dict]) -> str:
         "| --------- | -------- | ------- | ----------- |",
         "| `assets/themes/` | 4 xlr8 themes (MIT) + 6 third-party color palettes (Catppuccin Mocha & Latte, Dracula, Nord, Gruvbox Dark, Tokyo Night) | MIT, MIT/X11, Apache-2.0 | [assets/themes/LICENSES.md](assets/themes/LICENSES.md) |",
         "| `assets/code-themes/` | Code themes built from the One, GitHub, Tokyo Night and Catppuccin palettes, with syntax colors adjusted for contrast | MIT | [assets/themes/LICENSES.md](assets/themes/LICENSES.md) |",
-        "| `assets/icons/` | `lucide-subset.ttf` (subset of Lucide `1.86.0` UI icon font, including Feather-derived icons) | ISC, MIT | [assets/icons/LICENSE.md](assets/icons/LICENSE.md) |",
+        "| `assets/icons/` | `lucide-subset.ttf` (UI icons of Lucide `1.94.0`, including Feather-derived icons) | ISC, MIT | [assets/icons/LICENSE.md](assets/icons/LICENSE.md) |",
         "| `assets/brands/` | Official tool/runtime logos collected via [svgl](https://github.com/pheralb/svgl) (trademarks of their respective owners) | MIT (collection) / Brand trademarks | [assets/brands/LICENSE.md](assets/brands/LICENSE.md) |",
         "| `assets/file-icons/` | File and folder icons from [Symbols](https://github.com/miguelsolorio/vscode-symbols), packed by `scripts/file_icons.py` | MIT | [assets/file-icons/LICENSE.md](assets/file-icons/LICENSE.md) |",
         "| `assets/logo/` | xlr8 application logo and icons | MIT (part of xlr8) | [LICENSE](LICENSE) |",

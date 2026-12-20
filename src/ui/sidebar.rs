@@ -76,7 +76,7 @@ impl SidebarSection {
     pub fn icon(self) -> Icon {
         match self {
             SidebarSection::Sessions => Icon::SquareTerminal,
-            SidebarSection::Files => Icon::ListTree,
+            SidebarSection::Files => Icon::Files,
             SidebarSection::Changes => Icon::GitCompare,
         }
     }
@@ -118,10 +118,10 @@ impl ToolsTab {
     pub fn icon(self) -> Icon {
         match self {
             ToolsTab::Changes => Icon::GitCompare,
-            ToolsTab::Files => Icon::ListTree,
+            ToolsTab::Files => Icon::Files,
             ToolsTab::Browser => Icon::Globe,
             ToolsTab::Api => Icon::Send,
-            ToolsTab::Project => Icon::FileCog,
+            ToolsTab::Project => Icon::FolderCog,
         }
     }
 
@@ -382,6 +382,8 @@ pub struct SidebarParams<'a> {
     pub servers_count: usize,
     /// Alerts of the project: the red number on the Project tab.
     pub alerts_count: usize,
+    /// Tooltip of the Sessions tab of merged panels (with its shortcut).
+    pub sessions_tip: &'a str,
     /// Tooltip of the «New group» button (with its shortcut).
     pub new_group_tip: &'a str,
     pub now: Instant,
@@ -512,7 +514,7 @@ pub fn render_panel(
     } else {
         // `+` opens the menu of every terminal profile.
         let plus = hrow.next_right(btn, btn);
-        let plus_px = p.s(ICON_MD);
+        let plus_px = icon_px;
         widgets::bar_button(
             p,
             ui_state,
@@ -531,7 +533,7 @@ pub fn render_panel(
             ui_state,
             hits,
             group,
-            Icon::ListTree,
+            Icon::LayersPlus,
             icon_px,
             WidgetId::NewGroup,
             false,
@@ -793,7 +795,7 @@ fn render_tools_tabs(
             icon_px,
             WidgetId::SessionsTab,
             selected,
-            Some("Sessions".to_owned()),
+            Some(params.sessions_tip.to_owned()),
             clip,
         );
         if selected {

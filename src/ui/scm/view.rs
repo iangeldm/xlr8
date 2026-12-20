@@ -1051,7 +1051,7 @@ pub(crate) fn render_scm(
                     }
                     ScmSection::Changes => &[
                         (ScmSectionAction::Stage, Icon::Plus, "Stage All"),
-                        (ScmSectionAction::Discard, Icon::RotateCcw, "Discard All"),
+                        (ScmSectionAction::Discard, Icon::Undo, "Discard All"),
                     ],
                 };
                 let section_busy = busy
@@ -1235,7 +1235,7 @@ pub(crate) fn render_scm(
             } else {
                 &[
                     (ScmRowAction::Stage, Icon::Plus, "Stage Changes"),
-                    (ScmRowAction::Discard, Icon::RotateCcw, "Discard Changes"),
+                    (ScmRowAction::Discard, Icon::Undo, "Discard Changes"),
                     (ScmRowAction::OpenFile, Icon::FileText, "Open File"),
                 ]
             };

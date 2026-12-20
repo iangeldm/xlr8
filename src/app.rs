@@ -8705,7 +8705,7 @@ impl App {
                     });
                     nav.push(NavButton {
                         action: TopbarAction::Stats,
-                        icon: Icon::Chart,
+                        icon: Icon::BarChart,
                         tooltip: self.nav_tooltips.stats.clone(),
                         active: matches!(self.prompt, Prompt::Stats(_)),
                         badge: 0,
@@ -10317,6 +10317,7 @@ impl App {
                                 api_focused: matches!(self.prompt, Prompt::ApiTree),
                                 servers_count: tools_servers,
                                 alerts_count,
+                                sessions_tip: &self.nav_tooltips.sessions,
                                 new_group_tip: &new_group_tip,
                                 now,
                             };
@@ -10492,6 +10493,7 @@ impl App {
                                 api_focused: false,
                                 servers_count: 0,
                                 alerts_count: 0,
+                                sessions_tip: "",
                                 new_group_tip: "",
                                 now,
                             };

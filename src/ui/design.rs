@@ -302,7 +302,7 @@ pub const MONO: TypeStyle = TypeStyle {
 
 /// Lucide icon sizes: chips and captions, buttons and rows, empty states.
 pub const ICON_SM: f32 = 14.0;
-pub const ICON_MD: f32 = 18.0;
+pub const ICON_MD: f32 = 16.0;
 /// File and folder icons of the trees.
 pub const ICON_FILE: f32 = 16.0;
 pub const ICON_LG: f32 = 32.0;

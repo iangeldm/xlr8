@@ -507,7 +507,7 @@ pub fn draw(
         hits,
         ApiWidget::NewFolder,
         folder,
-        Icon::Folder,
+        Icon::FolderPlus,
         "New folder",
     );
     let new = Rect::new(area.x, y, (folder.x - gap - area.x).max(0.0), control);

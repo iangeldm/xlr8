@@ -518,7 +518,12 @@ pub fn render_frame(
         } else {
             "Maximize"
         };
-        button(p, Icon::Monitor, PanePart::Maximize, tip);
+        let icon = if item.maximized {
+            Icon::Restore
+        } else {
+            Icon::Maximize
+        };
+        button(p, icon, PanePart::Maximize, tip);
     }
     let slot = Rect::new(header.x + pad, header.y, icon_px, header.h);
     match item.brand {
