@@ -1412,7 +1412,12 @@ impl Draw<'_, '_> {
             self.field(win, Field::Value(table, index), value, "value", false);
             if !fixed {
                 let remove = Rect::new(value.right(), inner_y, self.row_h, self.row_h);
-                self.icon_button(ApiWidget::Remove(table, index), remove, Icon::Close, "");
+                self.icon_button(
+                    ApiWidget::Remove(table, index),
+                    remove,
+                    Icon::Close,
+                    "Remove",
+                );
             }
             y += step;
         }
@@ -1837,7 +1842,12 @@ impl Draw<'_, '_> {
                 true,
             );
             let remove = Rect::new(source.right() + self.gap, y, self.row_h, self.row_h);
-            self.icon_button(ApiWidget::CaptureRemove(index), remove, Icon::Close, "");
+            self.icon_button(
+                ApiWidget::CaptureRemove(index),
+                remove,
+                Icon::Close,
+                "Remove",
+            );
             y += step;
         }
         self.pill(ApiWidget::CaptureAdd, area.x, y, "+ Add capture", t.accent);

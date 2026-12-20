@@ -528,6 +528,9 @@ pub fn render_settings(
         WidgetId::SettingsButton(SettingsButton::Close),
         header,
     );
+    if let Some(hit) = hits.last_mut() {
+        hit.tooltip = Some("Close (Esc)".to_owned());
+    }
 
     let search_h = p.s(metric_input_h());
     let search_w = p

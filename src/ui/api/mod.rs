@@ -205,7 +205,13 @@ pub(crate) fn hit(hits: &mut Vec<HitRegion>, widget: ApiWidget, rect: Rect) {
             id: WidgetId::Api(widget),
             rect,
             cursor,
-            tooltip: None,
+            // The controls that are only an icon say what they do.
+            tooltip: match widget {
+                ApiWidget::DialogClose => Some("Close".to_owned()),
+                ApiWidget::VarRemove(_) => Some("Remove variable".to_owned()),
+                ApiWidget::RowMenu(_) => Some("More".to_owned()),
+                _ => None,
+            },
             enabled: true,
         });
     }

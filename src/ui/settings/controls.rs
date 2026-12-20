@@ -468,6 +468,16 @@ pub fn draw_icon_button(
     clip: Rect,
 ) {
     widgets::icon_button(p, ui, hits, rect, icon, id, clip);
+    let tip = match icon {
+        Icon::RotateCcw => "Reset to default",
+        Icon::Minus => "Decrease",
+        Icon::Plus => "Increase",
+        Icon::Trash => "Remove",
+        _ => return,
+    };
+    if let Some(hit) = hits.last_mut() {
+        hit.tooltip = Some(tip.to_owned());
+    }
 }
 
 /// On/off switch, right-aligned in `rect`.
