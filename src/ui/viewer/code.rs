@@ -4,6 +4,7 @@
 //! advance, so a line is cut to the visible columns before shaping.
 
 use crate::files::indent::Indents;
+use crate::files::wrap::Segment;
 use crate::ui::icons::Icon;
 use crate::ui::state::UiState;
 use winit::window::CursorIcon;
@@ -295,6 +296,12 @@ pub(crate) fn render_code(
         body.h,
     );
     view.layout.text = text;
+    let fit = (text.w / char_w).floor() as usize;
+    view.set_wrap(
+        params
+            .word_wrap
+            .then_some((fit.saturating_sub(1), tab_size)),
+    );
     push_text_hit(hits, body);
     view.scroll_x = view.scroll_x.clamp(0.0, view.max_scroll_x());
     let scroll_x = view.scroll_x;
@@ -303,8 +310,14 @@ pub(crate) fn render_code(
     let first = top.floor() as usize;
     let dy = ((top - first as f32) * line_h).round();
     let rows = (body.h / line_h).ceil() as usize + 1;
+    // The line and the stretch of it each row on screen shows.
+    let shown: Vec<(usize, usize, Segment)> = (first..(first + rows).min(view.row_count()))
+        .map(|row| {
+            let (line, sub) = view.line_at(row);
+            (line, sub, view.segment(line, sub))
+        })
+        .collect();
     let col0 = (scroll_x / char_w).floor() as usize;
-    let shift = scroll_x - col0 as f32 * char_w;
     let cols = (text.w / char_w).ceil() as usize + 2;
 
     let matching = params
@@ -350,7 +363,6 @@ pub(crate) fn render_code(
     let highlight = &mut view.highlight;
     let search_ref = &view.search;
     let folds = &view.folds;
-    let visible_rows = folds.visible_count(line_count);
     let local_diags = &view.local_diagnostics;
     let cli_diags = &view.cli_diagnostics;
     let cli_stale = view.cli_diagnostics_stale;
@@ -372,14 +384,15 @@ pub(crate) fn render_code(
         .and_then(|(indents, line)| indents.active(line));
     let guide_w = 1.0;
 
-    for row in 0..rows {
-        let visible_row = first + row;
-        if visible_row >= visible_rows {
-            break;
-        }
-        // Folded lines take no row.
-        let i = folds.line_of(visible_row);
+    for (row, &(i, sub, segment)) in shown.iter().enumerate() {
         let y = body.y + row as f32 * line_h - dy;
+        // Display column 0 of the line, as this row draws it.
+        let origin = text.x - scroll_x + (segment.hang as f32 - segment.start as f32) * char_w;
+        // The part of display columns `from..to` this row shows.
+        let clip_cols = |from: usize, to: usize| {
+            let (from, to) = (from.max(segment.start), to.min(segment.end));
+            (from < to).then_some((from, to))
+        };
         let line = if let Some(buf) = buf_ref {
             buf.line(i)
         } else {
@@ -435,8 +448,8 @@ pub(crate) fn render_code(
                 // The newline counts as one column.
                 display_columns_tab(line, tab_size) + 1
             };
-            if to > from {
-                let x0 = text.x + from as f32 * char_w - scroll_x;
+            if let Some((from, to)) = clip_cols(from, to) {
+                let x0 = origin + from as f32 * char_w;
                 let w = (to - from) as f32 * char_w;
                 p.rect(Rect::new(x0, y, w, line_h), sel_color, None, 0.0, text);
             }
@@ -446,14 +459,17 @@ pub(crate) fn render_code(
             for (k, &(_, a, b)) in found.iter().enumerate() {
                 let from = column_of_byte_tab(line, a as usize, tab_size);
                 let to = column_of_byte_tab(line, b as usize, tab_size);
+                let Some((from, to)) = clip_cols(from, to.max(from + 1)) else {
+                    continue;
+                };
                 let is_current = search.current == Some(base + k);
                 let color = if is_current {
                     rgba(t.accent, 0.55)
                 } else {
                     rgba(t.accent_soft, 1.0)
                 };
-                let x0 = text.x + from as f32 * char_w - scroll_x;
-                let w = (to.saturating_sub(from)).max(1) as f32 * char_w;
+                let x0 = origin + from as f32 * char_w;
+                let w = (to - from) as f32 * char_w;
                 p.rect(Rect::new(x0, y, w, line_h), color, None, 0.0, text);
             }
         }
@@ -461,7 +477,10 @@ pub(crate) fn render_code(
             for (bl, bb) in [b1, b2] {
                 if bl == i {
                     let col = column_of_byte_tab(line, bb, tab_size);
-                    let bx = text.x + col as f32 * char_w - scroll_x;
+                    if clip_cols(col, col + 1).is_none() {
+                        continue;
+                    }
+                    let bx = origin + col as f32 * char_w;
                     p.rect(
                         Rect::new(bx, y, char_w, line_h),
                         bracket_bg,
@@ -473,14 +492,16 @@ pub(crate) fn render_code(
             }
         }
 
-        let number = format_usize_stack(i + 1, &mut num_buf);
-        let shaped = p.text(number, UiFont::Mono, size, WEIGHT_REGULAR, None);
-        let nx = body.x + gutter_w - pad - number_gap - shaped.width;
-        let color = if current == Some(i) { fg } else { muted };
-        p.emit_centered_y(&shaped, nx, y, line_h, color, gutter);
+        if sub == 0 {
+            let number = format_usize_stack(i + 1, &mut num_buf);
+            let shaped = p.text(number, UiFont::Mono, size, WEIGHT_REGULAR, None);
+            let nx = body.x + gutter_w - pad - number_gap - shaped.width;
+            let color = if current == Some(i) { fg } else { muted };
+            p.emit_centered_y(&shaped, nx, y, line_h, color, gutter);
+        }
 
         let line_u32 = i as u32;
-        if folds.range_at(line_u32).is_some() {
+        if sub == 0 && folds.range_at(line_u32).is_some() {
             let id = WidgetId::EditorFold(line_u32);
             let folded = folds.is_folded(line_u32);
             // Right of the number, in the gutter's extra room.
@@ -499,9 +520,8 @@ pub(crate) fn render_code(
             let icon_px = (line_h * 0.7).round().min(slot.w);
             p.icon(icon, slot, icon_px, color, gutter);
             push_fold_hit(hits, id, slot.intersect(body));
-            if folded {
-                let x =
-                    text.x + (display_columns_tab(line, tab_size) + 1) as f32 * char_w - scroll_x;
+            if folded && segment.is_last() {
+                let x = origin + (display_columns_tab(line, tab_size) + 1) as f32 * char_w;
                 let pill = Rect::new(x, y + 1.0, char_w * 3.0, (line_h - 2.0).max(1.0));
                 if pill.right() > text.x && pill.x < text.right() {
                     let alpha = if ui.hovered == Some(id) { 0.22 } else { 0.12 };
@@ -520,7 +540,7 @@ pub(crate) fn render_code(
             }
         }
 
-        if has_diags {
+        if has_diags && sub == 0 {
             let line_u32 = i as u32;
             let mut worst: Option<(Severity, bool)> = None;
             let mut gutter_tips: Vec<String> = Vec::new();
@@ -584,7 +604,9 @@ pub(crate) fn render_code(
         }
 
         let spans = highlight.get(i as u32).unwrap_or(&[]);
-        painted_runs_into(line, spans, col0, cols, tab_size, &mut runs_scratch);
+        let from = col0.max(segment.start);
+        let count = cols.min(segment.end.saturating_sub(from));
+        painted_runs_into(line, spans, from, count, tab_size, &mut runs_scratch);
         for run in &runs_scratch {
             if run.text.trim_end().is_empty() {
                 continue;
@@ -599,7 +621,7 @@ pub(crate) fn render_code(
                 resolve_color(&colors.syntax, run.color, colors.foreground),
                 1.0,
             );
-            let x = text.x - shift + (run.col - col0) as f32 * char_w;
+            let x = origin + run.col as f32 * char_w;
             p.emit_centered_y(&shaped, x, y, line_h, color, text);
         }
 
@@ -624,8 +646,11 @@ pub(crate) fn render_code(
                 } else {
                     line_cols.max(from + 1)
                 };
-                let x0 = text.x + from as f32 * char_w - scroll_x;
-                let w = ((to - from).max(1) as f32 * char_w).max(char_w);
+                let Some((from, to)) = clip_cols(from, to) else {
+                    continue;
+                };
+                let x0 = origin + from as f32 * char_w;
+                let w = (to - from) as f32 * char_w;
                 if x0 + w < text.x || x0 > text.right() {
                     continue;
                 }
@@ -657,14 +682,16 @@ pub(crate) fn render_code(
             && cl == i
         {
             let col = column_of_byte_tab(line, cb, tab_size);
-            let cx = (text.x + col as f32 * char_w - scroll_x).floor();
-            p.rect(
-                Rect::new(cx, y + 1.0, beam_w, (line_h - 2.0).max(2.0)),
-                caret_color,
-                None,
-                0.0,
-                text,
-            );
+            if clip_cols(col, col + 1).is_some() {
+                let cx = (origin + col as f32 * char_w).floor();
+                p.rect(
+                    Rect::new(cx, y + 1.0, beam_w, (line_h - 2.0).max(2.0)),
+                    caret_color,
+                    None,
+                    0.0,
+                    text,
+                );
+            }
         }
     }
 }

@@ -804,6 +804,8 @@ pub struct CodeEditorConfig {
     pub line_height: f32,
     /// Draw a vertical guide per indentation level.
     pub indent_guides: bool,
+    /// Wrap long lines to the window instead of scrolling sideways (`Alt+Z`).
+    pub word_wrap: bool,
     /// Mark the bracket next to the cursor and its partner.
     pub bracket_matching: bool,
     /// Offer folding of blocks, sections and indented lines.
@@ -952,6 +954,7 @@ impl Default for CodeEditorConfig {
             font_size: None,
             line_height: 1.5,
             indent_guides: true,
+            word_wrap: false,
             bracket_matching: true,
             folding: true,
             tab_size: 4,
@@ -1738,6 +1741,7 @@ pub fn parse_config(
                     "font_size",
                     "line_height",
                     "indent_guides",
+                    "word_wrap",
                     "bracket_matching",
                     "folding",
                     "tab_size",
@@ -1784,6 +1788,7 @@ pub fn parse_config(
                     LINE_HEIGHT_RANGE,
                 ),
                 indent_guides: r.boolean(obj, "indent_guides", p, d.code_editor.indent_guides),
+                word_wrap: r.boolean(obj, "word_wrap", p, d.code_editor.word_wrap),
                 bracket_matching: r.boolean(
                     obj,
                     "bracket_matching",

@@ -41,6 +41,8 @@ const LOCAL_LINT_DEBOUNCE: Duration = Duration::from_millis(200);
 const SELF_SAVE_SUPPRESS: Duration = Duration::from_millis(1500);
 /// Double/triple-click threshold inside the code editor.
 const VIEWER_MULTI_CLICK_MS: u64 = 400;
+/// Pace of a selection that scrolls by itself past an edge (v1.9.1).
+const AUTOSCROLL_EVERY: Duration = Duration::from_millis(40);
 
 /// Deferred close operation waiting on in-flight editor saves to succeed.
 #[derive(Debug, Clone)]
@@ -887,14 +889,29 @@ impl App {
         let Some(view) = self.active_file_view_mut() else {
             return;
         };
-        let body = view.layout.body;
-        let step = if pos[1] < body.y {
-            -1.0
-        } else if pos[1] > body.bottom() {
-            1.0
-        } else {
-            0.0
+        // Past an edge the view follows the pointer, faster the further it
+        // is, while the button is held (v1.9.1).
+        let (body, text) = (view.layout.body, view.layout.text);
+        let past = |at: f32, from: f32, to: f32, unit: f32| {
+            let over = if at < from {
+                at - from
+            } else if at > to {
+                at - to
+            } else {
+                return 0.0;
+            };
+            (over / unit.max(1.0)).clamp(-6.0, 6.0) + over.signum()
         };
+        // At the window's edge the pointer cannot go further out.
+        let rows = past(
+            pos[1],
+            body.y + 1.0,
+            body.bottom() - 2.0,
+            view.layout.line_h,
+        );
+        let cols = past(pos[0], text.x, text.right() - 2.0, view.layout.char_w * 4.0);
+        let side = cols * 2.0 * view.layout.char_w;
+        let moves = rows != 0.0 || (cols != 0.0 && view.max_scroll_x() > 0.0);
         if view.buffer.is_some() {
             if let Some(at) = view.cursor_pos_at(pos[0], pos[1], top, tab_size)
                 && let Some(buf) = &mut view.buffer
@@ -906,10 +923,29 @@ impl App {
         {
             sel.head = at;
         }
-        if step != 0.0 {
-            self.viewer_scroll_by(step, false);
+        if rows != 0.0 {
+            self.viewer_scroll_by(rows.round(), false);
         }
+        if side != 0.0
+            && let Some(tab) = self.active_tab_mut()
+        {
+            tab.view.scroll_x_by(side);
+        }
+        self.viewer_autoscroll = moves.then(|| (Instant::now() + AUTOSCROLL_EVERY, pos));
         self.schedule_redraw();
+    }
+
+    /// Keeps scrolling a selection whose pointer rests past an edge.
+    pub(super) fn viewer_autoscroll_tick(&mut self, now: Instant) -> Option<Instant> {
+        let (at, pos) = self.viewer_autoscroll?;
+        if !self.viewer_dragging {
+            self.viewer_autoscroll = None;
+            return None;
+        }
+        if now >= at {
+            self.viewer_drag(pos);
+        }
+        self.viewer_autoscroll.map(|(at, _)| at)
     }
 
     /// Copies the selection (Linux: also to PRIMARY).
@@ -1362,6 +1398,16 @@ impl App {
                 }
                 return true;
             }
+            Key::Character(c)
+                if mods.alt()
+                    && !mods.ctrl()
+                    && !mods.shift()
+                    && !mods.super_key()
+                    && c.eq_ignore_ascii_case("z") =>
+            {
+                self.editor_toggle_word_wrap();
+                return true;
+            }
             Key::Named(NamedKey::F8) if !mods.ctrl() && !mods.alt() && !mods.super_key() => {
                 self.editor_jump_problem(!mods.shift());
                 return true;
@@ -1653,7 +1699,7 @@ impl App {
                     return;
                 };
                 (
-                    v.folds.row_of(line as usize) as f32,
+                    v.row_of(line as usize) as f32,
                     ((line as usize) < v.line_count())
                         .then(|| v.line_str(line as usize).to_owned()),
                 )
@@ -1673,7 +1719,7 @@ impl App {
                     return;
                 };
                 (
-                    v.folds.row_of(line as usize) as f32,
+                    v.row_of(line as usize) as f32,
                     ((line as usize) < v.line_count())
                         .then(|| v.line_str(line as usize).to_owned()),
                 )
@@ -2455,16 +2501,16 @@ impl App {
                 true
             }
             Key::Named(NamedKey::ArrowUp) => {
-                if let Some(buf) = self.active_file_view_mut().and_then(|v| v.buffer.as_mut()) {
-                    buf.move_vertical(-1, select, tab_size);
+                if let Some(view) = self.active_file_view_mut() {
+                    view.move_rows(-1, select, tab_size);
                 }
                 self.ensure_editor_cursor_visible();
                 self.schedule_redraw();
                 true
             }
             Key::Named(NamedKey::ArrowDown) => {
-                if let Some(buf) = self.active_file_view_mut().and_then(|v| v.buffer.as_mut()) {
-                    buf.move_vertical(1, select, tab_size);
+                if let Some(view) = self.active_file_view_mut() {
+                    view.move_rows(1, select, tab_size);
                 }
                 self.ensure_editor_cursor_visible();
                 self.schedule_redraw();
@@ -2472,8 +2518,8 @@ impl App {
             }
             Key::Named(NamedKey::PageUp) => {
                 let delta = -page.max(1);
-                if let Some(buf) = self.active_file_view_mut().and_then(|v| v.buffer.as_mut()) {
-                    buf.move_vertical(delta, select, tab_size);
+                if let Some(view) = self.active_file_view_mut() {
+                    view.move_rows(delta, select, tab_size);
                 }
                 self.ensure_editor_cursor_visible();
                 self.schedule_redraw();
@@ -2481,8 +2527,8 @@ impl App {
             }
             Key::Named(NamedKey::PageDown) => {
                 let delta = page.max(1);
-                if let Some(buf) = self.active_file_view_mut().and_then(|v| v.buffer.as_mut()) {
-                    buf.move_vertical(delta, select, tab_size);
+                if let Some(view) = self.active_file_view_mut() {
+                    view.move_rows(delta, select, tab_size);
                 }
                 self.ensure_editor_cursor_visible();
                 self.schedule_redraw();
@@ -2564,6 +2610,23 @@ impl App {
 
     pub(super) fn editor_fold_all(&mut self) {
         self.with_folds(FileView::fold_all);
+    }
+
+    /// `Alt+Z`: word wrap on or off, kept in `config.json`.
+    pub(super) fn editor_toggle_word_wrap(&mut self) {
+        let on = !self.settings.config.code_editor.word_wrap;
+        self.settings.config.code_editor.word_wrap = on;
+        if let Some(view) = self.active_file_view_mut() {
+            // The line at the top stays there.
+            let line = view.line_at_scroll(view.scroll_line);
+            if !on {
+                view.set_wrap(None);
+            }
+            view.scroll_x = 0.0;
+            view.scroll_line = view.row_of(line) as f32;
+        }
+        self.set_config_value("code_editor.word_wrap", on.into());
+        self.schedule_redraw();
     }
 
     pub(super) fn editor_unfold_all(&mut self) {
@@ -2777,7 +2840,11 @@ impl App {
             view.folds
                 .reveal(u32::try_from(buf.cursor.line).unwrap_or(u32::MAX));
             let visible = view.layout.visible_lines().max(1.0);
-            let line_f = view.folds.row_of(buf.cursor.line) as f32;
+            let cursor = buf.cursor;
+            let col = buf.visual_col(cursor, tab_size);
+            view.sync_wrap();
+            let (row, drawn_col) = view.place_of(cursor.line, col);
+            let line_f = row as f32;
             if line_f < view.scroll_line {
                 view.scroll_line = line_f.clamp(0.0, view.max_scroll_line());
                 stop_anim_for = Some(tab_id);
@@ -2785,14 +2852,13 @@ impl App {
                 view.scroll_line = (line_f + 1.0 - visible).clamp(0.0, view.max_scroll_line());
                 stop_anim_for = Some(tab_id);
             }
-            let col = buf.visual_col(buf.cursor, tab_size);
             if col + 2 > view.max_columns {
                 view.max_columns = col + 2;
             }
             let char_w = view.layout.char_w.max(1.0);
-            let cx = col as f32 * char_w;
+            let cx = drawn_col as f32 * char_w;
             let text_w = view.layout.text.w;
-            if text_w > char_w * 2.0 {
+            if text_w > char_w * 2.0 && !view.wraps() {
                 let margin = char_w * 4.0;
                 if cx < view.scroll_x {
                     view.scroll_x = (cx - margin).max(0.0);
@@ -3457,7 +3523,7 @@ impl App {
                 }
                 view.reveal_line(line_idx);
                 let vis = (view.layout.body.h / view.layout.line_h.max(1.0)).max(1.0);
-                let row = view.folds.row_of(line_idx) as f32;
+                let row = view.row_of(line_idx) as f32;
                 let target = (row - vis * 0.35).clamp(0.0, view.max_scroll_line());
                 view.scroll_line = target;
                 jumped_tab = Some(tab_id);
@@ -4148,7 +4214,8 @@ impl App {
                 }
                 let max_line = view.line_count().saturating_sub(1);
                 let line = target_line.min(max_line);
-                view.scroll_line = (line as f32).clamp(0.0, view.max_scroll_line());
+                view.scroll_line =
+                    (view.row_of(line as usize) as f32).clamp(0.0, view.max_scroll_line());
                 if let Some(buf) = view.buffer.as_mut() {
                     let clamped = line.min(buf.line_count().saturating_sub(1));
                     buf.cursor = crate::files::code_buffer::CursorPos {
@@ -4160,7 +4227,7 @@ impl App {
                 cancel_doc = view.doc_id;
             } else {
                 // Code -> Preview: sync to the top visible line and parse live buffer.
-                let top_line = view.scroll_line.floor().max(0.0) as u32;
+                let top_line = view.line_at_scroll(view.scroll_line) as u32;
                 let version = view.buffer.as_ref().map_or(0, |b| b.version);
                 let is_mdx = crate::markdown::is_mdx_path(&view.path);
                 let doc_id = view.doc_id;

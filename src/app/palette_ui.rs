@@ -291,6 +291,7 @@ impl App {
                 | Action::EditorUnfold
                 | Action::EditorFoldAll
                 | Action::EditorUnfoldAll
+                | Action::EditorWordWrap
                 | Action::EditorNextProblem
                 | Action::EditorPrevProblem
                 | Action::EditorToggleProblems

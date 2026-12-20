@@ -32,6 +32,8 @@ pub struct Folds {
     hidden: Vec<(u32, u32, u32)>,
     /// Line count of the text `ranges` and `folded` refer to.
     lines: usize,
+    /// Bumps when the hidden lines change.
+    pub revision: u64,
 }
 
 impl Folds {
@@ -61,7 +63,10 @@ impl Folds {
     }
 
     pub fn clear(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            revision: self.revision + 1,
+            ..Self::default()
+        };
     }
 
     /// Folds the range starting at `line`, whose text is `header`.
@@ -231,6 +236,7 @@ impl Folds {
     }
 
     fn rebuild(&mut self) {
+        self.revision += 1;
         self.hidden.clear();
         let mut before = 0;
         for &start in self.folded.keys() {

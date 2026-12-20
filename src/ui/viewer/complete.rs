@@ -41,8 +41,8 @@ pub(super) fn render_completion_popup(
     // Anchor horizontally at the start of the identifier prefix and vertically at the cursor line.
     let line_str = view.line_str(popup.line);
     let start_col = column_of_byte_tab(line_str, popup.prefix_start_byte, tab_size);
-    let anchor_x = text.x + start_col as f32 * char_w - view.scroll_x;
-    let row = view.folds.row_of(popup.line);
+    let (row, drawn_col) = view.place_of(popup.line, start_col);
+    let anchor_x = text.x + drawn_col as f32 * char_w - view.scroll_x;
     let cursor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
 
     let visible_rows = popup.candidates.len().min(EDITOR_COMPLETION_MAX_VISIBLE);
@@ -163,8 +163,8 @@ pub(super) fn render_hover_card(
 
     let line_str = view.line_str(hover.line);
     let col = column_of_byte_tab(line_str, hover.byte_col, tab_size);
-    let anchor_x = text.x + col as f32 * char_w - view.scroll_x;
-    let row = view.folds.row_of(hover.line);
+    let (row, drawn_col) = view.place_of(hover.line, col);
+    let anchor_x = text.x + drawn_col as f32 * char_w - view.scroll_x;
     let anchor_y = body.y + (row as f32 - params.top.max(0.0)) * editor_line_h;
 
     let pad_x = p.s(SPACE[4]);
@@ -498,8 +498,8 @@ pub(super) fn render_signature_bar(
 
     let line_str = view.line_str(sig.line);
     let col = column_of_byte_tab(line_str, sig.byte_col, tab_size);
-    let anchor_x = text.x + col as f32 * char_w - view.scroll_x;
-    let row = view.folds.row_of(sig.line);
+    let (row, drawn_col) = view.place_of(sig.line, col);
+    let anchor_x = text.x + drawn_col as f32 * char_w - view.scroll_x;
     let cursor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
 
     let pad_x = p.s(SPACE[2]);
@@ -554,8 +554,8 @@ pub(super) fn render_code_actions_popup(
 
     let line_str = view.line_str(popup.line);
     let col = column_of_byte_tab(line_str, popup.byte_col, tab_size);
-    let anchor_x = text.x + col as f32 * char_w - view.scroll_x;
-    let row = view.folds.row_of(popup.line);
+    let (row, drawn_col) = view.place_of(popup.line, col);
+    let anchor_x = text.x + drawn_col as f32 * char_w - view.scroll_x;
     let cursor_y = body.y + (row as f32 - params.top.max(0.0)) * line_h;
 
     let visible = popup.actions.len().min(6);

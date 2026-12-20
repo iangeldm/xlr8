@@ -131,6 +131,8 @@ pub enum Action {
     EditorUnfold,
     EditorFoldAll,
     EditorUnfoldAll,
+    /// Word wrap (v1.9.1); natively Alt+Z in the editor.
+    EditorWordWrap,
     /// Image viewer (SPEC 23); natively Ctrl+0 and Ctrl+1 there.
     ViewerZoomFit,
     ViewerZoomActual,
@@ -154,7 +156,7 @@ pub enum Action {
 
 impl Action {
     /// Total number of actions.
-    pub const COUNT: usize = 80;
+    pub const COUNT: usize = 81;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -229,6 +231,7 @@ impl Action {
         Action::EditorUnfold,
         Action::EditorFoldAll,
         Action::EditorUnfoldAll,
+        Action::EditorWordWrap,
         Action::ViewerZoomFit,
         Action::ViewerZoomActual,
         Action::ViewerTogglePreview,
@@ -314,6 +317,7 @@ impl Action {
             Action::EditorUnfold => "editor_unfold",
             Action::EditorFoldAll => "editor_fold_all",
             Action::EditorUnfoldAll => "editor_unfold_all",
+            Action::EditorWordWrap => "editor_word_wrap",
             Action::ViewerZoomFit => "viewer_zoom_fit",
             Action::ViewerZoomActual => "viewer_zoom_actual",
             Action::ViewerTogglePreview => "viewer_toggle_preview",
@@ -401,6 +405,7 @@ impl Action {
             Action::EditorUnfold => "Editor: Unfold",
             Action::EditorFoldAll => "Editor: Fold All",
             Action::EditorUnfoldAll => "Editor: Unfold All",
+            Action::EditorWordWrap => "Editor: Toggle Word Wrap",
             Action::ViewerZoomFit => "Viewer: Zoom to Fit",
             Action::ViewerZoomActual => "Viewer: Zoom to 100%",
             Action::ViewerTogglePreview => "Viewer: Toggle Preview",
@@ -791,6 +796,8 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         Some((ch('['), fold_mods)),
         Some((ch(']'), fold_mods)),
         None,
+        None,
+        // v1.9.1: editor_word_wrap (Alt+Z in the editor).
         None,
         // SPEC 23: the viewer's own keys (Ctrl+0 is the font zoom's here, and
         // Ctrl+Shift+V the terminal's paste).
@@ -1330,8 +1337,8 @@ mod tests {
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
             // viewer_* actions (SPEC 23); nor toggle_api_panel (SPEC 28); nor
-            // remote_stop (SPEC 29).
-            let unbound = 33;
+            // remote_stop (SPEC 29); nor editor_word_wrap (v1.9.1).
+            let unbound = 34;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

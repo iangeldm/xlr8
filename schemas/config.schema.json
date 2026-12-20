@@ -219,6 +219,7 @@
         "font_size": null,
         "line_height": 1.5,
         "indent_guides": true,
+        "word_wrap": false,
         "bracket_matching": true,
         "folding": true,
         "tab_size": 4,
@@ -1065,6 +1066,11 @@
           "type": "boolean",
           "description": "Draw a vertical guide per indentation level.",
           "default": true
+        },
+        "word_wrap": {
+          "type": "boolean",
+          "description": "Wrap long lines to the window instead of scrolling sideways (`Alt+Z`).",
+          "default": false
         },
         "bracket_matching": {
           "type": "boolean",

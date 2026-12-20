@@ -285,6 +285,9 @@ pub struct App {
     media_shown: std::collections::HashMap<crate::media::ImageId, crate::files::document::DocId>,
     /// A selection drag in the viewer is in progress.
     viewer_dragging: bool,
+    /// The selection's pointer rests past an edge of the code: when to scroll
+    /// again, and where it is (v1.9.1).
+    viewer_autoscroll: Option<(Instant, [f32; 2])>,
     scm_message_dragging: bool,
     scm_message_last_click: Option<(Instant, [f32; 2], u8)>,
     /// `highlight-worker`, started with the first file opened.
@@ -945,6 +948,7 @@ impl App {
             api_paste_tab: None,
             media_shown: std::collections::HashMap::new(),
             viewer_dragging: false,
+            viewer_autoscroll: None,
             scm_message_dragging: false,
             scm_message_last_click: None,
             highlight_worker: None,
@@ -6545,6 +6549,10 @@ impl App {
                 self.editor_unfold();
                 true
             }
+            Action::EditorWordWrap => {
+                self.editor_toggle_word_wrap();
+                true
+            }
             Action::EditorFoldAll => {
                 self.editor_fold_all();
                 true
@@ -8154,6 +8162,7 @@ impl ApplicationHandler<UserEvent> for App {
         let auto_fetch_at = self.auto_fetch_tick(now);
         let files_drag_at = self.files_drag_tick(now);
         let editor_timers_at = self.editor_timers_tick(now);
+        let autoscroll_at = self.viewer_autoscroll_tick(now);
         let api_at = self.api_tick(now);
         // The copy check mark goes back with one wakeup, no frames between.
         let copy_at = self.copied_feedback.map(|(_, at)| at + COPY_FEEDBACK);
@@ -8213,6 +8222,7 @@ impl ApplicationHandler<UserEvent> for App {
             auto_fetch_at,
             validate_at,
             editor_timers_at,
+            autoscroll_at,
             api_at,
             files_drag_at,
             background_at,
@@ -8766,6 +8776,7 @@ impl App {
                                 editor_font_px,
                                 editor_line_h,
                                 indent_guides: self.settings.config.code_editor.indent_guides,
+                                word_wrap: self.settings.config.code_editor.word_wrap,
                                 bracket_matching: self.settings.config.code_editor.bracket_matching,
                                 code: self.code_colors,
                                 markdown: self.settings.config.markdown,
@@ -9710,6 +9721,7 @@ impl App {
                                     editor_font_px,
                                     editor_line_h,
                                     indent_guides: self.settings.config.code_editor.indent_guides,
+                                    word_wrap: self.settings.config.code_editor.word_wrap,
                                     bracket_matching: self
                                         .settings
                                         .config

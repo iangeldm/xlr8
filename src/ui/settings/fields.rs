@@ -536,6 +536,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "code_editor.word_wrap",
+        page: Files,
+        label: "Word wrap",
+        help: "Wrap long lines to the window instead of scrolling sideways (`Alt+Z`).",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "code_editor.bracket_matching",
         page: Files,
         label: "Bracket matching",

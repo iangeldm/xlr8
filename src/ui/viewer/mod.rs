@@ -867,6 +867,10 @@ pub struct FileView {
     pub fold_due: Option<Instant>,
     /// Foldable and folded ranges, kept in memory only.
     pub folds: crate::files::fold::Folds,
+    /// The rows of the long lines while word wrap is on (v1.9.1).
+    wrap: crate::files::wrap::WrapMap,
+    /// Word wrap: the columns that fit and the tab width; `None` while off.
+    wrap_at: Option<(usize, usize)>,
     /// Active in-memory word/snippet/LSP completion popup anchored to the cursor (SPEC 19/26).
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
     /// Active interactive snippet tabstop session (SPEC 26).
@@ -946,6 +950,8 @@ impl FileView {
             local_lint_due: None,
             fold_due: None,
             folds: crate::files::fold::Folds::default(),
+            wrap: crate::files::wrap::WrapMap::default(),
+            wrap_at: None,
             completion: None,
             snippet_session: None,
             lsp_status: None,
@@ -1091,12 +1097,108 @@ impl FileView {
 
     /// Rows on screen terms: the lines not hidden by a fold (SPEC 22).
     pub fn row_count(&self) -> usize {
-        self.folds.visible_count(self.line_count())
+        self.folds.visible_count(self.line_count()) + self.wrap.extra()
+    }
+
+    /// Word wrap at `at` (columns and tab width), or off.
+    pub fn set_wrap(&mut self, at: Option<(usize, usize)>) {
+        if self.wrap_at.is_some() && at.is_none() {
+            self.wrap.clear();
+        }
+        self.wrap_at = at;
+        self.sync_wrap();
+    }
+
+    /// Brings the wrapped rows up to date with the text and the folds.
+    pub fn sync_wrap(&mut self) {
+        let Some((cols, tab)) = self.wrap_at else {
+            return;
+        };
+        let key = crate::files::wrap::WrapKey {
+            cols,
+            tab,
+            text: self.buffer.as_ref().map_or(self.request, |buf| buf.version),
+            folds: self.folds.revision,
+            lines: self.line_count(),
+        };
+        if self.wrap.is_current(key) {
+            return;
+        }
+        let (buffer, doc) = (&self.buffer, &self.doc);
+        self.wrap.rebuild(key, &self.folds, |i| match buffer {
+            Some(buf) => buf.line(i),
+            None => doc.as_ref().map_or("", |d| d.line(i)),
+        });
+    }
+
+    pub fn wraps(&self) -> bool {
+        self.wrap_at.is_some()
+    }
+
+    /// The first row of `line` on screen terms.
+    pub fn row_of(&self, line: usize) -> usize {
+        self.wrap.row_of(line, self.folds.row_of(line))
+    }
+
+    /// The line row `row` shows and which row of that line it is.
+    pub fn line_at(&self, row: usize) -> (usize, usize) {
+        let (row, sub) = self.wrap.unwrap_row(row);
+        (self.folds.line_of(row), sub)
+    }
+
+    /// The columns row `sub` of `line` shows.
+    pub fn segment(&self, line: usize, sub: usize) -> crate::files::wrap::Segment {
+        self.wrap.segment(line, sub)
+    }
+
+    /// Where display column `col` of `line` is on screen: its row and the
+    /// column it is drawn at.
+    pub fn place_of(&self, line: usize, col: usize) -> (usize, usize) {
+        let sub = self.wrap.sub_of(line, col);
+        let segment = self.wrap.segment(line, sub);
+        (self.row_of(line) + sub, col - segment.start + segment.hang)
+    }
+
+    /// The line and display column drawn at `col` of row `row`.
+    fn place_at(&self, row: usize, col: usize) -> (usize, usize) {
+        let (line, sub) = self.line_at(row);
+        let segment = self.wrap.segment(line, sub);
+        let col = segment.start + col.saturating_sub(segment.hang);
+        // The end of a wrapped row is the start of the next one.
+        (line, col.min(segment.end.saturating_sub(1)))
+    }
+
+    /// Moves the cursor `delta` rows, keeping the column it is drawn at.
+    pub fn move_rows(&mut self, delta: isize, select: bool, tab_size: usize) {
+        if !self.wraps() {
+            if let Some(buf) = &mut self.buffer {
+                buf.move_vertical(delta, select, tab_size);
+            }
+            return;
+        }
+        self.sync_wrap();
+        let Some(buf) = &self.buffer else {
+            return;
+        };
+        let from = match buf.selection() {
+            Some((start, _)) if !select && delta < 0 => start,
+            Some((_, end)) if !select => end,
+            _ => buf.cursor,
+        };
+        let (row, col) = self.place_of(from.line, buf.visual_col(from, tab_size));
+        let col = buf.preferred_col.unwrap_or(col);
+        let last = self.row_count().saturating_sub(1);
+        let (line, at) = self.place_at(row.saturating_add_signed(delta).min(last), col);
+        let pos = CursorPos::new(line, buf.byte_col_at_visual(line, at, tab_size));
+        if let Some(buf) = &mut self.buffer {
+            buf.set_cursor(pos, select);
+            buf.preferred_col = Some(col);
+        }
     }
 
     /// The line at the top of the view for scroll position `scroll`.
     pub fn line_at_scroll(&self, scroll: f32) -> usize {
-        self.folds.line_of(scroll.floor().max(0.0) as usize)
+        self.line_at(scroll.floor().max(0.0) as usize).0
     }
 
     /// The buffer lines the rows `rows` show, folded ones between included.
@@ -1104,8 +1206,8 @@ impl FileView {
         if rows.is_empty() {
             return 0..0;
         }
-        let last = self.folds.line_of(rows.end - 1);
-        self.folds.line_of(rows.start)..(last + 1).min(self.line_count())
+        let (last, _) = self.line_at(rows.end - 1);
+        self.line_at(rows.start).0..(last + 1).min(self.line_count())
     }
 
     /// Unfolds whatever hides `line`: the cursor or a jump went there.
@@ -1181,6 +1283,9 @@ impl FileView {
     }
 
     pub fn max_scroll_x(&self) -> f32 {
+        if self.wraps() {
+            return 0.0;
+        }
         let cols = self
             .max_columns
             .max(self.doc.as_ref().map_or(0, |d| d.max_columns as usize));
@@ -1358,8 +1463,9 @@ impl FileView {
             return None;
         }
         let row = ((y - l.body.y) / l.line_h + top).floor().max(0.0) as usize;
-        let line = self.folds.line_of(row).min(count.saturating_sub(1));
         let col = ((x - l.text.x + self.scroll_x) / l.char_w).round().max(0.0) as usize;
+        let (line, col) = self.place_at(row, col);
+        let line = line.min(count.saturating_sub(1));
         let byte = document::byte_of_column(self.line_str(line), col);
         Some(TextPos {
             line: u32::try_from(line).unwrap_or(u32::MAX),
@@ -1379,8 +1485,9 @@ impl FileView {
             return None;
         }
         let row = ((y - l.body.y) / l.line_h + top).floor().max(0.0) as usize;
-        let line = self.folds.line_of(row).min(count.saturating_sub(1));
         let col = ((x - l.text.x + self.scroll_x) / l.char_w).round().max(0.0) as usize;
+        let (line, col) = self.place_at(row, col);
+        let line = line.min(count.saturating_sub(1));
         let byte_col = buf.byte_col_at_visual(line, col, tab_size);
         Some(CursorPos::new(line, byte_col))
     }
@@ -1439,8 +1546,7 @@ impl FileView {
         }
         self.reveal_line(index);
         let third = (self.layout.visible_lines() / 3.0).floor();
-        self.scroll_line =
-            (self.folds.row_of(index) as f32 - third).clamp(0.0, self.max_scroll_line());
+        self.scroll_line = (self.row_of(index) as f32 - third).clamp(0.0, self.max_scroll_line());
     }
 
     /// 1-based line «Open in editor» uses: the cursor's/selection's, else the
@@ -1489,6 +1595,8 @@ pub struct ViewerParams<'a> {
     pub editor_line_h: f32,
     /// `code_editor.indent_guides`.
     pub indent_guides: bool,
+    /// `code_editor.word_wrap`.
+    pub word_wrap: bool,
     /// `code_editor.bracket_matching`.
     pub bracket_matching: bool,
     /// Colors of the code theme (SPEC 22).
@@ -3234,6 +3342,27 @@ mod tests {
         v.select_all();
         assert_eq!(v.selected_text().as_deref(), Some("hello\n\tworld\nend"));
         assert_eq!(v.editor_line(), 3);
+    }
+
+    #[test]
+    fn word_wrap_maps_rows_clicks_and_jumps() {
+        let long = "word ".repeat(20);
+        let mut v = view(&format!("a\n{long}\nb"));
+        v.set_wrap(Some((20, 4)));
+        // 100 columns in rows of 20: five rows for line 1.
+        assert_eq!(v.row_count(), 7);
+        assert_eq!((v.row_of(0), v.row_of(1), v.row_of(2)), (0, 1, 6));
+        assert_eq!(v.line_at(3), (1, 2));
+        assert_eq!(v.place_of(1, 45), (3, 5));
+        assert_eq!(v.max_scroll_x(), 0.0);
+        // Row 3, column 5 is column 45 of the line.
+        let l = v.layout;
+        let x = l.text.x + 5.0 * l.char_w;
+        let y = l.body.y + 3.5 * l.line_h;
+        assert_eq!(v.pos_at(x, y, 0.0), Some(TextPos { line: 1, byte: 45 }));
+        v.set_wrap(None);
+        assert_eq!(v.row_count(), 3);
+        assert_eq!(v.place_of(1, 45), (1, 45));
     }
 
     #[test]

@@ -19,6 +19,7 @@ pub mod snippets;
 pub mod tree;
 pub mod watch;
 pub mod worker;
+pub mod wrap;
 
 /// Entries shown per folder; the rest become a «N more — filter to find»
 /// row.

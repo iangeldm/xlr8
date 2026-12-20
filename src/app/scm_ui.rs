@@ -1774,7 +1774,7 @@ impl App {
     }
 
     /// Writes `value` at `path` of `config.json` (through `settings-worker`).
-    fn set_config_value(&mut self, path: &str, value: serde_json::Value) {
+    pub(super) fn set_config_value(&mut self, path: &str, value: serde_json::Value) {
         let patch = crate::config::patch::ConfigPatch::Set {
             path: crate::config::patch::parse_path(path),
             value,
