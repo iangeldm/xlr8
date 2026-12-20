@@ -1922,7 +1922,9 @@ impl App {
         }
         if let Some(idx) = self.tabs.active_index() {
             let scale = self.effective_ui_scale();
-            self.tab_bar.ensure_visible(idx, self.tabs.len(), scale);
+            if let Some(id) = self.tabs.active_id() {
+                self.tab_bar.ensure_visible(id);
+            }
             self.sidebar.ensure_visible(idx, self.tabs.len(), scale);
         }
         if let Some(renderer) = &mut self.renderer {
@@ -3893,9 +3895,15 @@ impl App {
                         .tab_rects
                         .first()
                         .map_or(0.0, |(_, r)| r.w * 0.5);
+                // Within its group: the names of the strip stay in place.
+                let group = |id| self.tabs.get(id).map(|t| t.group);
+                let target = self
+                    .tab_bar
+                    .nearest_tab(center)
+                    .filter(|&to| group(to) == group(drag_id));
                 if let (Some(from), Some(to)) = (
                     self.tabs.index_of(drag_id),
-                    self.tab_bar.nearest_index(center),
+                    target.and_then(|id| self.tabs.index_of(id)),
                 ) {
                     self.tabs.reorder(from, to);
                 }
@@ -8641,15 +8649,7 @@ impl App {
                     .iter()
                     .filter_map(|t| viewer_window(t).map(|w| (t.id, w)))
                     .collect();
-                // The top tabs list the active group's windows.
                 let active_group = self.tabs.active().map(|t| t.group);
-                let listed_sessions: Vec<TabId> = self
-                    .tabs
-                    .tabs()
-                    .iter()
-                    .filter(|t| Some(t.group) == active_group)
-                    .map(|t| t.id)
-                    .collect();
                 // The Sessions panel: each group's header over its windows.
                 let group_heads: Vec<(TabId, u64, String, usize)> = {
                     let mut out = Vec::new();
@@ -9837,8 +9837,18 @@ impl App {
                         attention: t.attention,
                         active: Some(t.id) == active_id,
                         renaming: renaming.and_then(|(rid, rtxt)| (rid == t.id).then_some(rtxt)),
+                        // Every group is in the strip, under its name when
+                        // there are several.
+                        group: group_heads
+                            .iter()
+                            .filter(|_| group_heads.len() > 1)
+                            .find(|(first, ..)| *first == t.id)
+                            .map(|(_, id, name, _)| topbar::TabGroup {
+                                id: *id,
+                                name,
+                                active: Some(*id) == active_group,
+                            }),
                     })
-                    .filter(|item| listed_sessions.contains(&item.id))
                     .collect();
                 let tab_bar_opacity = self.ui_state.anims.value(
                     AnimKey::TabBarOpacity,

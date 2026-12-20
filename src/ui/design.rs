@@ -260,6 +260,11 @@ pub const LABEL_STRONG: TypeStyle = TypeStyle {
     weight: WEIGHT_SEMIBOLD,
     ..LABEL
 };
+/// `CAPTION` in semibold: group names of the tab strip.
+pub const CAPTION_STRONG: TypeStyle = TypeStyle {
+    weight: WEIGHT_SEMIBOLD,
+    ..CAPTION
+};
 /// `CAPTION` in the monospace font: JSON keys, shortcuts, small values.
 pub const CAPTION_MONO: TypeStyle = TypeStyle {
     font: UiFont::Mono,
@@ -294,9 +299,9 @@ const CONTROL_H: f32 = 28.0;
 const INPUT_H: f32 = 32.0;
 
 /// Tabs of the title bar (compact, v0.17.0): narrowest, widest and height.
-pub const TAB_MIN_W: f32 = 84.0;
-pub const TAB_MAX_W: f32 = 164.0;
-pub const TAB_H: f32 = 24.0;
+pub const TAB_MIN_W: f32 = 72.0;
+pub const TAB_MAX_W: f32 = 140.0;
+pub const TAB_H: f32 = 22.0;
 /// Session row of the sidebar: a [`LABEL`] title and a [`CAPTION`] line
 /// with 8 px above and below.
 pub const SIDEBAR_ITEM_H: f32 = 52.0;

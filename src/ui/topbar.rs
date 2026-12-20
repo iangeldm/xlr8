@@ -27,7 +27,7 @@ use super::icons::Icon;
 use super::layout::{Align, Padding, Rect, Row, rgba};
 use super::primitives::{RectInstance, UiDrawList};
 use super::state::{HitRegion, TopbarAction, UiState, WidgetId};
-use super::text::TextCache;
+use super::text::{ShapedText, TextCache};
 use super::widgets::{self, Painter};
 
 /// Physical pixel height of the top bar for effective scale `scale`
@@ -66,6 +66,15 @@ pub fn resolve_title(
     "xlr8".to_owned()
 }
 
+/// The name of a group of sessions, drawn before its first tab.
+#[derive(Debug, Clone, Copy)]
+pub struct TabGroup<'a> {
+    pub id: u64,
+    pub name: &'a str,
+    /// The mosaic shows this group.
+    pub active: bool,
+}
+
 /// View model for one tab rendered in the horizontal tab strip.
 pub struct TabItem<'a> {
     pub id: TabId,
@@ -79,6 +88,8 @@ pub struct TabItem<'a> {
     pub active: bool,
     /// When `Some`, this tab is being renamed inline and displays this buffer.
     pub renaming: Option<&'a str>,
+    /// The first tab of a group, with more than one group open.
+    pub group: Option<TabGroup<'a>>,
 }
 
 /// Persistent scroll and layout state of the horizontal tab strip.
@@ -89,6 +100,8 @@ pub struct TabBarLayout {
     pub strip_rect: Rect,
     /// Slots of the tabs (drop targets), not where they are sliding.
     pub tab_rects: Vec<(TabId, Rect)>,
+    /// A tab to scroll into view in the next frame.
+    reveal: Option<TabId>,
     /// Tabs drawn last frame: a tab not in it appears at its slot at once.
     pub seen: Vec<TabId>,
     /// The active indicator was drawn last frame (else it appears at once).
@@ -107,32 +120,43 @@ impl TabBarLayout {
         true
     }
 
-    /// Adjusts `scroll_x` so the tab at `index` (out of `count` tabs) is
-    /// visible inside the last known strip width.
-    pub fn ensure_visible(&mut self, index: usize, count: usize, scale: f32) {
-        if count == 0 || self.strip_rect.w <= 0.0 {
-            return;
-        }
-        let gap = (TAB_GAP * scale).round();
-        let tab_w = compute_tab_width(self.strip_rect.w, count, gap, scale);
-        let left = index as f32 * (tab_w + gap);
-        let right = left + tab_w;
+    /// Scrolls tab `id` into view in the next frame.
+    pub fn ensure_visible(&mut self, id: TabId) {
+        self.reveal = Some(id);
+    }
+
+    /// Scrolls so `left..right` (strip coordinates) shows in `width`.
+    fn scroll_to(&mut self, left: f32, right: f32, width: f32) {
         if left < self.scroll_x {
             self.scroll_x = left;
-        } else if right > self.scroll_x + self.strip_rect.w {
-            self.scroll_x = (right - self.strip_rect.w).max(0.0);
+        } else if right > self.scroll_x + width {
+            self.scroll_x = right - width;
         }
         self.scroll_x = self.scroll_x.clamp(0.0, self.max_scroll);
     }
 
-    /// The slot whose center is nearest to `center_x` (a dragged tab's
-    /// center).
-    pub fn nearest_index(&self, center_x: f32) -> Option<usize> {
-        super::sidebar::nearest(
-            self.tab_rects.iter().map(|(_, r)| r.x + r.w * 0.5),
-            center_x,
-        )
+    /// The tab whose slot's center is nearest to `center_x` (a dragged
+    /// tab's center).
+    pub fn nearest_tab(&self, center_x: f32) -> Option<TabId> {
+        let centers = self.tab_rects.iter().map(|(_, r)| r.x + r.w * 0.5);
+        let i = super::sidebar::nearest(centers, center_x)?;
+        self.tab_rects.get(i).map(|(id, _)| *id)
     }
+}
+
+/// Left edge of every tab, `heads` (the width of the group name before each
+/// tab, 0 without one) included, and the strip's whole width.
+fn tab_offsets(heads: &[f32], tab_w: f32, gap: f32) -> (Vec<f32>, f32) {
+    let mut x = 0.0;
+    let offsets = heads
+        .iter()
+        .map(|head| {
+            let left = x + head;
+            x = left + tab_w + gap;
+            left
+        })
+        .collect();
+    (offsets, (x - gap).max(0.0))
 }
 
 fn compute_tab_width(avail_w: f32, count: usize, gap: f32, scale: f32) -> f32 {
@@ -398,6 +422,8 @@ pub fn activity_color(tokens: &ResolvedUiTokens, activity: TabActivity) -> Optio
     }
 }
 
+/// Widest group name in the tab strip, in logical pixels.
+const GROUP_NAME_MAX_W: f32 = 120.0;
 /// Gap between tabs, in logical pixels.
 const TAB_GAP: f32 = SPACE[1];
 
@@ -427,14 +453,38 @@ fn render_tab_strip(
 
     let max_strip_w = (center.w - split_w - gap).max(0.0);
     let count = params.tabs.len();
-    let tab_w = compute_tab_width(max_strip_w, count, gap, scale);
-    let total_w = if count == 0 {
-        0.0
-    } else {
-        count as f32 * tab_w + (count - 1) as f32 * gap
-    };
+    // The name of each group sits before its first tab; a wider gap (and a
+    // thin line) sets the groups apart.
+    let head_pad = p.s(SPACE[3]);
+    let names: Vec<Option<ShapedText>> = params
+        .tabs
+        .iter()
+        .map(|tab| {
+            let group = tab.group?;
+            let max = p.s(GROUP_NAME_MAX_W);
+            Some(p.styled(group.name, CAPTION_STRONG, Some(max)))
+        })
+        .collect();
+    let heads: Vec<f32> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let lead = if i == 0 { 0.0 } else { head_pad };
+            name.as_ref()
+                .map_or(0.0, |n| (lead + n.width + head_pad * 2.0).ceil())
+        })
+        .collect();
+    let heads_w: f32 = heads.iter().sum();
+    let tab_w = compute_tab_width((max_strip_w - heads_w).max(0.0), count, gap, scale);
+    let (offsets, total_w) = tab_offsets(&heads, tab_w, gap);
     tab_layout.max_scroll = (total_w - max_strip_w).max(0.0);
     tab_layout.scroll_x = tab_layout.scroll_x.clamp(0.0, tab_layout.max_scroll);
+    if let Some(id) = tab_layout.reveal.take()
+        && let Some(i) = params.tabs.iter().position(|tab| tab.id == id)
+    {
+        let left = offsets[i] - heads[i];
+        tab_layout.scroll_to(left, offsets[i] + tab_w, max_strip_w);
+    }
 
     let strip_w = total_w.min(max_strip_w);
     let strip = Rect::new(center.x, center.y, strip_w, center.h);
@@ -456,7 +506,34 @@ fn render_tab_strip(
     // The dragged tab, drawn again on top under the pointer, faded.
     let mut lifted = None;
     for (i, tab) in params.tabs.iter().enumerate() {
-        let target = i as f32 * (tab_w + gap);
+        let target = offsets[i];
+        if let (Some(group), Some(name)) = (tab.group, &names[i]) {
+            let left = strip.x + target - heads[i] - tab_layout.scroll_x;
+            let lead = if i == 0 { 0.0 } else { head_pad };
+            let rect = Rect::new(left + lead, tab_y, heads[i] - lead, tab_h);
+            let clipped = rect.intersect(strip);
+            if !clipped.is_empty() {
+                let id = WidgetId::SessionGroup(group.id);
+                let hovered = ui_state.hovered == Some(id);
+                if i > 0 {
+                    let line = Rect::new(left, tab_y + p.s(SPACE[2]), sep_w, tab_h - p.s(SPACE[3]));
+                    p.rect(line, fade(p.fg(0.16)), None, 0.0, strip);
+                }
+                let color = if group.active || hovered {
+                    p.fg(alpha)
+                } else {
+                    rgba(t.text_muted, alpha)
+                };
+                p.emit_centered_y(name, rect.x + head_pad, rect.y, rect.h, color, clipped);
+                hits.push(HitRegion {
+                    id,
+                    rect: clipped,
+                    cursor: CursorIcon::Pointer,
+                    tooltip: Some(group.name.to_owned()),
+                    enabled: true,
+                });
+            }
+        }
         let snap = !seen.contains(&tab.id) || params.dragging_tab == Some(tab.id);
         let offset = ui_state
             .anims
@@ -703,8 +780,8 @@ mod tests {
 
     #[test]
     fn tab_width_clamps_between_min_and_max() {
-        assert_eq!(compute_tab_width(1000.0, 2, 4.0, 1.0), 164.0);
-        assert_eq!(compute_tab_width(300.0, 10, 4.0, 1.0), 84.0);
+        assert_eq!(compute_tab_width(1000.0, 2, 4.0, 1.0), 140.0);
+        assert_eq!(compute_tab_width(300.0, 10, 4.0, 1.0), 72.0);
         assert_eq!(compute_tab_width(500.0, 4, 4.0, 1.0), 122.0);
     }
 
@@ -727,8 +804,20 @@ mod tests {
         assert_eq!(layout.scroll_x, 120.0);
         assert!(!layout.scroll_by(10.0));
 
-        assert_eq!(layout.nearest_index(50.0), Some(0));
-        assert_eq!(layout.nearest_index(140.0), Some(1));
-        assert_eq!(layout.nearest_index(260.0), Some(2));
+        assert_eq!(layout.nearest_tab(50.0), Some(TabId(1)));
+        assert_eq!(layout.nearest_tab(140.0), Some(TabId(2)));
+        assert_eq!(layout.nearest_tab(260.0), Some(TabId(3)));
+        layout.scroll_to(0.0, 100.0, 300.0);
+        assert_eq!(layout.scroll_x, 0.0);
+        layout.scroll_to(350.0, 400.0, 300.0);
+        assert_eq!(layout.scroll_x, 100.0);
+    }
+
+    #[test]
+    fn group_names_push_the_tabs_after_them() {
+        let (offsets, total) = tab_offsets(&[30.0, 0.0, 40.0], 100.0, 2.0);
+        assert_eq!(offsets, [30.0, 132.0, 274.0]);
+        assert_eq!(total, 374.0);
+        assert_eq!(tab_offsets(&[], 100.0, 2.0), (Vec::new(), 0.0));
     }
 }
