@@ -1230,9 +1230,16 @@ fn render_sessions(
 
         let tab_widget = WidgetId::SidebarTab(tab.id);
         let close_widget = WidgetId::SidebarTabClose(tab.id);
-        let hovered =
-            ui_state.hovered == Some(tab_widget) || ui_state.hovered == Some(close_widget);
-        let hover_t = ui_state.hover_t(tab_widget, now);
+        // The row's own buttons are the row too: leaving it out would hide the
+        // close button and move the other under the pointer.
+        let on_button = ui_state.hovered == Some(close_widget)
+            || ui_state.hovered == Some(WidgetId::SidebarWindows(tab.id));
+        let hovered = on_button || ui_state.hovered == Some(tab_widget);
+        let hover_t = if on_button {
+            1.0
+        } else {
+            ui_state.hover_t(tab_widget, now)
+        };
         let is_dragged = params.dragging_tab == Some(tab.id);
         let lift_from = is_dragged.then(|| p.out.mark());
 
@@ -1335,6 +1342,9 @@ fn render_sessions(
                     enabled: true,
                 });
             }
+        } else if count > 0 {
+            // The close button's place stays, so the count never moves.
+            text_right -= close_size + p.s(SPACE[2]);
         }
         if count > 0 {
             let folded = state.folded_windows.contains(&tab.id);
