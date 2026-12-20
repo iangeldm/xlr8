@@ -57,7 +57,6 @@ mod tabs;
 mod ui;
 mod update;
 mod usage;
-#[allow(dead_code)] // The palette modal uses it, next step.
 mod utilities;
 
 use std::path::{Path, PathBuf};

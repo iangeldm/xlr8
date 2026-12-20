@@ -23,6 +23,7 @@ pub mod mosaic;
 pub mod motion;
 pub mod palette;
 pub mod palette_form;
+pub mod palette_utility;
 pub mod primitives;
 pub mod profile_menu;
 pub mod project;

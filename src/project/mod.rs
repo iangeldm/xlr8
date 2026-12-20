@@ -78,6 +78,12 @@ pub fn alerts_io() -> IoHandle {
 /// What `project-io` tells the app.
 #[derive(Debug)]
 pub enum ProjectEvent {
+    /// The result of a text utility (SPEC 35), for the input it was asked
+    /// for.
+    Utility {
+        generation: u64,
+        result: Result<crate::utilities::Output, String>,
+    },
     /// Bundled and user theme names, for the palette.
     Themes(Vec<String>),
     /// The saved commands of the Project tab, after loading or changing.

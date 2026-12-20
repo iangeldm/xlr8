@@ -123,6 +123,7 @@ mod shutdown_ui;
 mod tabs_ui;
 mod tools_ui;
 mod update_ui;
+mod utility_ui;
 mod viewer_ui;
 use crate::ui::stats_panel::{StatsData, StatsPage, StatsPanelState, render_stats_panel};
 use crate::ui::statusbar;
@@ -4781,6 +4782,12 @@ impl App {
                 .filter(|h| h.enabled)
                 .map(|h| h.id);
             if button == MouseButton::Left
+                && let Some(WidgetId::Utility(part)) = hit_id
+            {
+                self.utility_press(part);
+                return;
+            }
+            if button == MouseButton::Left
                 && let Some(WidgetId::PaletteField(idx)) = hit_id
             {
                 if let Prompt::Palette(palette) = &mut self.prompt
@@ -7829,6 +7836,7 @@ impl ApplicationHandler<UserEvent> for App {
                     self.schedule_redraw();
                 }
             }
+            UserEvent::Paste(PasteTarget::UtilityInput, text) => self.utility_paste(&text),
             UserEvent::Paste(PasteTarget::SearchQuery, text) => {
                 let first_line = text.lines().next().unwrap_or_default();
                 match &mut self.prompt {

@@ -33,6 +33,8 @@ pub enum PasteTarget {
     SearchQuery,
     /// The built-in multiline input editor (SPEC 08).
     InputEditor,
+    /// The input of a text utility (SPEC 35).
+    UtilityInput,
     /// The config.json page of the settings screen (SPEC 10).
     SettingsJson,
     /// The Source Control commit message box (SPEC 17).

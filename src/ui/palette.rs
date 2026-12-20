@@ -71,6 +71,8 @@ pub enum PaletteKind {
     Browser(BrowserCommand),
     /// Source Control commands without an action of their own (SPEC 17).
     Git(GitCommand),
+    /// A local text utility (SPEC 35).
+    Utility(crate::utilities::UtilityKind),
 }
 
 /// Palette-only Source Control commands (SPEC 17); the others are
@@ -245,6 +247,8 @@ pub enum PaletteMode {
     Create { folder: bool },
     /// The fields of [`PaletteState::form`].
     Form,
+    /// A text utility (SPEC 35).
+    Utility,
 }
 
 impl PaletteMode {
@@ -256,6 +260,7 @@ impl PaletteMode {
             PaletteMode::Run => "Run",
             PaletteMode::Create { .. } => "Create",
             PaletteMode::Form => "Command",
+            PaletteMode::Utility => "Utility",
         }
     }
 
@@ -266,7 +271,7 @@ impl PaletteMode {
             PaletteMode::Run => "Type a command to run...",
             PaletteMode::Create { folder: false } => "Path of the new file, like src/ui/new.rs",
             PaletteMode::Create { folder: true } => "Path of the new folder, like src/ui",
-            PaletteMode::Form => "",
+            PaletteMode::Form | PaletteMode::Utility => "",
         }
     }
 
@@ -497,6 +502,8 @@ pub struct PaletteState {
     /// The project whose files are searched.
     pub root: Option<PathBuf>,
     pub form: Option<Form>,
+    /// The utility being used; it lives as long as the modal is open.
+    pub utility: Option<Box<super::palette_utility::UtilityState>>,
     /// The saved commands listed in Actions mode.
     pub saved: CommandList,
     /// The project's tasks listed in Actions mode.
@@ -542,6 +549,7 @@ impl PaletteState {
             base: entries,
             root: None,
             form: None,
+            utility: None,
             saved: CommandList::default(),
             tasks: Vec::new(),
             approved: BTreeMap::new(),
@@ -1112,6 +1120,14 @@ pub fn render_palette(
     if viewport.w <= 0.0 || viewport.h <= 0.0 {
         state.modal_rect = Rect::default();
         state.list_rect = Rect::default();
+        return;
+    }
+    if let Some(utility) = &mut state.utility {
+        state.list_rect = Rect::default();
+        out.finish_layer();
+        let mut p = Painter::new(renderer, text_cache, out, theme, scale);
+        state.modal_rect =
+            super::palette_utility::render(&mut p, utility, ui_state, viewport, hits);
         return;
     }
     if let Some(form) = &state.form {

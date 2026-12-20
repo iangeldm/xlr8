@@ -58,7 +58,10 @@ impl App {
                 self.request_palette_commands();
             }
             PaletteMode::Files => self.start_quick_index(),
-            PaletteMode::Run | PaletteMode::Create { .. } | PaletteMode::Form => {}
+            PaletteMode::Run
+            | PaletteMode::Create { .. }
+            | PaletteMode::Form
+            | PaletteMode::Utility => {}
         }
     }
 
@@ -209,7 +212,8 @@ impl App {
             PaletteMode::Files
             | PaletteMode::Run
             | PaletteMode::Create { .. }
-            | PaletteMode::Form => Vec::new(),
+            | PaletteMode::Form
+            | PaletteMode::Utility => Vec::new(),
         }
     }
 
@@ -413,6 +417,16 @@ impl App {
                 icon: command.icon(),
             });
         }
+        for kind in crate::utilities::UtilityKind::ALL {
+            entries.push(PaletteEntry {
+                kind: PaletteKind::Utility(kind),
+                category: "Utility",
+                title: kind.title().to_owned(),
+                detail: None,
+                shortcut: None,
+                icon: Icon::FileCode,
+            });
+        }
         entries.push(PaletteEntry {
             kind: PaletteKind::ShowWelcome,
             category: "Action",
@@ -580,7 +594,7 @@ impl App {
                 ("Terminals", self.terminal_entries()),
             ],
             PaletteMode::Run => vec![("Recent Commands", commands())],
-            PaletteMode::Create { .. } | PaletteMode::Form => Vec::new(),
+            PaletteMode::Create { .. } | PaletteMode::Form | PaletteMode::Utility => Vec::new(),
         };
         let mut rows = Vec::new();
         for (title, group) in groups {
@@ -706,6 +720,9 @@ impl App {
                     self.schedule_redraw();
                 }
             }
+            ProjectEvent::Utility { generation, result } => {
+                self.on_utility(generation, result);
+            }
             ProjectEvent::Themes(names) => {
                 let new: Vec<PaletteEntry> = match &self.prompt {
                     Prompt::Palette(p) if p.mode == PaletteMode::Actions => names
@@ -797,6 +814,7 @@ impl App {
             Some(PaletteKind::Run(command)) => {
                 self.run_typed(&command, new_terminal);
             }
+            Some(PaletteKind::Utility(kind)) => self.open_utility(kind),
             Some(PaletteKind::File(file)) => {
                 if let Some(root) = p.root {
                     let path = root.join(&file);
@@ -837,6 +855,7 @@ impl App {
                 self.record_recent(QuickOpenFile::clear_recents);
             }
             PaletteKind::Api(what) => self.api_palette(what),
+            PaletteKind::Utility(kind) => self.open_utility(kind),
             PaletteKind::Tab(id) => {
                 if self.tabs.activate_id(id) {
                     self.on_active_tab_changed();
@@ -1028,6 +1047,10 @@ impl App {
         let mods = Mods::from_winit(&self.modifiers);
         let base = event.key_without_modifiers();
         let bound = self.settings.keymap.lookup(&base, mods);
+        if matches!(&self.prompt, Prompt::Palette(p) if p.utility.is_some()) {
+            self.utility_key(event, mods, bound);
+            return;
+        }
         if matches!(&self.prompt, Prompt::Palette(p) if p.form.is_some()) {
             if matches!(bound, Some(Action::Paste | Action::PasteOrLiteral)) {
                 self.clipboard
