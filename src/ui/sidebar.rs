@@ -164,6 +164,10 @@ pub struct SidebarState {
     pub item_rects: Vec<(TabId, Rect)>,
     /// Sessions drawn last frame: a new one appears at its slot at once.
     pub seen: Vec<TabId>,
+    /// Sessions whose windows are folded.
+    pub folded_windows: std::collections::HashSet<TabId>,
+    /// A session, or one of its windows, to scroll into view.
+    pub reveal: Option<TabId>,
 }
 
 impl SidebarState {
@@ -228,29 +232,27 @@ impl SidebarState {
         true
     }
 
-    pub fn ensure_visible(&mut self, index: usize, count: usize, scale: f32) {
-        if count == 0 || self.list_rect.h <= 0.0 {
-            return;
-        }
-        let item_h = (SIDEBAR_ITEM_H * scale).round();
-        let gap = (ITEM_GAP * scale).round();
-        let top = index as f32 * (item_h + gap);
-        let bottom = top + item_h;
+    /// Scrolls `id` into view in the next frame.
+    pub fn ensure_visible(&mut self, id: TabId) {
+        self.reveal = Some(id);
+    }
+
+    /// Scrolls so `top..bottom` (list coordinates) shows.
+    fn scroll_to(&mut self, top: f32, bottom: f32) {
         if top < self.scroll_y {
             self.scroll_y = top;
         } else if bottom > self.scroll_y + self.list_rect.h {
-            self.scroll_y = (bottom - self.list_rect.h).max(0.0);
+            self.scroll_y = bottom - self.list_rect.h;
         }
         self.scroll_y = self.scroll_y.clamp(0.0, self.max_scroll);
     }
 
-    /// The slot whose center is nearest to `center_y`: where a dragged
-    /// row whose center is there drops.
-    pub fn nearest_index(&self, center_y: f32) -> Option<usize> {
-        nearest(
-            self.item_rects.iter().map(|(_, r)| r.y + r.h * 0.5),
-            center_y,
-        )
+    /// The session whose slot's center is nearest to `center_y`: where a
+    /// dragged row whose center is there drops.
+    pub fn nearest_session(&self, center_y: f32) -> Option<TabId> {
+        let centers = self.item_rects.iter().map(|(_, r)| r.y + r.h * 0.5);
+        let i = nearest(centers, center_y)?;
+        self.item_rects.get(i).map(|(id, _)| *id)
     }
 }
 
@@ -273,6 +275,31 @@ pub struct SidebarTabItem<'a> {
     pub group_head: Option<GroupHead<'a>>,
 }
 
+/// What a window that is not a terminal shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowKind {
+    File,
+    Diff,
+    Api,
+    Output,
+}
+
+/// A file, diff or endpoint open from a session: a line under its terminal
+/// (v1.9.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowRow {
+    pub tab: TabId,
+    /// The file, in a window with several.
+    pub index: u16,
+    pub group: u64,
+    /// The terminal it goes under; `None` in a group without any.
+    pub owner: Option<TabId>,
+    pub title: String,
+    pub kind: WindowKind,
+    pub active: bool,
+    pub dirty: bool,
+}
+
 /// The header of a group of windows in the Sessions list.
 #[derive(Debug, Clone, Copy)]
 pub struct GroupHead<'a> {
@@ -285,12 +312,18 @@ pub struct GroupHead<'a> {
 
 /// Height of a group's header, logical pixels.
 const GROUP_HEAD_H: f32 = 26.0;
+/// Height of a window's line under its session, logical pixels.
+const WINDOW_ROW_H: f32 = 24.0;
 
 /// Parameters for rendering one side panel (v0.16.0).
 pub struct SidebarParams<'a> {
     /// The API tree has the keyboard (SPEC 28).
     pub api_focused: bool,
     pub tabs: &'a [SidebarTabItem<'a>],
+    /// The files, diffs and endpoints open from the sessions.
+    pub windows: &'a [WindowRow],
+    /// The headers of the groups that only have windows of those.
+    pub window_groups: &'a [GroupHead<'a>],
     /// The panel's section.
     pub section: SidebarSection,
     /// Where the panel is drawn, physical pixels.
@@ -1099,19 +1132,48 @@ fn render_sessions(
     let item_h = p.s(SIDEBAR_ITEM_H);
     let item_gap = p.s(ITEM_GAP);
     let head_h = p.s(GROUP_HEAD_H);
-    // Each row's top, a group's header above its first row.
+    let window_h = p.s(WINDOW_ROW_H);
+    // Each row's top: a group's header above its first session, and the
+    // windows of a session under it.
     let mut tops = Vec::with_capacity(params.tabs.len());
+    let mut windows: Vec<(f32, &WindowRow, bool)> = Vec::new();
+    let mut heads: Vec<(f32, GroupHead<'_>)> = Vec::new();
     let mut y = 0.0;
+    let owned = |owner: Option<TabId>, group: Option<u64>| {
+        let same = |w: &&WindowRow| w.owner == owner && group.is_none_or(|g| w.group == g);
+        params.windows.iter().filter(same).collect::<Vec<_>>()
+    };
     for tab in params.tabs {
         if tab.group_head.is_some() {
             y += head_h;
         }
         tops.push(y);
-        y += item_h + item_gap;
+        y += item_h;
+        if !state.folded_windows.contains(&tab.id) {
+            let rows = owned(Some(tab.id), None);
+            windows.extend(place_windows(&mut y, rows, window_h));
+        }
+        y += item_gap;
+    }
+    for head in params.window_groups {
+        heads.push((y, *head));
+        y += head_h;
+        let rows = owned(None, Some(head.id));
+        windows.extend(place_windows(&mut y, rows, window_h));
+        y += item_gap;
     }
     let total_h = (y - item_gap).max(0.0);
     state.max_scroll = (total_h - list_rect.h).max(0.0);
     state.scroll_y = state.scroll_y.clamp(0.0, state.max_scroll);
+    if let Some(id) = state.reveal.take() {
+        let session = params.tabs.iter().position(|t| t.id == id);
+        let window = windows.iter().find(|(_, w, _)| w.tab == id && w.active);
+        if let Some((top, ..)) = window {
+            state.scroll_to(*top, top + window_h);
+        } else if let Some(i) = session {
+            state.scroll_to(tops[i], tops[i] + item_h);
+        }
+    }
 
     let item_pad_x = p.s(SPACE[2]);
     let radius = p.s(radius_md());
@@ -1236,6 +1298,11 @@ fn render_sessions(
         // Title over a sublegend (the branch, else the cwd).
         let text_x = avatar_rect.right() + p.s(SPACE[3]);
         let mut text_right = inner.right();
+        let count = params
+            .windows
+            .iter()
+            .filter(|w| w.owner == Some(tab.id))
+            .count();
         if tab.active || hovered {
             let close_slot = Rect::new(
                 inner.right() - close_size,
@@ -1262,6 +1329,12 @@ fn render_sessions(
                     enabled: true,
                 });
             }
+        }
+        if count > 0 {
+            let folded = state.folded_windows.contains(&tab.id);
+            text_right = windows_toggle(
+                p, ui_state, hits, tab.id, count, folded, text_right, row_rect, clip,
+            );
         }
         let text_w = (text_right - text_x).max(0.0);
         let top_h = p.s(LABEL.line());
@@ -1340,11 +1413,187 @@ fn render_sessions(
             lifted = Some((from, p.out.mark(), row_rect.y));
         }
     }
+    for (top, head) in heads {
+        let rect = Rect::new(
+            list_rect.x + item_pad_x,
+            list_rect.y + top - state.scroll_y,
+            row_w,
+            head_h,
+        );
+        render_group_head(p, ui_state, hits, &head, rect, list_rect);
+    }
+    for (top, window, more) in windows {
+        let row = Rect::new(
+            list_rect.x + item_pad_x,
+            list_rect.y + top - state.scroll_y,
+            row_w,
+            window_h,
+        );
+        if row.bottom() > list_rect.y && row.y < list_rect.bottom() {
+            render_window_row(p, ui_state, hits, window, more, row, list_rect);
+        }
+    }
     if let (Some((from, to, y)), Some(drag_y)) = (lifted, params.drag_y) {
         let top = list_rect.y - item_h * 0.5;
         let bottom = list_rect.bottom() - item_h * 0.5;
         let dy = drag_y.clamp(top, bottom.max(top)) - y;
         p.out.lift(from, to, DRAG_ALPHA, 0.0, dy);
+    }
+}
+
+/// Each of `rows` with its top, stacked from `y`, and whether another follows.
+fn place_windows<'a>(
+    y: &mut f32,
+    rows: Vec<&'a WindowRow>,
+    height: f32,
+) -> Vec<(f32, &'a WindowRow, bool)> {
+    let last = rows.len().saturating_sub(1);
+    let mut out = Vec::with_capacity(rows.len());
+    for (i, row) in rows.into_iter().enumerate() {
+        out.push((*y, row, i < last));
+        *y += height;
+    }
+    out
+}
+
+/// The button that folds a session's windows: how many there are and a
+/// chevron. Returns where the row's text must end.
+#[allow(clippy::too_many_arguments)]
+fn windows_toggle(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    session: TabId,
+    count: usize,
+    folded: bool,
+    right: f32,
+    row: Rect,
+    clip: Rect,
+) -> f32 {
+    let t = *p.tokens();
+    let id = WidgetId::SidebarWindows(session);
+    let hovered = ui.hovered == Some(id);
+    let icon = p.s(ICON_SM);
+    let number = p.styled(&count.to_string(), CAPTION, None);
+    let pad = p.s(SPACE[2]);
+    let h = p.s(CAPTION.line() + SPACE[2]);
+    let w = number.width + icon + pad * 2.0;
+    let rect = Rect::new(right - w, row.y + ((row.h - h) * 0.5).floor(), w, h);
+    if hovered {
+        let tint = p.pressed_fill(1.0);
+        p.rect(rect, tint, None, p.s(radius_sm()), clip);
+    }
+    let color = if hovered {
+        p.fg(1.0)
+    } else {
+        rgba(t.text_muted, 1.0)
+    };
+    p.emit_centered_y(&number, rect.x + pad, rect.y, rect.h, color, clip);
+    let chevron = if folded {
+        Icon::ChevronRight
+    } else {
+        Icon::ChevronDown
+    };
+    let slot = Rect::new(rect.right() - icon - pad * 0.5, rect.y, icon, rect.h);
+    p.icon(chevron, slot, icon, color, clip);
+    hits.push(HitRegion {
+        id,
+        rect: rect.intersect(clip),
+        cursor: CursorIcon::Pointer,
+        tooltip: Some(if folded {
+            "Show its open files".to_owned()
+        } else {
+            "Hide its open files".to_owned()
+        }),
+        enabled: true,
+    });
+    rect.x - pad
+}
+
+/// A file, diff or endpoint under its session: a bracket from the session,
+/// its icon and name, and a close button on hover.
+fn render_window_row(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    window: &WindowRow,
+    more: bool,
+    row: Rect,
+    list: Rect,
+) {
+    let t = *p.tokens();
+    let clip = row.intersect(list);
+    let id = WidgetId::SidebarWindow(window.tab, window.index);
+    let close = WidgetId::SidebarWindowClose(window.tab, window.index);
+    let hovered = ui.hovered == Some(id) || ui.hovered == Some(close);
+    // From the middle of the session's logo.
+    let guide_x = row.x + p.s(SPACE[3] + AVATAR * 0.5);
+    let x = guide_x + p.s(AVATAR * 0.5 + SPACE[2]);
+    let body = Rect::new(x, row.y, (row.right() - x).max(0.0), row.h);
+    let radius = p.s(radius_sm());
+    if window.active {
+        let fill = rgba(p.theme.selection_background, 1.0);
+        p.rect(body, fill, None, radius, list);
+    } else if hovered {
+        let tint = p.hover_fill(1.0);
+        p.rect(body, tint, None, radius, list);
+    }
+    super::guides::draw(
+        p,
+        row,
+        guide_x,
+        0.0,
+        1,
+        u64::from(more) << 1,
+        x - p.s(SPACE[1]),
+        clip,
+    );
+    hits.push(HitRegion {
+        id,
+        rect: body.intersect(list),
+        cursor: CursorIcon::Pointer,
+        tooltip: Some(window.title.clone()),
+        enabled: true,
+    });
+    let icon_px = p.s(ICON_SM);
+    let pad = p.s(SPACE[2]);
+    let slot = Rect::new(body.x + pad, row.y, icon_px, row.h);
+    let muted = rgba(t.text_muted, 1.0);
+    match window.kind {
+        WindowKind::File => {
+            let icon = super::files::file_icons::file_icon(&window.title);
+            p.file_icon(icon, slot, icon_px, 1.0, clip);
+        }
+        WindowKind::Diff => p.icon(Icon::GitCompare, slot, icon_px, muted, clip),
+        WindowKind::Api => p.icon(Icon::Send, slot, icon_px, muted, clip),
+        WindowKind::Output => p.icon(Icon::FileText, slot, icon_px, muted, clip),
+    }
+    let mut right = body.right() - pad;
+    if hovered {
+        let button = Rect::new(right - row.h + pad, row.y, row.h - pad, row.h);
+        let over = ui.hovered == Some(close);
+        let color = widgets::state_color(p, over, false);
+        p.icon(Icon::Close, button, icon_px, color, clip);
+        hits.push(HitRegion {
+            id: close,
+            rect: button.intersect(list),
+            cursor: CursorIcon::Pointer,
+            tooltip: Some("Close".to_owned()),
+            enabled: true,
+        });
+        right = button.x;
+    } else if window.dirty {
+        let dot = p.s(ACTIVITY_DOT).max(4.0);
+        let at = Rect::new(right - dot, row.y + ((row.h - dot) * 0.5).floor(), dot, dot);
+        p.rect(at, p.fg(0.8), None, dot * 0.5, clip);
+        right = at.x - pad;
+    }
+    let text_x = slot.right() + pad;
+    let width = (right - text_x).max(0.0);
+    if width > 4.0 {
+        let shaped = p.styled(&window.title, CAPTION, Some(width));
+        let color = if window.active { p.fg(1.0) } else { p.fg(0.8) };
+        p.emit_centered_y(&shaped, text_x, row.y, row.h, color, clip);
     }
 }
 
@@ -1466,9 +1715,14 @@ mod tests {
         assert_eq!(state.scroll_y, 60.0);
         assert!(state.scroll_by(500.0));
         assert_eq!(state.scroll_y, 200.0);
-        assert_eq!(state.nearest_index(50.0), Some(0));
-        assert_eq!(state.nearest_index(64.0), Some(0));
-        assert_eq!(state.nearest_index(200.0), Some(2));
+        assert_eq!(state.nearest_session(50.0), Some(TabId(1)));
+        assert_eq!(state.nearest_session(64.0), Some(TabId(1)));
+        assert_eq!(state.nearest_session(200.0), Some(TabId(3)));
+        state.list_rect = Rect::new(0.0, 0.0, 200.0, 100.0);
+        state.scroll_to(150.0, 180.0);
+        assert_eq!(state.scroll_y, 150.0, "above the view: at its top");
+        state.scroll_to(260.0, 280.0);
+        assert_eq!(state.scroll_y, 180.0, "below it: at its bottom");
     }
 
     #[test]

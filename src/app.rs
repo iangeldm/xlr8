@@ -1966,13 +1966,9 @@ impl App {
         if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
             self.resize_session(size);
         }
-        if let Some(idx) = self.tabs.active_index() {
-            let scale = self.effective_ui_scale();
-            if let Some(id) = self.tabs.active_id() {
-                self.tab_bar.ensure_visible(id);
-            }
-            let scale = scale * self.settings.config.layout.sessions_zoom;
-            self.sidebar.ensure_visible(idx, self.tabs.len(), scale);
+        if let Some(id) = self.tabs.active_id() {
+            self.tab_bar.ensure_visible(id);
+            self.sidebar.ensure_visible(id);
         }
         if let Some(renderer) = &mut self.renderer {
             renderer.damage_all();
@@ -4033,9 +4029,10 @@ impl App {
                         .item_rects
                         .first()
                         .map_or(0.0, |(_, r)| r.h * 0.5);
+                let target = self.sidebar.nearest_session(center);
                 if let (Some(from), Some(to)) = (
                     self.tabs.index_of(drag_id),
-                    self.sidebar.nearest_index(center),
+                    target.and_then(|id| self.tabs.index_of(id)),
                 ) {
                     self.tabs.reorder(from, to);
                 }
@@ -4817,6 +4814,10 @@ impl App {
                     self.editor_tab_close(pane, usize::from(idx));
                     return;
                 }
+                WidgetId::SidebarWindow(id, file) | WidgetId::SidebarWindowClose(id, file) => {
+                    self.close_session_window(id, usize::from(file), event_loop);
+                    return;
+                }
                 _ => {}
             }
         }
@@ -4867,7 +4868,8 @@ impl App {
         if pressed
             && button == MouseButton::Right
             && let Some(hit) = self.ui_state.hit_test(pos[0], pos[1]).cloned()
-            && let WidgetId::Tab(id) | WidgetId::SidebarTab(id) = hit.id
+            && let WidgetId::Tab(id) | WidgetId::SidebarTab(id) | WidgetId::SidebarWindow(id, _) =
+                hit.id
         {
             self.open_session_menu(id, Rect::new(pos[0], pos[1], 0.0, 0.0));
             return;
@@ -5280,6 +5282,19 @@ impl App {
                             }
                             WidgetId::TabClose(id) | WidgetId::SidebarTabClose(id) => {
                                 self.request_close_tab(id, event_loop)
+                            }
+                            WidgetId::SidebarWindow(id, file) => {
+                                self.show_session_window(id, usize::from(file));
+                            }
+                            WidgetId::SidebarWindowClose(id, file) => {
+                                self.close_session_window(id, usize::from(file), event_loop);
+                            }
+                            WidgetId::SidebarWindows(id) => {
+                                let folded = &mut self.sidebar.folded_windows;
+                                if !folded.remove(&id) {
+                                    folded.insert(id);
+                                }
+                                self.schedule_redraw();
                             }
                             WidgetId::PanelSearch(section) => {
                                 self.sidebar.section = section;
@@ -6168,6 +6183,7 @@ impl App {
                     .tabs
                     .tabs()
                     .iter()
+                    .filter(|t| !t.is_viewer())
                     .find(|t| {
                         let title = t.display_title(home.as_deref());
                         let cwd = t
@@ -7424,6 +7440,8 @@ impl ApplicationHandler<UserEvent> for App {
         );
         window.request_redraw();
         self.window = Some(window);
+        // A session restored with the tools panel open: its folder is known.
+        self.sync_files_root(false);
         if self.settings.config.appearance.opacity < 1.0 {
             self.sync_transparency();
         }
@@ -8794,17 +8812,19 @@ impl App {
                     .filter_map(|t| viewer_window(t).map(|w| (t.id, w)))
                     .collect();
                 let active_group = self.tabs.active().map(|t| t.group);
-                // The Sessions panel: each group's header over its windows.
+                // The files, diffs and endpoints, under their terminals.
+                let session_windows = self.session_windows();
+                // The Sessions panel: each group's header over its sessions.
                 let group_heads: Vec<(TabId, u64, String, usize)> = {
                     let mut out = Vec::new();
                     let mut last = None;
-                    for t in self.tabs.tabs() {
+                    for t in self.tabs.tabs().iter().filter(|t| !t.is_viewer()) {
                         if last != Some(t.group) {
                             let count = self
                                 .tabs
                                 .tabs()
                                 .iter()
-                                .filter(|x| x.group == t.group)
+                                .filter(|x| x.group == t.group && !x.is_viewer())
                                 .count();
                             let name = self.group_name(t.group).unwrap_or("Group").to_owned();
                             out.push((t.id, t.group, name, count));
@@ -9979,11 +9999,18 @@ impl App {
                     Prompt::RenameTab { id, text } => Some((*id, text.as_str())),
                     _ => None,
                 };
+                // The strip lists the sessions; with a file focused, the one it
+                // goes under is the current one.
+                let current_session = session_windows
+                    .iter()
+                    .find(|w| w.active)
+                    .map_or(active_id, |w| w.owner);
                 let tab_items: Vec<TabItem<'_>> = self
                     .tabs
                     .tabs()
                     .iter()
                     .zip(tab_titles.iter())
+                    .filter(|(t, _)| !t.is_viewer())
                     .map(|(t, title)| TabItem {
                         id: t.id,
                         title: title.as_str(),
@@ -9991,7 +10018,7 @@ impl App {
                         brand: t.brand(),
                         activity: t.activity,
                         attention: t.attention,
-                        active: Some(t.id) == active_id,
+                        active: Some(t.id) == current_session,
                         renaming: renaming.and_then(|(rid, rtxt)| (rid == t.id).then_some(rtxt)),
                         // Every group is in the strip, under its name when
                         // there are several.
@@ -10066,6 +10093,7 @@ impl App {
                     .iter()
                     .zip(tab_titles.iter())
                     .zip(tab_cwds.iter())
+                    .filter(|((t, _), _)| !t.is_viewer())
                     .map(|((t, title), cwd_short)| SidebarTabItem {
                         id: t.id,
                         title: title.as_str(),
@@ -10080,7 +10108,14 @@ impl App {
                         renaming: renaming.and_then(|(rid, rtxt)| (rid == t.id).then_some(rtxt)),
                         group_head: None,
                     })
-                    .filter(|item| self.sidebar.matches(item.title, item.cwd, item.git_branch))
+                    .filter(|item| {
+                        // A session shows for its name, or for a file's.
+                        self.sidebar.matches(item.title, item.cwd, item.git_branch)
+                            || session_windows.iter().any(|w| {
+                                w.owner == Some(item.id)
+                                    && self.sidebar.matches(&w.title, None, None)
+                            })
+                    })
                     .collect();
                 // A header over each group's first row.
                 let mut sidebar_items = sidebar_items;
@@ -10102,6 +10137,22 @@ impl App {
                         last = group;
                     }
                 }
+                // Groups left with files only: their headers.
+                let window_groups: Vec<crate::ui::sidebar::GroupHead<'_>> = self
+                    .groups
+                    .iter()
+                    .filter(|g| {
+                        session_windows
+                            .iter()
+                            .any(|w| w.owner.is_none() && w.group == g.id)
+                    })
+                    .map(|g| crate::ui::sidebar::GroupHead {
+                        id: g.id,
+                        name: &g.name,
+                        count: 0,
+                        active: Some(g.id) == active_group,
+                    })
+                    .collect();
                 // The tools tabs' shortcuts and the local servers count.
                 let tools_tips = [
                     Action::ToggleFiles,
@@ -10192,6 +10243,8 @@ impl App {
                                 .map(|p| p.label);
                             let params = SidebarParams {
                                 tabs: &sidebar_items,
+                                windows: &session_windows,
+                                window_groups: &window_groups,
                                 section,
                                 rect,
                                 side,
@@ -10378,6 +10431,8 @@ impl App {
                                 .map(|p| p.label);
                             let params = SidebarParams {
                                 tabs: &[],
+                                windows: &[],
+                                window_groups: &[],
                                 section: SidebarSection::Files,
                                 rect,
                                 side: crate::ui::dock::DockSide::Left,

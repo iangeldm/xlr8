@@ -88,6 +88,8 @@ pub struct Tab<S = TermSession> {
     /// windows of a group show side by side; without grouping every
     /// terminal is its own group.
     pub group: u64,
+    /// The terminal a file or diff window was opened from (v1.9.1).
+    pub opener: Option<TabId>,
 }
 
 impl<S> Tab<S> {
@@ -120,6 +122,7 @@ impl<S> Tab<S> {
             attention: false,
             kind: TabKind::Terminal,
             group: id.0,
+            opener: None,
         }
     }
 

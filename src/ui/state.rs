@@ -62,6 +62,12 @@ pub enum WidgetId {
     PanelClose(super::sidebar::SidebarSection),
     SidebarTab(TabId),
     SidebarTabClose(TabId),
+    /// A window open from a session (a file, a diff, an endpoint): its tab
+    /// and, in a file window, the file (v1.9.1).
+    SidebarWindow(TabId, u16),
+    SidebarWindowClose(TabId, u16),
+    /// Folds and unfolds the windows of a session.
+    SidebarWindows(TabId),
     PaletteItem(usize),
     /// A part of the Project tab (SPEC 32).
     Project(super::project::ProjectHit),

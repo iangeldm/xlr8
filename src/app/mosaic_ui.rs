@@ -3,6 +3,7 @@
 //! focus by click (a window, or the app between them), drag to reorder,
 //! gutters to resize, maximize, and file/diff windows.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use super::{App, Prompt};
@@ -13,6 +14,8 @@ use crate::session::TermSession;
 use crate::tabs::{Tab, TabKind};
 use crate::ui::layout::Rect;
 use crate::ui::mosaic::{self, Gutter, PanePart, PaneRect};
+use crate::ui::sidebar::{WindowKind, WindowRow};
+use crate::ui::viewer::TabView;
 
 /// Minimum interval between coalesced `Term::resize` + PTY resizes while
 /// dragging a mosaic gutter (exact commit always runs on release).
@@ -566,6 +569,7 @@ impl App {
     /// diff) replaces what it shows. It becomes the active tab; the caller
     /// then sets its view.
     pub(super) fn ensure_viewer_tab(&mut self, diff: bool) {
+        let opener = self.opener();
         let group = self.tabs.active().map(|t| t.group);
         let existing = self.tabs.tabs().iter().find(|t| {
             t.is_viewer()
@@ -574,15 +578,88 @@ impl App {
                 && (t.view.is_terminal() || t.view.diff().is_some() == diff)
         });
         if let Some(id) = existing.map(|t| t.id) {
+            if let Some(tab) = self.tabs.get_mut(id) {
+                tab.opener = opener;
+            }
             self.focus_pane(id);
             return;
         }
         self.spawn_viewer_tab();
     }
 
+    /// The terminal a window opened now belongs to: the focused one, or the
+    /// one the focused window came from.
+    fn opener(&self) -> Option<TabId> {
+        let tab = self.tabs.active()?;
+        if tab.is_viewer() {
+            tab.opener
+        } else {
+            Some(tab.id)
+        }
+    }
+
+    /// The windows that are not terminals, for the Sessions panel: each file
+    /// of a file window, the diffs, the endpoints and the Git output, with
+    /// the terminal each one goes under.
+    pub(super) fn session_windows(&self) -> Vec<WindowRow> {
+        let mut rows = Vec::new();
+        let active = self.tabs.active_id();
+        for tab in self.tabs.tabs().iter().filter(|t| t.is_viewer()) {
+            let terminals: Vec<Terminal<'_>> = self
+                .tabs
+                .tabs()
+                .iter()
+                .filter(|t| t.group == tab.group && !t.is_viewer())
+                .map(|t| Terminal {
+                    id: t.id,
+                    cwd: t.cwd.as_deref(),
+                    root: t.project_root.as_deref(),
+                })
+                .collect();
+            let mut push =
+                |index: usize, title: String, kind, path: Option<&Path>, shown, dirty| {
+                    rows.push(WindowRow {
+                        tab: tab.id,
+                        index: u16::try_from(index).unwrap_or(u16::MAX),
+                        group: tab.group,
+                        owner: owner_of(path, tab.opener, &terminals),
+                        title,
+                        kind,
+                        active: shown && active == Some(tab.id),
+                        dirty,
+                    });
+                };
+            match &tab.view {
+                TabView::File(editor) => {
+                    for (i, file) in editor.tabs.iter().enumerate() {
+                        let (kind, path) = if file.git_output.is_some() {
+                            (WindowKind::Output, None)
+                        } else {
+                            (WindowKind::File, Some(file.path.as_path()))
+                        };
+                        let shown = i == editor.active;
+                        push(i, file.file_name(), kind, path, shown, file.is_dirty());
+                    }
+                }
+                TabView::Diff(diff) => {
+                    let name = diff.path.file_name().unwrap_or_default();
+                    let title = name.to_string_lossy().into_owned();
+                    push(0, title, WindowKind::Diff, Some(&diff.path), true, false);
+                }
+                TabView::Api(window) => {
+                    let title = window.ep.name.clone();
+                    push(0, title, WindowKind::Api, None, true, window.dirty);
+                }
+                TabView::Terminal => {}
+            }
+        }
+        rows
+    }
+
     /// Creates a new viewer pane in the active group (used for a new editor,
     /// diff, or dedicated Git Output window).
     pub(super) fn spawn_viewer_tab(&mut self) {
+        let opener = self.opener();
         let Some(active) = self.tabs.active() else {
             return;
         };
@@ -598,6 +675,7 @@ impl App {
         let mut tab = Tab::new(id, session, profile, cwd);
         tab.kind = TabKind::Viewer;
         tab.group = group;
+        tab.opener = opener;
         self.tabs.insert_at(index, tab);
         self.tabs.activate_id(id);
         self.mosaic.app_focus = false;
@@ -647,6 +725,51 @@ impl App {
     pub(super) fn dragged_gutter(&self) -> Option<Gutter> {
         self.gutter_drag
     }
+}
+
+/// A terminal a window may go under.
+struct Terminal<'a> {
+    id: TabId,
+    cwd: Option<&'a Path>,
+    root: Option<&'a Path>,
+}
+
+/// The terminal the window of `path` goes under in the Sessions panel: the
+/// one whose folder holds the file, the deepest first, then the one whose
+/// repository does. Among equals, or with no folder, the one it was opened
+/// from.
+fn owner_of(
+    path: Option<&Path>,
+    opener: Option<TabId>,
+    terminals: &[Terminal<'_>],
+) -> Option<TabId> {
+    let depth = |dir: Option<&Path>| {
+        let (path, dir) = (path?, dir?);
+        holds(dir, path).then(|| dir.components().count())
+    };
+    let score = |t: &Terminal<'_>| {
+        let place = match (depth(t.cwd), depth(t.root)) {
+            (Some(n), _) => (2, n),
+            (None, Some(n)) => (1, n),
+            (None, None) => (0, 0),
+        };
+        (place, opener == Some(t.id))
+    };
+    // The first one of the best: `max_by_key` would give the last.
+    terminals
+        .iter()
+        .rev()
+        .max_by_key(|t| score(t))
+        .map(|t| t.id)
+}
+
+/// Whether `dir` holds `path`; Windows paths differ in case and separators.
+fn holds(dir: &Path, path: &Path) -> bool {
+    if !cfg!(windows) {
+        return path.starts_with(dir);
+    }
+    let plain = |p: &Path| p.to_string_lossy().replace('/', "\\").to_lowercase();
+    Path::new(&plain(path)).starts_with(plain(dir))
 }
 
 /// A group of windows (a session of several terminals).
@@ -711,6 +834,34 @@ pub(super) fn editor_px(tab: &Tab, max_lines: usize, cell_h: f32, eff: f32) -> f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_goes_under_the_terminal_of_its_folder() {
+        let dirs = [
+            ("/work/app", "/work/app"),
+            ("/work/app/api", "/work/app"),
+            ("/other", "/other"),
+        ];
+        let terminals: Vec<Terminal<'_>> = dirs
+            .iter()
+            .zip(1..)
+            .map(|((cwd, root), id)| Terminal {
+                id: TabId(id),
+                cwd: Some(Path::new(*cwd)),
+                root: Some(Path::new(*root)),
+            })
+            .collect();
+        let owner = |path: &str, opener| owner_of(Some(Path::new(path)), opener, &terminals);
+        assert_eq!(owner("/work/app/src/a.rs", None), Some(TabId(1)));
+        assert_eq!(owner("/work/app/api/b.rs", None), Some(TabId(2)));
+        // The folder wins over where it was opened from.
+        assert_eq!(owner("/other/c.rs", Some(TabId(1))), Some(TabId(3)));
+        // Outside every folder: its opener, else the first terminal.
+        assert_eq!(owner("/tmp/d.rs", Some(TabId(2))), Some(TabId(2)));
+        assert_eq!(owner("/tmp/d.rs", None), Some(TabId(1)));
+        assert_eq!(owner_of(None, Some(TabId(3)), &terminals), Some(TabId(3)));
+        assert_eq!(owner_of(None, None, &[]), None);
+    }
 
     #[test]
     fn group_names_take_the_first_free_letter() {

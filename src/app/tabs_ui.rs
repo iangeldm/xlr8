@@ -6,6 +6,8 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use winit::event_loop::ActiveEventLoop;
+
 use super::App;
 use super::files_ui::{FileMenu, FileMenuAction, MenuReturnFocus};
 use crate::clipboard::ClipboardKind;
@@ -14,6 +16,7 @@ use crate::restore::prelude::Prelude;
 use crate::session::TermSession;
 use crate::shell::profiles::Profile;
 use crate::tabs::Tab;
+use crate::ui::anim::AnimKey;
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::icons::Icon;
 use crate::ui::layout::Rect;
@@ -232,6 +235,34 @@ impl App {
             tab: Some(id),
             link: None,
         });
+    }
+
+    /// A window of the Sessions panel was pressed: it gets the focus, on its
+    /// file `file` (v1.9.1).
+    pub(super) fn show_session_window(&mut self, id: TabId, file: usize) {
+        self.focus_pane(id);
+        if let Some(editor) = self.tabs.get_mut(id).and_then(|t| t.view.editor_mut())
+            && editor.activate(file)
+        {
+            self.ui_state.anims.remove(AnimKey::ViewerScroll(id.0));
+        }
+        self.relayout();
+        self.schedule_redraw();
+    }
+
+    /// Its close button: the file, or the whole window when it has no files.
+    pub(super) fn close_session_window(
+        &mut self,
+        id: TabId,
+        file: usize,
+        event_loop: &ActiveEventLoop,
+    ) {
+        let files = self.tabs.get(id).and_then(|t| t.view.editor());
+        if files.is_some_and(|editor| !editor.is_git_output()) {
+            self.editor_tab_close(id, file);
+        } else {
+            self.request_close_tab(id, event_loop);
+        }
     }
 
     /// The context menu of a group's header in the Sessions list.
