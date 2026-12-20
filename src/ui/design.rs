@@ -451,8 +451,10 @@ pub const SWITCH_W: f32 = 36.0;
 pub const SWITCH_H: f32 = 20.0;
 /// Widest tooltip.
 pub const TOOLTIP_MAX_W: f32 = 360.0;
-pub const SCROLLBAR_W_HOVER: f32 = 8.0;
-/// Scrollbar width at rest and hovered, and its shortest thumb.
+/// Band of a scrollbar that takes the pointer.
+pub const SCROLLBAR_HIT_W: f32 = 8.0;
+/// Scrollbar width, the same scrolling and under the pointer, and its
+/// shortest thumb.
 pub const SCROLLBAR_W: f32 = 4.0;
 pub const SCROLLBAR_MIN_THUMB: f32 = 24.0;
 /// Narrowest text column (labels, names, tooltips).

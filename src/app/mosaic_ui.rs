@@ -13,7 +13,7 @@ use crate::renderer::ViewportInsets;
 use crate::session::TermSession;
 use crate::tabs::{Tab, TabKind};
 use crate::ui::layout::Rect;
-use crate::ui::mosaic::{self, Gutter, PanePart, PaneRect};
+use crate::ui::mosaic::{self, PanePart, PaneRect};
 use crate::ui::sidebar::{WindowKind, WindowRow};
 use crate::ui::viewer::TabView;
 
@@ -719,11 +719,6 @@ impl App {
     /// a file window is focused and no prompt is open).
     pub(super) fn keyboard_to_app(&self) -> bool {
         self.mosaic.app_focus && matches!(self.prompt, Prompt::None)
-    }
-
-    /// The gutter being dragged, for drawing it.
-    pub(super) fn dragged_gutter(&self) -> Option<Gutter> {
-        self.gutter_drag
     }
 }
 

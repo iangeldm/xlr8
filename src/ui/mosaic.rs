@@ -563,25 +563,11 @@ pub fn render_frame(
     }
 }
 
-/// Draws the gutters' hover state and registers them (a drag resizes).
-pub fn render_gutters(
-    p: &mut Painter,
-    ui: &UiState,
-    hits: &mut Vec<HitRegion>,
-    state: &MosaicState,
-    dragging: Option<Gutter>,
-) {
-    let t = *p.tokens();
+/// Registers the gutters (a drag resizes); the one under the pointer is
+/// drawn by [`super::widgets::resize_handle`].
+pub fn push_gutters(p: &Painter, hits: &mut Vec<HitRegion>, state: &MosaicState) {
     for (i, (g, rect)) in state.gutters.iter().enumerate() {
         let id = WidgetId::MosaicGutter(i as u16);
-        if ui.hovered == Some(id) || dragging == Some(*g) {
-            let w = p.s(2.0).max(1.0);
-            let line = match g.row {
-                None => Rect::new(rect.x + (rect.w - w) * 0.5, rect.y, w, rect.h),
-                Some(_) => Rect::new(rect.x, rect.y + (rect.h - w) * 0.5, rect.w, w),
-            };
-            p.rect(line, rgba(t.accent, 0.8), None, w * 0.5, *rect);
-        }
         // Wide enough to grab even with no gap between the windows.
         let grow = (p.s(GUTTER_HIT) - rect.w.min(rect.h)).max(0.0) * 0.5;
         let grab = match g.row {

@@ -71,7 +71,6 @@ pub(super) fn render_problems(
     view: &FileView,
     filter: ProblemsFilter,
     scroll_y: f32,
-    resizing: bool,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     tray: Rect,
@@ -84,27 +83,9 @@ pub(super) fn render_problems(
     let hl = p.hairline();
     p.rect(tray, rgba(t.surface, 1.0), None, 0.0, tray);
 
-    // Top resize handle (4 logical px hit zone, highlighted when hovered/dragging).
+    // Top resize handle (4 logical px hit zone).
     let handle_h = p.s(4.0).max(4.0);
     let handle_rect = Rect::new(tray.x, tray.y, tray.w, handle_h);
-    let handle_active = resizing || ui.hovered == Some(WidgetId::ProblemsResize);
-    let border_color = if handle_active {
-        rgba(t.accent, 0.9)
-    } else {
-        rgba(t.border, 1.0)
-    };
-    p.rect(
-        Rect::new(
-            tray.x,
-            tray.y,
-            tray.w,
-            if handle_active { p.s(2.0).max(2.0) } else { hl },
-        ),
-        border_color,
-        None,
-        0.0,
-        tray,
-    );
     hits.push(HitRegion {
         rect: handle_rect,
         id: WidgetId::ProblemsResize,

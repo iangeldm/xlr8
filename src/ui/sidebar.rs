@@ -344,7 +344,6 @@ pub struct SidebarParams<'a> {
     pub side: super::dock::DockSide,
     /// Clip of the side (the panels' animated width).
     pub clip: Rect,
-    pub resizing: bool,
     pub dragging_tab: Option<TabId>,
     /// Where the dragged row's top follows the pointer (physical y).
     pub drag_y: Option<f32>,
@@ -426,27 +425,9 @@ pub fn render_panel(
     let now = params.now;
     let border_w = p.hairline();
 
-    // Pure chrome surface; a hairline on the inner edge (accent while its
-    // resize handle is hovered or dragged).
+    // Pure chrome surface; the resize handle draws itself over the panels.
     p.base(panel, rgba(t.chrome, 1.0), clip);
     let resize_id = WidgetId::PanelResize(dock_section);
-    let handle_hovered = ui_state.hovered == Some(resize_id) || params.resizing;
-    let (sep_w, sep_color) = if handle_hovered {
-        (p.s(INDICATOR).max(2.0), rgba(t.accent, 1.0))
-    } else {
-        (border_w, rgba(t.border, 1.0))
-    };
-    let inner_edge = match params.side {
-        DockSide::Left => panel.right() - sep_w,
-        DockSide::Right => panel.x,
-    };
-    p.rect(
-        Rect::new(inner_edge, panel.y, sep_w, panel.h),
-        sep_color,
-        None,
-        0.0,
-        clip,
-    );
     let handle_w = p.s(SPACE[3]).max(4.0);
     let handle_rect = match params.side {
         DockSide::Left => Rect::new(panel.right() - handle_w * 0.5, panel.y, handle_w, panel.h),

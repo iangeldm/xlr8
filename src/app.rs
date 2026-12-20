@@ -2267,16 +2267,9 @@ impl App {
     /// browser's, a gutter between terminals, the commit graph's): they
     /// take the pointer before the scrollbars that share their edge.
     fn resize_handle_at(&self, pos: [f32; 2]) -> bool {
-        use crate::ui::browser_panel::BrowserPart;
-        matches!(
-            self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id),
-            Some(
-                WidgetId::PanelResize(_)
-                    | WidgetId::Browser(BrowserPart::Resize)
-                    | WidgetId::MosaicGutter(_)
-                    | WidgetId::ScmGraphResize
-            )
-        )
+        self.ui_state
+            .hit_test(pos[0], pos[1])
+            .is_some_and(|h| h.id.is_resize_handle())
     }
 
     /// What a point is for the custom decorations (`None` without them).
@@ -8869,7 +8862,6 @@ impl App {
                 } else {
                     None
                 };
-                let gutter_drag = self.dragged_gutter();
                 let pane_titles: Vec<(TabId, String)> = pane_ids
                     .iter()
                     .filter_map(|&id| {
@@ -9984,20 +9976,14 @@ impl App {
                                 .lift(from, to, crate::ui::sidebar::DRAG_ALPHA, dx, dy);
                         }
                     }
-                    let mut p = Painter::new(
+                    let p = Painter::new(
                         renderer,
                         &mut self.text_cache,
                         &mut self.ui_draw,
                         &self.settings.theme,
                         ui_scale,
                     );
-                    mosaic::render_gutters(
-                        &mut p,
-                        &self.ui_state,
-                        &mut hits,
-                        &self.mosaic,
-                        gutter_drag,
-                    );
+                    mosaic::push_gutters(&p, &mut hits, &self.mosaic);
                     self.ui_draw.finish_layer();
                 }
                 let active_tab = self.tabs.active();
@@ -10274,7 +10260,6 @@ impl App {
                                 rect,
                                 side,
                                 clip,
-                                resizing: self.panel_resizing.is_some_and(|(s, _, _)| s == section),
                                 dragging_tab: self
                                     .sidebar_tab_drag
                                     .as_ref()
@@ -10423,7 +10408,6 @@ impl App {
                                 state: &self.browser,
                                 servers: &browser_servers,
                                 area: rect,
-                                resizing: self.browser_resizing,
                                 embedded: self.browser.mode == crate::ui::float::PanelMode::Docked,
                             };
                             self.browser_layout = crate::ui::browser_panel::render_browser(
@@ -10461,7 +10445,6 @@ impl App {
                                 rect,
                                 side: crate::ui::dock::DockSide::Left,
                                 clip: viewport,
-                                resizing: false,
                                 dragging_tab: None,
                                 drag_y: None,
                                 search_focused: matches!(self.prompt, Prompt::FloatSearch),
@@ -10554,6 +10537,23 @@ impl App {
                     };
                     self.scrollbars
                         .draw(&mut p, ScrollTarget::Settings, content, metrics, now);
+                }
+                // The handle under the pointer, over the panels it parts and
+                // under every menu and dialog.
+                let handle = self.ui_state.pressed.or(self.ui_state.hovered);
+                if let Some(id) = handle.filter(|id| id.is_resize_handle())
+                    && let Some(rect) = hits.iter().rev().find(|h| h.id == id).map(|h| h.rect)
+                {
+                    self.ui_draw.finish_layer();
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    crate::ui::widgets::resize_handle(&mut p, rect, viewport);
+                    self.ui_draw.finish_layer();
                 }
                 if self.solo.is_none() {
                     render_toasts(

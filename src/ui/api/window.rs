@@ -2555,12 +2555,8 @@ fn draw_content(
     win.completion_anchor = d.anchor;
     win.field_rects = std::mem::take(&mut d.fields);
     win.field_metrics = d.metrics;
-    let color = if d.hovered(widget) || win.dragging_split {
-        t.accent
-    } else {
-        t.border
-    };
-    d.p.rect(divider, rgba(color, 1.0), None, 0.0, area);
+    // What keeps the request and the response apart.
+    d.p.with_lines(|p| p.rect(divider, rgba(t.border, 1.0), None, 0.0, area));
     hit(d.hits, widget, handle);
 }
 

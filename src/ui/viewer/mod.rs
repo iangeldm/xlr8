@@ -1810,7 +1810,6 @@ pub fn render_viewer(
             let problems_filter = editor.problems_filter;
             let problems_height = editor.problems_height;
             let problems_scroll_y = editor.problems_scroll_y;
-            let problems_resizing = editor.problems_resizing.is_some();
             let mut new_problems_scroll_y = problems_scroll_y;
             let mut new_problems_rect = Rect::default();
             editor.details.rect = Rect::default();
@@ -1983,7 +1982,6 @@ pub fn render_viewer(
                             view,
                             problems_filter,
                             problems_scroll_y,
-                            problems_resizing,
                             ui,
                             hits,
                             tray,

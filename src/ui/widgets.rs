@@ -1284,6 +1284,41 @@ pub fn empty_state(p: &mut Painter, rect: Rect, icon: Icon, title: &str, hint: &
 // ---------------------------------------------------------------------------
 // Scrollbar
 
+/// What is drawn over the resize handle under the pointer or being dragged:
+/// a thin grey line and, in its middle, a grip with three lines. `handle` is
+/// the area that takes the pointer, along the edge it moves.
+pub fn resize_handle(p: &mut Painter, handle: Rect, clip: Rect) {
+    const GRIP: (f32, f32) = (9.0, 28.0);
+    let t = *p.tokens();
+    let vertical = handle.h >= handle.w;
+    let line = p.hairline();
+    let (long, short) = (p.s(GRIP.1).round(), p.s(GRIP.0).round());
+    let (cx, cy) = (handle.x + handle.w * 0.5, handle.y + handle.h * 0.5);
+    // A rect `along` from the middle of the edge, `len` long on it.
+    let place = |along: f32, len: f32, thick: f32| {
+        let (w, h, x, y) = if vertical {
+            (thick, len, cx, cy + along)
+        } else {
+            (len, thick, cx + along, cy)
+        };
+        Rect::new((x - w * 0.5).round(), (y - h * 0.5).round(), w, h)
+    };
+    p.with_lines(|p| {
+        let edge = rgba(t.border, 1.0);
+        let whole = place(0.0, handle.h.max(handle.w), line);
+        p.rect(whole, edge, None, 0.0, clip);
+        let grip = place(0.0, long, short);
+        let fill = rgba(t.surface_elevated, 1.0);
+        p.rect(grip, fill, Some(edge), short * 0.5, clip);
+        // The three lines cross the edge, as on any grip.
+        let (step, mark) = (p.s(4.0).round(), p.s(4.0).round());
+        for i in [-1.0, 0.0, 1.0] {
+            let r = place(i * step, line, mark);
+            p.rect(r, rgba(t.text_muted, 1.0), None, 0.0, clip);
+        }
+    });
+}
+
 /// The scrollbar hides this long after the last scroll.
 pub const SCROLLBAR_HIDE_MS: u64 = 1_000;
 
@@ -1392,19 +1427,10 @@ impl ScrollbarState {
         self.last_scroll
             .map(|t| t + Duration::from_millis(SCROLLBAR_HIDE_MS))
     }
-
-    /// Width of the bar in logical pixels.
-    pub fn width(&self) -> f32 {
-        if self.hovered || self.drag_grab.is_some() {
-            SCROLLBAR_W_HOVER
-        } else {
-            SCROLLBAR_W
-        }
-    }
 }
 
 /// Draws the thumb of a scrollbar at the right edge of `area` (the hit band
-/// is always [`SCROLLBAR_W_HOVER`] wide). Returns the track, for hits.
+/// is always [`SCROLLBAR_HIT_W`] wide). Returns the track, for hits.
 pub fn scrollbar(
     p: &mut Painter,
     area: Rect,
@@ -1413,7 +1439,7 @@ pub fn scrollbar(
     now: Instant,
     clip: Rect,
 ) -> Rect {
-    let band = p.s(SCROLLBAR_W_HOVER);
+    let band = p.s(SCROLLBAR_HIT_W);
     let inset = p.s(SPACE[1]);
     let track = Rect::new(
         area.right() - band - inset,
@@ -1426,15 +1452,10 @@ pub fn scrollbar(
     }
     let min_thumb = p.s(SCROLLBAR_MIN_THUMB);
     if let Some(thumb) = scrollbar_thumb(track, m, min_thumb) {
-        let w = p.s(state.width());
+        let w = p.s(SCROLLBAR_W);
         let bar = Rect::new(track.right() - w, thumb.y, w, thumb.h);
         let t = *p.tokens();
-        let alpha = if state.hovered || state.drag_grab.is_some() {
-            0.8
-        } else {
-            0.5
-        };
-        p.rect(bar, rgba(t.text_muted, alpha), None, w * 0.5, clip);
+        p.rect(bar, rgba(t.text_muted, 0.5), None, w * 0.5, clip);
     }
     track
 }
@@ -1504,17 +1525,15 @@ mod tests {
     }
 
     #[test]
-    fn scrollbar_hides_a_second_after_the_last_scroll_and_widens_on_hover() {
+    fn scrollbar_hides_a_second_after_the_last_scroll_unless_hovered() {
         let t0 = Instant::now();
         let mut s = ScrollbarState::default();
         assert!(!s.visible(t0));
         s.scrolled(t0);
         assert!(s.visible(t0 + Duration::from_millis(999)));
         assert!(!s.visible(t0 + Duration::from_millis(1_000)));
-        assert_eq!(s.width(), SCROLLBAR_W);
         s.hovered = true;
         assert!(s.visible(t0 + Duration::from_secs(5)));
-        assert_eq!(s.width(), SCROLLBAR_W_HOVER);
     }
 
     #[test]

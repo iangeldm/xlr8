@@ -56,7 +56,6 @@ pub struct BrowserParams<'a> {
     pub servers: &'a [Server],
     /// The docked area or the floating rectangle (physical).
     pub area: Rect,
-    pub resizing: bool,
     /// In the tools panel (v0.17.0): no edge, no close or float buttons
     /// (the panel has its own).
     pub embedded: bool,
@@ -175,13 +174,6 @@ pub fn render_browser(
     } else {
         p.rect(area, rgba(t.chrome, 1.0), None, 0.0, clip);
         push(hits, BrowserPart::Body, area, CursorIcon::Default, None);
-        let hover = ui.hovered == Some(id(BrowserPart::Resize)) || params.resizing;
-        let (w, color) = if hover {
-            (p.s(INDICATOR).max(2.0), rgba(t.accent, 1.0))
-        } else {
-            (p.hairline(), rgba(t.border, 1.0))
-        };
-        p.rect(Rect::new(area.x, area.y, w, area.h), color, None, 0.0, clip);
         let line = p.hairline();
         Rect::new(area.x + line, area.y, (area.w - line).max(0.0), area.h)
     };

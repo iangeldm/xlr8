@@ -297,6 +297,24 @@ pub struct PointerMoveOutcome {
     pub cursor: CursorIcon,
 }
 
+impl WidgetId {
+    /// Whether it resizes what is at its two sides (a panel's edge, a gutter
+    /// between terminals…): all of them look the same.
+    pub fn is_resize_handle(self) -> bool {
+        use super::api::ApiWidget;
+        use super::browser_panel::BrowserPart;
+        matches!(
+            self,
+            WidgetId::PanelResize(_)
+                | WidgetId::Browser(BrowserPart::Resize)
+                | WidgetId::MosaicGutter(_)
+                | WidgetId::ScmGraphResize
+                | WidgetId::ProblemsResize
+                | WidgetId::Api(ApiWidget::Splitter | ApiWidget::SplitterX)
+        )
+    }
+}
+
 /// Interaction state shared across UI frames.
 #[derive(Debug, Default)]
 pub struct UiState {
