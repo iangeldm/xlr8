@@ -97,6 +97,13 @@ export interface CommitItem {
   stat: [number, number] | null
 }
 
+export interface ProjectItem {
+  group: string
+  name: string
+  command: string
+  defaults: Record<string, string>
+}
+
 export type ServerMessage =
   | { t: "challenge"; protocol: number; nonce: string; host: string }
   | {
@@ -151,6 +158,7 @@ export type ServerMessage =
       message: string
       files: CommitItem[]
     }
+  | { t: "project"; seq: number; items: ProjectItem[]; missing: string[] }
   | { t: "closed"; reason: string }
   | { t: "error"; seq: number | null; code: string; message: string }
 
@@ -192,6 +200,7 @@ export type Command =
     }
   | { t: "log"; tab: number }
   | { t: "commit"; tab: number; hash: string }
+  | { t: "project"; tab: number }
 
 export type ClientMessage =
   | (Command & { seq: number })
@@ -273,6 +282,7 @@ const SERVER_FIELDS: Record<ServerMessage["t"], Record<string, Kind>> = {
     message: "string",
     files: "array"
   },
+  project: { seq: "number", items: "array", missing: "array" },
   closed: { reason: "string" },
   error: { code: "string", message: "string" }
 }

@@ -21,5 +21,6 @@
   { "t": "changes", "seq": 17, "tab": 2 },
   { "t": "diff", "seq": 18, "tab": 2, "path": "src/main.rs", "staged": false, "commit": null },
   { "t": "log", "seq": 19, "tab": 2 },
-  { "t": "commit", "seq": 20, "tab": 2, "hash": "abcd1234" }
+  { "t": "commit", "seq": 20, "tab": 2, "hash": "abcd1234" },
+  { "t": "project", "seq": 21, "tab": 2 }
 ]

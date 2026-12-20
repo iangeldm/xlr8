@@ -10,6 +10,7 @@ import { icon } from "./icons"
 import { register, unlock } from "./lock"
 import { installView, needsInstall, pairView } from "./pair"
 import type { Panel, PanelName } from "./panel"
+import { projectView } from "./project"
 import {
   type Command,
   FRAME_FILE,
@@ -239,13 +240,14 @@ export async function start(): Promise<void> {
       })
     },
     project: () =>
-      commandsView({
-        ask: (query) => {
-          const tab = current()
-          if (!ready || tab === undefined) return 0
-          return client.send({ t: "history", tab, query })
-        },
-        pick
+      projectView({
+        ask: () =>
+          client.protocol >= 3 ? ask((tab) => ({ t: "project", tab })) : null,
+        pick,
+        history: commandsView({
+          ask: (query) => ask((tab) => ({ t: "history", tab, query })),
+          pick
+        })
       })
   }
 
@@ -452,6 +454,7 @@ export async function start(): Promise<void> {
       case "diff":
       case "log":
       case "commit":
+      case "project":
         panel?.message(message)
         break
       case "size":
@@ -540,7 +543,9 @@ export async function start(): Promise<void> {
   const begin = () => {
     if (client.paired) {
       // Favorites are on the phone: usable before, or without, the computer.
-      if (hasCommands) screen.replaceChildren(...panels.project!().nodes)
+      // The history's own view: favorites work with no computer.
+      if (hasCommands)
+        screen.replaceChildren(...commandsView({ ask: () => 0, pick }).nodes)
       client.connect()
       return
     }

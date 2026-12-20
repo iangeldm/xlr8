@@ -849,6 +849,15 @@ label {
   word-break: break-word;
 }
 
+.command strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.command .pick:disabled {
+  opacity: 0.5;
+}
+
 .command small {
   color: var(--muted);
   font-size: 12px;

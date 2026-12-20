@@ -201,6 +201,11 @@ pub enum ClientMsg {
         tab: u64,
         hash: String,
     },
+    /// Saved commands, tasks and `.env` of the terminal's project.
+    Project {
+        seq: u64,
+        tab: u64,
+    },
 }
 
 impl ClientMsg {
@@ -231,7 +236,8 @@ impl ClientMsg {
             | Self::Changes { seq, .. }
             | Self::Diff { seq, .. }
             | Self::Log { seq, .. }
-            | Self::Commit { seq, .. } => Some(*seq),
+            | Self::Commit { seq, .. }
+            | Self::Project { seq, .. } => Some(*seq),
         }
     }
 
@@ -343,6 +349,16 @@ pub struct CommitItem {
     pub stat: Option<(u32, u32)>,
 }
 
+/// Something the project can run: a saved command or a task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectItem {
+    pub group: String,
+    pub name: String,
+    /// With its `{{variables}}`.
+    pub command: String,
+    pub defaults: std::collections::BTreeMap<String, String>,
+}
+
 /// Server → client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -433,6 +449,12 @@ pub enum ServerMsg {
         message: String,
         files: Vec<CommitItem>,
     },
+    Project {
+        seq: u64,
+        items: Vec<ProjectItem>,
+        /// Keys of the `.env` example that `.env` lacks.
+        missing: Vec<String>,
+    },
     Closed {
         reason: String,
     },
@@ -468,7 +490,7 @@ mod tests {
     #[test]
     fn client_fixtures_parse() {
         let list: Vec<serde_json::Value> = serde_json::from_str(CLIENT).unwrap();
-        assert_eq!(list.len(), 23);
+        assert_eq!(list.len(), 24);
         for value in list {
             let msg = ClientMsg::parse(&value.to_string());
             assert!(msg.is_some(), "{value}");
@@ -609,6 +631,16 @@ mod tests {
                     path: text("a.txt"),
                     stat: Some((1, 0)),
                 }],
+            },
+            ServerMsg::Project {
+                seq: 21,
+                items: vec![ProjectItem {
+                    group: text("package.json"),
+                    name: text("dev"),
+                    command: text("pnpm dev"),
+                    defaults: Default::default(),
+                }],
+                missing: vec![text("PORT")],
             },
             ServerMsg::Closed {
                 reason: text("replaced"),

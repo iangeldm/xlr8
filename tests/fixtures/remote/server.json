@@ -165,6 +165,12 @@
     "files": [{ "path": "a.txt", "stat": [1, 0] }]
   },
   {
+    "t": "project",
+    "seq": 21,
+    "items": [{ "group": "package.json", "name": "dev", "command": "pnpm dev", "defaults": {} }],
+    "missing": ["PORT"]
+  },
+  {
     "t": "closed",
     "reason": "replaced"
   },

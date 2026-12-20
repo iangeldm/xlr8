@@ -104,6 +104,7 @@ fn is_query(msg: &ClientMsg) -> bool {
             | ClientMsg::Diff { .. }
             | ClientMsg::Log { .. }
             | ClientMsg::Commit { .. }
+            | ClientMsg::Project { .. }
     )
 }
 
@@ -1256,6 +1257,14 @@ impl App {
             ClientMsg::Log { seq, tab } => self.remote_job(&outbox, seq, tab, jobs::Kind::Log),
             ClientMsg::Commit { seq, tab, hash } => {
                 self.remote_job(&outbox, seq, tab, jobs::Kind::Commit { hash });
+            }
+            ClientMsg::Project { seq, tab } => {
+                let cwd = self.remote_terminal(tab).and_then(|t| t.cwd.clone());
+                let (Some(cwd), Some(data_dir)) = (cwd, self.data_dir.clone()) else {
+                    reject("no_folder", "This terminal has no folder to show");
+                    return;
+                };
+                self.remote_job(&outbox, seq, tab, jobs::Kind::Project { cwd, data_dir });
             }
             ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {

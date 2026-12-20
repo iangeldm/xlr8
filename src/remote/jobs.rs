@@ -10,7 +10,7 @@ use std::thread;
 use super::files::{self, Refused};
 use super::protocol::{FRAME_FILE, ServerMsg, output_frame};
 use super::tap::Outbox;
-use super::{repo, ws};
+use super::{project, repo, ws};
 
 /// Requests waiting: a client asks for one thing at a time.
 const WAITING: usize = 16;
@@ -32,6 +32,10 @@ pub enum Kind {
     Log,
     Commit {
         hash: String,
+    },
+    Project {
+        cwd: PathBuf,
+        data_dir: PathBuf,
     },
 }
 
@@ -87,6 +91,9 @@ fn run(job: Job) {
         Err((code, message)) => refuse(code, message),
     };
     match kind {
+        Kind::Project { cwd, data_dir } => {
+            outbox.send(&project::project(seq, &cwd, &root, &data_dir));
+        }
         Kind::Changes => answer(repo::changes(&root, seq)),
         Kind::Diff {
             path,

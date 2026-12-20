@@ -113,7 +113,7 @@ export function commandsView(actions: CommandsActions): Panel {
   ask()
 
   return {
-    nodes: [el("h1", { textContent: "Project" }), filter, list],
+    nodes: [filter, list],
     message: (message) => {
       // An older answer must not replace what a newer filter shows.
       if (message.t !== "history" || message.seq !== asked) return

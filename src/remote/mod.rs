@@ -9,6 +9,7 @@ pub mod blocks;
 pub mod devices;
 pub mod files;
 pub mod jobs;
+pub mod project;
 pub mod protocol;
 pub mod repo;
 pub mod server;
