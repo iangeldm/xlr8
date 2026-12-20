@@ -1007,7 +1007,8 @@ impl App {
                         FileMenuAction::MoveToTrash,
                     )
                     .shortcut("Del")
-                    .group(),
+                    .group()
+                    .danger(),
                 );
                 items.push(
                     MenuItem::new(
@@ -1015,7 +1016,8 @@ impl App {
                         Some(Icon::Trash),
                         FileMenuAction::DeletePermanently,
                     )
-                    .shortcut("Shift+Del"),
+                    .shortcut("Shift+Del")
+                    .danger(),
                 );
             }
         }

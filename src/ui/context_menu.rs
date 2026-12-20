@@ -7,8 +7,8 @@ use crate::config::theme::Theme;
 use crate::renderer::Renderer;
 
 use super::design::{
-    BODY, CAPTION, Elevation, ICON_SM, MENU_W, MIN_POPUP_W, SPACE, metric_control_h,
-    metric_row_compact_h, radius_lg,
+    BODY, CAPTION, DANGER, Elevation, ICON_SM, MENU_W, MIN_POPUP_W, SPACE, WHITE, metric_control_h,
+    metric_row_compact_h, radius_lg, radius_md,
 };
 use super::icons::Icon;
 use super::layout::{Padding, Rect, rgba};
@@ -30,6 +30,8 @@ pub struct MenuItem<A> {
     pub shortcut: Option<&'static str>,
     /// Disabled items render muted and cannot be selected or activated.
     pub enabled: bool,
+    /// It deletes or closes something: white on a red strip.
+    pub danger: bool,
 }
 
 impl<A> MenuItem<A> {
@@ -41,7 +43,14 @@ impl<A> MenuItem<A> {
             separator: false,
             shortcut: None,
             enabled: true,
+            danger: false,
         }
+    }
+
+    /// Marks the item as destructive.
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
     }
 
     /// The same item starting a new group.
@@ -166,7 +175,10 @@ pub fn render_context_menu<A: Copy>(
     // limit.
     let mut label_w: f32 = 0.0;
     for item in &menu.items {
-        label_w = label_w.max(p.styled(&item.label, BODY, None).width);
+        let hint = item
+            .shortcut
+            .map_or(0.0, |hint| p.styled(hint, CAPTION, None).width + row_pad);
+        label_w = label_w.max(p.styled(&item.label, BODY, None).width + hint);
     }
     let width = (label_w + icon_px + row_pad * 3.0 + pad * 2.0)
         .clamp(p.s(MENU_W), p.s(MENU_W) * 1.4)
@@ -212,8 +224,17 @@ pub fn render_context_menu<A: Copy>(
             rect,
         );
         let alpha = if item.enabled { 1.0 } else { 0.4 };
+        let danger = item.danger && item.enabled;
+        if danger {
+            let strength = if selected { 1.0 } else { 0.72 };
+            p.rect(row, rgba(DANGER, strength), None, p.s(radius_md()), rect);
+        }
         if let Some(icon) = item.icon {
-            let color = if selected { t.accent } else { t.text_muted };
+            let color = match (danger, selected) {
+                (true, _) => WHITE,
+                (false, true) => t.accent,
+                (false, false) => t.text_muted,
+            };
             p.icon(
                 icon,
                 Rect::new(row.x + row_pad, row.y, icon_px, row.h),
@@ -232,7 +253,11 @@ pub fn render_context_menu<A: Copy>(
                 right,
                 row.y,
                 row.h,
-                rgba(t.text_muted, 0.85 * alpha),
+                if danger {
+                    rgba(WHITE, 0.85)
+                } else {
+                    rgba(t.text_muted, 0.85 * alpha)
+                },
                 rect,
             );
             right -= row_pad;
@@ -240,7 +265,11 @@ pub fn render_context_menu<A: Copy>(
         let w = (right - x).max(0.0);
         if w > 4.0 {
             let shaped = p.styled(&item.label, BODY, Some(w));
-            let fg = p.fg(alpha);
+            let fg = if danger {
+                rgba(WHITE, 1.0)
+            } else {
+                p.fg(alpha)
+            };
             p.emit_centered_y(&shaped, x, row.y, row.h, fg, rect);
         }
     }

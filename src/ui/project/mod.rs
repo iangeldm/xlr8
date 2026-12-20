@@ -386,12 +386,23 @@ fn buttons(
             action: Some(button.action),
             ..of
         });
+        let mut color = rgba(p.tokens().text_muted, 1.0);
         if ui.hovered == Some(id) {
-            let tint = p.hover_fill(1.0);
-            let radius = p.s(radius_md());
-            p.rect(rect, tint, None, radius, clip);
+            let danger = matches!(
+                button.action,
+                PanelAction::Delete
+                    | PanelAction::Kill
+                    | PanelAction::ForceKill
+                    | PanelAction::CloseTerminal
+            );
+            if danger {
+                color = widgets::danger_hover(p, rect, clip);
+            } else {
+                let tint = p.hover_fill(1.0);
+                let radius = p.s(radius_md());
+                p.rect(rect, tint, None, radius, clip);
+            }
         }
-        let color = rgba(p.tokens().text_muted, 1.0);
         p.icon(button.icon, rect, icon, color, clip);
         hits.push(HitRegion {
             id,

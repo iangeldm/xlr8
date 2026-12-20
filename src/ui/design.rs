@@ -14,6 +14,9 @@ use super::text::UiFont;
 /// more).
 pub const WHITE: Rgb = Rgb(0xff, 0xff, 0xff);
 pub const BLACK: Rgb = Rgb(0, 0, 0);
+/// Strip of a destructive menu item and hover of a destructive icon: dark
+/// enough for white text (5:1) in every theme.
+pub const DANGER: Rgb = Rgb(0xc9, 0x31, 0x2b);
 
 /// Spacing in logical pixels (base 4). `SPACE[4]` is 12 px.
 pub const SPACE: [f32; 8] = [0.0, 2.0, 4.0, 8.0, 12.0, 16.0, 24.0, 32.0];

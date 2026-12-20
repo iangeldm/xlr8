@@ -714,7 +714,7 @@ pub fn render(
                 lx,
                 ty,
                 label,
-                armed,
+                true,
                 WidgetId::ThemeCardAction(i, ThemeAction::Delete),
                 clip,
             );

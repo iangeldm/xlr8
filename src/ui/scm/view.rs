@@ -562,14 +562,23 @@ fn row_button(
         return;
     }
     let hover = ui_state.hover_t(id, now);
-    if hover > 0.001 {
-        let tint = p.pressed_fill(hover);
-        p.rect(rect, tint, None, p.s(radius_md()), clip);
-    }
-    let color = if hover > 0.5 {
-        p.fg(1.0)
+    let danger = matches!(
+        id,
+        WidgetId::ScmRowAction(_, ScmRowAction::Discard)
+            | WidgetId::ScmSectionAction(_, ScmSectionAction::Discard)
+    );
+    let color = if danger && ui_state.hovered == Some(id) {
+        widgets::danger_hover(p, rect, clip)
     } else {
-        rgba(t.text_muted, 1.0)
+        if hover > 0.001 {
+            let tint = p.pressed_fill(hover);
+            p.rect(rect, tint, None, p.s(radius_md()), clip);
+        }
+        if hover > 0.5 {
+            p.fg(1.0)
+        } else {
+            rgba(t.text_muted, 1.0)
+        }
     };
     p.icon(icon, rect, icon_px, color, clip);
     hits.push(HitRegion {

@@ -732,7 +732,7 @@ pub fn render(
                     ButtonStyle::Danger,
                 )
             } else {
-                ("Delete", ProfileOp::Delete, ButtonStyle::Normal)
+                ("Delete", ProfileOp::Delete, ButtonStyle::Danger)
             }),
             RowKind::DetectedEdited => {
                 buttons.push(("Reset", ProfileOp::Reset, ButtonStyle::Normal))

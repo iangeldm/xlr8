@@ -554,6 +554,18 @@ impl App {
             );
         }
         let relative = root.display().to_string();
+        for item in &mut items {
+            item.danger = matches!(
+                item.action,
+                FileMenuAction::Scm(
+                    ScmMenuAction::PushForce
+                        | ScmMenuAction::TagDelete
+                        | ScmMenuAction::RemoteRemove
+                        | ScmMenuAction::BranchDelete
+                        | ScmMenuAction::UndoLastCommit
+                )
+            );
+        }
         self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
             path: root,
@@ -2391,11 +2403,14 @@ impl App {
             .group(),
         ];
         if !staged {
-            side.push(MenuItem::new(
-                "Discard Changes",
-                Some(Icon::RotateCcw),
-                FileMenuAction::Scm(ScmMenuAction::Discard),
-            ));
+            side.push(
+                MenuItem::new(
+                    "Discard Changes",
+                    Some(Icon::RotateCcw),
+                    FileMenuAction::Scm(ScmMenuAction::Discard),
+                )
+                .danger(),
+            );
         }
         let editor = format!("Open in {}", self.editor_name());
         let mut items = vec![

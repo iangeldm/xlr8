@@ -214,9 +214,18 @@ impl App {
                 SessionAction::OpenFolder,
             ));
         }
-        items.push(item("Close", Some(Icon::Close), SessionAction::Close).group());
+        items.push(
+            item("Close", Some(Icon::Close), SessionAction::Close)
+                .group()
+                .danger(),
+        );
         if count > 1 {
-            items.push(item("Close others", None, SessionAction::CloseOthers));
+            let others = item(
+                "Close others",
+                Some(Icon::Close),
+                SessionAction::CloseOthers,
+            );
+            items.push(others.danger());
         }
         let path = self
             .tabs
@@ -287,7 +296,8 @@ impl App {
                 Some(Icon::Close),
                 FileMenuAction::Session(SessionAction::CloseGroup),
             )
-            .group(),
+            .group()
+            .danger(),
         ];
         self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),

@@ -587,6 +587,14 @@ pub fn bar_button(
     );
 }
 
+/// Hover of an icon that deletes or stops something: the red strip of the
+/// destructive menu items. Returns the icon's color.
+pub fn danger_hover(p: &mut Painter, rect: Rect, clip: Rect) -> [f32; 4] {
+    let radius = p.s(radius_sm());
+    p.rect(rect, rgba(design::DANGER, 1.0), None, radius, clip);
+    rgba(design::WHITE, 1.0)
+}
+
 /// [`bar_button`] whose icon keeps `tint` when given, to show a live state.
 #[allow(clippy::too_many_arguments)]
 pub fn tinted_bar_button(

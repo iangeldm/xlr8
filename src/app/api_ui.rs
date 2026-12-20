@@ -1692,7 +1692,8 @@ impl App {
         ));
         items.push(
             MenuItem::new("Delete\u{2026}", Some(Icon::Trash), ApiMenuAction::Delete)
-                .shortcut("Del"),
+                .shortcut("Del")
+                .danger(),
         );
         if folder {
             items.push(
@@ -1776,11 +1777,14 @@ impl App {
                     ApiMenuAction::CopyToLocal,
                 ),
             });
-            items.push(MenuItem::new(
-                "Delete project\u{2026}",
-                Some(Icon::Trash),
-                ApiMenuAction::DeleteProject,
-            ));
+            items.push(
+                MenuItem::new(
+                    "Delete project\u{2026}",
+                    Some(Icon::Trash),
+                    ApiMenuAction::DeleteProject,
+                )
+                .danger(),
+            );
         }
         self.api_show_menu(items, None, None);
         let card = self.sidebar.api.card;
