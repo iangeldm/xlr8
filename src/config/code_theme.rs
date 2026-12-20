@@ -452,7 +452,7 @@ fn from_app_theme(app: &Theme) -> CodeThemeVariant {
         // SPEC 27: the surface and border of the app theme; a theme whose
         // surface is its background keeps a derived active line.
         current_line: if ui.surface == app.background {
-            toward(0.06)
+            ui.accent_soft
         } else {
             ui.surface
         },
@@ -474,7 +474,7 @@ mod tests {
         let ui = resolve_ui(&app);
         let code = from_app_theme(&app);
         assert_eq!(code.background, app.background);
-        assert_eq!(code.current_line, ui.surface);
+        assert_eq!(code.current_line, ui.accent_soft);
         assert_eq!(code.indent_guide, ui.border);
         assert_eq!(code.indent_guide_active, ui.text_muted);
         assert_eq!(code.gutter_foreground, ui.text_muted);

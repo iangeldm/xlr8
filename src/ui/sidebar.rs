@@ -352,8 +352,6 @@ pub struct SidebarParams<'a> {
     pub search_focused: bool,
     /// Sections offered by the floating explorer's switcher.
     pub sections: &'a [SidebarSection],
-    /// The Files tree has the keyboard.
-    pub files_focused: bool,
     /// What the Source Control panel shows.
     pub changes: ScmView<'a>,
     /// The Source Control list has the keyboard.
@@ -746,7 +744,6 @@ pub fn render_panel(
                 &mut state.files,
                 ui_state,
                 area.intersect(clip),
-                params.files_focused,
                 now,
                 hits,
             );
@@ -1016,15 +1013,7 @@ pub fn render_explorer_float(
             hits,
         );
     } else {
-        panel::render_files(
-            p,
-            &mut state.files,
-            ui_state,
-            area,
-            params.files_focused,
-            now,
-            hits,
-        );
+        panel::render_files(p, &mut state.files, ui_state, area, now, hits);
     }
     float::push_edges(p, hits, PanelKind::Explorer, rect);
 }
@@ -1250,7 +1239,7 @@ fn render_sessions(
         if ui_state.pressed == Some(tab_widget) && !is_dragged {
             p.rect(row_rect, p.pressed_fill(1.0), None, radius, list_rect);
         } else if tab.active {
-            let fill = rgba(p.theme.selection_background, 1.0);
+            let fill = rgba(t.accent_soft, 1.0);
             p.rect(row_rect, fill, None, radius, list_rect);
         } else if hover_t > 0.001 || is_dragged {
             let tint = if is_dragged {
@@ -1306,11 +1295,7 @@ fn render_sessions(
                 outer,
                 outer,
             );
-            let under = if tab.active {
-                p.theme.selection_background
-            } else {
-                t.chrome
-            };
+            let under = if tab.active { t.accent_soft } else { t.chrome };
             p.rect(at, rgba(under, 1.0), None, outer * 0.5, clip);
             let dot_rect = Rect::new(at.x + ring, at.y + ring, dot, dot);
             p.rect(dot_rect, rgba(color, 1.0), None, dot * 0.5, clip);
@@ -1553,7 +1538,7 @@ fn render_window_row(
     let body = Rect::new(x, row.y, (row.right() - x).max(0.0), row.h);
     let radius = p.s(radius_sm());
     if window.active {
-        let fill = rgba(p.theme.selection_background, 1.0);
+        let fill = rgba(t.accent_soft, 1.0);
         p.rect(body, fill, None, radius, list);
     } else if hovered {
         let tint = p.hover_fill(1.0);

@@ -10288,10 +10288,6 @@ impl App {
                                 search_focused: matches!(self.prompt, Prompt::SidebarSearch)
                                     && self.sidebar.section == section,
                                 sections: sidebar_sections,
-                                files_focused: matches!(
-                                    self.prompt,
-                                    Prompt::FilesTree | Prompt::FilesInlineEdit
-                                ),
                                 scm_focused: matches!(self.prompt, Prompt::ScmList),
                                 scm_busy: &scm_busy,
                                 scm_busy_label,
@@ -10470,10 +10466,6 @@ impl App {
                                 drag_y: None,
                                 search_focused: matches!(self.prompt, Prompt::FloatSearch),
                                 sections: &[SidebarSection::Files, SidebarSection::Changes],
-                                files_focused: matches!(
-                                    self.prompt,
-                                    Prompt::FilesTree | Prompt::FilesInlineEdit
-                                ),
                                 scm_focused: matches!(self.prompt, Prompt::ScmList),
                                 scm_busy: &scm_busy,
                                 scm_busy_label,

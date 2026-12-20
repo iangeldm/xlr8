@@ -1171,11 +1171,7 @@ pub(crate) fn render_scm(
             Some(WidgetId::ScmFile(h) | WidgetId::ScmRowAction(h, _)) if h == rid
         );
         if state.is_selected(&key) {
-            let fill = if focused {
-                rgba(t.accent_soft, 1.0)
-            } else {
-                p.fg(StateAlpha::SELECTED)
-            };
+            let fill = rgba(t.accent_soft, 1.0);
             p.rect(rect, fill, None, radius, list);
         } else {
             let hover = ui_state.hover_t(id, now);

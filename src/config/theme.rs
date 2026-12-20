@@ -1645,10 +1645,10 @@ pub(crate) mod tests {
         assert_eq!(hex(t.search_current_text), "#000000");
         // Derived v0.4.0 colors: overlay row, its error text, scrollbar.
         // SPEC 27: every floating surface is the single surface grey.
-        assert_eq!(hex(t.ui.surface_elevated), "#080808");
+        assert_eq!(hex(t.ui.surface_elevated), "#0e0e0e");
         assert_eq!(hex(t.ui.error), "#f85149");
         assert_eq!(hex(t.ui.text_muted), "#a3a3a3");
-        assert_eq!(t.ui.chrome.map(hex).as_deref(), Some("#080808"));
+        assert_eq!(t.ui.chrome.map(hex).as_deref(), Some("#000000"));
     }
 
     #[test]

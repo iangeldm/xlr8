@@ -15,8 +15,8 @@ use winit::window::CursorIcon;
 use crate::config::theme::ResolvedUiTokens;
 use crate::files::tree::{DirState, FileTree, FlatRow, GitBadge, NodeId, NodeKind, ROOT};
 use crate::ui::design::{
-    CAPTION, Elevation, ICON_FILE, ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha,
-    metric_row_compact_h, radius_md, radius_sm,
+    CAPTION, Elevation, ICON_FILE, ICON_SM, LABEL, LABEL_STRONG, SPACE, metric_row_compact_h,
+    radius_md, radius_sm,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -815,7 +815,6 @@ pub(crate) fn render_files(
     state: &mut FilesPanel,
     ui_state: &UiState,
     area: Rect,
-    focused: bool,
     now: Instant,
     hits: &mut Vec<HitRegion>,
 ) {
@@ -945,7 +944,7 @@ pub(crate) fn render_files(
     state.list_rect = list;
 
     if filtering {
-        render_hits(p, state, ui_state, list, focused, now, hits);
+        render_hits(p, state, ui_state, list, now, hits);
         return;
     }
 
@@ -1119,10 +1118,8 @@ pub(crate) fn render_files(
                 p.s(radius_md()),
                 list,
             );
-        } else if selected && focused {
-            p.rect(rect, rgba(t.accent_soft, 1.0), None, p.s(radius_md()), list);
         } else if selected {
-            let tint = p.fg(StateAlpha::SELECTED);
+            let tint = rgba(t.accent_soft, 1.0);
             p.rect(rect, tint, None, p.s(radius_md()), list);
         } else if active_drag.is_none() {
             let hover = ui_state.hover_t(id, now);
@@ -1394,7 +1391,6 @@ fn render_hits(
     state: &mut FilesPanel,
     ui_state: &UiState,
     list: Rect,
-    focused: bool,
     now: Instant,
     hits: &mut Vec<HitRegion>,
 ) {
@@ -1447,11 +1443,7 @@ fn render_hits(
         };
         let id = WidgetId::FileHit(i as u32);
         if state.hit_cursor == Some(i) {
-            let color = if focused {
-                rgba(t.accent_soft, 1.0)
-            } else {
-                p.fg(StateAlpha::SELECTED)
-            };
+            let color = rgba(t.accent_soft, 1.0);
             p.rect(rect, color, None, p.s(radius_md()), list);
         } else {
             let hover = ui_state.hover_t(id, now);
