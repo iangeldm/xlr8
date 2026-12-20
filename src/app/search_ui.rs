@@ -15,9 +15,11 @@ use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::UserEvent;
 use crate::input::Mods;
 use crate::project_search::{self, ProjectSearch, Row, SearchEvent, SearchField, SearchStatus};
+use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
 use crate::ui::files::search::SearchWidget;
 use crate::ui::sidebar::ToolsTab;
 use crate::ui::toast::ToastKind;
+use crate::ui::widgets::ButtonKind;
 
 impl App {
     /// `find_in_project`: the tools panel on Files › Search with its field
@@ -129,6 +131,20 @@ impl App {
             } => {
                 search.on_done(generation, summary);
                 generation == search.generation
+            }
+            SearchEvent::Replaced { generation, report } => {
+                if generation == search.generation {
+                    search.on_replaced(*report);
+                } else {
+                    // A newer search replaced the list: only the undo is kept.
+                    search.busy = false;
+                    search.undo = (!report.undo.files.is_empty()).then_some(report.undo);
+                }
+                true
+            }
+            SearchEvent::Restored { restored } => {
+                search.on_restored(&restored);
+                true
             }
         };
         if changed && visible {
@@ -332,6 +348,75 @@ impl App {
         texts
     }
 
+    /// Writes the replacement of `scope` on `search-io`.
+    pub(super) fn replace_in_project(&mut self, scope: project_search::Scope) {
+        let Some(search) = &mut self.sidebar.files.search else {
+            return;
+        };
+        if search.busy || search.status == SearchStatus::Running {
+            return;
+        }
+        let plan = search.plan(scope);
+        if plan.is_empty() {
+            return;
+        }
+        search.busy = true;
+        let generation = search.generation;
+        let proxy = self.proxy.clone();
+        self.search_io.submit(move || {
+            let report = Box::new(project_search::replace::write(plan));
+            let event = SearchEvent::Replaced { generation, report };
+            let _ = proxy.send_event(UserEvent::ProjectSearch(Box::new(event)));
+        });
+        self.schedule_redraw();
+    }
+
+    /// **Replace All** asks first, with the number of changes and files.
+    pub(super) fn ask_replace_all(&mut self) {
+        let Some(search) = &self.sidebar.files.search else {
+            return;
+        };
+        if !search.can_replace_all() {
+            return;
+        }
+        let (changes, files) = (search.total, search.files.len());
+        let results = if changes == 1 { "result" } else { "results" };
+        let noun = if files == 1 { "file" } else { "files" };
+        self.prompt = Prompt::FilesConfirm(Box::new(ConfirmDialog {
+            title: "Replace All?".to_owned(),
+            message: Some(format!("Replace {changes} {results} in {files} {noun}?")),
+            warning: Some(
+                "Undo Replace puts the files back while this search stays open.".to_owned(),
+            ),
+            buttons: vec![
+                DialogButton::new("Replace All", ButtonKind::Primary),
+                DialogButton::new("Cancel", ButtonKind::Secondary),
+            ],
+            cancel: 1,
+            dont_ask: None,
+            purpose: super::files_ui::FilesConfirm::ReplaceAll,
+        }));
+        self.schedule_redraw();
+    }
+
+    /// **Undo Replace**: the files the last replacement wrote, as they were.
+    pub(super) fn undo_project_replace(&mut self) {
+        let Some(search) = &mut self.sidebar.files.search else {
+            return;
+        };
+        let Some(undo) = search.undo.take().filter(|_| !search.busy) else {
+            return;
+        };
+        search.busy = true;
+        let proxy = self.proxy.clone();
+        self.search_io.submit(move || {
+            let restored = project_search::replace::restore(undo);
+            let event = SearchEvent::Restored { restored };
+            let _ = proxy.send_event(UserEvent::ProjectSearch(Box::new(event)));
+        });
+        self.schedule_redraw();
+    }
+
     /// A click or `Enter` on row `i`: a file folds, a match opens.
     pub(super) fn project_search_activate(&mut self, i: usize) {
         let Some(search) = &mut self.sidebar.files.search else {
@@ -411,6 +496,16 @@ impl App {
             }
             SearchWidget::Refresh => return self.run_project_search(),
             SearchWidget::Stop => search.stop(),
+            SearchWidget::RowReplace(i) => {
+                let scope = match search.rows.get(i as usize).copied() {
+                    Some(Row::File(f)) => project_search::Scope::File(f),
+                    Some(Row::Match(f, m)) => project_search::Scope::Match(f, m),
+                    None => return,
+                };
+                return self.replace_in_project(scope);
+            }
+            SearchWidget::ReplaceAll => return self.ask_replace_all(),
+            SearchWidget::UndoReplace => return self.undo_project_replace(),
             SearchWidget::RowDismiss(i) => match search.rows.get(i as usize).copied() {
                 Some(Row::File(f)) => search.dismiss_file(f),
                 Some(Row::Match(f, m)) => search.dismiss_match(f, m),

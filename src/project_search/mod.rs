@@ -5,6 +5,7 @@
 //! and the rows they show as. The walk runs on `search-io` ([`run`]).
 
 pub mod engine;
+pub mod replace;
 pub mod template;
 
 use std::collections::HashMap;
@@ -19,6 +20,7 @@ use crate::api::io::IoHandle;
 use crate::files::worker::WalkOpts;
 use crate::ui::layout::Rect;
 use crate::ui::settings::controls::LineEdit;
+use replace::{FileEdit, ReplaceUndo, Report};
 use template::Template;
 
 /// The `search-io` thread: it starts with the first search and ends after 5 s
@@ -37,6 +39,24 @@ pub enum SearchEvent {
         generation: u64,
         summary: Summary,
     },
+    /// A replacement was written, or refused file by file.
+    Replaced {
+        generation: u64,
+        report: Box<Report>,
+    },
+    /// **Undo Replace** finished.
+    Restored {
+        restored: replace::Restored,
+    },
+}
+
+/// What a replacement covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// Everything in the list.
+    All,
+    File(u32),
+    Match(u32, u32),
 }
 
 /// A search to run.
@@ -124,6 +144,12 @@ pub struct ProjectSearch {
     pub searched: Option<SearchQuery>,
     /// The names of the expression's groups, from 0.
     names: Vec<Option<String>>,
+    /// What the last replacement wrote, to put it back.
+    pub undo: Option<ReplaceUndo>,
+    /// A replacement or an undo is running.
+    pub busy: bool,
+    /// What the last replacement did, line by line.
+    pub notices: Vec<String>,
     /// Sorted by path.
     pub files: Vec<FileMatches>,
     pub total: usize,
@@ -171,6 +197,9 @@ impl ProjectSearch {
             generation: 0,
             searched: None,
             names: Vec::new(),
+            undo: None,
+            busy: false,
+            notices: Vec::new(),
             files: Vec::new(),
             total: 0,
             status: SearchStatus::Idle,
@@ -257,6 +286,7 @@ impl ProjectSearch {
         self.cancel = Arc::default();
         self.generation = generation;
         self.searched = Some(query);
+        self.notices.clear();
         self.names = pattern
             .regex
             .capture_names()
@@ -281,6 +311,107 @@ impl ProjectSearch {
             regex: self.searched.as_ref().is_some_and(|q| q.regex),
             names: self.names.clone(),
         })
+    }
+
+    /// Whether **Replace All** is available: not while searching, and not
+    /// after the cap, where the list is only part of what matches.
+    pub fn can_replace_all(&self) -> bool {
+        self.replace.is_some()
+            && !self.busy
+            && self.total > 0
+            && matches!(self.status, SearchStatus::Done | SearchStatus::Stopped)
+    }
+
+    /// The files to write for `scope`, with the matches that stay.
+    pub fn plan(&self, scope: Scope) -> Vec<FileEdit> {
+        let Some(template) = self.template() else {
+            return Vec::new();
+        };
+        let mut plan = Vec::new();
+        for (f, file) in self.files.iter().enumerate() {
+            let chosen = |m: usize| match scope {
+                Scope::All => true,
+                Scope::File(file) => file as usize == f,
+                Scope::Match(file, found) => file as usize == f && found as usize == m,
+            };
+            let (replace, kept): (Vec<_>, Vec<_>) = file
+                .matches
+                .iter()
+                .enumerate()
+                .partition(|(m, _)| chosen(*m));
+            if replace.is_empty() {
+                continue;
+            }
+            plan.push(FileEdit {
+                path: self.root.join(&file.path),
+                rel: file.path.clone(),
+                hash: file.hash,
+                replace: replace
+                    .into_iter()
+                    .map(|(_, m)| (m.range.clone(), m.groups.clone()))
+                    .collect(),
+                template: template.clone(),
+                kept: kept.into_iter().map(|(_, m)| m.clone()).collect(),
+            });
+        }
+        plan
+    }
+
+    /// What a replacement wrote: the files leave the list or keep the
+    /// matches that were left, moved, and the rest is told.
+    pub fn on_replaced(&mut self, report: Report) {
+        self.busy = false;
+        let replaced: usize = report.written.iter().map(|w| w.replaced).sum();
+        let files = report.written.len();
+        self.keeping_view(|search| {
+            for written in &report.written {
+                let Ok(at) = search.files.binary_search_by(|f| f.path.cmp(&written.rel)) else {
+                    continue;
+                };
+                if written.kept.is_empty() {
+                    search.files.remove(at);
+                } else {
+                    search.files[at].matches = written.kept.clone();
+                    search.files[at].hash = written.hash;
+                }
+            }
+            search.total = search.files.iter().map(|f| f.matches.len()).sum();
+        });
+        self.notices.clear();
+        if files > 0 {
+            let results = if replaced == 1 { "result" } else { "results" };
+            let noun = if files == 1 { "file" } else { "files" };
+            self.notices
+                .push(format!("Replaced {replaced} {results} in {files} {noun}"));
+            self.undo = Some(report.undo);
+        }
+        self.skipped_notice(&report.skipped);
+    }
+
+    /// What **Undo Replace** did.
+    pub fn on_restored(&mut self, restored: &replace::Restored) {
+        self.busy = false;
+        self.undo = None;
+        self.notices.clear();
+        let noun = if restored.files == 1 { "file" } else { "files" };
+        self.notices
+            .push(format!("Put back {} {noun}", restored.files));
+        self.skipped_notice(&restored.skipped);
+    }
+
+    /// «N skipped» and the first reasons.
+    fn skipped_notice(&mut self, skipped: &[(String, String)]) {
+        if skipped.is_empty() {
+            return;
+        }
+        self.notices.push(format!("{} skipped", skipped.len()));
+        for (name, reason) in skipped.iter().take(4) {
+            self.notices.push(format!("{name}: {reason}"));
+        }
+        if skipped.len() > 4 {
+            self.notices
+                .push(format!("…and {} more", skipped.len() - 4));
+        }
     }
 
     /// The `×` of a match: it leaves the list and is not replaced.

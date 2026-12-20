@@ -37,6 +37,10 @@ pub enum SearchWidget {
     Row(u32),
     /// The `×` of a row: the match or file leaves the list.
     RowDismiss(u32),
+    /// Replaces the match or the file of a row.
+    RowReplace(u32),
+    ReplaceAll,
+    UndoReplace,
 }
 
 fn id(widget: SearchWidget) -> WidgetId {
@@ -284,7 +288,15 @@ pub(crate) fn render(
         y = caption(p, text, error, field_x, y, query_rect.w, area);
     }
     if search.replace.is_some() {
-        let rect = Rect::new(field_x, y, query_rect.w, control);
+        // The field and, at its right, Replace All.
+        let label = p.styled("Replace All", LABEL, None);
+        let all_w = (label.width + p.s(SPACE[4]) * 2.0).ceil();
+        let rect = Rect::new(
+            field_x,
+            y,
+            (x + w - field_x - all_w - gap).max(0.0),
+            control,
+        );
         field(
             p,
             hits,
@@ -296,6 +308,23 @@ pub(crate) fn render(
             false,
             area,
         );
+        let all = Rect::new(x + w - all_w, y, all_w, control);
+        if search.can_replace_all() {
+            widgets::button_in_rect(
+                p,
+                ui,
+                hits,
+                all,
+                "Replace All",
+                widgets::ButtonKind::Secondary,
+                id(SearchWidget::ReplaceAll),
+                None,
+                area,
+            );
+        } else {
+            let at = all.x + p.s(SPACE[4]);
+            p.emit_centered_y(&label, at, all.y, all.h, muted, area);
+        }
         y += control + gap;
     }
 
@@ -377,6 +406,24 @@ pub(crate) fn render(
     if search.status == SearchStatus::Limited {
         let text = format!("Results limited to {}", group_thousands(MAX_MATCHES));
         y = caption(p, &text, rgba(t.warning, 1.0), x + gap, y, w, area);
+    }
+    for notice in &search.notices {
+        y = caption(p, notice, muted, x + gap, y, w, area);
+    }
+    if search.undo.is_some() && !search.busy {
+        let rect = Rect::new(x + gap, y, w - gap, small);
+        widgets::button_in_rect(
+            p,
+            ui,
+            hits,
+            rect,
+            "Undo Replace",
+            widgets::ButtonKind::Secondary,
+            id(SearchWidget::UndoReplace),
+            None,
+            area,
+        );
+        y += small + gap;
     }
     if search.skipped_large > 0 {
         let n = search.skipped_large;
@@ -465,7 +512,8 @@ fn render_rows(
         .flatten();
     let template = search.template();
     let replacing = template.is_some();
-    let dismiss_w = if replacing { row_h } else { 0.0 };
+    let dismiss_w = if replacing { row_h * 2.0 } else { 0.0 };
+    let busy = search.busy || search.status == SearchStatus::Running;
     for i in first..(first + visible).min(search.rows.len()) {
         let rect = Rect::new(
             list.x + pad,
@@ -526,7 +574,7 @@ fn render_rows(
                     p.emit_centered_y(&shaped, x, rect.y, rect.h, rgba(t.text_muted, 1.0), clip);
                 }
                 push(hits, widget, clip, CursorIcon::Pointer, Some(&file.path));
-                dismiss_button(p, ui, hits, rect, i, replacing, list);
+                row_buttons(p, ui, hits, rect, i, (replacing, busy), list);
             }
             Row::Match(f, m) => {
                 let found = &search.files[f as usize].matches[m as usize];
@@ -612,34 +660,51 @@ fn render_rows(
                     x += shaped.width;
                 }
                 push(hits, widget, clip, CursorIcon::Pointer, None);
-                dismiss_button(p, ui, hits, rect, i, replacing, list);
+                row_buttons(p, ui, hits, rect, i, (replacing, busy), list);
             }
         }
     }
 }
 
-/// The `×` at the right end of a row of the results, while Replace is open.
-fn dismiss_button(
+/// Replace and `×` at the right end of a row of the results, while Replace is
+/// open. Replace waits for a search that is still running.
+fn row_buttons(
     p: &mut Painter,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     row: Rect,
     index: usize,
-    replacing: bool,
+    (replacing, busy): (bool, bool),
     clip: Rect,
 ) {
     if !replacing {
         return;
     }
     let side = row.h;
-    let slot = Rect::new(row.right() - side, row.y, side, row.h);
+    let icon_px = p.s(ICON_SM);
+    let dismiss = Rect::new(row.right() - side, row.y, side, row.h);
+    let replace = Rect::new(dismiss.x - side, row.y, side, row.h);
+    if !busy {
+        widgets::bar_button(
+            p,
+            ui,
+            hits,
+            replace,
+            Icon::Check,
+            icon_px,
+            id(SearchWidget::RowReplace(index as u32)),
+            false,
+            Some("Replace".to_owned()),
+            clip,
+        );
+    }
     widgets::bar_button(
         p,
         ui,
         hits,
-        slot,
+        dismiss,
         Icon::Close,
-        p.s(ICON_SM),
+        icon_px,
         id(SearchWidget::RowDismiss(index as u32)),
         false,
         Some("Dismiss".to_owned()),

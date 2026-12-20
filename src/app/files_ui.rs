@@ -20,6 +20,7 @@ use crate::files::tree::{DirEntryInfo, FileTree, NodeId, ROOT, badge_map};
 use crate::files::worker::{FsRequest, FsWorker, WalkOpts};
 use crate::git::RepoChanges;
 use crate::input::Mods;
+use crate::project_search;
 use crate::ui::confirm_dialog::{self, ConfirmDialog, DialogButton};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::dock::DockSide;
@@ -56,8 +57,16 @@ impl EditorRequest {
 /// Confirmation dialog purpose for destructive Files actions (SPEC 18).
 #[derive(Debug, Clone)]
 pub(super) enum FilesConfirm {
-    Trash { path: PathBuf, is_dir: bool },
-    PermanentDelete { path: PathBuf, is_dir: bool },
+    Trash {
+        path: PathBuf,
+        is_dir: bool,
+    },
+    PermanentDelete {
+        path: PathBuf,
+        is_dir: bool,
+    },
+    /// **Replace All** of the project search (SPEC 35).
+    ReplaceAll,
 }
 
 /// What an item of a row's context menu does.
@@ -2221,12 +2230,17 @@ impl App {
         let Prompt::FilesConfirm(dialog) = std::mem::replace(&mut self.prompt, Prompt::None) else {
             return;
         };
-        self.prompt = Prompt::FilesTree;
+        self.prompt = if matches!(dialog.purpose, FilesConfirm::ReplaceAll) {
+            Prompt::ProjectSearch
+        } else {
+            Prompt::FilesTree
+        };
         self.schedule_redraw();
         if button != 0 {
             return;
         }
         match dialog.purpose {
+            FilesConfirm::ReplaceAll => self.replace_in_project(project_search::Scope::All),
             FilesConfirm::Trash { path, is_dir } => self.dispatch_delete(path, is_dir, true),
             FilesConfirm::PermanentDelete { path, is_dir } => {
                 self.dispatch_delete(path, is_dir, false);
