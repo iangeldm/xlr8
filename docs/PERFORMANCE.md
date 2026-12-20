@@ -953,3 +953,38 @@ later throughput and file-index runs had a game running, so treat them as noisy.
 | `folded_scans` / `minimized_scans` | `0` / `0` | 0 |
 | `closed_rss_delta_bytes` | `4,050,944` / `6,074,368` (two runs) | 5 MB |
 | `cycles_rss_growth_bytes` | `872,448` / `245,760` | 1 MB |
+
+## SPEC 30 — Remote II (`v1.8.0` baseline → `v1.9.0`)
+
+The spec names `v1.7.0` as the baseline; `v1.7.1` and `v1.8.0` shipped before
+it was implemented, so `v1.8.0` is compared. Windows reference machine (RTX
+4050 Laptop, Vulkan), release builds, the user's own configuration, both
+binaries alternated, one benchmark at a time. Medians.
+
+| Benchmark | Metric | `v1.8.0` | `v1.9.0` | Target | Met |
+| --------- | ------ | -------- | -------- | ------ | --- |
+| release build | binary size | `42,582,016` B | `42,642,944` B (+`60,928`) | ≤ +102,400 B | Yes |
+| `--bench perf` ×3 | `first_frame_ms` | `1,472` | `1,442` | ≤ +5 % | Yes |
+| `--bench perf` ×3 | `idle_rss_bytes` | `257,024,000` | `256,360,448` | ±2 % | Yes |
+| `--bench perf` ×3 | `idle_private_bytes` | `251,723,776` | `250,986,496` | ±2 % | Yes |
+| `--bench perf` ×3 | `idle_threads` | `29` | `29` | equal | Yes |
+| `--bench perf` ×3 | `idle_redraws` | `3` | `3` | equal | Yes |
+| `--bench perf` ×3 | `idle_cpu_pct` | `1.87` | `1.87` | ≤ +0.3 | Yes |
+| `--bench` ×4 (last session) | `mb_per_s` | `0.650` | `0.648` (−0.2 %) | ≥ −2 % | Yes |
+
+`mb_per_s` drifts between sessions on this machine (`0.644`–`0.725` for the
+same binary), so only runs alternated in one session are compared. Over every
+run of the day the medians are `0.654` (7 runs) and `0.669` (8 runs).
+
+`--bench remote` (one run each, `v1.8.0` / `v1.9.0`): threads 26 → 27 → 30 → 24
+in both; echo p99 `5.9` / `4.9` ms; `mb_per_s` with no client, a fast one and a
+stalled one `0.641`/`0.618`/`0.648` and `0.718`/`0.578`/`0.508`; frame p99
+under 3 ms in both. The stalled and fast clients of `v1.9.0` are below its own
+run without a client by more than 10 %; one run each does not tell that from
+the machine's noise, and the PTY reader did not change.
+
+| Measure | Value | Limit |
+| ------- | ----- | ----- |
+| `output` of 500 lines of 200 columns, worst of 100 (`cargo test --release a_full_answer -- --ignored`, without LTO) | `0.81` ms | < 2 ms |
+| Initial JavaScript of `/remote`, gzip | `15.7` KB | ≤ 60 KB |
+| Landing page sources | unchanged | must not grow |

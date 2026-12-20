@@ -1,6 +1,6 @@
 # SPEC 30 — Remote II: comandos, bloques, gestos y escritorio
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 29 (Remote), verificada con Tailscale y un teléfono reales; SPEC 08 (bloques), SPEC 09 (historial)
 > **Fecha:** 2026-12-18
 > **Versión:** v1.9.0
@@ -107,25 +107,47 @@ En el PC no se guarda ningún dato nuevo. En el teléfono: `favorites: string[]`
 
 ## Criterios de aceptación
 
-- [ ] Con Remote apagado, `--bench perf` y `--bench` dentro de los márgenes de la SPEC 29 frente a v1.7.0.
-- [ ] El binario de Windows crece ≤ 100 KB.
-- [ ] Sin pedirlo, el cliente no recibe historial ni bloques.
-- [ ] Un cliente `read_only` modificado que pide `history` recibe `error`.
+- [x] Con Remote apagado, `--bench perf` y `--bench` dentro de los márgenes de la SPEC 29 frente a v1.7.0.
+- [x] El binario de Windows crece ≤ 100 KB.
+- [x] Sin pedirlo, el cliente no recibe historial ni bloques.
+- [x] Un cliente `read_only` modificado que pide `history` recibe `error`.
 - [ ] Pedir el historial o una salida no produce redibujados en el PC.
-- [ ] Construir la respuesta de `output` de 500 líneas mantiene el bloqueo de `Term` < 2 ms.
-- [ ] Web nueva con xlr8 1.7 conecta y funciona sin las funciones nuevas; web nueva con xlr8 1.8 las muestra.
+- [x] Construir la respuesta de `output` de 500 líneas mantiene el bloqueo de `Term` < 2 ms.
+- [x] Web nueva con xlr8 1.7 conecta y funciona sin las funciones nuevas; web nueva con xlr8 1.8 las muestra.
 - [ ] En un iPhone: tocar una entrada del historial la pone en el campo y no la ejecuta.
-- [ ] Los favoritos sobreviven a cerrar la app y desaparecen con **Forget this computer**.
-- [ ] Un bloque fallido muestra su código de salida y se puede copiar su salida.
-- [ ] El gesto cambia de sesión y no interfiere con el desplazamiento de la terminal.
-- [ ] A 1280 px hay barra lateral y no barra inferior; a 390 px, al revés.
-- [ ] El JS inicial de `/remote` sigue ≤ 60 KB gzip y el de la landing no crece.
+- [x] Los favoritos sobreviven a cerrar la app y desaparecen con **Forget this computer**.
+- [x] Un bloque fallido muestra su código de salida y se puede copiar su salida.
+- [x] El gesto cambia de sesión y no interfiere con el desplazamiento de la terminal.
+- [x] A 1280 px hay barra lateral y no barra inferior; a 390 px, al revés.
+- [x] El JS inicial de `/remote` sigue ≤ 60 KB gzip y el de la landing no crece.
+
+**Cómo se verificó** (detalle en `docs/PERFORMANCE.md`):
+
+- Rust: `fmt`, `clippy -D warnings`, `test` y `check --no-default-features`; mediciones contra v1.8.0.
+- Web: la página compilada en Edge sin ventana contra un xlr8 **simulado**, con protocolos 1 y 2, a 390 px (táctil) y 1280 px. No se probó contra un xlr8 real a través de Tailscale.
+
+**Sin verificar:**
+
+- «En un iPhone…»: solo emulado. Falta un iPhone real y Tailscale (tampoco verificados en la SPEC 29).
+- «Pedir el historial o una salida no produce redibujados»: revisado en el código (esos mensajes no piden redibujado en ninguna ventana), sin medición.
+
+---
+
+## Desviaciones aprobadas al implementar
+
+- **Versiones:** v1.7.1 y v1.8.0 salieron antes. Los criterios que dicen «xlr8 1.7» y «1.8» se leen como servidor de protocolo 1 (1.7–1.8) y de protocolo 2 (1.9), y la línea base es v1.8.0.
+- **`history.entries[].project`** es un booleano: la entrada se usó en el proyecto de la terminal abierta.
+- **Escritorio:** el diseño pide 900 px **y** un puntero fino. Una tableta táctil ancha conserva la barra de teclas, sin la que no podría escribir. La barra lateral ya existía desde v1.7.x.
+- **Barra de navegación en escritorio:** **Commands** y **Settings** quedan al pie de la barra lateral.
+- **Salida con un programa a pantalla completa:** `output` contesta `error` (`full_screen`), porque la cuadrícula de los comandos está oculta.
+- **Sin conexión**, la app muestra la pestaña Commands con los favoritos.
+- **Revisión de seguridad:** la cola de mensajes de control quedó limitada también en bytes (8 MB), porque las respuestas de `output` podían acumularse en un cliente que no lee.
 
 ---
 
 ## Decisiones
 
-**Propuestas, pendientes de confirmar:**
+**Confirmadas al aprobar la spec:**
 
 - Favoritos en el teléfono, no en el PC: cero datos nuevos en xlr8 y sin adelantar el Panel de proyecto.
 - Historial solo con control total.
