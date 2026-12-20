@@ -466,23 +466,8 @@ pub fn render_panel(
             clip,
         );
     }
-    if params.detached {
-        // Its own window: the close button brings it back.
-    } else if params.tools.is_some() {
-        // Into a window of its own (v0.19.0).
-        let detach = hrow.next_right(btn, btn);
-        widgets::bar_button(
-            p,
-            ui_state,
-            hits,
-            detach,
-            Icon::PictureInPicture,
-            icon_px,
-            WidgetId::SidebarDetach,
-            false,
-            Some("Open in a new window".to_owned()),
-            clip,
-        );
+    if params.detached || params.tools.is_some() {
+        // The tools panel: its tabs take the room.
     } else if section != SidebarSection::Sessions {
         let detach = hrow.next_right(btn, btn);
         widgets::bar_button(
