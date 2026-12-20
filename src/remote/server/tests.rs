@@ -280,6 +280,18 @@ fn read_only_cannot_change_anything() {
         r#"{"t":"close","seq":5,"tab":1}"#,
         r#"{"t":"fit","seq":6,"tab":1,"cols":40,"rows":20}"#,
         r#"{"t":"history","seq":7,"tab":1,"query":""}"#,
+        r#"{"t":"scroll","seq":8,"tab":1,"lines":1}"#,
+        r#"{"t":"list","seq":9,"tab":1,"path":""}"#,
+        r#"{"t":"read","seq":10,"tab":1,"path":"a","offset":0}"#,
+        r#"{"t":"changes","seq":11,"tab":1}"#,
+        r#"{"t":"diff","seq":12,"tab":1,"path":"a","staged":false,"commit":null}"#,
+        r#"{"t":"log","seq":13,"tab":1}"#,
+        r#"{"t":"commit","seq":14,"tab":1,"hash":"abcd"}"#,
+        r#"{"t":"project","seq":15,"tab":1}"#,
+        r#"{"t":"ports","seq":16}"#,
+        r#"{"t":"share","seq":17,"port":3000}"#,
+        r#"{"t":"unshare","seq":18,"port":3000}"#,
+        r#"{"t":"kill","seq":19,"port":3000}"#,
     ]
     .iter()
     .enumerate()
@@ -290,8 +302,8 @@ fn read_only_cannot_change_anything() {
         assert_eq!(error["seq"], seq + 1);
     }
     // Only what it may send reaches the UI.
-    client.send(r#"{"t":"open","seq":8,"tab":1}"#);
-    assert_eq!(next_message(&h.events), ClientMsg::Open { seq: 8, tab: 1 });
+    client.send(r#"{"t":"open","seq":20,"tab":1}"#);
+    assert_eq!(next_message(&h.events), ClientMsg::Open { seq: 20, tab: 1 });
 }
 
 #[test]
