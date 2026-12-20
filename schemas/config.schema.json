@@ -232,6 +232,7 @@
         "local_validation": true,
         "lint_on_save": true,
         "format_on_save": false,
+        "inline_diagnostics": true,
         "word_completions": true,
         "linters": {},
         "formatters": {},
@@ -1137,6 +1138,11 @@
           "type": "boolean",
           "description": "Format the document automatically before writing it to disk on save.",
           "default": false
+        },
+        "inline_diagnostics": {
+          "type": "boolean",
+          "description": "Show the problem of each line after its text, and tint the line.",
+          "default": true
         },
         "word_completions": {
           "type": "boolean",

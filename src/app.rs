@@ -8839,6 +8839,11 @@ impl App {
                                 editor_font_px,
                                 editor_line_h,
                                 indent_guides: self.settings.config.code_editor.indent_guides,
+                                inline_diagnostics: self
+                                    .settings
+                                    .config
+                                    .code_editor
+                                    .inline_diagnostics,
                                 word_wrap: self.settings.config.code_editor.word_wrap,
                                 bracket_matching: self.settings.config.code_editor.bracket_matching,
                                 code: self.code_colors,
@@ -9784,6 +9789,11 @@ impl App {
                                     editor_font_px,
                                     editor_line_h,
                                     indent_guides: self.settings.config.code_editor.indent_guides,
+                                    inline_diagnostics: self
+                                        .settings
+                                        .config
+                                        .code_editor
+                                        .inline_diagnostics,
                                     word_wrap: self.settings.config.code_editor.word_wrap,
                                     bracket_matching: self
                                         .settings

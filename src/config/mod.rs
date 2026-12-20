@@ -832,6 +832,8 @@ pub struct CodeEditorConfig {
     pub lint_on_save: bool,
     /// Format the document automatically before writing it to disk on save.
     pub format_on_save: bool,
+    /// Show the problem of each line after its text, and tint the line.
+    pub inline_diagnostics: bool,
     /// Suggest identifiers from the current file while typing.
     pub word_completions: bool,
     /// Custom CLI linter overrides keyed by file extension or language name.
@@ -966,6 +968,7 @@ impl Default for CodeEditorConfig {
             confirm_trash: true,
             local_validation: true,
             lint_on_save: true,
+            inline_diagnostics: true,
             format_on_save: false,
             word_completions: true,
             linters: BTreeMap::new(),
@@ -1753,6 +1756,7 @@ pub fn parse_config(
                     "confirm_trash",
                     "local_validation",
                     "lint_on_save",
+                    "inline_diagnostics",
                     "format_on_save",
                     "word_completions",
                     "linters",
@@ -1789,6 +1793,12 @@ pub fn parse_config(
                 ),
                 indent_guides: r.boolean(obj, "indent_guides", p, d.code_editor.indent_guides),
                 word_wrap: r.boolean(obj, "word_wrap", p, d.code_editor.word_wrap),
+                inline_diagnostics: r.boolean(
+                    obj,
+                    "inline_diagnostics",
+                    p,
+                    d.code_editor.inline_diagnostics,
+                ),
                 bracket_matching: r.boolean(
                     obj,
                     "bracket_matching",

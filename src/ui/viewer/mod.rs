@@ -1595,6 +1595,8 @@ pub struct ViewerParams<'a> {
     pub editor_line_h: f32,
     /// `code_editor.indent_guides`.
     pub indent_guides: bool,
+    /// `code_editor.inline_diagnostics`.
+    pub inline_diagnostics: bool,
     /// `code_editor.word_wrap`.
     pub word_wrap: bool,
     /// `code_editor.bracket_matching`.

@@ -628,6 +628,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "code_editor.inline_diagnostics",
+        page: Files,
+        label: "Problems next to the code",
+        help: "Show the problem of each line after its text, and tint the line.",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "code_editor.lint_on_save",
         page: Files,
         label: "Lint on save",

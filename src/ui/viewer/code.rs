@@ -9,7 +9,7 @@ use crate::ui::icons::Icon;
 use crate::ui::state::UiState;
 use winit::window::CursorIcon;
 
-use crate::config::theme::{ResolvedSyntax, Rgb};
+use crate::config::theme::{ResolvedSyntax, ResolvedUiTokens, Rgb};
 use crate::files::document::{MAX_PAINTED_CHARS, TAB_WIDTH};
 use crate::files::highlight::{StyledSpan, SyntaxColor};
 use crate::lint::{Diagnostic, Severity};
@@ -104,6 +104,44 @@ pub fn format_diagnostic_tooltip(diag: &Diagnostic, stale: bool) -> String {
             format!("{sev} [{code}] ({source}{stale_tag}): {}", diag.message)
         }
         _ => format!("{sev} ({source}{stale_tag}): {}", diag.message),
+    }
+}
+
+/// What a line says about its problems: the worst one that starts in it.
+#[derive(Debug, PartialEq, Eq)]
+struct InlineProblem<'a> {
+    severity: Severity,
+    stale: bool,
+    /// The first line of its message.
+    message: &'a str,
+    /// The other problems of the line.
+    more: usize,
+}
+
+fn inline_problem<'a>(diags: &[(&'a Diagnostic, bool)], line: u32) -> Option<InlineProblem<'a>> {
+    let mut worst: Option<InlineProblem<'a>> = None;
+    for &(diag, stale) in diags.iter().filter(|(d, _)| d.start_line == line) {
+        let more = worst.as_ref().map_or(0, |w| w.more + 1);
+        match &mut worst {
+            Some(w) if w.severity <= diag.severity => w.more = more,
+            _ => {
+                worst = Some(InlineProblem {
+                    severity: diag.severity,
+                    stale,
+                    message: diag.message.lines().next().unwrap_or_default().trim(),
+                    more,
+                });
+            }
+        }
+    }
+    worst.filter(|w| !w.message.is_empty())
+}
+
+fn severity_color(tokens: &ResolvedUiTokens, severity: Severity) -> Rgb {
+    match severity {
+        Severity::Error => tokens.error,
+        Severity::Warning => tokens.warning,
+        Severity::Info => tokens.accent,
     }
 }
 
@@ -369,13 +407,18 @@ pub(crate) fn render_code(
     let highlight = &mut view.highlight;
     let search_ref = &view.search;
     let folds = &view.folds;
-    let local_diags = &view.local_diagnostics;
-    let cli_diags = &view.cli_diagnostics;
     let cli_stale = view.cli_diagnostics_stale;
+    let diags: Vec<(&Diagnostic, bool)> = view
+        .local_diagnostics
+        .iter()
+        .chain(&view.lsp_diagnostics)
+        .map(|d| (d, false))
+        .chain(view.cli_diagnostics.iter().map(|d| (d, cli_stale)))
+        .collect();
     let max_columns = &mut view.max_columns;
     let mut runs_scratch: Vec<Run> = Vec::new();
     let mut num_buf = [0u8; 20];
-    let has_diags = !local_diags.is_empty() || !cli_diags.is_empty();
+    let has_diags = !diags.is_empty();
     // Indentation guides: only for the lines on screen (SPEC 22).
     let indents = params.indent_guides.then(|| {
         let line = move |i: usize| match buf_ref {
@@ -413,6 +456,27 @@ pub(crate) fn render_code(
             p.rect(
                 Rect::new(body.x, y, body.w, line_h),
                 current_line_bg,
+                None,
+                0.0,
+                body,
+            );
+        }
+        // The problems of the line, like Error Lens (v1.9.1): a tint over it
+        // and the worst one's message after its text.
+        let inline = params
+            .inline_diagnostics
+            .then(|| inline_problem(&diags, i as u32))
+            .flatten();
+        if let Some(problem) = &inline {
+            let alpha = if problem.stale { 0.04 } else { 0.09 };
+            p.rect(
+                Rect::new(
+                    text.x - number_gap,
+                    y,
+                    body.right() - text.x + number_gap,
+                    line_h,
+                ),
+                rgba(severity_color(&t, problem.severity), alpha),
                 None,
                 0.0,
                 body,
@@ -550,11 +614,7 @@ pub(crate) fn render_code(
             let line_u32 = i as u32;
             let mut worst: Option<(Severity, bool)> = None;
             let mut gutter_tips: Vec<String> = Vec::new();
-            for (diag, stale) in local_diags
-                .iter()
-                .map(|d| (d, false))
-                .chain(cli_diags.iter().map(|d| (d, cli_stale)))
-            {
+            for &(diag, stale) in &diags {
                 if line_u32 < diag.start_line || line_u32 > diag.end_line {
                     continue;
                 }
@@ -575,11 +635,7 @@ pub(crate) fn render_code(
                 }
             }
             if let Some((sev, stale)) = worst {
-                let rgb = match sev {
-                    Severity::Error => t.error,
-                    Severity::Warning => t.warning,
-                    Severity::Info => t.accent,
-                };
+                let rgb = severity_color(&t, sev);
                 let alpha = if stale { 0.45 } else { 0.95 };
                 let dot = p.s(5.0).round().max(4.0);
                 let dot_x = body.x + p.s(4.0);
@@ -640,14 +696,34 @@ pub(crate) fn render_code(
             }
         }
 
+        if let Some(problem) = inline
+            && segment.is_last()
+        {
+            let folded = if folds.is_folded(i as u32) { 5 } else { 0 };
+            let x = (origin + (line_cols + folded + 3) as f32 * char_w).max(text.x);
+            let room = text.right() - x - pad;
+            if room > char_w * 6.0 {
+                let message = match problem.more {
+                    0 => problem.message.to_owned(),
+                    more => format!("{} (+{more})", problem.message),
+                };
+                let shaped = p.text(
+                    &message,
+                    UiFont::Mono,
+                    size * 0.92,
+                    WEIGHT_REGULAR,
+                    Some(room),
+                );
+                let alpha = if problem.stale { 0.45 } else { 0.85 };
+                let color = rgba(severity_color(&t, problem.severity), alpha);
+                p.emit_centered_y(&shaped, x, y, line_h, color, text);
+            }
+        }
+
         if has_diags {
             let line_u32 = i as u32;
             let uy = (y + line_h - p.s(2.0)).floor();
-            for (diag, stale) in local_diags
-                .iter()
-                .map(|d| (d, false))
-                .chain(cli_diags.iter().map(|d| (d, cli_stale)))
-            {
+            for &(diag, stale) in &diags {
                 if line_u32 < diag.start_line || line_u32 > diag.end_line {
                     continue;
                 }
@@ -669,11 +745,7 @@ pub(crate) fn render_code(
                 if x0 + w < text.x || x0 > text.right() {
                     continue;
                 }
-                let rgb = match diag.severity {
-                    Severity::Error => t.error,
-                    Severity::Warning => t.warning,
-                    Severity::Info => t.accent,
-                };
+                let rgb = severity_color(&t, diag.severity);
                 let alpha = if stale { 0.45 } else { 0.95 };
                 draw_wavy_underline(p, x0, uy, w, rgba(rgb, alpha), text);
 
@@ -774,6 +846,33 @@ mod tests {
         assert_eq!(gutter_digits(0), 3);
         assert_eq!(gutter_digits(99), 3);
         assert_eq!(gutter_digits(10_000), 5);
+    }
+
+    #[test]
+    fn a_line_shows_its_worst_problem() {
+        let diag = |line, severity, message: &str| Diagnostic {
+            severity,
+            start_line: line,
+            start_col: 0,
+            end_line: line,
+            end_col: 1,
+            message: message.to_owned(),
+            code: None,
+            source: crate::lint::DiagnosticSource::LocalSyntax("json"),
+        };
+        let all = [
+            diag(1, Severity::Warning, "unused"),
+            diag(1, Severity::Error, "mismatched types\nexpected u8"),
+            diag(1, Severity::Info, "hint"),
+            diag(2, Severity::Info, ""),
+        ];
+        let diags: Vec<(&Diagnostic, bool)> = all.iter().map(|d| (d, false)).collect();
+        let problem = inline_problem(&diags, 1).expect("line 1 has problems");
+        assert_eq!(problem.severity, Severity::Error);
+        assert_eq!(problem.message, "mismatched types");
+        assert_eq!(problem.more, 2);
+        assert_eq!(inline_problem(&diags, 0), None);
+        assert_eq!(inline_problem(&diags, 2), None, "no text to show");
     }
 
     #[test]
