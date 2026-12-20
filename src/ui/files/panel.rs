@@ -15,8 +15,8 @@ use winit::window::CursorIcon;
 use crate::config::theme::ResolvedUiTokens;
 use crate::files::tree::{DirState, FileTree, FlatRow, GitBadge, NodeId, NodeKind, ROOT};
 use crate::ui::design::{
-    CAPTION, Elevation, ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha, metric_row_compact_h,
-    radius_md, radius_sm,
+    CAPTION, Elevation, ICON_FILE, ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha,
+    metric_row_compact_h, radius_md, radius_sm,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -1047,6 +1047,17 @@ pub(crate) fn render_files(
     let Some(tree) = state.tree.as_ref() else {
         return;
     };
+    // The brackets from each folder to its rows; the row being created or
+    // renamed takes no part.
+    let first_row = first.min(state.rows.len());
+    let end_row = (first + visible).min(state.rows.len());
+    let depths: Vec<u16> = state.rows[first_row..end_row]
+        .iter()
+        .map(|row| row.depth)
+        .collect();
+    let rest = state.rows[end_row..].iter().map(|row| row.depth);
+    let guides = crate::ui::guides::continued(&depths, rest);
+    let guide_x = list.x + pad + p.s(SPACE[2]) + (chevron_w * 0.5).floor();
     for display_idx in first..(first + visible).min(total_rows) {
         let rect = Rect::new(
             list.x + pad,
@@ -1121,6 +1132,17 @@ pub(crate) fn render_files(
             }
         }
         let row_alpha = if is_drag_source { 0.45 } else { 1.0 };
+        let is_dir = matches!(node.kind, NodeKind::Dir { .. });
+        crate::ui::guides::draw(
+            p,
+            rect,
+            guide_x,
+            indent,
+            row.depth,
+            guides.get(row_idx - first_row).copied().unwrap_or(0),
+            if is_dir { x0 } else { x0 + chevron_w - gap },
+            clip,
+        );
 
         let (icon, tooltip, name_color) = match &node.kind {
             NodeKind::Dir { state: dir, .. } => {
@@ -1152,7 +1174,7 @@ pub(crate) fn render_files(
             }
         };
         let icon_slot = Rect::new(x0 + chevron_w + gap * 0.5, rect.y, icon_px, rect.h);
-        p.file_icon(icon, icon_slot, icon_px, row_alpha, clip);
+        p.file_icon(icon, icon_slot, p.s(ICON_FILE), row_alpha, clip);
         let name_x = icon_slot.right() + gap;
         let mut name_right = rect.right() - p.s(SPACE[2]);
         if let Some(badge) = node.git {

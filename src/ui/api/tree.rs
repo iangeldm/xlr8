@@ -6,8 +6,8 @@ use std::collections::HashSet;
 use crate::api::model::{ApiProject, Item, Method};
 use crate::config::theme::Rgb;
 use crate::ui::design::{
-    BODY, BODY_MEDIUM, CAPTION, ICON_SM, LABEL, SPACE, metric_control_h, metric_row_compact_h,
-    radius_lg, radius_md,
+    BODY, BODY_MEDIUM, CAPTION, ICON_FILE, ICON_SM, LABEL, SPACE, metric_control_h,
+    metric_row_compact_h, radius_lg, radius_md,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -599,6 +599,16 @@ pub fn draw(
     panel.scroll_by(0);
     let indent = p.s(SPACE[5]);
     let method_w = p.s(46.0);
+    let shown = (list.h / row_h.max(1.0)).ceil() as usize + 1;
+    let first_row = panel.first.min(panel.rows.len());
+    let end_row = (first_row + shown).min(panel.rows.len());
+    let depths: Vec<u16> = panel.rows[first_row..end_row]
+        .iter()
+        .map(|row| row.depth)
+        .collect();
+    let rest = panel.rows[end_row..].iter().map(|row| row.depth);
+    let guides = crate::ui::guides::continued(&depths, rest);
+    let guide_x = list.x + gap + (icon * 0.5).floor();
     for (i, row) in panel.rows.iter().enumerate().skip(panel.first) {
         let ry = list.y + (i - panel.first) as f32 * row_h;
         if ry >= list.bottom() {
@@ -622,6 +632,16 @@ pub fn draw(
         hit(hits, widget, rect.intersect(list));
         let mut x = list.x + gap + f32::from(row.depth) * indent;
         let mut right = list.right() - gap;
+        crate::ui::guides::draw(
+            p,
+            rect,
+            guide_x,
+            indent,
+            row.depth,
+            guides.get(i - first_row).copied().unwrap_or(0),
+            x - gap * 0.5,
+            list,
+        );
         match row.kind {
             RowKind::Folder { expanded } => {
                 let chevron = if expanded {
@@ -632,13 +652,14 @@ pub fn draw(
                 let muted = rgba(t.text_muted, 1.0);
                 p.icon(chevron, Rect::new(x, ry, icon, row_h), icon, muted, list);
                 x += icon + gap;
-                let open = if expanded {
-                    Icon::FolderOpen
-                } else {
-                    Icon::Folder
-                };
-                let accent = rgba(t.accent, 1.0);
-                p.icon(open, Rect::new(x, ry, icon, row_h), icon, accent, list);
+                let folder = crate::ui::files::file_icons::folder_icon_named(&row.name, expanded);
+                p.file_icon(
+                    folder,
+                    Rect::new(x, ry, icon, row_h),
+                    p.s(ICON_FILE),
+                    1.0,
+                    list,
+                );
                 x += icon + gap;
                 let number = p.styled(&row.count.to_string(), CAPTION, None);
                 let badge_h = (row_h * 0.6).floor();
