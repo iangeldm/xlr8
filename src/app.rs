@@ -436,6 +436,8 @@ pub struct App {
     pane_drag: Option<mosaic_ui::PaneDrag>,
     /// A gutter of the mosaic being dragged.
     gutter_drag: Option<crate::ui::mosaic::Gutter>,
+    /// The gutter pressed last and when, to tell a double click.
+    gutter_last_press: Option<(u16, Instant)>,
     pending_pane_resize: Option<mosaic_ui::PendingPaneResize>,
     /// The group a terminal being spawned joins.
     spawn_groups: std::collections::HashMap<TabId, u64>,
@@ -1033,6 +1035,7 @@ impl App {
             mosaic: Default::default(),
             pane_drag: None,
             gutter_drag: None,
+            gutter_last_press: None,
             pending_pane_resize: None,
             spawn_groups: std::collections::HashMap::new(),
             groups: Vec::new(),
@@ -4894,8 +4897,10 @@ impl App {
         if pressed
             && button == MouseButton::Right
             && let Some(hit) = self.ui_state.hit_test(pos[0], pos[1]).cloned()
-            && let WidgetId::Tab(id) | WidgetId::SidebarTab(id) | WidgetId::SidebarWindow(id, _) =
-                hit.id
+            && let WidgetId::Tab(id)
+            | WidgetId::SidebarTab(id)
+            | WidgetId::SidebarWindow(id, _)
+            | WidgetId::Pane(id, crate::ui::mosaic::PanePart::Header) = hit.id
         {
             self.open_session_menu(id, Rect::new(pos[0], pos[1], 0.0, 0.0));
             return;
@@ -6691,6 +6696,18 @@ impl App {
             }
             Action::FindInProject => {
                 self.find_in_project();
+                true
+            }
+            Action::SplitRight => {
+                self.split_window(crate::ui::split::SplitAxis::Horizontal);
+                true
+            }
+            Action::SplitDown => {
+                self.split_window(crate::ui::split::SplitAxis::Vertical);
+                true
+            }
+            Action::ResetLayout => {
+                self.reset_layout();
                 true
             }
             Action::ToggleFiles => {
@@ -8867,6 +8884,8 @@ impl App {
                 // renderer is borrowed.
                 let pane_ids = self.visible_panes();
                 let pane_group = self.visible_group();
+                let pane_members = self.group_members(pane_group);
+                let pane_active = self.tabs.active_id();
                 let pane_headers = self.pane_headers(&pane_ids, self.effective_ui_scale());
                 // The detach button of each window (v0.19.0).
                 let detach_of = |id: TabId| {
@@ -9631,9 +9650,15 @@ impl App {
                     let area = Self::mosaic_area(work_insets, w, h, eff);
                     let gap = (mosaic::gap() * eff).round();
                     let border = eff.max(1.0).round();
+                    let windows = mosaic::GroupWindows {
+                        id: pane_group,
+                        members: &pane_members,
+                        active: pane_active,
+                        min: Self::split_min(eff),
+                    };
                     let targets = mosaic::layout(
                         &mut self.mosaic,
-                        pane_group,
+                        &windows,
                         area,
                         &pane_ids,
                         gap,

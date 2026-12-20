@@ -19,6 +19,7 @@ use super::brands::Brand;
 use super::design::{ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha, radius_lg, radius_md};
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
+use super::split::{self, Divider, SplitAxis, SplitNode};
 use super::state::{HitRegion, UiState, WidgetId};
 use super::widgets::{self, Painter};
 
@@ -70,11 +71,32 @@ pub enum PanePart {
     Detach,
 }
 
-/// A gutter between columns (`row: None`) or between two rows of a column.
+/// A gutter between columns, between two rows of a column, or the divider
+/// of a split (SPEC 35).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Gutter {
-    pub col: u8,
-    pub row: Option<u8>,
+pub enum Gutter {
+    Column(u8),
+    Row {
+        col: u8,
+        row: u8,
+    },
+    /// Index of the split in pre-order.
+    Split(u16),
+}
+
+impl Gutter {
+    /// Whether it is a vertical line (it moves left and right): between
+    /// columns, or the divider of side by side halves.
+    pub fn is_vertical(self, state: &MosaicState) -> bool {
+        match self {
+            Self::Column(_) => true,
+            Self::Row { .. } => false,
+            Self::Split(index) => state
+                .dividers
+                .iter()
+                .any(|d| d.index == index && d.axis == SplitAxis::Horizontal),
+        }
+    }
 }
 
 /// A window placed by [`layout`].
@@ -97,10 +119,21 @@ pub struct AutoWeights {
     pub rows: Vec<Vec<f32>>,
 }
 
+/// A group arranged by hand (SPEC 35): the tree of its splits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ManualLayout {
+    pub tree: SplitNode,
+    /// The window that was focused, which a new one splits.
+    pub focus: Option<TabId>,
+    /// The axis an explicit split asked for, for the window that comes next.
+    pub pending: Option<SplitAxis>,
+}
+
 /// How a group is arranged.
 #[derive(Debug, Clone, PartialEq)]
 pub enum GroupLayout {
     Auto(AutoWeights),
+    Manual(ManualLayout),
 }
 
 impl Default for GroupLayout {
@@ -119,6 +152,8 @@ pub struct MosaicState {
     pub panes: Vec<PaneRect>,
     /// The gutters of the last frame (physical rectangles).
     pub gutters: Vec<(Gutter, Rect)>,
+    /// The dividers of the splits of the last frame.
+    pub dividers: Vec<Divider>,
     /// The area the windows were tiled in last frame.
     pub area: Rect,
     /// Sessions (groups) in maximized mode (SPEC 27): each one shows its
@@ -157,22 +192,67 @@ impl AutoWeights {
 }
 
 impl MosaicState {
-    /// The weights of `group`, made to fit `shape`.
-    fn weights(&mut self, group: u64, shape: &[usize]) -> &mut AutoWeights {
-        let GroupLayout::Auto(weights) = self.layouts.entry(group).or_default();
-        weights.fit(shape);
-        weights
+    /// The weights of `group`, made to fit `shape`; `None` when the group is
+    /// arranged by hand.
+    fn weights(&mut self, group: u64, shape: &[usize]) -> Option<&mut AutoWeights> {
+        match self.layouts.entry(group).or_default() {
+            GroupLayout::Auto(weights) => {
+                weights.fit(shape);
+                Some(weights)
+            }
+            GroupLayout::Manual(_) => None,
+        }
+    }
+
+    /// The tree of `group` when it is arranged by hand.
+    pub fn manual(&self, group: u64) -> Option<&ManualLayout> {
+        match self.layouts.get(&group)? {
+            GroupLayout::Manual(manual) => Some(manual),
+            GroupLayout::Auto(_) => None,
+        }
+    }
+
+    pub fn manual_mut(&mut self, group: u64) -> Option<&mut ManualLayout> {
+        match self.layouts.get_mut(&group)? {
+            GroupLayout::Manual(manual) => Some(manual),
+            GroupLayout::Auto(_) => None,
+        }
+    }
+
+    /// Puts `group` back to the automatic tiling with equal sizes. No window
+    /// closes.
+    pub fn reset(&mut self, group: u64) {
+        self.layouts.remove(&group);
     }
 
     /// Moves the gutter `g` of `group` to physical `pos` (x for a column
-    /// gutter, y for a row gutter): the two sides share their weight anew.
-    pub fn drag_gutter(&mut self, group: u64, g: Gutter, pos: f32, gap: f32) {
+    /// gutter, y for a row gutter): the two sides share their weight anew. A
+    /// split's divider keeps both halves at least `min` long.
+    pub fn drag_gutter(&mut self, group: u64, g: Gutter, pos: f32, gap: f32, min: [f32; 2]) {
         let area = self.area;
-        let col = usize::from(g.col);
+        if let Gutter::Split(index) = g {
+            let Some(divider) = self.dividers.iter().find(|d| d.index == index).copied() else {
+                return;
+            };
+            let min = match divider.axis {
+                SplitAxis::Horizontal => min[0],
+                SplitAxis::Vertical => min[1],
+            };
+            let ratio = split::ratio_at(&divider, pos, gap, min);
+            if let Some(manual) = self.manual_mut(group) {
+                manual.tree.set_ratio(index, ratio);
+            }
+            return;
+        }
         let Some(GroupLayout::Auto(weights)) = self.layouts.get_mut(&group) else {
             return;
         };
-        match g.row {
+        let (col, row) = match g {
+            Gutter::Column(col) => (usize::from(col), None),
+            Gutter::Row { col, row } => (usize::from(col), Some(usize::from(row))),
+            Gutter::Split(_) => return,
+        };
+        match row {
             None => {
                 let Some(pair) = weights.cols.get(col..col + 2) else {
                     return;
@@ -190,7 +270,6 @@ impl MosaicState {
                 weights.cols[col + 1] = pair_sum - a;
             }
             Some(row) => {
-                let row = usize::from(row);
                 let Some(rows) = weights.rows.get_mut(col) else {
                     return;
                 };
@@ -209,6 +288,89 @@ impl MosaicState {
                 rows[row] = a;
                 rows[row + 1] = pair_sum - a;
             }
+        }
+    }
+
+    /// A double click on a gutter: its two sides share their space equally.
+    pub fn equalize(&mut self, group: u64, g: Gutter) {
+        match (g, self.layouts.get_mut(&group)) {
+            (Gutter::Split(index), Some(GroupLayout::Manual(manual))) => {
+                manual.tree.set_ratio(index, 0.5);
+            }
+            (Gutter::Column(col), Some(GroupLayout::Auto(weights))) => {
+                let col = usize::from(col);
+                if let Some(pair) = weights.cols.get_mut(col..col + 2) {
+                    let half = (pair[0] + pair[1]) * 0.5;
+                    pair.fill(half);
+                }
+            }
+            (Gutter::Row { col, row }, Some(GroupLayout::Auto(weights))) => {
+                let row = usize::from(row);
+                if let Some(pair) = weights
+                    .rows
+                    .get_mut(usize::from(col))
+                    .and_then(|rows| rows.get_mut(row..row + 2))
+                {
+                    let half = (pair[0] + pair[1]) * 0.5;
+                    pair.fill(half);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The tree of `group`: the one it has, or the one that places `ids`
+    /// where the automatic tiling does.
+    fn tree_of(&self, group: u64, ids: &[TabId], area: Rect, gap: f32) -> Option<SplitNode> {
+        let mut weights = match self.layouts.get(&group)? {
+            GroupLayout::Manual(manual) => return Some(manual.tree.clone()),
+            GroupLayout::Auto(weights) => weights.clone(),
+        };
+        weights.fit(&columns(ids.len()));
+        SplitNode::from_auto(&weights.cols, &weights.rows, ids, area, gap)
+    }
+
+    /// Whether `focus` can be halved on `axis` with no window ending under
+    /// `min`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn can_split(
+        &self,
+        group: u64,
+        ids: &[TabId],
+        focus: TabId,
+        axis: SplitAxis,
+        area: Rect,
+        gap: f32,
+        min: [f32; 2],
+    ) -> bool {
+        let tree = self.tree_of(group, ids, area, gap).or_else(|| {
+            let mut weights = AutoWeights::default();
+            weights.fit(&columns(ids.len()));
+            SplitNode::from_auto(&weights.cols, &weights.rows, ids, area, gap)
+        });
+        tree.is_some_and(|mut tree| tree.try_split(focus, TabId(u64::MAX), axis, area, gap, min))
+    }
+
+    /// The group is arranged by hand from now on, keeping where its windows
+    /// are. Nothing changes for a group that already is.
+    pub fn make_manual(&mut self, group: u64, ids: &[TabId], area: Rect, gap: f32) {
+        if self.manual(group).is_some() {
+            return;
+        }
+        let tree = self.tree_of(group, ids, area, gap).or_else(|| {
+            let mut weights = AutoWeights::default();
+            weights.fit(&columns(ids.len()));
+            SplitNode::from_auto(&weights.cols, &weights.rows, ids, area, gap)
+        });
+        if let Some(tree) = tree {
+            self.layouts.insert(
+                group,
+                GroupLayout::Manual(ManualLayout {
+                    tree,
+                    focus: None,
+                    pending: None,
+                }),
+            );
         }
     }
 
@@ -273,13 +435,59 @@ impl MosaicState {
     }
 }
 
-/// Tiles `ids`, the windows of `group`, in `area` (physical pixels): `gap`
-/// between windows and a header of `headers[i]` in window `i` (0 for a file
-/// or diff window, whose viewer bar is its header). Updates the group's
-/// weights and the gutters.
+/// The windows of a group, for [`layout`].
+pub struct GroupWindows<'a> {
+    pub id: u64,
+    /// Every window of the group, the ones in a window of their own too.
+    pub members: &'a [TabId],
+    /// The focused window.
+    pub active: Option<TabId>,
+    /// Smallest window of a split, physical pixels.
+    pub min: [f32; 2],
+}
+
+/// Makes the tree of a group arranged by hand hold exactly its windows: a
+/// closed one gives its space to the other half of its split, a new one
+/// halves the focused window.
+fn reconcile(manual: &mut ManualLayout, group: &GroupWindows<'_>, area: Rect, gap: f32) {
+    for id in manual.tree.panes() {
+        if !group.members.contains(&id) {
+            match std::mem::replace(&mut manual.tree, SplitNode::Pane(id)).without(id) {
+                Some(tree) => manual.tree = tree,
+                None => return,
+            }
+        }
+    }
+    for &id in group.members {
+        if manual.tree.contains(id) {
+            continue;
+        }
+        let asked = manual
+            .pending
+            .take()
+            .zip(manual.focus)
+            .is_some_and(|(axis, focus)| {
+                manual.tree.try_split(focus, id, axis, area, gap, group.min)
+            });
+        if !asked {
+            manual
+                .tree
+                .add_window(manual.focus, id, area, gap, group.min);
+        }
+    }
+    if let Some(active) = group.active.filter(|&id| manual.tree.contains(id)) {
+        manual.focus = Some(active);
+    }
+}
+
+/// Tiles `ids`, the windows of `group` that show, in `area` (physical
+/// pixels): `gap` between windows and a header of `headers[i]` in window `i`
+/// (0 for a file or diff window, whose viewer bar is its header). A group
+/// arranged by hand follows its split tree. Updates the group's layout and
+/// the gutters.
 pub fn layout(
     state: &mut MosaicState,
-    group: u64,
+    group: &GroupWindows<'_>,
     area: Rect,
     ids: &[TabId],
     gap: f32,
@@ -288,12 +496,52 @@ pub fn layout(
 ) -> Vec<PaneRect> {
     state.area = area;
     state.gutters.clear();
-    let shape = columns(ids.len());
-    let weights = state.weights(group, &shape).clone();
-    let mut out = Vec::with_capacity(ids.len());
+    state.dividers.clear();
+    let header_of = |id: TabId| {
+        let at = ids.iter().position(|&i| i == id);
+        at.and_then(|i| headers.get(i))
+            .copied()
+            .unwrap_or(0.0)
+            .max(border)
+    };
+    let card = |id: TabId, frame: Rect| {
+        let header = header_of(id);
+        let content = Rect::new(
+            frame.x + border,
+            frame.y + header,
+            (frame.w - border * 2.0).max(0.0),
+            (frame.h - header - border).max(0.0),
+        );
+        PaneRect { id, frame, content }
+    };
     if ids.is_empty() || area.is_empty() {
-        return out;
+        return Vec::new();
     }
+    if let Some(GroupLayout::Manual(manual)) = state.layouts.get_mut(&group.id) {
+        reconcile(manual, group, area, gap);
+        let mut placed = Vec::new();
+        manual.tree.layout(
+            area,
+            gap,
+            &|id| ids.contains(&id),
+            &mut placed,
+            &mut state.dividers,
+        );
+        for divider in &state.dividers {
+            state
+                .gutters
+                .push((Gutter::Split(divider.index), divider.rect));
+        }
+        return placed
+            .into_iter()
+            .map(|(id, frame)| card(id, frame))
+            .collect();
+    }
+    let shape = columns(ids.len());
+    let Some(weights) = state.weights(group.id, &shape).cloned() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(ids.len());
     let cols = shape.len() as f32;
     let col_total: f32 = weights.cols.iter().sum();
     let usable_w = (area.w - gap * (cols - 1.0)).max(0.0);
@@ -318,20 +566,12 @@ pub fn layout(
             let Some(&id) = next.next() else {
                 break;
             };
-            let header = headers.get(out.len()).copied().unwrap_or(0.0).max(border);
-            let frame = Rect::new(x, y, w, h);
-            let content = Rect::new(
-                frame.x + border,
-                frame.y + header,
-                (frame.w - border * 2.0).max(0.0),
-                (frame.h - header - border).max(0.0),
-            );
-            out.push(PaneRect { id, frame, content });
+            out.push(card(id, Rect::new(x, y, w, h)));
             if r + 1 < rows {
                 state.gutters.push((
-                    Gutter {
+                    Gutter::Row {
                         col: c as u8,
-                        row: Some(r as u8),
+                        row: r as u8,
                     },
                     Rect::new(x, y + h, w, gap),
                 ));
@@ -340,10 +580,7 @@ pub fn layout(
         }
         if c + 1 < shape.len() {
             state.gutters.push((
-                Gutter {
-                    col: c as u8,
-                    row: None,
-                },
+                Gutter::Column(c as u8),
                 Rect::new(x + w, area.y, gap, area.h),
             ));
         }
@@ -600,16 +837,19 @@ pub fn push_gutters(p: &Painter, hits: &mut Vec<HitRegion>, state: &MosaicState)
         let id = WidgetId::MosaicGutter(i as u16);
         // Wide enough to grab even with no gap between the windows.
         let grow = (p.s(GUTTER_HIT) - rect.w.min(rect.h)).max(0.0) * 0.5;
-        let grab = match g.row {
-            None => Rect::new(rect.x - grow, rect.y, rect.w + grow * 2.0, rect.h),
-            Some(_) => Rect::new(rect.x, rect.y - grow, rect.w, rect.h + grow * 2.0),
+        let vertical = g.is_vertical(state);
+        let grab = if vertical {
+            Rect::new(rect.x - grow, rect.y, rect.w + grow * 2.0, rect.h)
+        } else {
+            Rect::new(rect.x, rect.y - grow, rect.w, rect.h + grow * 2.0)
         };
         hits.push(HitRegion {
             id,
             rect: grab,
-            cursor: match g.row {
-                None => CursorIcon::ColResize,
-                Some(_) => CursorIcon::RowResize,
+            cursor: if vertical {
+                CursorIcon::ColResize
+            } else {
+                CursorIcon::RowResize
             },
             tooltip: None,
             enabled: true,
@@ -709,6 +949,28 @@ mod tests {
         (1..=n).map(TabId).collect()
     }
 
+    const MIN: [f32; 2] = [160.0, 90.0];
+
+    /// Tiles the windows `1..=n` of `group`.
+    fn lay(state: &mut MosaicState, group: u64, area: Rect, n: u64) -> Vec<PaneRect> {
+        let ids = ids(n);
+        let windows = GroupWindows {
+            id: group,
+            members: &ids,
+            active: ids.last().copied(),
+            min: MIN,
+        };
+        layout(
+            state,
+            &windows,
+            area,
+            &ids,
+            6.0,
+            &vec![30.0; ids.len()],
+            1.0,
+        )
+    }
+
     #[test]
     fn columns_follow_the_square_root() {
         assert_eq!(columns(0), Vec::<usize>::new());
@@ -724,7 +986,7 @@ mod tests {
     fn layout_fills_the_area_with_gaps() {
         let mut state = MosaicState::default();
         let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
-        let panes = layout(&mut state, 0, area, &ids(3), 6.0, &[30.0; 3], 1.0);
+        let panes = lay(&mut state, 0, area, 3);
         assert_eq!(panes.len(), 3);
         assert_eq!(panes[0].frame, Rect::new(0.0, 0.0, 500.0, 600.0));
         assert_eq!(panes[1].frame.x, 506.0);
@@ -740,11 +1002,11 @@ mod tests {
     fn each_group_keeps_its_own_weights() {
         let mut state = MosaicState::default();
         let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
-        layout(&mut state, 1, area, &ids(2), 6.0, &[30.0; 2], 1.0);
-        layout(&mut state, 2, area, &ids(2), 6.0, &[30.0; 2], 1.0);
-        state.drag_gutter(1, Gutter { col: 0, row: None }, 303.0, 6.0);
-        let first = layout(&mut state, 1, area, &ids(2), 6.0, &[30.0; 2], 1.0);
-        let second = layout(&mut state, 2, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        lay(&mut state, 1, area, 2);
+        lay(&mut state, 2, area, 2);
+        state.drag_gutter(1, Gutter::Column(0), 303.0, 6.0, MIN);
+        let first = lay(&mut state, 1, area, 2);
+        let second = lay(&mut state, 2, area, 2);
         assert!((first[0].frame.w - 300.0).abs() <= 1.0);
         assert_eq!(second[0].frame.w, 500.0);
     }
@@ -753,13 +1015,15 @@ mod tests {
     fn gutters_move_the_weights_within_bounds() {
         let mut state = MosaicState::default();
         let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
-        layout(&mut state, 0, area, &ids(2), 6.0, &[30.0; 2], 1.0);
-        let g = Gutter { col: 0, row: None };
-        state.drag_gutter(0, g, 303.0, 6.0);
-        let panes = layout(&mut state, 0, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        lay(&mut state, 0, area, 2);
+        let g = Gutter::Column(0);
+        state.drag_gutter(0, g, 303.0, 6.0, MIN);
+        let panes = lay(&mut state, 0, area, 2);
         assert!((panes[0].frame.w - 300.0).abs() <= 1.0, "{:?}", panes[0]);
-        state.drag_gutter(0, g, 0.0, 6.0);
-        let GroupLayout::Auto(weights) = &state.layouts[&0];
+        state.drag_gutter(0, g, 0.0, 6.0, MIN);
+        let GroupLayout::Auto(weights) = &state.layouts[&0] else {
+            panic!("automatic");
+        };
         assert!(weights.cols[0] >= MIN_WEIGHT);
         assert!((weights.cols.iter().sum::<f32>() - 2.0).abs() < 1e-4);
     }
@@ -768,9 +1032,76 @@ mod tests {
     fn panes_and_slots_are_found() {
         let mut state = MosaicState::default();
         let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
-        state.panes = layout(&mut state, 0, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        state.panes = lay(&mut state, 0, area, 2);
         assert_eq!(state.pane_at(10.0, 10.0), Some(TabId(1)));
         assert_eq!(state.pane_at(503.0, 10.0), None);
         assert_eq!(state.nearest_slot(900.0, 300.0), Some(1));
+    }
+
+    #[test]
+    fn a_group_by_hand_starts_where_the_automatic_one_was() {
+        let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
+        for n in 1..=5 {
+            let mut state = MosaicState::default();
+            let before = lay(&mut state, 7, area, n);
+            state.make_manual(7, &ids(n), area, 6.0);
+            let after = lay(&mut state, 7, area, n);
+            assert_eq!(before.len(), after.len());
+            for (b, a) in before.iter().zip(&after) {
+                assert_eq!(b.id, a.id);
+                for (x, y) in [
+                    (b.frame.x, a.frame.x),
+                    (b.frame.y, a.frame.y),
+                    (b.frame.w, a.frame.w),
+                    (b.frame.h, a.frame.h),
+                ] {
+                    assert!((x - y).abs() <= 1.0, "{n}: {:?} {:?}", b.frame, a.frame);
+                }
+            }
+        }
+        // The other groups keep their automatic tiling.
+        let mut state = MosaicState::default();
+        lay(&mut state, 1, area, 2);
+        state.make_manual(1, &ids(2), area, 6.0);
+        lay(&mut state, 2, area, 2);
+        assert!(state.manual(1).is_some() && state.manual(2).is_none());
+    }
+
+    #[test]
+    fn windows_come_and_go_in_a_group_by_hand() {
+        let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
+        let mut state = MosaicState::default();
+        lay(&mut state, 1, area, 2);
+        state.make_manual(1, &ids(2), area, 6.0);
+        let two = lay(&mut state, 1, area, 2);
+        // A third window halves the focused one (the last) along its longer side.
+        let three = lay(&mut state, 1, area, 3);
+        assert_eq!(three[0].frame, two[0].frame);
+        assert_eq!(three[1].frame.x, two[1].frame.x);
+        assert!(three[2].frame.y > three[1].frame.y);
+        // Closing it gives its space back to its neighbor only.
+        let back = lay(&mut state, 1, area, 2);
+        assert_eq!(back[0].frame, two[0].frame);
+        assert!((back[1].frame.h - two[1].frame.h).abs() <= 1.0);
+    }
+
+    #[test]
+    fn a_divider_moves_and_a_double_click_equalizes() {
+        let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
+        let mut state = MosaicState::default();
+        lay(&mut state, 1, area, 2);
+        state.make_manual(1, &ids(2), area, 6.0);
+        lay(&mut state, 1, area, 2);
+        let g = state.gutters[0].0;
+        assert_eq!(g, Gutter::Split(0));
+        assert!(g.is_vertical(&state));
+        state.drag_gutter(1, g, 303.0, 6.0, MIN);
+        let moved = lay(&mut state, 1, area, 2);
+        assert!((moved[0].frame.w - 300.0).abs() <= 1.0);
+        state.equalize(1, g);
+        let equal = lay(&mut state, 1, area, 2);
+        assert!((equal[0].frame.w - 500.0).abs() <= 1.0);
+        state.reset(1);
+        assert!(state.manual(1).is_none());
     }
 }

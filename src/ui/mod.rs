@@ -30,7 +30,6 @@ pub mod scm;
 pub mod scrollbars;
 pub mod settings;
 pub mod sidebar;
-#[allow(dead_code)] // The split actions use it, next step.
 pub mod split;
 pub mod state;
 pub mod stats_panel;

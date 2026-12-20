@@ -7,6 +7,7 @@ use std::ffi::OsStr;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use super::tabs_ui::SpawnSlot;
 use super::{App, Prompt};
 use crate::blocks::InputMode;
 use crate::event::TabId;
@@ -17,6 +18,9 @@ use crate::ui::layout::Rect;
 use crate::ui::mosaic::{self, PanePart, PaneRect};
 use crate::ui::sidebar::{WindowKind, WindowRow};
 use crate::ui::viewer::TabView;
+
+/// Two presses of a gutter this close are a double click.
+const GUTTER_DOUBLE: Duration = Duration::from_millis(400);
 
 /// Minimum interval between coalesced `Term::resize` + PTY resizes while
 /// dragging a mosaic gutter (exact commit always runs on release).
@@ -111,6 +115,21 @@ impl App {
         tab.map_or(0, |t| t.group)
     }
 
+    /// Every window of `group`, also the ones in a window of their own.
+    pub(super) fn group_members(&self, group: u64) -> Vec<TabId> {
+        self.tabs
+            .tabs()
+            .iter()
+            .filter(|t| t.group == group)
+            .map(|t| t.id)
+            .collect()
+    }
+
+    /// The smallest a window of a split may be, in physical pixels.
+    pub(super) fn split_min(eff: f32) -> [f32; 2] {
+        [160.0 * eff, 90.0 * eff]
+    }
+
     /// The windows tiled in `area` (on a copy of the weights).
     pub(super) fn panes_in(&self, area: Rect, eff: f32) -> Vec<PaneRect> {
         let mut state = self.mosaic.clone();
@@ -119,7 +138,14 @@ impl App {
         let ids = self.visible_panes();
         let headers = self.pane_headers(&ids, eff);
         let group = self.visible_group();
-        mosaic::layout(&mut state, group, area, &ids, gap, &headers, border)
+        let members = self.group_members(group);
+        let windows = mosaic::GroupWindows {
+            id: group,
+            members: &members,
+            active: self.tabs.active_id(),
+            min: Self::split_min(eff),
+        };
+        mosaic::layout(&mut state, &windows, area, &ids, gap, &headers, border)
     }
 
     /// Header height of each window: none for a file or diff window.
@@ -167,9 +193,16 @@ impl App {
         let border = eff.max(1.0).round();
         let header = (mosaic::header_h() * eff).round();
         let dummy = TabId(0);
-        let Some(pane) = mosaic::layout(&mut state, 0, area, &[dummy], gap, &[header], border)
-            .into_iter()
-            .next()
+        let windows = mosaic::GroupWindows {
+            id: 0,
+            members: &[dummy],
+            active: Some(dummy),
+            min: Self::split_min(eff),
+        };
+        let Some(pane) =
+            mosaic::layout(&mut state, &windows, area, &[dummy], gap, &[header], border)
+                .into_iter()
+                .next()
         else {
             return work;
         };
@@ -396,10 +429,16 @@ impl App {
     /// whether it was used.
     pub(super) fn mosaic_drag_move(&mut self, pos: [f32; 2]) -> bool {
         if let Some(g) = self.gutter_drag {
-            let gap = (mosaic::gap() * self.effective_ui_scale()).round();
-            let at = if g.row.is_some() { pos[1] } else { pos[0] };
+            let eff = self.effective_ui_scale();
+            let gap = (mosaic::gap() * eff).round();
+            let at = if g.is_vertical(&self.mosaic) {
+                pos[0]
+            } else {
+                pos[1]
+            };
             let group = self.visible_group();
-            self.mosaic.drag_gutter(group, g, at, gap);
+            self.mosaic
+                .drag_gutter(group, g, at, gap, Self::split_min(eff));
             let now = Instant::now();
             let due = self.pending_pane_resize.is_none_or(|p| {
                 now.saturating_duration_since(p.last_sent) >= GUTTER_RESIZE_COALESCE
@@ -450,10 +489,19 @@ impl App {
         if let Some(slot) = self.mosaic.nearest_slot(center[0], center[1])
             && let Some(&target) = panes.get(slot)
             && target != id
-            && let (Some(from), Some(to)) = (self.tabs.index_of(id), self.tabs.index_of(target))
         {
-            self.tabs.reorder(from, to);
-            self.mark_session_dirty();
+            // By hand the window and the one under it swap places; tiled
+            // automatically they swap their order.
+            let group = self.visible_group();
+            if let Some(manual) = self.mosaic.manual_mut(group) {
+                manual.tree.swap(id, target);
+                self.mark_session_dirty();
+            } else if let (Some(from), Some(to)) =
+                (self.tabs.index_of(id), self.tabs.index_of(target))
+            {
+                self.tabs.reorder(from, to);
+                self.mark_session_dirty();
+            }
         }
         self.schedule_redraw();
         true
@@ -696,12 +744,97 @@ impl App {
         self.relayout();
     }
 
-    /// A gutter was pressed: its drag starts.
+    /// A gutter was pressed: its drag starts; pressed twice, its two sides
+    /// take the same size.
     pub(super) fn gutter_press(&mut self, index: u16) {
-        self.gutter_drag = self.mosaic.gutters.get(usize::from(index)).map(|(g, _)| *g);
+        let now = Instant::now();
+        let again = self
+            .gutter_last_press
+            .is_some_and(|(i, at)| i == index && now.saturating_duration_since(at) < GUTTER_DOUBLE);
+        self.gutter_last_press = (!again).then_some((index, now));
+        let gutter = self.mosaic.gutters.get(usize::from(index)).map(|(g, _)| *g);
+        if again && let Some(gutter) = gutter {
+            let group = self.visible_group();
+            self.mosaic.equalize(group, gutter);
+            self.gutter_drag = None;
+            self.mark_session_dirty();
+            self.relayout();
+            return;
+        }
+        self.gutter_drag = gutter;
         if self.gutter_drag.is_some() {
             self.pending_pane_resize = None;
         }
+    }
+
+    /// The terminal whose profile and folder a split takes: the focused
+    /// one, or the last focused when a file window has the focus.
+    fn split_source(
+        &self,
+    ) -> Option<(crate::shell::profiles::Profile, Option<std::path::PathBuf>)> {
+        let tab = self
+            .tabs
+            .active()
+            .filter(|t| t.view.is_terminal())
+            .or_else(|| self.search_terminal())?;
+        Some((tab.profile.clone(), tab.cwd.clone()))
+    }
+
+    /// `split_right` and `split_down`: a new terminal halves the focused
+    /// window. The group is arranged by hand from the first one.
+    pub(super) fn split_window(&mut self, axis: crate::ui::split::SplitAxis) {
+        if self.solo.is_some() {
+            return;
+        }
+        let Some(active) = self.tabs.active() else {
+            return;
+        };
+        let (group, focus) = (active.group, active.id);
+        let Some((profile, cwd)) = self.split_source() else {
+            return;
+        };
+        // Splitting a maximized group restores it first.
+        if self.mosaic.maximized_groups.contains(&group) {
+            self.mosaic.toggle_maximize(group);
+        }
+        let eff = self.effective_ui_scale();
+        let gap = (mosaic::gap() * eff).round();
+        let ids = self.visible_panes();
+        let area = self.mosaic.area;
+        let min = Self::split_min(eff);
+        if !self
+            .mosaic
+            .can_split(group, &ids, focus, axis, area, gap, min)
+        {
+            self.push_toast(
+                crate::ui::toast::ToastKind::Warning,
+                "Not enough room to split".to_owned(),
+            );
+            self.relayout();
+            return;
+        }
+        self.mosaic.make_manual(group, &ids, area, gap);
+        if let Some(manual) = self.mosaic.manual_mut(group) {
+            manual.focus = Some(focus);
+            manual.pending = Some(axis);
+        }
+        let slot = SpawnSlot {
+            index: self.group_end(group),
+            custom_title: None,
+        };
+        self.next_spawn_group = Some(group);
+        self.spawn_tab_at(profile, cwd, slot);
+        self.mark_session_dirty();
+        self.relayout();
+    }
+
+    /// `reset_layout`: the focused group tiles automatically again with
+    /// equal sizes. No window closes.
+    pub(super) fn reset_layout(&mut self) {
+        let group = self.visible_group();
+        self.mosaic.reset(group);
+        self.mark_session_dirty();
+        self.relayout();
     }
 
     /// Flushes a coalesced gutter resize once its cooldown has elapsed, or

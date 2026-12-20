@@ -154,6 +154,12 @@ pub enum Action {
     ToggleProjectPanel,
     /// Files › Search: find in every file of the project (SPEC 35).
     FindInProject,
+    /// Halves the focused window side by side with a new terminal (SPEC 35).
+    SplitRight,
+    /// Halves the focused window, one on top of the other.
+    SplitDown,
+    /// The group's automatic tiling, with equal sizes.
+    ResetLayout,
 }
 
 impl Action {
@@ -172,7 +178,7 @@ impl Action {
     }
 
     /// Total number of actions.
-    pub const COUNT: usize = 82;
+    pub const COUNT: usize = 85;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -258,6 +264,9 @@ impl Action {
         Action::RemoteStop,
         Action::ToggleProjectPanel,
         Action::FindInProject,
+        Action::SplitRight,
+        Action::SplitDown,
+        Action::ResetLayout,
     ];
 
     /// Name in `config.json`.
@@ -345,6 +354,9 @@ impl Action {
             Action::RemoteStop => "remote_stop",
             Action::ToggleProjectPanel => "toggle_project_panel",
             Action::FindInProject => "find_in_project",
+            Action::SplitRight => "split_right",
+            Action::SplitDown => "split_down",
+            Action::ResetLayout => "reset_layout",
         }
     }
 
@@ -434,6 +446,9 @@ impl Action {
             Action::RemoteStop => "Stop Remote",
             Action::ToggleProjectPanel => "Project: Open Panel",
             Action::FindInProject => "Find in Project",
+            Action::SplitRight => "Split Right",
+            Action::SplitDown => "Split Down",
+            Action::ResetLayout => "Reset to Automatic Layout",
         }
     }
 
@@ -840,6 +855,17 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
             Platform::Macos => Some((ch('f'), ModMask::CMD.with(ModMask::SHIFT))),
             Platform::Windows | Platform::Linux => Some((ch('f'), ctrl.with(ModMask::ALT))),
         },
+        // SPEC 35: split_right, split_down (Ctrl+D is the shells' end of
+        // input), reset_layout.
+        match platform {
+            Platform::Macos => Some((ch('d'), ModMask::CMD)),
+            Platform::Windows | Platform::Linux => Some((ch('d'), ctrl.with(ModMask::ALT))),
+        },
+        match platform {
+            Platform::Macos => Some((ch('d'), ModMask::CMD.with(ModMask::SHIFT))),
+            Platform::Windows | Platform::Linux => Some((ch('s'), ctrl.with(ModMask::ALT))),
+        },
+        None,
     ]
 }
 
@@ -1374,8 +1400,8 @@ mod tests {
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
             // viewer_* actions (SPEC 23); nor remote_stop (SPEC 29); nor
-            // editor_word_wrap (v1.10.0).
-            let unbound = 32;
+            // editor_word_wrap (v1.10.0); nor reset_layout (SPEC 35).
+            let unbound = 33;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,
@@ -1383,6 +1409,33 @@ mod tests {
             };
             assert_eq!(map.map.len(), expected, "{platform:?}");
         }
+    }
+
+    #[test]
+    fn spec_35_defaults() {
+        let alt = |c: &str| (ch(c), mods(false, true, true, false));
+        let pc = Keymap::defaults(Platform::Windows);
+        for (action, key) in [
+            (Action::FindInProject, "f"),
+            (Action::SplitRight, "d"),
+            (Action::SplitDown, "s"),
+        ] {
+            let (key, mods) = alt(key);
+            assert_eq!(pc.lookup(&key, mods), Some(action));
+        }
+        // Ctrl+D and Ctrl+Shift+F stay with the shell and the terminal search.
+        assert_eq!(pc.lookup(&ch("d"), mods(false, true, false, false)), None);
+        assert_eq!(
+            pc.lookup(&ch("f"), mods(true, true, false, false)),
+            Some(Action::OpenSearch)
+        );
+        assert_eq!(pc.combo_of(Action::ResetLayout), None);
+        let mac = Keymap::defaults(Platform::Macos);
+        let cmd = mods(false, false, false, true);
+        let cmd_shift = mods(true, false, false, true);
+        assert_eq!(mac.lookup(&ch("d"), cmd), Some(Action::SplitRight));
+        assert_eq!(mac.lookup(&ch("d"), cmd_shift), Some(Action::SplitDown));
+        assert_eq!(mac.lookup(&ch("f"), cmd_shift), Some(Action::FindInProject));
     }
 
     #[test]

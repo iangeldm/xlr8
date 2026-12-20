@@ -368,6 +368,7 @@ impl SplitNode {
     }
 
     /// Levels of the tree.
+    #[allow(dead_code)] // Checked when a session is restored, next step.
     pub fn depth(&self) -> usize {
         match self {
             Self::Pane(_) => 1,

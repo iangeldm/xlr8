@@ -58,6 +58,10 @@ pub(super) enum SessionAction {
     OpenFolder,
     Close,
     CloseOthers,
+    /// The group's windows by hand (SPEC 35).
+    SplitRight,
+    SplitDown,
+    ResetLayout,
     /// A group's menu: a new terminal in the group.
     NewInGroup,
     /// A group's menu: every window of the group.
@@ -191,6 +195,13 @@ impl App {
             item("Rename", Some(Icon::Pencil), SessionAction::Rename),
             item("Duplicate", Some(Icon::Plus), SessionAction::Duplicate),
             item("Restart", Some(Icon::RotateCw), SessionAction::Restart),
+            item("Split Right", Some(Icon::Split), SessionAction::SplitRight).group(),
+            item("Split Down", Some(Icon::Split), SessionAction::SplitDown),
+            item(
+                "Reset to Automatic Layout",
+                Some(Icon::Merge),
+                SessionAction::ResetLayout,
+            ),
         ];
         let mut moves = Vec::new();
         if index > 0 {
@@ -398,6 +409,19 @@ impl App {
                     .filter(|&t| t != id)
                     .collect();
                 self.pending_closes.extend(others);
+            }
+            SessionAction::SplitRight | SessionAction::SplitDown => {
+                self.focus_pane(id);
+                let axis = if action == SessionAction::SplitRight {
+                    crate::ui::split::SplitAxis::Horizontal
+                } else {
+                    crate::ui::split::SplitAxis::Vertical
+                };
+                self.split_window(axis);
+            }
+            SessionAction::ResetLayout => {
+                self.focus_pane(id);
+                self.reset_layout();
             }
         }
         self.schedule_redraw();
