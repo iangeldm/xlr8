@@ -9,6 +9,7 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | 30 | [Remote II](../specs/30-remote-ii-comandos-bloques-y-escritorio.md) | v1.9.0 | Medio | Hecha |
 | 31 | [Actualizador y correcciones](../specs/31-actualizador-y-correcciones-de-interfaz.md) | v1.7.1 | Medio | Hecha |
 | 32 | [Panel de proyecto](../specs/32-panel-de-proyecto-y-buscador-rapido.md) | v1.8.0 | Medio | Hecha |
+| 33 | [Remote III](../specs/33-remote-iii-archivos-cambios-proyecto-y-web.md) | v1.10.0 | Alto | Aprobado |
 | 33 | [Búsqueda, mosaico y utilidades](#33--búsqueda-mosaico-y-utilidades) | v1.10.0 | Medio | Pendiente |
 | 34 | [Perfiles SSH](#34--perfiles-ssh) | v1.11.0 | Medio-alto | Pendiente |
 | 35 | [Cliente SQL](#35--cliente-sql-opcional) (opcional) | v1.12.0 | Alto | Pendiente |
@@ -53,7 +54,7 @@ Implementada en la [SPEC 29](../specs/29-remote-terminal-desde-el-telefono.md). 
 
 Implementada en la [SPEC 32](../specs/32-panel-de-proyecto-y-buscador-rapido.md), junto con un buscador rápido (`Ctrl+P`).
 
-## 33 · Búsqueda, mosaico y utilidades
+## 34 · Búsqueda, mosaico y utilidades
 
 ```text
 /spec Productividad del espacio de trabajo: búsqueda en todo el proyecto, mosaico manual y utilidades para desarrollo.
