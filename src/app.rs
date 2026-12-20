@@ -4764,7 +4764,9 @@ impl App {
                 if let Prompt::Palette(palette) = &mut self.prompt
                     && let Some(form) = &mut palette.form
                 {
-                    form.focus = idx;
+                    if !form.press_part(idx) {
+                        form.focus = idx;
+                    }
                     self.schedule_redraw();
                 }
                 return;

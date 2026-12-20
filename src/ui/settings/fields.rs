@@ -614,6 +614,27 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "project.env_quotes",
+        page: Files,
+        label: "Quote new .env values",
+        help: "Start with \"Wrap in quotes\" on when adding a value to a `.env`.",
+        kind: Bool,
+    },
+    FieldDesc {
+        path: "project.hide_env_values",
+        page: Files,
+        label: "Hide .env values",
+        help: "Open `.env` files with their values hidden (`Ctrl+V` shows them).",
+        kind: Bool,
+    },
+    FieldDesc {
+        path: "project.alerts",
+        page: Files,
+        label: "Project alerts",
+        help: "Check the project for exposed secrets and other problems.",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "code_editor.tab_size",
         page: Files,
         label: "Tab size",

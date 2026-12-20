@@ -8,6 +8,7 @@ use crate::project::env::{self, EnvKeyState, EnvView, Secret};
 use crate::project::env_ref;
 use crate::project::{ProjectEvent, ProjectState};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
+use crate::ui::palette_form::Form;
 use crate::ui::project::{PanelAction, PanelRow, RowButton, RowKey, Section, SectionView, Tone};
 
 impl App {
@@ -98,6 +99,25 @@ impl App {
         }
     }
 
+    /// Writes a value typed in the form, on `project-io`.
+    pub(super) fn save_env_value(&self, file: PathBuf, key: String, value: Secret, quote: bool) {
+        let proxy = self.proxy.clone();
+        self.project_io.submit(move || {
+            let result = env::set(&file, &key, &value, quote);
+            let event = ProjectEvent::EnvSaved { key, result };
+            let _ = proxy.send_event(UserEvent::Project(Box::new(event)));
+        });
+    }
+
+    pub(super) fn on_env_saved(&mut self, key: &str, result: Result<(), String>) {
+        match result {
+            Ok(()) => self.push_toast(ToastKind::Info, format!("Added {key}")),
+            Err(error) => self.push_toast(ToastKind::Error, error),
+        }
+        self.load_env();
+        self.refresh_api_env();
+    }
+
     pub(super) fn env_action(&mut self, index: usize, action: PanelAction) {
         let Some(state) = &mut self.project else {
             return;
@@ -120,6 +140,24 @@ impl App {
                 }
             }
             PanelAction::CopyValue => self.request_value(key, true),
+            PanelAction::Add | PanelAction::Activate => {
+                let Some(view) = state.env.as_ref() else {
+                    return;
+                };
+                let unset = matches!(
+                    view.entries.get(index).map(|e| e.state),
+                    Some(EnvKeyState::Missing | EnvKeyState::Empty)
+                );
+                let Some(file) = view.file.clone() else {
+                    return;
+                };
+                if unset {
+                    let quote = self.settings.config.project.env_quotes;
+                    self.open_form(Form::env(file, &key, quote));
+                } else {
+                    self.env_action(index, PanelAction::Reveal);
+                }
+            }
             _ => {}
         }
     }
@@ -303,7 +341,7 @@ impl App {
                             button(PanelAction::CopyValue, Icon::Copy, "Copy value"),
                         ]
                     } else {
-                        Vec::new()
+                        vec![button(PanelAction::Add, Icon::Plus, "Add value")]
                     },
                     ..PanelRow::default()
                 });

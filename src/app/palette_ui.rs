@@ -678,6 +678,7 @@ impl App {
                 value,
                 copy,
             } => self.on_env_value(generation, &file, key, value, copy),
+            ProjectEvent::EnvSaved { key, result } => self.on_env_saved(&key, result),
             ProjectEvent::Killed {
                 generation,
                 pid,
@@ -945,7 +946,12 @@ impl App {
             Key::Named(NamedKey::Tab) => form.move_focus(mods.shift()),
             Key::Named(NamedKey::ArrowDown) => form.move_focus(false),
             Key::Named(NamedKey::ArrowUp) => form.move_focus(true),
+            Key::Named(NamedKey::Space) if form.press_part(form.focus) => {}
             key => {
+                // The switch has no text: the value's keys still submit.
+                if form.focus >= form.fields.len() {
+                    form.focus = 0;
+                }
                 let Some(field) = form.fields.get_mut(form.focus) else {
                     return;
                 };
@@ -992,6 +998,19 @@ impl App {
                     None => {
                         self.run_command_line(&line, false);
                     }
+                }
+            }
+            FormKind::Env {
+                file, key, quote, ..
+            } => {
+                let text = form.fields.first().map_or("", |f| f.edit.text.as_str());
+                if text.trim().is_empty() {
+                    form.error = Some("Paste or type the value".to_owned());
+                } else {
+                    let (file, key, quote) = (file.clone(), key.clone(), *quote);
+                    let value = crate::project::env::pasted(&key, text);
+                    self.prompt = Prompt::None;
+                    self.save_env_value(file, key, value, quote);
                 }
             }
             FormKind::Run { .. } => {

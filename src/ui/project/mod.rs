@@ -31,10 +31,10 @@ impl Section {
 
     pub fn title(self) -> &'static str {
         match self {
-            Section::Commands => "COMMANDS",
-            Section::Tasks => "TASKS",
-            Section::Ports => "PORTS",
-            Section::Environment => "ENVIRONMENT",
+            Section::Commands => "Commands",
+            Section::Tasks => "Tasks",
+            Section::Ports => "Ports",
+            Section::Environment => "Environment",
         }
     }
 
@@ -175,6 +175,8 @@ pub struct ProjectPanel {
 /// A line of the flattened list.
 #[derive(Clone, Copy)]
 enum Line {
+    /// The air between two sections.
+    Gap,
     Header(usize),
     Row(usize, usize),
 }
@@ -191,6 +193,9 @@ impl ProjectPanel {
     fn lines(&self) -> Vec<Line> {
         let mut out = Vec::new();
         for (s, view) in self.sections.iter().enumerate() {
+            if s > 0 {
+                out.push(Line::Gap);
+            }
             out.push(Line::Header(s));
             if self.is_open(view.section) {
                 out.extend((0..view.rows.len()).map(|r| Line::Row(s, r)));
@@ -240,6 +245,7 @@ pub fn draw(
         );
         y += h;
         match line {
+            Line::Gap => y -= (h * 0.5).floor(),
             Line::Header(s) => {
                 let Some(view) = panel.sections.get(s) else {
                     continue;
@@ -251,7 +257,8 @@ pub fn draw(
                 };
                 let id = WidgetId::Project(hit);
                 widgets::list_row(p, ui, hits, row, false, Some(id), area);
-                let right = buttons(p, ui, hits, row, &view.buttons, hit, area);
+                let on = hovered(ui, hit);
+                let right = buttons(p, ui, hits, row, &view.buttons, hit, on, area);
                 let icon = p.s(ICON_SM);
                 let chevron = if panel.is_open(view.section) {
                     Icon::ChevronDown
@@ -268,13 +275,13 @@ pub fn draw(
                 );
                 let mut x = row.x + icon + p.s(SPACE[2]);
                 let title = p.styled(view.section.title(), LABEL_STRONG, None);
-                p.emit_centered_y(&title, x, row.y, row.h, muted, row);
-                x += title.width.ceil() + pad;
+                p.emit_centered_y(&title, x, row.y, row.h, p.fg(0.9), row);
+                x += title.width.ceil() + p.s(SPACE[3]);
                 if let Some(badge) = &view.badge
                     && x < right
                 {
                     let badge = p.styled(badge, CAPTION, Some(right - x));
-                    p.emit_centered_y(&badge, x, row.y, row.h, rgba(t.accent, 1.0), row);
+                    p.emit_centered_y(&badge, x, row.y, row.h, muted, row);
                 }
             }
             Line::Row(s, r) => {
@@ -293,8 +300,10 @@ pub fn draw(
                 if !item.group {
                     widgets::list_row(p, ui, hits, row, false, Some(id), area);
                 }
-                let right = buttons(p, ui, hits, row, &item.buttons, hit, area);
-                let mut x = row.x + if item.group { p.s(SPACE[2]) } else { pad * 1.5 };
+                let on = hovered(ui, hit);
+                let right = buttons(p, ui, hits, row, &item.buttons, hit, on, area);
+                // Under the section's title.
+                let mut x = row.x + p.s(ICON_SM + SPACE[2]);
                 if !item.title.is_empty() && right - x > 4.0 {
                     let style = if item.group { CAPTION } else { LABEL };
                     let title = p.styled(&item.title, style, Some(right - x));
@@ -323,7 +332,17 @@ pub fn draw(
     }
 }
 
-/// The row's buttons, right-aligned; returns where the text must end.
+/// Whether the pointer is on the row or on one of its buttons.
+fn hovered(ui: &UiState, row: ProjectHit) -> bool {
+    matches!(
+        ui.hovered,
+        Some(WidgetId::Project(h)) if h.section == row.section && h.row == row.row
+    )
+}
+
+/// The row's buttons while it is hovered (`+` and the stop of a running task
+/// always show), right-aligned; returns where the text must end.
+#[allow(clippy::too_many_arguments)]
 fn buttons(
     p: &mut Painter,
     ui: &UiState,
@@ -331,12 +350,15 @@ fn buttons(
     row: Rect,
     buttons: &[RowButton],
     of: ProjectHit,
+    hovered: bool,
     clip: Rect,
 ) -> f32 {
     let size = row.h.min(p.s(ICON_SM + SPACE[2] * 2.0));
     let icon = p.s(ICON_SM);
     let mut x = row.right() - p.s(SPACE[1]);
-    for button in buttons.iter().rev() {
+    let always = [PanelAction::Stop, PanelAction::Add];
+    let shown = |b: &&RowButton| hovered || always.contains(&b.action);
+    for button in buttons.iter().rev().filter(shown) {
         x -= size;
         let rect = Rect::new(x, row.y + ((row.h - size) * 0.5).floor(), size, size);
         let id = WidgetId::Project(ProjectHit {
@@ -381,12 +403,12 @@ mod tests {
             list: Rect::new(0.0, 0.0, 100.0, 50.0),
             ..ProjectPanel::default()
         };
-        assert_eq!(panel.lines().len(), 16);
+        assert_eq!(panel.lines().len(), 19, "a gap between sections");
         panel.toggle(Section::Ports);
         assert!(!panel.is_open(Section::Ports) && panel.is_open(Section::Tasks));
-        assert_eq!(panel.lines().len(), 13);
+        assert_eq!(panel.lines().len(), 16);
         assert!(panel.scroll_by(100));
-        assert_eq!(panel.first, 8);
+        assert_eq!(panel.first, 11);
         assert!(!panel.scroll_by(1));
     }
 }

@@ -68,6 +68,7 @@ const CONFIG_KEYS: &[&str] = &[
     "notifications",
     "source_control",
     "markdown",
+    "project",
     "gpu",
     "appearance",
     "api",
@@ -171,6 +172,8 @@ pub struct Config {
     pub source_control: SourceControlConfig,
     /// Markdown preview settings (SPEC 24).
     pub markdown: MarkdownConfig,
+    /// Project tab: `.env` files and alerts (v1.9.1).
+    pub project: ProjectConfig,
     /// GPU adapter and rendering preferences (SPEC 25).
     pub gpu: GpuConfig,
     /// Colors on top of the active theme (SPEC 27).
@@ -216,6 +219,7 @@ impl Default for Config {
             updates: UpdatesConfig::default(),
             source_control: SourceControlConfig::default(),
             markdown: MarkdownConfig::default(),
+            project: ProjectConfig::default(),
             gpu: GpuConfig::default(),
             appearance: AppearanceConfig::default(),
             api: ApiConfig::default(),
@@ -1018,6 +1022,30 @@ pub enum GpuPowerPreference {
 pub struct GpuConfig {
     /// Preferred GPU adapter (`"low_power"` or `"high_performance"`; restart required).
     pub power_preference: GpuPowerPreference,
+}
+
+/// Project tab of the tools panel (v1.9.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct ProjectConfig {
+    /// Start with "Wrap in quotes" on when adding a value to a `.env`.
+    pub env_quotes: bool,
+    /// Open `.env` files with their values hidden (`Ctrl+V` shows them).
+    pub hide_env_values: bool,
+    /// Check the project for exposed secrets and other problems.
+    pub alerts: bool,
+}
+
+impl Default for ProjectConfig {
+    fn default() -> Self {
+        Self {
+            env_quotes: true,
+            hide_env_values: true,
+            alerts: true,
+        }
+    }
 }
 
 /// Markdown preview settings (SPEC 24).
@@ -2128,6 +2156,11 @@ pub fn parse_config(
         None => d.markdown,
     };
 
+    let project = match r.section(root, "project", "") {
+        Some(obj) => r.project(obj, &d.project),
+        None => d.project,
+    };
+
     let gpu = match r.section(root, "gpu", "") {
         Some(obj) => r.gpu(obj, &d.gpu),
         None => d.gpu,
@@ -2184,6 +2217,7 @@ pub fn parse_config(
         updates,
         source_control,
         markdown,
+        project,
         gpu,
         keybindings,
     })
@@ -2748,6 +2782,16 @@ impl Reader<'_> {
         MarkdownConfig {
             remote_images: self.boolean(obj, "remote_images", p, d.remote_images),
             mermaid: self.boolean(obj, "mermaid", p, d.mermaid),
+        }
+    }
+
+    fn project(&mut self, obj: &Map<String, Value>, d: &ProjectConfig) -> ProjectConfig {
+        let p = "project";
+        self.unknown_keys(obj, p, &["env_quotes", "hide_env_values", "alerts"]);
+        ProjectConfig {
+            env_quotes: self.boolean(obj, "env_quotes", p, d.env_quotes),
+            hide_env_values: self.boolean(obj, "hide_env_values", p, d.hide_env_values),
+            alerts: self.boolean(obj, "alerts", p, d.alerts),
         }
     }
 

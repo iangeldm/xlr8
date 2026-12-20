@@ -103,6 +103,11 @@ pub enum ProjectEvent {
         value: Option<env::Secret>,
         copy: bool,
     },
+    /// A value was written in a `.env`, or why not.
+    EnvSaved {
+        key: String,
+        result: Result<(), String>,
+    },
     /// The answer to `Kill process`.
     Killed {
         generation: u64,

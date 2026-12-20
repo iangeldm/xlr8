@@ -23,7 +23,7 @@ use super::design::{
 };
 use super::icons::Icon;
 use super::layout::{Rect, rgba};
-use super::palette_form::{Form, FormKind};
+use super::palette_form::{Form, FormKind, QUOTE_SWITCH, SHOW_VALUE};
 use super::primitives::UiDrawList;
 use super::settings::fields::SettingsPage;
 use super::state::{HitRegion, UiState, WidgetId};
@@ -950,7 +950,13 @@ impl PaletteState {
 
 /// The form in place of the search: a title, one field per row, the error or
 /// what `Enter` does. Returns the modal's rectangle.
-fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitRegion>) -> Rect {
+fn render_form(
+    p: &mut Painter,
+    form: &Form,
+    ui: &UiState,
+    viewport: Rect,
+    hits: &mut Vec<HitRegion>,
+) -> Rect {
     let t = *p.tokens();
     let style = p.design.elevation(Elevation::Overlay);
     if let Some(scrim) = style.scrim {
@@ -987,7 +993,11 @@ fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitR
     let shown = ((room / block) as usize).clamp(1, form.fields.len().max(1));
     let first = form.focus.saturating_sub(shown - 1);
     let shown = shown.min(form.fields.len());
-    let modal_h = title_h + shown as f32 * block + preview_h + hint_h;
+    let switch_h = match form.kind {
+        FormKind::Env { .. } => p.s(metric_row_h()),
+        _ => 0.0,
+    };
+    let modal_h = title_h + shown as f32 * block + switch_h + preview_h + hint_h;
     let modal = Rect::new(
         (viewport.x + (viewport.w - modal_w) * 0.5).round(),
         (viewport.y + (viewport.h - modal_h) * 0.35)
@@ -1008,16 +1018,21 @@ fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitR
         let rect = Rect::new(modal.x + pad, y + label_h, width, field_h);
         let focused = i == form.focus;
         widgets::field_box(p, rect, focused, false, modal);
-        let edit = focused.then(|| field.edit.view());
-        widgets::field_text(
-            p,
-            rect,
-            &field.edit.text,
-            edit,
-            field.hint,
-            UiFont::Mono,
-            modal,
-        );
+        // A hidden value: one dot per character, the caret among them.
+        let dots;
+        let mut text = field.edit.text.as_str();
+        let mut edit = focused.then(|| field.edit.view());
+        if form.hidden() {
+            let count = |s: &str| "\u{2022}".repeat(s.chars().count());
+            dots = count(text);
+            edit = focused.then(|| widgets::EditView {
+                text: &dots,
+                cursor: count(&text[..field.edit.cursor]).len(),
+                all_selected: field.edit.all_selected,
+            });
+            text = &dots;
+        }
+        widgets::field_text(p, rect, text, edit, field.hint, UiFont::Mono, modal);
         hits.push(HitRegion {
             id: WidgetId::PaletteField(i),
             rect,
@@ -1025,7 +1040,31 @@ fn render_form(p: &mut Painter, form: &Form, viewport: Rect, hits: &mut Vec<HitR
             tooltip: None,
             enabled: true,
         });
+        if let FormKind::Env { shown, .. } = form.kind {
+            let eye = Rect::new(rect.right() - field_h, rect.y, field_h, field_h);
+            let icon_px = p.s(ICON_SM);
+            p.icon(Icon::Eye, eye, icon_px, rgba(t.text_muted, 1.0), modal);
+            hits.push(HitRegion {
+                id: WidgetId::PaletteField(SHOW_VALUE),
+                rect: eye,
+                cursor: CursorIcon::Pointer,
+                tooltip: Some(if shown { "Hide value" } else { "Show value" }.to_owned()),
+                enabled: true,
+            });
+        }
         y += block;
+    }
+    if let FormKind::Env { quote, .. } = form.kind {
+        let row = Rect::new(modal.x + pad, y, width, switch_h);
+        let label = p.styled("Wrap in quotes", LABEL, Some(width));
+        p.emit_centered_y(&label, row.x, row.y, row.h, p.fg(0.9), modal);
+        let id = WidgetId::PaletteField(QUOTE_SWITCH);
+        widgets::switch(p, ui, hits, row, quote, id, modal);
+        if form.focus == QUOTE_SWITCH {
+            let ring = rgba(t.focus, 1.0);
+            p.ring(row, ring, p.hairline(), p.s(radius_md()), modal);
+        }
+        y += switch_h;
     }
     if let Some(lines) = &preview {
         for (i, text) in lines.iter().enumerate() {
@@ -1078,7 +1117,7 @@ pub fn render_palette(
         state.list_rect = Rect::default();
         out.finish_layer();
         let mut p = Painter::new(renderer, text_cache, out, theme, scale);
-        state.modal_rect = render_form(&mut p, form, viewport, hits);
+        state.modal_rect = render_form(&mut p, form, ui_state, viewport, hits);
         return;
     }
     out.finish_layer();

@@ -2,6 +2,7 @@
 //! a command's variables.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use super::settings::controls::LineEdit;
 use crate::api::vars::{Resolver, tokens};
@@ -37,7 +38,19 @@ pub enum FormKind {
         names: Vec<String>,
         task: Option<TaskKey>,
     },
+    /// The value of a key of a `.env` file (v1.9.1).
+    Env {
+        file: PathBuf,
+        key: String,
+        quote: bool,
+        /// The value shows as typed.
+        shown: bool,
+    },
 }
+
+/// Parts of the `.env` form that are not fields, as field indexes.
+pub const QUOTE_SWITCH: usize = 1;
+pub const SHOW_VALUE: usize = 2;
 
 #[derive(Debug, Clone)]
 pub struct FormField {
@@ -155,6 +168,44 @@ impl Form {
         form
     }
 
+    /// The value of `key`, missing or empty in `file`.
+    pub fn env(file: PathBuf, key: &str, quote: bool) -> Self {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        Self {
+            title: format!("Add {key} to {name}"),
+            fields: vec![FormField::new("Value", "", "Paste the value")],
+            kind: FormKind::Env {
+                file: file.clone(),
+                key: key.to_owned(),
+                quote,
+                shown: false,
+            },
+            focus: 0,
+            error: None,
+            preview: None,
+        }
+    }
+
+    /// Whether the fields draw as dots.
+    pub fn hidden(&self) -> bool {
+        matches!(self.kind, FormKind::Env { shown: false, .. })
+    }
+
+    /// Turns the quotes switch or the eye, whose index is `part`. `false`
+    /// for a field.
+    pub fn press_part(&mut self, part: usize) -> bool {
+        let FormKind::Env { quote, shown, .. } = &mut self.kind else {
+            return false;
+        };
+        match part {
+            QUOTE_SWITCH => *quote = !*quote,
+            SHOW_VALUE => *shown = !*shown,
+            _ => return false,
+        }
+        self.error = None;
+        true
+    }
+
     /// The required parameters of a recipe, for the task's own terminal.
     pub fn task(task: &Task) -> Self {
         Self::params(&task.command, &task.params, Some(task.key.clone()))
@@ -197,7 +248,7 @@ impl Form {
                 .cloned()
                 .zip(self.fields.iter().map(|f| f.edit.text.clone()))
                 .collect(),
-            FormKind::Command { .. } => BTreeMap::new(),
+            FormKind::Command { .. } | FormKind::Env { .. } => BTreeMap::new(),
         }
     }
 
@@ -212,7 +263,7 @@ impl Form {
                 let resolver = Resolver::from_values(values, None);
                 self.preview = Some(resolver.resolve(command));
             }
-            FormKind::Command { .. } => {}
+            FormKind::Command { .. } | FormKind::Env { .. } => {}
         }
     }
 
@@ -258,7 +309,9 @@ impl Form {
     }
 
     pub fn move_focus(&mut self, back: bool) {
-        let n = self.fields.len().max(1);
+        // The switch of the `.env` form takes the focus too.
+        let switch = usize::from(matches!(self.kind, FormKind::Env { .. }));
+        let n = (self.fields.len() + switch).max(1);
         self.focus = (self.focus + if back { n - 1 } else { 1 }) % n;
     }
 

@@ -191,6 +191,102 @@ fn double_quoted<'a>(first: &'a str, lines: &mut impl Iterator<Item = &'a str>) 
     }
 }
 
+/// Writes `key=value` in the file `path`: in place of the key's line, or as a
+/// new one at the end. The rest of the file stays byte for byte.
+pub fn set(path: &Path, key: &str, value: &Secret, quote: bool) -> Result<(), String> {
+    let name = || path.file_name().unwrap_or_default().to_string_lossy();
+    let failed = |e: std::io::Error| format!("Cannot write {}: {e}", name());
+    // A link keeps pointing at the file it shares.
+    let path = &std::fs::canonicalize(path).map_err(failed)?;
+    let meta = std::fs::metadata(path).map_err(failed)?;
+    if meta.len() > MAX_FILE {
+        return Err(format!("{} is larger than 1 MB", name()));
+    }
+    let text = std::fs::read_to_string(path).map_err(failed)?;
+    let text = with_value(&text, key, &value.0, quote)?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    let written = std::fs::write(&tmp, text)
+        .and_then(|()| std::fs::set_permissions(&tmp, meta.permissions()))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written.map_err(failed)
+}
+
+/// `text` with `key` set to `value`. Only a key whose value is one line is
+/// replaced; the last one of a repeated key is the one that counts.
+fn with_value(text: &str, key: &str, value: &str, quote: bool) -> Result<String, String> {
+    let written = format!("{key}={}", encode(value, quote)?);
+    let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut found = None;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        let start = body.trim_start_matches('\u{feff}').trim_start();
+        let start = start.strip_prefix("export ").unwrap_or(start);
+        if start.split_once('=').is_some_and(|(k, _)| k.trim() == key) {
+            let name = body.len() - start.len();
+            found = Some((at + name, at + body.len()));
+        }
+        at += line.len();
+    }
+    if let Some((from, to)) = found {
+        let old = parse(&text[from..to]);
+        if old.first().is_some_and(|p| !p.value.0.is_empty()) {
+            return Err(format!("{key} already has a value"));
+        }
+        return Ok(format!("{}{written}{}", &text[..from], &text[to..]));
+    }
+    let gap = if text.is_empty() || text.ends_with('\n') {
+        ""
+    } else {
+        eol
+    };
+    Ok(format!("{text}{gap}{written}{eol}"))
+}
+
+/// `value` as a `.env` writes it.
+fn encode(value: &str, quote: bool) -> Result<String, String> {
+    let plain = |c: char| !c.is_whitespace() && !"\"'#$\\`".contains(c);
+    if !quote {
+        return if value.chars().all(plain) {
+            Ok(value.to_owned())
+        } else {
+            Err("This value needs quotes".to_owned())
+        };
+    }
+    // Single quotes keep `$` and `\` as they are.
+    let literal = value.contains(['$', '\\', '"', '`']);
+    if literal && !value.contains(['\'', '\n', '\r']) {
+        return Ok(format!("'{value}'"));
+    }
+    if value.contains("${") {
+        return Err("This value mixes quotes and ${}: edit the file".to_owned());
+    }
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace("\r\n", "\\n")
+        .replace('\n', "\\n");
+    Ok(format!("\"{escaped}\""))
+}
+
+/// What was pasted for `key`: a whole `KEY=value` line gives its value.
+pub fn pasted(key: &str, text: &str) -> Secret {
+    let line = text.trim();
+    let line = line.strip_prefix("export ").unwrap_or(line);
+    let whole = line
+        .split_once('=')
+        .is_some_and(|(name, _)| name.trim() == key);
+    match parse(line).pop().filter(|_| whole) {
+        Some(pair) => pair.value,
+        None => Secret(text.trim().to_owned()),
+    }
+}
+
 /// The keys of `file` against those of the template, the missing first.
 pub fn compare(file: &[Pair], template: Option<&[Pair]>) -> Vec<EnvEntry> {
     let expected = |key: &str| template.is_none_or(|t| t.iter().any(|p| p.key == key));
@@ -333,6 +429,42 @@ mod tests {
             .map(|p| p.key.as_str())
             .collect();
         assert_eq!(references, ["E"]);
+    }
+
+    #[test]
+    fn a_value_is_written_and_read_back() {
+        let text = "# top\r\nA=1\r\nexport B=\r\nC='x'";
+        let out = with_value(text, "B", "two words", true).unwrap();
+        assert_eq!(out, "# top\r\nA=1\r\nexport B=\"two words\"\r\nC='x'");
+        let out = with_value(text, "NEW", "abc", false).unwrap();
+        assert!(out.starts_with(text) && out.ends_with("C='x'\r\nNEW=abc\r\n"));
+        assert!(
+            with_value(text, "A", "2", true).is_err(),
+            "never overwritten"
+        );
+        for hard in [
+            "a$b",
+            "p\\q",
+            "say \"hi\"",
+            "it's",
+            "two\nlines",
+            "#x",
+            "${A}",
+        ] {
+            let out = with_value("", "K", hard, true).unwrap();
+            let pairs = parse(&out);
+            assert_eq!(value(&pairs, "K"), hard, "{out}");
+            assert!(!pairs[0].reference, "{out}");
+            assert!(with_value("", "K", hard, false).is_err(), "{hard}");
+        }
+    }
+
+    #[test]
+    fn a_pasted_line_gives_its_value() {
+        assert_eq!(pasted("K", " abc ").0, "abc");
+        assert_eq!(pasted("K", "K=\"a b\"").0, "a b");
+        assert_eq!(pasted("K", "export K=abc").0, "abc");
+        assert_eq!(pasted("K", "postgres://x?a=b").0, "postgres://x?a=b");
     }
 
     #[test]

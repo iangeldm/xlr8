@@ -360,6 +360,19 @@
         }
       ]
     },
+    "project": {
+      "default": {
+        "env_quotes": true,
+        "hide_env_values": true,
+        "alerts": true
+      },
+      "description": "Project tab: `.env` files and alerts (v1.9.1).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/ProjectConfig"
+        }
+      ]
+    },
     "gpu": {
       "default": {
         "power_preference": "low_power"
@@ -1755,6 +1768,28 @@
         }
       },
       "description": "Markdown preview settings (SPEC 24)."
+    },
+    "ProjectConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "env_quotes": {
+          "type": "boolean",
+          "description": "Start with \"Wrap in quotes\" on when adding a value to a `.env`.",
+          "default": true
+        },
+        "hide_env_values": {
+          "type": "boolean",
+          "description": "Open `.env` files with their values hidden (`Ctrl+V` shows them).",
+          "default": true
+        },
+        "alerts": {
+          "type": "boolean",
+          "description": "Check the project for exposed secrets and other problems.",
+          "default": true
+        }
+      },
+      "description": "Project tab of the tools panel (v1.9.1)."
     },
     "GpuConfig": {
       "type": "object",
