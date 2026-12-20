@@ -2958,22 +2958,8 @@ fn resolve_decor_color(
 }
 
 fn syntax_rgb(code_theme: &ResolvedCodeTheme, color: SyntaxColor) -> crate::config::theme::Rgb {
-    let syntax = &code_theme.colors.syntax;
-    match color {
-        SyntaxColor::Comment => syntax.comment,
-        SyntaxColor::String => syntax.string,
-        SyntaxColor::Number => syntax.number,
-        SyntaxColor::Keyword => syntax.keyword,
-        SyntaxColor::Function => syntax.function,
-        SyntaxColor::Type => syntax.r#type,
-        SyntaxColor::Parameter => syntax.parameter,
-        SyntaxColor::Tag => syntax.tag,
-        SyntaxColor::Property => syntax.property,
-        SyntaxColor::Operator => syntax.operator,
-        SyntaxColor::Punctuation => syntax.punctuation,
-        SyntaxColor::Heading => syntax.heading,
-        SyntaxColor::Plain => code_theme.colors.foreground,
-    }
+    let colors = &code_theme.colors;
+    super::code::resolve_color(&colors.syntax, color, colors.foreground)
 }
 
 #[allow(clippy::too_many_arguments)]

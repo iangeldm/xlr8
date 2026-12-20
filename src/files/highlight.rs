@@ -61,6 +61,14 @@ pub enum SyntaxColor {
     Operator,
     Punctuation,
     Heading,
+    /// Markdown (v1.9.1): emphasis and quotes, in the text's color or the
+    /// closest syntax color.
+    Strong,
+    Emphasis,
+    Strike,
+    Quote,
+    Code,
+    Link,
     Plain,
 }
 
@@ -239,6 +247,31 @@ fn table() -> &'static [(Scope, SyntaxColor)] {
             ("keyword.operator", Operator),
             ("punctuation", Punctuation),
             ("markup.heading", Heading),
+            ("markup.bold", Strong),
+            ("markup.italic", Emphasis),
+            ("markup.strikethrough", Strike),
+            ("markup.quote", Quote),
+            ("markup.raw", Code),
+            // Inside a fence, what its language leaves out is plain.
+            ("markup.raw.code-fence", Plain),
+            ("markup.underline.link", Link),
+            ("meta.link.inline.description", String),
+            ("meta.link.reference.description", String),
+            ("meta.image.inline.description", String),
+            ("string.other.link.description", String),
+            ("punctuation.definition.list_item", Operator),
+            ("punctuation.definition.heading", Heading),
+            ("punctuation.definition.bold", Strong),
+            ("punctuation.definition.italic", Emphasis),
+            ("punctuation.definition.raw", Code),
+            ("punctuation.definition.thematic-break", Operator),
+            ("meta.separator.thematic-break", Operator),
+            ("punctuation.definition.strikethrough", Strike),
+            ("punctuation.definition.blockquote", Operator),
+            ("markup.list.numbered.bullet", Operator),
+            ("constant.other.language-name", Type),
+            ("punctuation.separator.table-cell", Operator),
+            ("punctuation.section.table-header", Operator),
         ]
         .into_iter()
         .filter_map(|(s, c)| Scope::new(s).ok().map(|scope| (scope, c)))
@@ -310,7 +343,7 @@ impl Checkpoint {
                 byte_start: s,
                 byte_end: e,
                 color,
-                bold: color == SyntaxColor::Heading,
+                bold: matches!(color, SyntaxColor::Heading | SyntaxColor::Strong),
             });
         };
         let mut at = 0usize;
@@ -902,5 +935,35 @@ mod tests {
         assert_eq!(incremental, reference);
         // Line 605 is now inside the block comment.
         assert_eq!(incremental[5].1[0].color, SyntaxColor::Comment);
+    }
+
+    #[test]
+    fn markdown_formats_have_their_own_colors() {
+        use SyntaxColor::*;
+        let md =
+            "# T\n**b** *i* `c` ~~s~~ [l](http://x)\n\n- item\n\n> q\n\n```rust\nlet x = y;\n```\n";
+        let lines = highlight_snippet("md", md);
+        let texts: Vec<&str> = md.lines().collect();
+        let color = |line: usize, text: &str| {
+            let at = texts[line].find(text).expect("text in the line") as u32;
+            lines[line]
+                .iter()
+                .find(|s| s.byte_start <= at && at < s.byte_end)
+                .map_or((Plain, false), |s| (s.color, s.bold))
+        };
+        assert_eq!(color(0, "#"), (Heading, true));
+        assert_eq!(color(0, "T"), (Heading, true));
+        assert_eq!(color(1, "**b**"), (Strong, true));
+        assert_eq!(color(1, "i*"), (Emphasis, false));
+        assert_eq!(color(1, "c`"), (Code, false));
+        assert_eq!(color(1, "s~~"), (Strike, false));
+        assert_eq!(color(1, "l]"), (String, false));
+        assert_eq!(color(1, "http"), (Link, false));
+        assert_eq!(color(3, "-"), (Operator, false));
+        assert_eq!(color(3, "item"), (Plain, false));
+        assert_eq!(color(5, "q"), (Quote, false));
+        assert_eq!(color(7, "rust"), (Type, false));
+        assert_eq!(color(8, "let"), (Keyword, false));
+        assert_eq!(color(8, "y"), (Plain, false));
     }
 }

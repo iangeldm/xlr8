@@ -244,6 +244,12 @@ pub fn resolve_color(syntax: &ResolvedSyntax, color: SyntaxColor, foreground: Rg
         SyntaxColor::Operator => syntax.operator,
         SyntaxColor::Punctuation => syntax.punctuation,
         SyntaxColor::Heading => syntax.heading,
+        // Markdown (v1.9.1).
+        SyntaxColor::Strong => syntax.r#type,
+        SyntaxColor::Emphasis => syntax.parameter,
+        SyntaxColor::Strike | SyntaxColor::Quote => syntax.comment,
+        SyntaxColor::Code => syntax.string,
+        SyntaxColor::Link => syntax.function,
         SyntaxColor::Plain => foreground,
     }
 }
@@ -611,18 +617,27 @@ pub(crate) fn render_code(
             if run.text.trim_end().is_empty() {
                 continue;
             }
-            let weight = if run.bold {
-                WEIGHT_BOLD
-            } else {
-                WEIGHT_REGULAR
-            };
-            let shaped = p.text(&run.text, UiFont::Mono, size, weight, None);
+            let mut shaped = p.text(&run.text, UiFont::Mono, size, WEIGHT_REGULAR, None);
+            // A family without a bold face falls back to another font, with
+            // other widths: the regular one is drawn twice instead.
+            let mut twice = false;
+            if run.bold {
+                let bold = p.text(&run.text, UiFont::Mono, size, WEIGHT_BOLD, None);
+                twice = (bold.width - shaped.width).abs() > 1.0;
+                if !twice {
+                    shaped = bold;
+                }
+            }
             let color = rgba(
                 resolve_color(&colors.syntax, run.color, colors.foreground),
                 1.0,
             );
             let x = origin + run.col as f32 * char_w;
             p.emit_centered_y(&shaped, x, y, line_h, color, text);
+            if twice {
+                let soft = [color[0], color[1], color[2], color[3] * 0.6];
+                p.emit_centered_y(&shaped, x + 1.0, y, line_h, soft, text);
+            }
         }
 
         if has_diags {
