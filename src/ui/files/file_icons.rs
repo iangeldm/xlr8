@@ -1,5 +1,5 @@
 //! File and folder icons for the explorer, editor tabs and Source Control
-//! (SPEC 13, SPEC 18; the Symbols artwork since v1.9.1).
+//! (SPEC 13, SPEC 18; the Symbols artwork since v1.10.0).
 //!
 //! Each known file type and folder name resolves to a [`ColorIcon`] packed in
 //! `assets/file-icons/*.bin` (`scripts/file_icons.py`, `XLB1` format, 48 px, up

@@ -61,7 +61,7 @@ pub enum SyntaxColor {
     Operator,
     Punctuation,
     Heading,
-    /// Markdown (v1.9.1): emphasis and quotes, in the text's color or the
+    /// Markdown (v1.10.0): emphasis and quotes, in the text's color or the
     /// closest syntax color.
     Strong,
     Emphasis,

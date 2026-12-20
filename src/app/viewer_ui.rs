@@ -41,7 +41,7 @@ const LOCAL_LINT_DEBOUNCE: Duration = Duration::from_millis(200);
 const SELF_SAVE_SUPPRESS: Duration = Duration::from_millis(1500);
 /// Double/triple-click threshold inside the code editor.
 const VIEWER_MULTI_CLICK_MS: u64 = 400;
-/// Pace of a selection that scrolls by itself past an edge (v1.9.1).
+/// Pace of a selection that scrolls by itself past an edge (v1.10.0).
 const AUTOSCROLL_EVERY: Duration = Duration::from_millis(40);
 
 /// Deferred close operation waiting on in-flight editor saves to succeed.
@@ -890,7 +890,7 @@ impl App {
             return;
         };
         // Past an edge the view follows the pointer, faster the further it
-        // is, while the button is held (v1.9.1).
+        // is, while the button is held (v1.10.0).
         let (body, text) = (view.layout.body, view.layout.text);
         let past = |at: f32, from: f32, to: f32, unit: f32| {
             let over = if at < from {
@@ -955,7 +955,7 @@ impl App {
         }
     }
 
-    /// Shows or hides the values of the focused `.env` (v1.9.1).
+    /// Shows or hides the values of the focused `.env` (v1.10.0).
     pub(super) fn env_toggle_values(&mut self) -> bool {
         let done = self
             .active_file_view_mut()

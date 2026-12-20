@@ -1,4 +1,4 @@
-//! The Alerts section of the Project tab (v1.9.1): what may be going wrong in
+//! The Alerts section of the Project tab (v1.10.0): what may be going wrong in
 //! the project, from git and its `.env` files. Runs on `project-alerts`.
 //! An alert names files and variables, never values.
 

@@ -1,12 +1,12 @@
 # SPEC 34 — Correcciones y mejoras de interfaz
 
-> **Estado:** En revisión
+> **Estado:** Implementado
 > **Depende de:** SPEC 18 (editor y Files), SPEC 19 (linter), SPEC 27 (personalización), SPEC 31 (menús), SPEC 32 (panel de proyecto)
 > **Fecha:** 2026-12-20
-> **Versión:** v1.9.1
+> **Versión:** v1.10.0
 > **Objetivo:** Corregir lo observado al usar la v1.9.0 y dejar la interfaz más limpia, con un solo lenguaje de iconos, colores y menús.
 
-Spec escrita después de implementar, a petición del autor, como registro de lo hecho. La búsqueda en el proyecto, los splits y las utilidades pasan a la [SPEC 35](35-busqueda-splits-y-utilidades.md).
+Spec escrita después de implementar, a petición del autor, como registro de lo hecho. Empezó como v1.9.1; tras la revisión, con los puntos 24 a 29, se publica como v1.10.0. La búsqueda en el proyecto, los splits y las utilidades pasan a la [SPEC 35](35-busqueda-splits-y-utilidades.md).
 
 ---
 
@@ -53,11 +53,20 @@ Spec escrita después de implementar, a petición del autor, como registro de lo
 16. **Iconos de archivos:** los de [Symbols](https://github.com/miguelsolorio/vscode-symbols) (MIT), con guías de árbol en el color del borde en Files y en API.
 17. **Iconos de la interfaz:** Lucide con trazo de 1,5 en lugar de 2 y tamaño de 16 en lugar de 18 (`scripts/icons.py`). Nuevos: crear archivo y carpeta, plegar, recargar, maximizar y restaurar, descartar, detener, más acciones, grupo nuevo, Files y Project.
 18. **Textos de ayuda** en todos los botones que solo son un icono, con su atajo si lo tienen.
-19. **Sin bordes grises:** solo los conservan los marcos de las ventanas, las guías de los árboles y las líneas de un documento Markdown. Settings y Stats llevan un marco alrededor de toda la vista.
+19. **Sin bordes grises:** solo los conservan los marcos de las ventanas, las guías de los árboles, las líneas de un documento Markdown y la que separa la terminal de su campo de entrada. Settings y Stats llevan un marco alrededor de toda la vista.
 20. **Colores:** en xlr8 Dark, negro `#000000` para barras y paneles y un solo gris `#0e0e0e` para lo seleccionado, los campos y los menús. xlr8 Light usa los equivalentes claros.
 21. **Acciones destructivas:** blanco sobre una franja roja en todos los menús; sus iconos se vuelven rojos bajo el puntero.
 22. **Tamaños por zona:** `layout.sessions_zoom`, `tools_zoom` y `content_zoom` (0,7 a 1,6), y `layout.tools_width`.
 23. **Transparencia:** `appearance.opacity` (0,3 a 1) y `appearance.backdrop` (`none`, `blur`, `mica`) en Settings › Customize. El texto queda opaco.
+
+### Tras la revisión
+
+24. **Plegar los archivos de una terminal:** el botón ya no parpadea; la fila reserva el sitio del botón de cerrar.
+25. **Barras de desplazamiento:** el mismo ancho (4 px) al desplazarse y bajo el puntero.
+26. **Tirador para redimensionar:** una línea fina gris con una barrita de tres rayas, igual en paneles, terminales, navegador, grafo, problemas y API.
+27. **Menús y diálogos** desaparecen en el fotograma siguiente al cerrarse.
+28. **Remote en el teléfono:** mismo diseño e iconos que el escritorio. Barra del terminal con botones de 44 px y el resto en **More**; `⇧Tab` en la barra de teclas; las flechas se repiten al mantenerlas; un toque fuera cierra los menús; los `.env` se abren tapados. El protocolo no cambia.
+29. **Iconos de archivos de la web:** los mismos del escritorio (`scripts/file_icons.py --web`).
 
 **Rendimiento:** sin dependencias de Rust nuevas. Con `opacity: 1` la superficie sigue siendo opaca y no se crea nada más. Las alertas corren en su propio hilo (`project-alerts`), que termina tras 5 s sin trabajo, y solo tras un cambio: como mucho una vez cada 10 s. El salto de línea solo guarda las líneas que no caben.
 

@@ -152,7 +152,7 @@ pub struct Renderer {
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     clear_color: wgpu::Color,
-    /// Opacity of the window's background (v1.9.1).
+    /// Opacity of the window's background (v1.10.0).
     opacity: f32,
     /// The mode that lets the desktop show through, if the driver has one.
     see_through: Option<wgpu::CompositeAlphaMode>,

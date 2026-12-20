@@ -20,14 +20,14 @@ in `config.json`.
 | `select_tab_1` .. `select_tab_8` | `Ctrl+1` .. `Ctrl+8` | `Cmd+1` .. `Cmd+8` | Jump directly to tab 1–8 |
 | `select_tab_9` | `Ctrl+9` | `Cmd+9` | Jump to the last tab (when 9 or more tabs are open) |
 | `rename_tab` | `F2` | `Cmd+Shift+R` | Rename the active tab inline (`Enter` saves, `Esc` cancels, empty restores automatic title) |
-| `toggle_sidebar` | `Ctrl+B` | `Cmd+B` | Show or hide the Sessions panel (in `"both"` and `"sidebar"` layout modes). In a full-screen app (tmux, vim) the key goes to the app |
+| `toggle_sidebar` | `Ctrl+B` | `Cmd+B` | Show or hide the Sessions panel (in `"both"` and `"sidebar"` layout modes). Works wherever the keyboard is; only `tmux`, `byobu`, `vim`, `nvim`, `vi`, `less`, `man` and `more` in full screen keep the key |
 | `toggle_panel` | `Ctrl+Alt+B` | `Cmd+Option+B` | Show or hide the tools panel (Files, Source Control, API and Browser) on its last tab |
 | `zoom_in` | `Ctrl+=` | `Cmd+=` | Zoom the whole interface and the terminal font for this session (not saved; the browser page keeps its own zoom) |
 | `zoom_out` | `Ctrl+-` | `Cmd+-` | Zoom out the interface and the terminal font |
 | `zoom_reset` | `Ctrl+0` | `Cmd+0` | Back to `font.size` |
 | `open_palette` | `Ctrl+Shift+P` | `Cmd+Shift+P` | Open the fuzzy command palette (actions, tabs, profiles, themes) |
 | `quick_open` | `Ctrl+P` | `Cmd+P` | [Quick search](project-panel.md) in Files mode. Wins over the shells and full-screen programs; `null` gives the key back to them |
-| `toggle_project_panel` | *(none)* | *(none)* | Open or close the Project tab of the tools panel |
+| `toggle_project_panel` | `Ctrl+Shift+J` | `Cmd+Shift+J` | Show the tools panel on its Project tab; closes it when it already shows it |
 
 ### Terminal & search
 
@@ -116,6 +116,7 @@ Inside the panel (fixed keys):
 | `editor_fold` | `Ctrl+Shift+[` | `Cmd+Option+[` | Fold the innermost block around the cursor |
 | `editor_unfold` | `Ctrl+Shift+]` | `Cmd+Option+]` | Unfold the folded block at the cursor |
 | `editor_fold_all` | — | — | Fold every block (palette) |
+| `editor_word_wrap` | — | — | Break long lines at the edge of the view, or not (also `Alt+Z` / `Option+Z` inside the editor) |
 | `editor_unfold_all` | — | — | Unfold every block (palette) |
 | `viewer_toggle_preview` | — | — | SVG, Markdown and HTML: toggle preview/code or open HTML Live Preview (also `Ctrl+Shift+V` / `Cmd+Shift+V` inside a file view; in a terminal those keys still paste) |
 | `viewer_toggle_details` | — | — | Images and PDF: the details panel (also `Ctrl+Shift+I` / `Cmd+Shift+I` there) |
@@ -145,6 +146,8 @@ Inside the code editor and diff view these keys work directly when focused:
 | `Shift+Alt+F` | `Shift+Option+F` | Format active document via stdin/stdout |
 | `Ctrl+Space` | same | Trigger local word completion popup |
 | `Ctrl+Shift+[` / `Ctrl+Shift+]` | `Cmd+Option+[` / `]` | Fold / unfold at the cursor (on layouts that type `[` with `AltGr`, rebind them or click the chevrons) |
+| `Alt+Z` | `Option+Z` | Word wrap on or off |
+| `Ctrl+V` / `Ctrl+Shift+V` | `Cmd+V` / `Cmd+Shift+V` | `.env` files: show the hidden values (`Ctrl+V` pastes once they show) / show or hide them |
 | `Ctrl+F` | `Cmd+F` | Find in the file or diff |
 | `Ctrl+H` | `Cmd+Option+F` | Find and Replace in an editable file (`Tab` switches fields, `Enter` replaces one, `Ctrl+Alt+Enter` / `Cmd+Option+Enter` replaces all) |
 | `F3` / `Shift+F3`, `Enter` / `Shift+Enter` in Find | same | Next / previous match |
@@ -172,7 +175,7 @@ The command palette also has `Open Folder in Editor`, `Reveal Current Folder`,
 | Action | Windows / Linux | macOS | Notes |
 | ------ | --------------- | ----- | ----- |
 | `api_send` | `Ctrl+Enter` | `Cmd+Enter` | Only with the focus in an endpoint window; elsewhere the key is not taken. |
-| `toggle_api_panel` | (none) | (none) | The API tab of the tools panel. |
+| `toggle_api_panel` | `Ctrl+Shift+A` | `Cmd+Shift+A` | The API tab of the tools panel. |
 
 ## Remote
 
@@ -220,6 +223,9 @@ opens the selected URL (or the typed port), digits go to `Open port…`,
   Opening a file or a change opens its window (one for files, one for diffs
   per group; another file replaces it); its viewer bar has maximize and
   close, `Esc` closes it.
+- **Side panels:** right click on a panel's header, or on a tab of the tools panel, to
+  move it to the other side, float it, open it in a window, merge or split the panels,
+  or close it. Drag a panel's edge, where a grip shows, to resize it.
 - **Groups:** the Sessions panel lists each group under its header; a click
   on the header shows the group, `+` on hover adds a terminal, right click
   offers New terminal and Close group; the panel's group button (or

@@ -93,7 +93,7 @@ pub(super) enum FileMenuAction {
     OpenFolder,
     /// «Open with»: the editor at this index of [`FileMenu::editors`].
     OpenWith(u8),
-    /// The menu of a side panel's header (v1.9.1).
+    /// The menu of a side panel's header (v1.10.0).
     Panel(SidebarSection, PanelMenuAction),
     /// A session's menu (v0.17.0): on [`FileMenu::tab`].
     Session(super::tabs_ui::SessionAction),
@@ -115,7 +115,7 @@ pub(super) enum FileMenuAction {
     PreviewHtml,
 }
 
-/// What the menu of a side panel's header does (v1.9.1).
+/// What the menu of a side panel's header does (v1.10.0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PanelMenuAction {
     Move,

@@ -61,7 +61,7 @@ pub enum WidgetId {
     SidebarTab(TabId),
     SidebarTabClose(TabId),
     /// A window open from a session (a file, a diff, an endpoint): its tab
-    /// and, in a file window, the file (v1.9.1).
+    /// and, in a file window, the file (v1.10.0).
     SidebarWindow(TabId, u16),
     SidebarWindowClose(TabId, u16),
     /// Folds and unfolds the windows of a session.
@@ -83,7 +83,7 @@ pub enum WidgetId {
     NewGroup,
     /// A gutter of the mosaic, by index in its last layout.
     MosaicGutter(u16),
-    /// The Sessions tab of the merged panels (v1.9.1).
+    /// The Sessions tab of the merged panels (v1.10.0).
     SessionsTab,
     /// A tab of the tools panel's header (v0.17.0).
     ToolsTab(super::sidebar::ToolsTab),

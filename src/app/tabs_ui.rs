@@ -247,7 +247,7 @@ impl App {
     }
 
     /// A window of the Sessions panel was pressed: it gets the focus, on its
-    /// file `file` (v1.9.1).
+    /// file `file` (v1.10.0).
     pub(super) fn show_session_window(&mut self, id: TabId, file: usize) {
         self.focus_pane(id);
         if let Some(editor) = self.tabs.get_mut(id).and_then(|t| t.view.editor_mut())

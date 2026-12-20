@@ -366,7 +366,7 @@
         "hide_env_values": true,
         "alerts": true
       },
-      "description": "Project tab: `.env` files and alerts (v1.9.1).",
+      "description": "Project tab: `.env` files and alerts (v1.10.0).",
       "allOf": [
         {
           "$ref": "#/definitions/ProjectConfig"
@@ -1789,7 +1789,7 @@
           "default": true
         }
       },
-      "description": "Project tab of the tools panel (v1.9.1)."
+      "description": "Project tab of the tools panel (v1.10.0)."
     },
     "GpuConfig": {
       "type": "object",

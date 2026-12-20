@@ -38,7 +38,7 @@ pub enum FormKind {
         names: Vec<String>,
         task: Option<TaskKey>,
     },
-    /// The value of a key of a `.env` file (v1.9.1).
+    /// The value of a key of a `.env` file (v1.10.0).
     Env {
         file: PathBuf,
         key: String,

@@ -73,6 +73,7 @@ color and shows a warning; JSON syntax errors make xlr8 skip the file.
 | --- | --- |
 | `ansi.*` | The 16 ANSI colors (`black` … `bright_white`). Colors 16–255 (cube and grays) are computed. |
 | `foreground`, `background` | Default text and background; the background also fills the window padding. |
+| `terminal_foreground` | Optional. Default text of the terminals; `foreground` when missing. The interface keeps `foreground`. |
 | `cursor` | Cursor color. |
 | `cursor_text` | Text under a block cursor. |
 | `selection_background` | Selected cells. |
@@ -125,12 +126,13 @@ mosaic's windows: the gap and the focus border still mark them.
 | Role | Dark | Light |
 | --- | --- | --- |
 | Stage (terminal, editor) | `#000000` | `#ffffff` |
-| Surface (bars, panels, popups) | `#080808` | `#f3f3f3` |
-| Fill (hover, chips, selected) | `#141414` | `#e0e0e0` |
-| Border (and pressed) | `#202020` | `#dbdbdb` |
+| Surface (bars, panels) | `#000000` | `#ffffff` |
+| The one grey (selected, fields, chips, popups) | `#0e0e0e` | `#f0f0f0` |
+| Border (window frames, pressed) | `#202020` | `#dbdbdb` |
 | Switch off | `#6b6b6b` | `#949494` |
 | Muted text | `#a3a3a3` | `#5c5c5c` |
 | Text | `#f5f5f5` | `#0a0a0a` |
+| Terminal text (`terminal_foreground`) | `#cccccc` | `#383838` |
 | Accent and focus | `#61a4ff` | `#61a4ff` |
 | Selection | `#1d314d` | `#d8e8ff` |
 
@@ -187,6 +189,16 @@ Derived colors (no token of their own): the overlay row is `ui.surface_elevated`
 flashes `foreground` at 10 %.
 
 Colors set by applications (OSC 4, 10, 11) still win over the theme.
+
+## Transparency
+
+`appearance.opacity` (0.3–1) makes the background of the window translucent and
+`appearance.backdrop` chooses what shows behind: `"none"` (the desktop), `"blur"` or
+`"mica"` (Windows 11). Both are in **Settings › Customize › Transparency** and work with
+every theme. Text, icons, menus and dialogs stay opaque.
+
+It needs a GPU driver that composes the window with transparency. Where there is none
+xlr8 stays opaque. At `1`, the default, nothing changes in how the window is drawn.
 
 ## Code themes
 

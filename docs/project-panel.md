@@ -40,10 +40,30 @@ which. The draft of the input editor is kept.
 
 ## Project tab
 
-The **Project** tab of the tools panel (command `Project: Open Panel`,
-`toggle_project_panel`, no default shortcut) follows the focused terminal. Its
-four sections fold, and the folding is remembered. It is not available in the
+The **Project** tab of the tools panel (`Ctrl+Shift+J`, `Cmd+Shift+J` on macOS, or
+`Project: Open Panel`) follows the focused terminal. Its five sections fold, and the folding is remembered. It is not available in the
 tools panel's own window.
+
+### Alerts
+
+What may be going wrong in the project, worst first. The Project tab shows how
+many there are in red, also while another tab is open. With none, it says so.
+
+| Alert | Level | A click |
+| ----- | ----- | ------- |
+| `.env` or a private key is in git | Error | Copies `git rm --cached <file>` |
+| Files with conflicts | Error | Opens the first one |
+| Errors in the open files | Error | Opens the file |
+| `.env` is not ignored | Warning | Adds it to `.gitignore` |
+| A possible token or key in a file of git | Warning | Opens the file |
+| Variables missing in `.env` | Warning | Opens the `.env` |
+
+A secret that was ever committed stays in git's history: change it. Tokens are found
+by known formats (AWS, GitHub, OpenAI, Anthropic, Stripe, Slack, Google and PEM
+keys), so a clean list does not prove there are none.
+
+It looks again 2 s after something changes and at most every 10 s, on its own
+thread; with nothing changing, it does nothing. `project.alerts: false` turns it off.
 
 ### Commands
 
@@ -95,7 +115,12 @@ elevation. Processes inside WSL or an SSH session are not listed.
 
 The `.env` and `.env.*` files of the folder and the project root, compared with
 `.env.example`, `.env.sample` or `.env.template`: **Missing**, **Empty**, **Not
-in example** and **Not expanded** (`${OTHER}` is not expanded). Read only.
+in example** and **Not expanded** (`${OTHER}` is not expanded).
+
+`+` on a missing or empty variable asks for its value, hidden as you type, and adds it
+to the file. **Wrap in quotes** decides how it is written (`project.env_quotes` is how
+it starts). Pasting `NAME=value` takes only the value. A variable that has a value is
+never overwritten, and the rest of the file stays as it was.
 
 Values are hidden. Show or copy one at a time; they are hidden again when you
 change file, fold the section or leave the tab.

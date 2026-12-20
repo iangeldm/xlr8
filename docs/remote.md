@@ -66,7 +66,8 @@ Files, Changes, Project and Web need **Full control** and xlr8 1.9.
 - Drag to scroll the history. On a full-screen program such as `less` or `vim`, the drag scrolls the program.
 - Long press to select, move the two handles and tap **Copy**. The screen stays live.
 - **Stop** interrupts what runs and **Restart** runs it again.
-- **Paste** sends the phone's clipboard.
+- On a phone, **More** (`…`) holds **Restart**, **Copy**, **Paste** (the phone's clipboard) and **Refresh**; on a computer they are in the bar.
+- The key bar has `Esc`, `Tab`, `⇧Tab` (Shift+Tab, which agents change mode with), `Ctrl`, `Alt`, the arrows and more. Hold an arrow to repeat it; tap `Ctrl` or `Alt` twice to lock it.
 - A terminal you open takes the size of your screen. **Fit to my screen** does the same by hand; typing on the computer, **Take back** or leaving gives the size back.
 - Swipe on the title to change terminals; `Alt+↑` and `Alt+↓` on a computer.
 
@@ -76,7 +77,7 @@ The **Blocks** button swaps the live screen for the last 50 commands: status, ex
 
 ## Files
 
-The folder of the terminal's project, or the terminal's folder. Nothing outside it can be read. Code with line numbers, Markdown rendered or as source, images, video, audio and PDF. **Download** brings any file up to 200 MB to the phone. Nothing can be edited.
+The folder of the terminal's project, or the terminal's folder. Nothing outside it can be read. Code with line numbers, Markdown rendered or as source, images, video, audio and PDF. **Download** brings any file up to 200 MB to the phone. Nothing can be edited. `.env` files show with their values hidden until you tap the eye; this only covers the screen, the file does reach the phone.
 
 ## Changes
 

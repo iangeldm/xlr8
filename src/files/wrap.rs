@@ -1,4 +1,4 @@
-//! Word wrap of the code editor (v1.9.1): which rows each long line takes.
+//! Word wrap of the code editor (v1.10.0): which rows each long line takes.
 //!
 //! Only the lines wider than the view are kept, so a file without them costs
 //! one length check per line when the text, the folds or the width change.

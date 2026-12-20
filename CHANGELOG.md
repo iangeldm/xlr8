@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-20
+
+A cleaner interface with one language of icons, colors and menus, and a safer Project panel ([SPEC 34](specs/34-correcciones-y-mejoras-de-interfaz.md)).
+
+### Added
+
+- **Project › Alerts**, with a red count on the tab: `.env` or private keys in git, conflicts, code errors, possible tokens and missing variables (`project.alerts`).
+- **Project › Environment**: add a missing or empty variable from a dialog with a hidden value and **Wrap in quotes** (`project.env_quotes`).
+- `.env` files open with their values hidden, also in the Remote web app (`project.hide_env_values`).
+- Editor: word wrap (`code_editor.word_wrap`, `Alt+Z`), each line's problem next to the code (`code_editor.inline_diagnostics`) and colors for every Markdown format.
+- Translucent background with blur or Mica behind it (`appearance.opacity`, `appearance.backdrop`).
+- A size for each area: `layout.sessions_zoom`, `layout.tools_zoom`, `layout.content_zoom` and `layout.tools_width`.
+- Header menus of the side panels, and **Merge panels** / **Split panels** to have everything in one.
+- Shortcuts for the Project (`Ctrl+Shift+J`) and API (`Ctrl+Shift+A`) tabs; `Cmd` on macOS.
+- Themes: `terminal_foreground`, the default text color of the terminals.
+- Remote web app: **More** menu, Shift+Tab in the key bar, arrows that repeat while held, and sheets that close with a tap outside.
+
+### Changed
+
+- **`Ctrl+Shift+J` and `Ctrl+Shift+A` no longer reach the terminal's programs.** Set `toggle_project_panel` or `toggle_api_panel` to `null` to give them back.
+- xlr8 Dark is black with a single dark grey for what is selected, fields and menus; xlr8 Light has the light equivalents. Grey borders stay only on the windows' frames.
+- Sessions lists only terminals: files, diffs and endpoints fold under the one they belong to.
+- With the Sessions panel closed, the top tabs show the terminals of every group.
+- New file and folder icons (Symbols), thinner interface icons, and a tooltip with its shortcut on every icon button.
+- Destructive actions are white on red in every menu.
+- Resize handles are a thin grey line with a grip; scrollbars keep their width under the pointer.
+- The Remote web app follows the new look, with buttons at a finger's size.
+
+### Fixed
+
+- Terminal text took the interface's white instead of each program's own colors.
+- `Ctrl+B` and the panels' shortcuts failed with the focus in a field, a file, Settings or a web page.
+- A selection in the editor stopped at the edge of the view.
+- Menus and dialogs left a fading copy when they closed.
+- The button that folds a terminal's files flickered under the pointer.
+- Problems of the language servers were not underlined.
+
 ## [1.9.0] - 2026-12-19
 
 Remote, from the phone to the whole computer ([SPEC 30](specs/30-remote-ii-comandos-bloques-y-escritorio.md), [SPEC 33](specs/33-remote-iii-archivos-cambios-proyecto-y-web.md), [guide](docs/remote.md)).
@@ -914,7 +951,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/iangelmanuel/xlr8/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/iangelmanuel/xlr8/compare/v1.7.1...v1.8.0
 [1.7.1]: https://github.com/iangelmanuel/xlr8/compare/v1.7.0...v1.7.1

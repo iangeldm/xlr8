@@ -282,7 +282,7 @@ pub fn resolve_color(syntax: &ResolvedSyntax, color: SyntaxColor, foreground: Rg
         SyntaxColor::Operator => syntax.operator,
         SyntaxColor::Punctuation => syntax.punctuation,
         SyntaxColor::Heading => syntax.heading,
-        // Markdown (v1.9.1).
+        // Markdown (v1.10.0).
         SyntaxColor::Strong => syntax.r#type,
         SyntaxColor::Emphasis => syntax.parameter,
         SyntaxColor::Strike | SyntaxColor::Quote => syntax.comment,
@@ -470,7 +470,7 @@ pub(crate) fn render_code(
                 body,
             );
         }
-        // The problems of the line, like Error Lens (v1.9.1): a tint over it
+        // The problems of the line, like Error Lens (v1.10.0): a tint over it
         // and the worst one's message after its text.
         let inline = params
             .inline_diagnostics

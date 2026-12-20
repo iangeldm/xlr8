@@ -39,10 +39,11 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 30 | Remote II: historial y favoritos, bloques, gestos y diseño para PC en la web app | v1.9.0 | Implementado |
 | 33 | Remote III: archivos, cambios, proyecto y servidores locales desde el teléfono | v1.9.0 | Implementado |
 | 31 | Actualizador dentro de la app y correcciones de interfaz y Remote | v1.7.1 | Implementado |
-| 32 | Panel de proyecto: comandos guardados, tareas, puertos y procesos, `.env` | v1.8.0 | Hecha |
-| 34 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.11.0 | Pendiente |
-| 35 | Perfiles SSH con integración de shell remota | v1.12.0 | Pendiente |
-| 36 | Cliente SQL para SQLite y PostgreSQL (opcional) | v1.13.0 | Pendiente |
+| 32 | Panel de proyecto: comandos guardados, tareas, puertos y procesos, `.env` | v1.8.0 | Implementado |
+| 34 | Correcciones y mejoras de interfaz: iconos, un solo gris, alertas y `.env` en Project, transparencia, Remote en el teléfono | v1.10.0 | Implementado |
+| 35 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.11.0 | Aprobado |
+| 36 | Perfiles SSH con integración de shell remota | v1.12.0 | Pendiente |
+| 37 | Cliente SQL para SQLite y PostgreSQL (opcional) | v1.13.0 | Pendiente |
 
 ## Fixes pendientes (patch)
 
@@ -66,12 +67,12 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Uso de IA de más herramientas | Copilot CLI, Cursor, Aider y APIs directas no dejan registros que SPEC 12 lea. |
 | Identidad visual de xlr8 | Logo nuevo con recursos web y redes (v0.16.0, `assets/logo/`). Faltan el `.desktop` de Linux, el bundle de macOS con `xlr8.icns` (SPEC 18) y capturas actualizadas. |
 | Logo de WSL y otros shells | Los perfiles WSL, Zsh y Fish muestran el icono genérico; faltan sus logos oficiales en `assets/brands/`. |
-| Ancho de panel en `config.json` | v1.5.0 configura el lado (`layout.panels`); el ancho de cada panel se guarda con la sesión. Files y Changes son pestañas de un mismo panel: no pueden estar en lados distintos a la vez. |
+| Files y Changes en lados distintos | v1.5.0 configura el lado (`layout.panels`) y v1.10.0 el ancho (`layout.tools_width`). Files y Changes son pestañas de un mismo panel: no pueden estar en lados distintos a la vez. |
 | Redibujado parcial de la UI al teclear | SPEC 12 pedía que teclear en el editor repintara solo el editor; la UI es de modo inmediato y cada frame redibuja todas las superficies (la grid no se reconstruye). La latencia de tecla a present no empeoró (ver `docs/PERFORMANCE.md`). Requiere caché de capas por superficie. |
 | Renombrar grupos y mover sesiones entre grupos | v0.17.0 nombra los grupos «Group A», «Group B»…; no se renombran ni se arrastra una sesión a otro grupo. |
 | Guardar los pesos del mosaico y las ventanas de archivo | v0.17.0 no guarda el tamaño de columnas y filas ni las ventanas de archivo/diff en `session.json`. |
-| Splits manuales dentro del mosaico | v0.17.0 hace mosaico automático; dividir a mano (horizontal/vertical) queda fuera. Planeado en SPEC 31. |
-| Arrastrar archivos del árbol a la terminal | Fuera de SPEC 13 y SPEC 18 (SPEC 18 añade drag & drop interno dentro del árbol Files). Planeado en SPEC 31. |
+| Splits manuales dentro del mosaico | v0.17.0 hace mosaico automático; dividir a mano (horizontal/vertical) queda fuera. Planeado en la SPEC 35. |
+| Arrastrar archivos del árbol a la terminal | Fuera de SPEC 13 y SPEC 18 (SPEC 18 añade drag & drop interno dentro del árbol Files). Planeado en la SPEC 35. |
 | Blame y anotaciones por línea | Fuera de SPEC 17 (el historial y el diff de cada commit sí están). |
 | Rebase interactivo (reordenar, squash, editar commits) | Fuera de SPEC 17. |
 | Stage por línea suelta | SPEC 17 hace stage por hunk; los parches parciales por línea quedan para otra spec. |
@@ -85,7 +86,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Guardar el borrador del commit entre sesiones | SPEC 17 lo guarda en memoria por repo. |
 | Prompt de sistema multilínea en Settings | SPEC 17 lo edita en un campo de una línea; los saltos de línea se escriben en la página config.json. |
 | Iconos propios de commit, IA, stash, tags y `…` | El subset de Lucide no los tiene; SPEC 17 usa iconos cercanos y los caracteres `✦` y `…`. Hay que ampliar `assets/icons/lucide-subset.ttf`. |
-| Búsqueda de texto en todo el proyecto (grep global) | Fuera de SPEC 13. Planeado en SPEC 31. |
+| Búsqueda de texto en todo el proyecto (grep global) | Fuera de SPEC 13. Planeado en la SPEC 35. |
 | Minimapa en el visor | Fuera de SPEC 13, SPEC 18 y SPEC 22. |
 | Pareja de corchetes exacta fuera de pantalla | Las líneas aún sin resaltar cuentan como código (SPEC 22); usar el escáner de `lint::local`. |
 | `code-themes/` en exportar e importar ajustes | Fuera de SPEC 22. |
@@ -107,7 +108,8 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Guardado final al apagar o cerrar sesión del SO | Fuera de SPEC 14 (`WM_ENDSESSION`, `NSApplicationWillTerminate`); lo cubre el guardado periódico. |
 | Nombre e icono de xlr8 en las notificaciones | AppUserModelID en Windows y bundle en macOS, con el empaquetado de SPEC 18. |
 | Ligaduras y emoji a color | Medir el impacto en el rendimiento antes. |
-| Efectos de fondo del SO (Mica, acrylic, vibrancy) | Fuera de SPEC 12; solo si no cuestan rendimiento. |
+| Transparencia en Linux y macOS | v1.10.0 la añade (`appearance.opacity`, `appearance.backdrop`) y se probó solo en Windows con Vulkan. Falta confirmar también el desenfoque en pantalla. |
+| Tapar los valores en el diff de un `.env` | v1.10.0 los tapa en el editor y en Remote; el diff de un `.env` que está en git los muestra. |
 | Volver a leer la frecuencia del monitor al mover la ventana | SPEC 02 la lee solo al arrancar; al pasar a un monitor de otra frecuencia se mantiene el intervalo antiguo. |
 | Auto-scroll al arrastrar una selección fuera de la ventana | Fuera de SPEC 03. |
 | Sincronización de ajustes en la nube y tienda de temas | Fuera de SPEC 10. |
@@ -128,7 +130,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Cerrar el aviso de la fila overlay al recargar sin errores | SPEC 04 lo deja visible sus 5 s; el toast de SPEC 06 lo sustituye. |
 | Integración en WSL, script propio para `nu` e integración en `cmd.exe` vía `PROMPT` | Fuera de SPEC 05; hoy funcionan en modo clásico (`nu` emite sus propias marcas OSC 133/7). |
 | `TERM_PROGRAM` y otras variables de identificación de la terminal | Fuera de SPEC 05. |
-| Integración por `ssh` en hosts remotos | Fuera de SPEC 05; hoy `OSC 7` de hosts remotos se ignora. Planeado en SPEC 32. |
+| Integración por `ssh` en hosts remotos | Fuera de SPEC 05; hoy `OSC 7` de hosts remotos se ignora. Planeado en la SPEC 36. |
 | Opciones en `config.json` para ocultar barra superior o barra de estado | Fuera de SPEC 06. |
 | Spec de consumo: medir y bajar la memoria en reposo | ~250 MB de RAM en reposo ya en v1.2.0 sin SPEC 23; medir en qué se va antes de tocar. Incluye los fotogramas de las animaciones en RAM y el tamaño del binario (33,6 MB). Sin perder funciones. |
 | Mipmaps para imágenes muy reducidas | SPEC 23 filtra en lineal sin mipmaps; una foto grande ajustada puede verse dentada. |

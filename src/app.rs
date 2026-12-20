@@ -290,7 +290,7 @@ pub struct App {
     /// A selection drag in the viewer is in progress.
     viewer_dragging: bool,
     /// The selection's pointer rests past an edge of the code: when to scroll
-    /// again, and where it is (v1.9.1).
+    /// again, and where it is (v1.10.0).
     viewer_autoscroll: Option<(Instant, [f32; 2])>,
     scm_message_dragging: bool,
     scm_message_last_click: Option<(Instant, [f32; 2], u8)>,
@@ -3080,7 +3080,7 @@ impl App {
     }
 
     /// The shortcuts that open and close the side panels work wherever the
-    /// keyboard is (v1.9.1): a search field, the commit message, the settings,
+    /// keyboard is (v1.10.0): a search field, the commit message, the settings,
     /// a file. Returns whether the key was one of them.
     fn panel_shortcut(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
         // A dialog, or a shortcut being recorded, takes every key.

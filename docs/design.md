@@ -9,11 +9,11 @@ its own sizes or colors: a grep in the SPEC 12 spec checks it.
 ## Direction
 
 The terminal content is the hero; the interface recedes around it. xlr8 Dark and
-Light (v1.5.0) use pure neutral greys and one blue, `#61a4ff`: a black (white) stage
-for content, one surface grey for bars, panels and popups, one fill and one border
+Light use pure neutral greys and one blue, `#61a4ff`. Since v1.10.0 the stage, the bars
+and the panels are the same black (white), and a **single grey** (`#0e0e0e`, `#f0f0f0`)
+marks whatever stands out of it: what is selected, fields, chips, menus and dialogs
 (see the [palette](themes.md#xlr8-dark-and-light-palette)).
-Nothing is a card by default: blocks are separated by space and a hairline, panels by
-a hairline border. No colored side stripes on list items, no shadows, no Unicode marks
+Nothing is a card by default, and things are told apart by space and fill, not by lines. No colored side stripes on list items, no shadows, no Unicode marks
 as icons.
 
 `appearance.density`, `corner_radius` and `ui_font_size` (v1.5.0) are resolved when
@@ -36,16 +36,31 @@ it: 8 between a chip and the next, 12 around a block, 16 inside a toast, 24 in a
 | `RADIUS_MD` | 6 | buttons, fields, list rows, tabs |
 | `RADIUS_LG` | 10 | popups, menus, dialogs |
 | `radius_pill(h)` | `h / 2` | chips, switches, the direct-mode strip |
-| `BORDER_HAIRLINE` | 1 | borders and separators (never thinner than one physical pixel) |
+| `BORDER_HAIRLINE` | 1 | the few lines left (never thinner than one physical pixel) |
 | `FOCUS_RING` | 2 | keyboard focus ring, in `focus` |
+
+### Where a grey line is allowed
+
+`Painter` leaves out every border and separator in the `border` color unless the caller
+asks for it with `with_lines`. Only these do:
+
+- the frames of the mosaic's windows, and the line under their header;
+- the frame around the whole Settings and Stats views (`Painter::view_frame`);
+- the line between a terminal and its command field, and between an API request and its
+  response;
+- the guides of the trees (Files, API, Sessions);
+- the tables and rules of a Markdown document;
+- the resize handle while it is under the pointer.
+
+A new surface gets none: give it the grey fill or space.
 
 ## States
 
 Hover is a solid `fill` and pressed a solid `border` (`Painter::hover_fill`,
 `Interaction::tint`); only colored buttons still tint with their text color, and
-toggled or unfocused-selected rows with `foreground` at 14 %. A hovered button or icon also turns `accent` (`widgets::state_color`,
-`widgets::bar_button`), so the control in use reads at a glance. Selected list rows and blocks use `accent_soft` (a neutral grey in
-xlr8 Dark); disabled text is `foreground` at 38 %. Text fields are a `fill` well with a hairline. A focus ring appears only when focus
+a fill on a popup of its same grey is drawn 7 % lighter. A hovered button or icon also turns `accent` (`widgets::state_color`,
+`widgets::bar_button`), so the control in use reads at a glance. Everything selected uses `accent_soft`, focused or not: session, file, change, tab and
+block. Disabled text is `foreground` at 38 %. Text fields are a `fill` well. A focus ring appears only when focus
 came from the keyboard (`Ctrl+F` in settings), never on a click; the input editor has
 none.
 
@@ -54,36 +69,32 @@ none.
 | Level | Surface | Border | Scrim | Used by |
 | --- | --- | --- | --- | --- |
 | 0 | grid background | — | — | the terminal and the command blocks |
-| 1 | `surface` | hairline, as a separator | — | title bar, sidebar, status bar, settings |
-| 2 | `surface_elevated` | hairline | — | popups, menus, tooltips, toasts, block actions |
-| 3 | `surface_overlay` | hairline | `scrim` at 50 % | palette, welcome |
+| 1 | `surface` | — | — | title bar, sidebar, status bar, settings |
+| 2 | `surface_elevated` | — | — | popups, menus, tooltips, toasts, block actions |
+| 3 | `surface_overlay` | — | `scrim` at 50 % | palette, welcome |
 
-Elevation is declared once, by the border on a lighter surface: no shadows (on the
-near-black default they do not read, and a border under a soft shadow looks like a
-card). The `shadow` theme token is kept for compatibility.
+Elevation is declared once, by a lighter surface: no borders and no shadows (on black
+they do not read). The `shadow` theme token is kept for compatibility.
 
 ## Command blocks
 
-Blocks span the view without a surface or radius. They are separated by 16 px of space
-with a hairline in the middle of the gap, and their content is inset 24 px. The selected
-block is an `accent_soft` tint; the sticky header is the background with a hairline under
-it. Status is an icon badge (check, or cross with the exit code), never a colored side
+Blocks span the view without a surface or radius. They are separated by 16 px of space,
+and their content is inset 24 px. The selected
+block is an `accent_soft` tint; the sticky header is the background. Status is an icon badge (check, or cross with the exit code), never a colored side
 stripe.
 
 ## Layout
 
 The top bar holds the tabs (when the Sessions panel is closed in `"both"`) and, at its
-right, the navigation: Sessions, Files, Source Control, Stats, Browser and, after a divider,
-Settings, each a square icon button drawn selected while its panel or view is open.
-Sessions, Files and Source Control are side panels (`src/ui/dock.rs`): each docks at the left
-or the right, several open side by side from the window edge inward, each with a
-header (icon, title, the move-to-other-side, float and close buttons), a search field
-and a hairline on its inner edge, which resizes it. They run from the top bar to the
+right, the navigation: Sessions, Tools, Stats, Remote and, apart from them, Settings, each
+a square icon button drawn selected while its panel or view is open.
+Sessions and the tools are side panels (`src/ui/dock.rs`): each docks at the left or the
+right, or both merge in one. A header shows only its title or its tabs (icons, no text)
+and the buttons that create something; moving, floating, merging and closing are in its
+right-click menu. The inner edge resizes it. They run from the top bar to the
 bottom of the window. The status line (shell logo and profile, folder and path, git)
-sits under the terminal, between the panels, on `surface` under a hairline. The
-mosaic's windows sit on `surface` too, each with a hairline `border` (a lighter
-gray on the focused one); panel
-section titles are uppercase, semibold, `text_muted`. Stats is
+sits under the terminal, between the panels, on `surface`. The mosaic's windows sit on
+`surface` too, each with a hairline `border` (a lighter gray on the focused one). Stats is
 a view in the terminal's place, like Settings: a navigation column and a scrolling
 page whose every value has a tooltip.
 
@@ -94,8 +105,9 @@ running command, else the shell) at 20 px in a 28 px slot, in its own colors, wi
 disc or ring; the profile's icon when there is no logo. The activity dot sits on its
 corner; the title (`LABEL`, `LABEL_STRONG` when active) over a sublegend (the git
 branch with its icon, else the directory). `+` in
-the header opens the menu of every profile. The active row is
-`selection_background` (deep blue), with no border.
+the header opens the menu of every profile. The active row is `accent_soft`. The files,
+diffs and endpoints of a session hang from it with guides, in compact rows that fold
+under its count. A row's buttons never move while the pointer is on the row.
 
 ## Type
 
@@ -117,8 +129,11 @@ proportional fallback.
 
 ## Icons
 
-Lucide, in three optical sizes: `ICON_SM` 14 (chips, captions, tabs), `ICON_MD` 18
-(buttons, rows), `ICON_LG` 32 (empty states, welcome). Tool logos (`src/ui/brands.rs`)
+Lucide with a 1.5 stroke (2 is its default), in three optical sizes: `ICON_SM` 14 (chips,
+captions, tabs), `ICON_MD` 16 (buttons, rows), `ICON_LG` 32 (empty states, welcome).
+`scripts/icons.py` builds the font from the names in `src/ui/icons.rs`. Every button that
+is only an icon has a tooltip that says what it does, with its shortcut if it has one.
+Files and folders use the Symbols theme (`scripts/file_icons.py`), 16 px. Tool logos (`src/ui/brands.rs`)
 are the tools' official artwork, packed as up to 24 color layers with a dark and a
 light variant (`scripts/brands.py`), drawn at the same sizes in their own colors.
 
@@ -145,13 +160,13 @@ the scrollbar…) are named constants at the end of `design.rs`.
 
 | Token | Duration | Use |
 | --- | --- | --- |
-| `FAST` | 90 ms | hover, press, overlay exits, smooth scroll |
+| `FAST` | 90 ms | hover, press, smooth scroll |
 | `BASE` | 160 ms | popups and dialogs appearing, tabs reordering |
 | `SLOW` | 240 ms | panels, the sliding tab indicator |
 | `CURSOR` | 80 ms | smooth cursor |
 
-Entrances ease out (`ease_out_cubic`), exits ease in, moves ease in and out. Overlays
-appear with a fade and a 4 px rise and leave with a fade. `ui.animations`:
+Entrances ease out (`ease_out_cubic`), moves ease in and out. Overlays appear with a fade
+and a 4 px rise and **close at once**: nothing of them is drawn on the next frame. `ui.animations`:
 
 - `"on"`: everything above.
 - `"reduced"`: only fades, at most 90 ms; no movement, no smooth scroll or cursor.
@@ -164,8 +179,10 @@ mark goes back with one scheduled wakeup.
 
 All in `src/ui/widgets.rs`:
 
-- **Buttons**: primary (`accent`, text in `on_accent`), secondary (raised with a
-  hairline), ghost, danger (`error`), and the square icon button.
+- **Buttons**: primary (`accent`, text in `on_accent`), secondary (`fill`), ghost,
+  danger (`DANGER`, `#c9312b`), and the square icon button.
+- **Destructive menu item**: white text and icon on a red strip, in every menu
+  (`MenuItem::danger`). An icon button that destroys turns red under the pointer.
 - **Chip**: a pill on `chip_background` with an optional icon and a `CAPTION` label in
   `chip_text` (cwd, last command status) or `chip_branch` (branch).
 - **Badge**: an icon and an optional label in its tone's color over a 14 % tint of it
@@ -178,8 +195,18 @@ All in `src/ui/widgets.rs`:
 - **Tooltip**: level 2, `CAPTION`, fading in.
 - **Empty state**: a 32 px icon, a title and a hint; no images.
 - **Scrollbar**: one for the grid, the blocks, the palette, the popups, the settings and
-  the statistics (`src/ui/scrollbars.rs`): 4 px at rest, 8 px hovered, the thumb drags,
-  a press on the track moves one page, and it hides 1 s after the last scroll.
+  the statistics (`src/ui/scrollbars.rs`): always 4 px, in a band of 8 px that takes the
+  pointer; the thumb drags, a press on the track moves one page, and it hides 1 s after
+  the last scroll.
+- **Resize handle** (`widgets::resize_handle`): one for every edge that resizes (panels,
+  terminals, browser, commit graph, problems, API). Invisible at rest; under the pointer, a
+  thin `border` line with a 9 × 28 px grip of three lines in its middle.
+
+## The web app
+
+Remote (`website/src/features/remote/`) follows the same rules with the computer's theme:
+black bars, one grey, no borders, Lucide at 1.5 and the same file icons. On a phone every
+target is at least 40 px; what is used less waits behind **More** with its name.
 
 Screenshots of every surface before and after SPEC 12, in both xlr8 themes and at
 scales 1.0 and 1.5, are in [`docs/images/spec-12/`](images/spec-12/).

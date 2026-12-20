@@ -296,7 +296,7 @@ pub enum WindowKind {
 }
 
 /// A file, diff or endpoint open from a session: a line under its terminal
-/// (v1.9.1).
+/// (v1.10.0).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowRow {
     pub tab: TabId,

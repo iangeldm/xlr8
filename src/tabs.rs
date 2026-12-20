@@ -88,7 +88,7 @@ pub struct Tab<S = TermSession> {
     /// windows of a group show side by side; without grouping every
     /// terminal is its own group.
     pub group: u64,
-    /// The terminal a file or diff window was opened from (v1.9.1).
+    /// The terminal a file or diff window was opened from (v1.10.0).
     pub opener: Option<TabId>,
 }
 

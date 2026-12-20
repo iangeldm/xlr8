@@ -214,9 +214,28 @@ brings one to the front. The browser's page is a native view, so it always
 covers what is under it: when the explorer is in front and overlaps it, the
 page hides until the browser is clicked.
 
+## Sessions panel and top tabs
+
+The Sessions panel lists the terminals of each group. The files, diffs, endpoints and
+git output you open hang from a terminal in a list that folds: the one whose folder
+holds the file (the deepest one), else the one it was opened from. The number on the
+terminal says how many there are.
+
+With the panel closed (`layout.mode: "both"`), the top tabs show the terminals of every
+group, each group after its name.
+
+**Panels.** Right click on a panel's header to move it to the other side, float it, open
+it in its own window or close it. **Merge panels** puts Files, Source Control, Project,
+API and Browser in the Sessions panel as tabs with an icon; **Split panels** takes them
+back. Each tab's tooltip shows its shortcut.
+
+**Sizes.** Drag the edge of a panel or the gap between two terminals: a grip shows where
+to hold. `layout.sessions_zoom`, `layout.tools_zoom` and `layout.content_zoom` change the
+size of what each area shows.
+
 ## Maximized windows
 
-The monitor button of a window's header (or `Ctrl+Shift+Enter`,
+The arrows button of a window's header (or `Ctrl+Shift+Enter`,
 `Cmd+Shift+Enter` on macOS) maximizes it. The mode belongs to the session, not to the
 window: picking another of its windows (Sessions panel, tab, shortcut, palette) or
 opening a file, a diff, a terminal or Git Output shows that one maximized. Each

@@ -7,7 +7,7 @@
 **accelerate**, shortened. A blazing fast, GPU-accelerated terminal emulator written in Rust.
 
 <p>
-  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/release-v1.5.0-3b82f6?style=flat-square" alt="Release v1.4.0"></a>
+  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.10.0"><img src="https://img.shields.io/badge/release-v1.10.0-3b82f6?style=flat-square" alt="Release v1.10.0"></a>
   <a href="https://github.com/iangelmanuel/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangelmanuel/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
@@ -52,21 +52,21 @@
 
 - **Mosaic, groups & detachable windows:** tile terminals in rounded windows, organize them into groups, pop any terminal, editor, diff, or tools panel out into its own OS window, and drag it back to dock.
 - **Session persistence & safe close:** automatically restores windows, tabs, groups, open files/diffs, and colored scrollback snapshots off the UI thread; stops running commands gracefully with `Ctrl+C`.
-- **Files explorer & code editor:** `.gitignore`-aware file tree with fuzzy 50k-file search, full CRUD + drag & drop, 65 colored file/folder icons, multi-tab code editor (~200 grammars, including Astro, MDX and Prisma) with light/dark code themes, code folding, indentation guides and bracket matching, Find & Replace, atomic save, instant local validation (JSON/JSONC/TOML/YAML), external CLI linters (`biome`, `eslint`, `tsc`, `ruff`, `cargo check`), Problems tray (`F8` / `Ctrl+Shift+M`), stdin/stdout formatting (`Shift+Alt+F`), **lazy multi-language LSP** (TypeScript/JS, Astro with auto-`tsdk`, Rust, Python, Go, HTML/CSS/JSON + custom servers) with live diagnostics, semantic completion + atomic auto-import, hover (`Ctrl+Shift+I`), Go to Definition (`F12` / `Alt+←`), signature help, and Quick Fixes (`Ctrl+.`), plus **per-language snippets with tabstops** (built-in `!` HTML5 boilerplate, VS Code JSON import/export).
+- **Files explorer & code editor:** `.gitignore`-aware file tree with fuzzy 50k-file search, full CRUD + drag & drop, 147 colored file/folder icons, multi-tab code editor (~200 grammars, including Astro, MDX and Prisma) with light/dark code themes, code folding, word wrap, indentation guides and bracket matching, problems shown next to the code, Find & Replace, atomic save, instant local validation (JSON/JSONC/TOML/YAML), external CLI linters (`biome`, `eslint`, `tsc`, `ruff`, `cargo check`), Problems tray (`F8` / `Ctrl+Shift+M`), stdin/stdout formatting (`Shift+Alt+F`), **lazy multi-language LSP** (TypeScript/JS, Astro with auto-`tsdk`, Rust, Python, Go, HTML/CSS/JSON + custom servers) with live diagnostics, semantic completion + atomic auto-import, hover (`Ctrl+Shift+I`), Go to Definition (`F12` / `Alt+←`), signature help, and Quick Fixes (`Ctrl+.`), plus **per-language snippets with tabstops** (built-in `!` HTML5 boilerplate, VS Code JSON import/export).
 - **Images, PDF, Markdown & HTML Live Preview:** PNG, JPG, GIF, WebP, BMP, ICO, AVIF, SVG and PDF open in the file window, with zoom, animation, an SVG code view, continuous PDF pages with thumbnails, text selection and search, and a details panel with EXIF and PDF metadata. Any `.md`, `.markdown` or `.mdx` tab toggles with `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) into a live GFM preview with glyph-accurate text selection, unified scrollbar, read-only context menu, GitHub alerts, local/remote images, and pure-Rust Mermaid diagrams. Any `.html`/`.htm` file opens in **Live Preview** (`Ctrl+Shift+V` / button / Files menu) via a sandboxed pure-Rust local HTTP server (`127.0.0.1:0`) with automatic SSE reload on save or disk changes.
 - **Source Control (`Ctrl+Shift+X`):** file/hunk staging and discard, commit/amend/undo, branch picker, pull/push/fetch/sync, stashes, conflict handling, tags, remotes, commit graph, GitHub publish via `gh`, and optional AI commit messages via OpenRouter (key stored in OS keyring).
 - **API client:** Postman-style projects, environments and `{{variables}}`, secrets in the OS keyring, formatted responses with history and diff, cURL, Postman and OpenAPI import. Costs nothing until opened.
 - **Remote:** your live terminals in an installable web app on your phone, over your own Tailscale network and only from devices you approve, with your command history and favorites, each command's output as blocks, the project's files and changes, its tasks and the servers you are developing. Off by default, with no cost while off. [Guide](docs/remote.md).
 - **Built-in localhost browser (`Ctrl+Shift+B`):** docked or floating webview that auto-detects local dev servers in your tabs, reloads on restart, and includes DevTools (`F12`), console error badge, and responsive viewports.
 - **Quick search (`Ctrl+P` / `Ctrl+Shift+P`):** open files, create them by path, run commands and reach every action from one modal, with your recent items first.
-- **Project panel:** saved commands with `{{variables}}`, tasks from `package.json`, Cargo, `make` and `just` in one click, listening ports with their process, and `.env` checks against `.env.example`. [Guide](docs/project-panel.md).
+- **Project panel:** saved commands with `{{variables}}`, tasks from `package.json`, Cargo, `make` and `just` in one click, listening ports with their process, `.env` checks against `.env.example`, and alerts for secrets in git, conflicts and errors. [Guide](docs/project-panel.md).
 - **Local Stats:** command analytics plus token/cost/task tracking from local Claude Code, Codex CLI, Gemini CLI, and OpenCode logs — nothing leaves your machine.
 
 ### Customization
 
 - **Hot-reloaded JSON:** `config.json` and `themes/*.json` apply immediately on save with JSON Schema validation.
 - **Visual Settings center (`Ctrl+,`):** GUI for every option, 10 bundled themes (`xlr8 Dark`, `xlr8 Light`, `xlr8 Mono`, `Catppuccin`, `Dracula`, `Nord`, `Gruvbox Dark`, `Tokyo Night`), live theme editor, keybinding editor, and single-file `--export-settings` / `--import-settings`.
-- **Make it yours:** override any color per dark/light variant, choose density, corner radius and UI text size, dock panels, pick status bar items and style the mosaic, from `config.json` or **Settings › Customize**.
+- **Make it yours:** override any color per dark/light variant, choose density, corner radius and UI text size, dock panels, pick status bar items, style the mosaic, size each area and make the background translucent, from `config.json` or **Settings › Customize**.
 - **Per-session maximize:** maximize a window (`Ctrl+Shift+Enter`) and the session stays maximized as you switch between its windows.
 
 ## Installation
@@ -75,13 +75,13 @@ Download prebuilt binaries and installers from [**GitHub Releases**](https://git
 
 ### Windows (`x86_64`)
 
-- **MSI Installer (recommended):** download `xlr8-v1.3.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
-- **Portable ZIP:** download `xlr8-v1.3.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
+- **MSI Installer (recommended):** download `xlr8-v1.10.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
+- **Portable ZIP:** download `xlr8-v1.10.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
 
 ### macOS (Apple Silicon & Intel — Universal)
 
-1. Download `xlr8-v1.3.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
-2. Because `v1.3.0` is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
+1. Download `xlr8-v1.10.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
+2. Because xlr8 is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
    ```bash
    xattr -cr /Applications/xlr8.app
    ```
@@ -93,17 +93,17 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./xlr8_1.3.0_amd64.deb
+  sudo apt install ./xlr8_1.10.0_amd64.deb
   ```
 - **AppImage:**
   ```bash
-  chmod +x xlr8-v1.3.0-linux-x86_64.AppImage
-  ./xlr8-v1.3.0-linux-x86_64.AppImage
+  chmod +x xlr8-v1.10.0-linux-x86_64.AppImage
+  ./xlr8-v1.10.0-linux-x86_64.AppImage
   ```
 - **Tarball (`.tar.gz`):**
   ```bash
-  tar -xzf xlr8-v1.3.0-linux-x86_64.tar.gz
-  ./xlr8-v1.3.0-linux-x86_64/xlr8
+  tar -xzf xlr8-v1.10.0-linux-x86_64.tar.gz
+  ./xlr8-v1.10.0-linux-x86_64/xlr8
   ```
 
 ### Build from Source
@@ -196,6 +196,7 @@ Every shortcut can be customized in **Settings › Keybindings** or `config.json
 | Next / previous tab / tab 1–9              | `Ctrl+Tab` / `Ctrl+Shift+Tab` / `Ctrl+1..9`      | `Ctrl+Tab` / `Ctrl+Shift+Tab` / `Cmd+1..9`    |
 | Sessions / Tools panel                     | `Ctrl+B` / `Ctrl+Alt+B`                          | `Cmd+B` / `Cmd+Option+B`                      |
 | Source Control / Files / Browser           | `Ctrl+Shift+X` / `Ctrl+Shift+E` / `Ctrl+Shift+B` | `Cmd+Shift+X` / `Cmd+Shift+E` / `Cmd+Shift+B` |
+| Project / API tabs                         | `Ctrl+Shift+J` / `Ctrl+Shift+A`                  | `Cmd+Shift+J` / `Cmd+Shift+A`                 |
 | Quick open files                           | `Ctrl+P`                                         | `Cmd+P`                                       |
 | Command Palette / Settings                 | `Ctrl+Shift+P` / `Ctrl+,`                        | `Cmd+Shift+P` / `Cmd+,`                       |
 | Copy / Paste                               | `Ctrl+Shift+C` (or `Ctrl+C` w/ sel) / `Ctrl+V`   | `Cmd+C` / `Cmd+V`                             |

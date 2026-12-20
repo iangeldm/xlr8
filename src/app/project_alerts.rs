@@ -1,4 +1,4 @@
-//! When the project's alerts are checked and what their rows do (v1.9.1).
+//! When the project's alerts are checked and what their rows do (v1.10.0).
 //! Nothing runs while nothing changes: a check follows a new folder, a change
 //! git or the file watcher saw, and the window getting the focus back.
 

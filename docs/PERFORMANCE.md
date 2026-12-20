@@ -1012,3 +1012,29 @@ the one recorded.
 
 Initial JavaScript of `/remote`, gzip: `23.2` KB (limit 60 KB). `--bench
 remote` was not run for this release.
+
+## SPEC 34 — Interface fixes (`v1.9.0` baseline → `v1.10.0`)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release builds, default
+configuration in an empty profile, both binaries alternated. `--bench perf` ×4,
+medians. The newer binary is the one before the last commit that touches code,
+which only removes allocations.
+
+| Metric | `v1.9.0` | `v1.10.0` |
+| ------ | -------- | --------- |
+| binary size | `42,866,688` B | `43,087,360` B (+`220,672`) |
+| `first_frame_ms` | `1,332` | `1,305` |
+| `idle_rss_bytes` | `250.3` MB | `250.2` MB |
+| `idle_private_bytes` | `245.6` MB | `245.1` MB |
+| `idle_threads` | `28` | `28` |
+| `idle_cpu_pct` | `1.41` (1.25–1.88) | `1.72` (1.25–1.88) |
+| `tab_uncached_ms` | `1.15` | `1.16` |
+| `context_menu_open_ms` | `3.70` | `3.47` |
+
+`idle_cpu_pct` is measured 6 s after starting and still counts start-up work. Over
+20 s, 15 s after starting (one run), the process used 0.31 % of a core and its main
+thread none.
+
+Two costs per frame are gone: a copy of everything an open menu or dialog draws,
+kept for its fade out, and the lowercase copies of paths made to place each open
+file under its terminal. Their effect was not measured apart.

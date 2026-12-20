@@ -164,7 +164,7 @@ pub struct UiLayer {
 /// and drawn layer by layer.
 #[derive(Debug, Default)]
 pub struct UiDrawList {
-    /// The window's own surfaces while it is translucent (v1.9.1): drawn
+    /// The window's own surfaces while it is translucent (v1.10.0): drawn
     /// first, replacing what is under them, with premultiplied colors.
     pub backdrops: Vec<RectInstance>,
     pub rects: Vec<RectInstance>,

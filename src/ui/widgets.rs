@@ -43,7 +43,7 @@ pub(crate) struct Painter<'a> {
     /// Effective scale: `ui_scale` × the window's scale factor.
     pub scale: f32,
     pub design: Design,
-    /// Grey lines draw (v1.9.1). Only the frames of the windows, the guides
+    /// Grey lines draw (v1.10.0). Only the frames of the windows, the guides
     /// of the trees and the lines of a document have them: everywhere else a
     /// border or separator in the `border` color is left out.
     pub lines: bool,

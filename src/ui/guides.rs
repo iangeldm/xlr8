@@ -1,4 +1,4 @@
-//! The guides of a tree (v1.9.1): a thin bracket in the `border` color from
+//! The guides of a tree (v1.10.0): a thin bracket in the `border` color from
 //! each folder to its rows. Shared by Files, the API tree and the windows
 //! open from a session.
 

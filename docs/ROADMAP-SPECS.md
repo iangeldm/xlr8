@@ -10,9 +10,10 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | 31 | [Actualizador y correcciones](../specs/31-actualizador-y-correcciones-de-interfaz.md) | v1.7.1 | Medio | Hecha |
 | 32 | [Panel de proyecto](../specs/32-panel-de-proyecto-y-buscador-rapido.md) | v1.8.0 | Medio | Hecha |
 | 33 | [Remote III](../specs/33-remote-iii-archivos-cambios-proyecto-y-web.md) | v1.9.0 | Alto | Hecha |
-| 34 | [Búsqueda, mosaico y utilidades](#34--búsqueda-mosaico-y-utilidades) | v1.11.0 | Medio | Pendiente |
-| 35 | [Perfiles SSH](#35--perfiles-ssh) | v1.12.0 | Medio-alto | Pendiente |
-| 35 | [Cliente SQL](#35--cliente-sql-opcional) (opcional) | v1.12.0 | Alto | Pendiente |
+| 34 | [Correcciones y mejoras de interfaz](../specs/34-correcciones-y-mejoras-de-interfaz.md) | v1.10.0 | Medio | Hecha |
+| 35 | [Búsqueda, mosaico y utilidades](../specs/35-busqueda-splits-y-utilidades.md) | v1.11.0 | Medio | Aprobada |
+| 36 | [Perfiles SSH](#36--perfiles-ssh) | v1.12.0 | Medio-alto | Pendiente |
+| 37 | [Cliente SQL](#37--cliente-sql-opcional) (opcional) | v1.13.0 | Alto | Pendiente |
 
 Todas las specs priorizan rendimiento, bajo consumo y optimización sin perder lo ya construido; cada prompt lo incluye como requisito.
 
@@ -54,22 +55,15 @@ Implementada en la [SPEC 29](../specs/29-remote-terminal-desde-el-telefono.md). 
 
 Implementada en la [SPEC 32](../specs/32-panel-de-proyecto-y-buscador-rapido.md), junto con un buscador rápido (`Ctrl+P`).
 
-## 34 · Búsqueda, mosaico y utilidades
+## 34 · Correcciones y mejoras de interfaz
 
-```text
-/spec Productividad del espacio de trabajo: búsqueda en todo el proyecto, mosaico manual y utilidades para desarrollo.
+Implementada en la [SPEC 34](../specs/34-correcciones-y-mejoras-de-interfaz.md).
 
-1. Búsqueda de texto en todo el proyecto (respeta .gitignore, con regex, mayúsculas, palabra completa, filtros de inclusión y exclusión), resultados en streaming que abren el archivo en la línea, y reemplazo con vista previa.
-2. Splits manuales horizontales y verticales dentro del mosaico, guardando tamaños en session.json.
-3. Arrastrar archivos del árbol a la terminal para pegar la ruta escapada según el shell.
-4. Utilidades desde la paleta, sobre texto seleccionado o pegado: decodificar JWT, base64, URL encode, timestamp, UUID, hash, formatear JSON y probar regex. Todo local.
+## 35 · Búsqueda, mosaico y utilidades
 
-Fuera de alcance: índice persistente del proyecto y refactorizaciones semánticas.
+Escrita y aprobada: [SPEC 35](../specs/35-busqueda-splits-y-utilidades.md). Se implementa con `/spec-impl 35`.
 
-Requisito prioritario: rendimiento, bajo consumo y optimización antes que funciones; ante una duda de diseño se elige la opción más ligera y se anota en la spec. Sin coste de arranque, memoria, CPU ni GPU mientras no se use (carga perezosa y memoria liberada al cerrar), nada bloqueante en el hilo de UI y sin redibujados en reposo. Evitar dependencias nuevas y justificar cada una por su peso en el binario. No se pierde ni se degrada nada de lo ya construido. Los criterios de aceptación incluyen mediciones antes y después (--bench perf, memoria en reposo, arranque y tamaño del binario) con límites concretos.
-```
-
-## 35 · Perfiles SSH
+## 36 · Perfiles SSH
 
 ```text
 /spec Perfiles SSH: guardar hosts y conectarse desde xlr8 como un perfil más.
@@ -81,7 +75,7 @@ Fuera de alcance: SFTP, explorador de archivos remoto y editor remoto.
 Requisito prioritario: rendimiento, bajo consumo y optimización antes que funciones; ante una duda de diseño se elige la opción más ligera y se anota en la spec. Sin coste de arranque, memoria, CPU ni GPU mientras no se use (carga perezosa y memoria liberada al cerrar), nada bloqueante en el hilo de UI y sin redibujados en reposo. Evitar dependencias nuevas y justificar cada una por su peso en el binario. No se pierde ni se degrada nada de lo ya construido. Los criterios de aceptación incluyen mediciones antes y después (--bench perf, memoria en reposo, arranque y tamaño del binario) con límites concretos.
 ```
 
-## 35 · Cliente SQL (opcional)
+## 37 · Cliente SQL (opcional)
 
 Antes de crearla, medir cuánto suma al binario (33,6 MB) y a la memoria en reposo (~250 MB).
 

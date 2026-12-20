@@ -88,7 +88,7 @@ fn width_range(section: SidebarSection) -> (f32, f32) {
 #[serde(default)]
 pub struct DockLayout {
     pub panels: Vec<DockPanel>,
-    /// The tools show inside the Sessions panel (v1.9.1): both take the same
+    /// The tools show inside the Sessions panel (v1.10.0): both take the same
     /// place, one at a time, with the same side and width.
     pub merged: bool,
 }

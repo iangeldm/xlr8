@@ -1,4 +1,4 @@
-"""Packs the colored file and folder icons of xlr8 (SPEC 18, v1.9.1).
+"""Packs the colored file and folder icons of xlr8 (SPEC 18, v1.10.0).
 
 Run from the repository root: `python scripts/file_icons.py`
 Needs Pillow and Node with `@resvg/resvg-js` (installed in `scripts/node_modules`).

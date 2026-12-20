@@ -13,7 +13,7 @@ xlr8 includes a lightweight, GPU-rendered multi-tab code editor and a full-featu
 
 ## Editing & local coding aids
 
-- **Cursor & selection:** beam cursor, active-line highlight, mouse click/drag, `Shift+click`, double-click word, triple-click line, `Ctrl+←/→` (`Option+←/→` on macOS) word navigation, smart `Home` (toggles between first non-whitespace character and column 0), `Ctrl+Home`/`Ctrl+End`, and `PgUp`/`PgDn`.
+- **Cursor & selection:** beam cursor, active-line highlight, mouse click/drag, `Shift+click` (dragging past an edge scrolls the view, in both directions), double-click word, triple-click line, `Ctrl+←/→` (`Option+←/→` on macOS) word navigation, smart `Home` (toggles between first non-whitespace character and column 0), `Ctrl+Home`/`Ctrl+End`, and `PgUp`/`PgDn`.
 - **Undo & redo:** `Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z` on macOS) with 400 ms typing coalescing, 500-entry line-delta history, and exact clean-state tracking (undoing back to the saved state clears `●`).
 - **Auto-close pairs:** automatically closes `()`, `[]`, `{}`, `""`, `''`, and `` `` `` (configurable via `code_editor.auto_close_brackets`), skips over an existing closing delimiter, deletes empty pairs together on `Backspace`, and wraps the active selection when typing an opening delimiter.
 - **Auto-indent & per-file indentation:** indentation is detected automatically from `.editorconfig` (walking up to `root = true`) or the file's content, falling back to `code_editor.tab_size` and `code_editor.insert_spaces` for empty or unindented files. `Enter` preserves line indentation (increasing after `{`, `(`, `[`, `:` and splitting `{|}` cleanly across lines); `Tab` / `Shift+Tab` indent and unindent single lines or multi-line selections. Clicking `Spaces: N` / `Tabs` in the footer cycles indentation (`Spaces: 2`, `4`, `8`, or `Tabs`) in memory for that tab without editing `config.json`.
@@ -31,6 +31,8 @@ xlr8 includes a lightweight, GPU-rendered multi-tab code editor and a full-featu
 - **Indentation guides (`code_editor.indent_guides`):** one per level, with the block holding the cursor highlighted.
 - **Matching brackets (`code_editor.bracket_matching`):** the pair by the cursor gets a box. A bracket in a string or comment does not pair with one in code (lines not yet highlighted count as code).
 - **Folding (`code_editor.folding`):** chevrons in the gutter and a `⋯` pill on folded lines. Brace languages fold by brackets, Python, YAML, TOML and plain text by indentation, Markdown and MDX by headings. `Ctrl+Shift+[` / `Ctrl+Shift+]` (`Cmd+Option+[` / `]`) fold and unfold at the cursor; **Editor: Fold All** and **Unfold All** are in the palette. Moving or jumping into a folded block opens it. Folds are not saved between sessions.
+- **Word wrap (`code_editor.word_wrap`, off by default):** long lines break after a word at the edge of the view and keep their indentation. `Alt+Z` (`Option+Z`) or **Editor: Toggle Word Wrap** switches it. Files and code views wrap; diffs do not.
+- **Markdown colors:** headings, bold, italic, strikethrough, inline code, links, quotes, lists, tables and code fences each have their color in the editor.
 - **More languages:** Astro, MDX and Prisma, plus `.mjs`, `.cjs`, `.mts`, `.cts`, `.jsonc`, `.json5`, `.code-workspace`, `.babelrc`, `.prettierrc`, `.eslintrc`, `.swcrc`, `bun.lock`, `tsconfig.*.json`, `jsconfig.json`, `.env*`, `.pcss`, `.postcss`, `.npmrc`, `.editorconfig`, `.gitattributes`, `Dockerfile.*` and `*.dockerfile`.
 
 ## Diagnostics, linters, formatting & word completion
@@ -43,6 +45,7 @@ All validation, external CLI linting, and formatting run off the UI thread on a 
   - Custom overrides and `regex` output parsers (named groups `line`, `col`, `severity`, `message`, `code`) can be configured under `code_editor.linters`.
   - Hard 30 s timeout killing the process tree; previously reported CLI diagnostics stay muted (`[stale]`) after edits until the next save.
 - **Underlines, gutter, tooltips & Problems tray:** colored wavy underlines (`ui.error`, `ui.warning`, `ui.accent`), per-line gutter severity markers, hover tooltips with severity, rule code, source tool, and message, `F8` / `Shift+F8` cyclic diagnostic navigation, and a collapsible, resizable **Problems** tray (`Ctrl+Shift+M` / `Cmd+Shift+M` or click `✕ N  ⚠ M`) with `All` / `Errors` / `Warnings` filters and click-to-jump rows.
+- **Problems next to the code (`code_editor.inline_diagnostics`, default `true`):** a line with a problem is tinted and shows its most severe message after the code, from the linters and the language servers alike.
 - **Document formatting (`Shift+Alt+F` / `Shift+Option+F`):** formats via `stdin` → `stdout` without touching disk behind the buffer (`rustfmt` with `Cargo.toml` edition detection, `biome format`, `prettier`, `ruff format`, `gofmt`, or `code_editor.formatters`), applied as a single undo step (`Ctrl+Z`). Discards stale results if edited while formatting (15 s timeout). Optional `code_editor.format_on_save` (default `false`) formats before saving.
 - **Local word completion (`code_editor.word_completions`, default `true`):** 100 % in-memory identifier completion from the open file (auto-triggers after ≥ 2 identifier characters, or manually with `Ctrl+Space`), ranking by exact case, proximity, and frequency (< 1 ms on 10,000 lines). Floating 8-row popup: `↑`/`↓` navigates, `Tab`/`Enter`/click inserts in one undo step, `Esc` dismisses.
 
@@ -55,13 +58,22 @@ All validation, external CLI linting, and formatting run off the UI thread on a 
 - **Unsaved confirmation:** closing a dirty tab, an editor pane with dirty tabs, or xlr8 itself asks `Save`, `Don't Save`, or `Cancel`.
 - **Read-only mode:** files larger than 5 MB or 100,000 lines (opened without highlighting) and the **Git Output** window open read-only with a `Read-only` badge in the header.
 
+## `.env` files
+
+Files with real values (`.env`, `.env.local`, `prod.env`, `.envrc`, `.dev.vars`…) open with each value replaced by eight dots, always the same number and color, so neither its length nor its type shows. `.env.example`, `.sample`, `.template` and similar open as usual.
+
+- The eye in the header or `Ctrl+Shift+V` shows and hides the values. `Ctrl+V` shows them too; once they show, it pastes.
+- While hidden, the file cannot be edited, copied or searched.
+- The **diff** of a `.env` tracked by git does show its values.
+- `project.hide_env_values: false` turns this off.
+
 ## Files panel CRUD, drag & drop, and colored icons
 
 - **Header actions:** New File, New Folder, Collapse All, and Refresh.
 - **Inline editing:** creating a file (supporting nested paths like `src/utils/date.ts`), creating a folder, or renaming (`F2`, with stem preselected) shows an inline field inside the tree with a live file/folder icon preview. Newly created files open automatically in the editor.
 - **Duplicate & delete:** context menu offers New File, New Folder, Rename (`F2`), Duplicate, Move to Trash (`Delete`), Delete Permanently (`Shift+Delete`), Copy Path, Copy Relative Path, Reveal, and Open in External Editor. Moving to trash uses the OS trash/Recycle Bin (falling back to permanent delete with confirmation if unavailable).
 - **Drag & drop:** drag any file or folder onto another folder (or empty tree space for the root) to move it on disk. Hovering over a collapsed folder for ~500 ms expands it automatically; dropping a folder into itself or a descendant is blocked cleanly. Renaming or moving an open file updates its editor tab path without losing unsaved edits.
-- **Colored file & semantic folder icons:** bundled multi-layer `XLB1` icon pack (`assets/file-icons/`) with dark and light theme variants for common languages, manifests, lockfiles, configs, and semantic folders (`src`, `components`, `tests`, `docs`, `assets`, `.git`, `node_modules`, `scripts`, `config`, etc.).
+- **Colored file & folder icons:** 147 icons, from the [Symbols](https://github.com/miguelsolorio/vscode-symbols) theme (MIT), by file name, extension and folder name, for dark and light themes. Thin guides join each folder with what it holds.
 
 ## Images and PDF
 

@@ -867,12 +867,12 @@ pub struct FileView {
     pub fold_due: Option<Instant>,
     /// Foldable and folded ranges, kept in memory only.
     pub folds: crate::files::fold::Folds,
-    /// A `.env` with its values hidden (v1.9.1): nothing of the file can be
+    /// A `.env` with its values hidden (v1.10.0): nothing of the file can be
     /// edited, copied or searched until they show.
     pub hidden_values: bool,
     /// The lines drawn then, and the text version they come from.
     hidden_lines: (u64, Vec<String>),
-    /// The rows of the long lines while word wrap is on (v1.9.1).
+    /// The rows of the long lines while word wrap is on (v1.10.0).
     wrap: crate::files::wrap::WrapMap,
     /// Word wrap: the columns that fit and the tab width; `None` while off.
     wrap_at: Option<(usize, usize)>,
@@ -1682,7 +1682,7 @@ enum PreviewToggle {
         showing_preview: bool,
     },
     Html,
-    /// The eye of a `.env` (v1.9.1).
+    /// The eye of a `.env` (v1.10.0).
     Env {
         hidden: bool,
     },

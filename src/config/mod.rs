@@ -172,7 +172,7 @@ pub struct Config {
     pub source_control: SourceControlConfig,
     /// Markdown preview settings (SPEC 24).
     pub markdown: MarkdownConfig,
-    /// Project tab: `.env` files and alerts (v1.9.1).
+    /// Project tab: `.env` files and alerts (v1.10.0).
     pub project: ProjectConfig,
     /// GPU adapter and rendering preferences (SPEC 25).
     pub gpu: GpuConfig,
@@ -1024,7 +1024,7 @@ pub struct GpuConfig {
     pub power_preference: GpuPowerPreference,
 }
 
-/// Project tab of the tools panel (v1.9.1).
+/// Project tab of the tools panel (v1.10.0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(JsonSchema))]
 #[serde(default)]

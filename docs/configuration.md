@@ -15,8 +15,8 @@ its default removes the key) and applies at once through hot reload. If
 `config.json` has a syntax error, the controls write nothing until you fix it.
 
 - **Customize:** color overrides (Dark / Light, with color picker and reset),
-  density, corner radius, text size, panel sides (`Reset positions`), status bar and
-  mosaic.
+  density, corner radius, text size, transparency, the size of each area, panel sides
+  (`Reset positions`), status bar and mosaic.
 - **Appearance, Terminal, Layout, History:** the keys of [Keys](#keys); the font
   picker lists the monospace fonts installed (`System default` is `null`).
 - **Profiles:** detected and custom profiles; create, duplicate, hide, make
@@ -121,6 +121,10 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `layout.mode` | string | `"both"` | `"both"`, `"tabs"`, `"sidebar"` | Session navigation layout: `"both"` hides horizontal tabs while the sidebar is open and shows them when closed; `"tabs"` always shows top tabs without a sidebar; `"sidebar"` never shows top tabs. |
 | `layout.sidebar_width` | number | `240` | 160–480 | Initial width of the Sessions panel in logical pixels (capped at 45 % of window width). Every side panel (Sessions, Files, Source Control) is resized by its inner edge; widths and sides are saved with the session. |
 | `layout.sidebar_open` | boolean | `true` | | Whether the Sessions panel starts open (used in `"both"` and `"sidebar"` modes). |
+| `layout.tools_width` | number | `380` | 280–1200 | Width of the tools panel (Files, Source Control, Project, API, Browser) without a saved layout, logical pixels. |
+| `layout.sessions_zoom` | number | `1.0` | 0.7–1.6 | Size of the Sessions panel's text, icons and rows. Multiplies `ui_scale`. |
+| `layout.tools_zoom` | number | `1.0` | 0.7–1.6 | Size of the tools panel. Multiplies `ui_scale`. |
+| `layout.content_zoom` | number | `1.0` | 0.7–1.6 | Size of the terminals, files and diffs. Multiplies their font size. |
 | `layout.maximize_on_switch` | string | `"keep"` | `"keep"`, `"restore"` | What a maximized session does when another of its windows is focused or opened: `"keep"` shows it maximized, `"restore"` goes back to the mosaic. |
 | `layout.panels.sessions` | string | `"left"` | `"left"`, `"right"` | Side of the Sessions panel without a saved layout, and after «Reset positions». |
 | `layout.panels.files` | string | `"left"` | `"left"`, `"right"` | Side of the tools panel when it opens on Files. |
@@ -134,6 +138,8 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `appearance.density` | string | `"normal"` | `"normal"`, `"compact"` | Compact rows and bars (rows 28, compact rows 24, buttons 24, fields 28, title bar 36, status bar 24). |
 | `appearance.corner_radius` | number | `1.0` | 0–2 | Multiplier of every corner radius; `0` is square. |
 | `appearance.ui_font_size` | number or `null` | `null` (13) | 11–18 | Interface text size. Terminal and editor fonts are not affected. |
+| `appearance.opacity` | number | `1.0` | 0.3–1.0 | Opacity of the window's background. Text, icons and menus stay opaque. Below `1` it needs a GPU driver that composes the window; without one it stays opaque. |
+| `appearance.backdrop` | string | `"none"` | `"none"`, `"blur"`, `"mica"` | What shows behind a translucent background: the desktop as it is, blurred, or tinted with the wallpaper (Windows 11; `"blur"` elsewhere). |
 | `blocks.enabled` | boolean | `true` | | Enable command blocks and the built-in multiline input editor for integrated shells (`false` restores classic mode and keeps the shell's original prompt). |
 | `editor.submit_on_enter` | boolean | `true` | | When `true`, `Enter` submits and `Shift+Enter` inserts a newline; `false` inverts both. |
 | `editor.max_height_lines` | integer | `8` | 2–32 | Maximum visible lines before the input editor scrolls internally. |
@@ -149,6 +155,7 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `code_editor.indent_guides` | boolean | `true` | | Draw a vertical guide per indentation level. |
 | `code_editor.bracket_matching` | boolean | `true` | | Mark the bracket next to the cursor and its partner. |
 | `code_editor.folding` | boolean | `true` | | Offer folding of blocks, sections and indented lines. |
+| `code_editor.word_wrap` | boolean | `false` | | Break long lines at the edge of the view, after a word and keeping their indentation. `Alt+Z` switches it. |
 | `code_editor.tab_size` | integer | `4` | 1–8 | Tab stop width in spaces. |
 | `code_editor.insert_spaces` | boolean | `true` | | Insert spaces when pressing Tab; `false` inserts a literal tab character. |
 | `code_editor.auto_close_brackets` | boolean | `true` | | Automatically insert matching closing brackets and quotes while typing. |
@@ -157,6 +164,7 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `code_editor.trim_trailing_whitespace` | boolean | `false` | | Remove trailing spaces and tabs from every line when saving. |
 | `code_editor.confirm_trash` | boolean | `true` | | Ask for confirmation before moving files or folders to the system trash. |
 | `code_editor.local_validation` | boolean | `true` | | Run in-process syntax validation (JSON/JSONC, TOML, YAML, unclosed brackets) while typing. |
+| `code_editor.inline_diagnostics` | boolean | `true` | | Tint each line that has a problem and write its most severe message after the code. |
 | `code_editor.lint_on_save` | boolean | `true` | | Run the detected external CLI linter automatically when saving a file. |
 | `code_editor.format_on_save` | boolean | `false` | | Format the document automatically before writing it to disk on save. |
 | `code_editor.word_completions` | boolean | `true` | | Suggest identifiers from the current file while typing. |
@@ -164,6 +172,9 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `code_editor.formatters` | object | `{}` | | Custom stdin/stdout formatter overrides keyed by file extension or language name (`command`, `args` with `{file}`/`{root}`, `disabled`). |
 | `markdown.remote_images` | boolean | `true` | | Load remote `http(s)` images in Markdown preview when scrolled near view; `false` renders them as links with zero network requests. |
 | `markdown.mermaid` | boolean | `true` | | Render ` ```mermaid ` blocks as diagrams in pure Rust; `false` shows them as highlighted code. |
+| `project.alerts` | boolean | `true` | | Look for problems in the project of the focused terminal and count them on the Project tab. See [alerts](project-panel.md#alerts). |
+| `project.hide_env_values` | boolean | `true` | | Open `.env` files with their values hidden. Examples and templates open as usual. |
+| `project.env_quotes` | boolean | `true` | | Start **Wrap in quotes** turned on when adding a variable from the Project tab. |
 | `gpu.power_preference` | string | `"low_power"` | `"low_power"`, `"high_performance"` | Preferred GPU adapter (restart required). `"low_power"` picks the integrated GPU to minimize driver RAM and power draw; `"high_performance"` prefers a discrete GPU. |
 | `diff.default_view` | string | `"auto"` | `"auto"`, `"inline"`, `"side_by_side"` | Starting layout of the diff view. `"auto"`: side by side when the view is at least 160 columns wide, inline otherwise. `Alt+V` switches it for the rest of the session. |
 | `session.restore` | boolean | `true` | | Reopen the saved tabs (profile, folder, title, open file or diff), their output and blocks, the window and the sidebar at startup. `false` starts with one new tab, but the session is still saved, so turning it on again restores the last one. |

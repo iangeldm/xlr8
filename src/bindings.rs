@@ -131,7 +131,7 @@ pub enum Action {
     EditorUnfold,
     EditorFoldAll,
     EditorUnfoldAll,
-    /// Word wrap (v1.9.1); natively Alt+Z in the editor.
+    /// Word wrap (v1.10.0); natively Alt+Z in the editor.
     EditorWordWrap,
     /// Image viewer (SPEC 23); natively Ctrl+0 and Ctrl+1 there.
     ViewerZoomFit,
@@ -811,7 +811,7 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         Some((ch(']'), fold_mods)),
         None,
         None,
-        // v1.9.1: editor_word_wrap (Alt+Z in the editor).
+        // v1.10.0: editor_word_wrap (Alt+Z in the editor).
         None,
         // SPEC 23: the viewer's own keys (Ctrl+0 is the font zoom's here, and
         // Ctrl+Shift+V the terminal's paste).
@@ -824,11 +824,11 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         // SPEC 28: Ctrl+Enter (Cmd+Enter on macOS), only taken by an
         // endpoint window; the panel has no combination.
         Some((named(NamedKey::Enter), primary_single)),
-        // v1.9.1: toggle_api_panel.
+        // v1.10.0: toggle_api_panel.
         Some((ch('a'), secondary)),
         // SPEC 29: `remote_stop` has no default combination.
         None,
-        // SPEC 32: toggle_project_panel (its combination since v1.9.1).
+        // SPEC 32: toggle_project_panel (its combination since v1.10.0).
         Some((ch('j'), secondary)),
     ]
 }
@@ -1352,7 +1352,7 @@ mod tests {
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
             // viewer_* actions (SPEC 23); nor remote_stop (SPEC 29); nor
-            // editor_word_wrap (v1.9.1).
+            // editor_word_wrap (v1.10.0).
             let unbound = 32;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.

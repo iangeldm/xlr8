@@ -3,7 +3,7 @@
 > **Estado:** Aprobado
 > **Depende de:** SPEC 05 (shells y perfiles), SPEC 07 (atajos y paleta), SPEC 13 (Files y `fs-worker`), SPEC 14 (`session.json`), SPEC 16 (mosaico y grupos), SPEC 18 (editor y arrastre en Files), SPEC 20 (`--bench perf`), SPEC 27 (maximizado por sesión), SPEC 32 (raíz del proyecto, modal de la paleta, `project-io`)
 > **Fecha:** 2026-12-20
-> **Versión:** v1.10.0
+> **Versión:** v1.11.0
 > **Objetivo:** Trabajar en un proyecto sin salir de xlr8: buscar y reemplazar texto en todos sus archivos, repartir las terminales a mano, soltar archivos en ellas y transformar texto con utilidades locales.
 
 ---
@@ -124,12 +124,12 @@ Los textos de la interfaz van en inglés, como en el resto de la app.
 57. **Topes:** 1 MB de entrada y 1 000 coincidencias en **Test Regex**.
 58. **Privacidad:** nada sale del equipo. La entrada y el resultado no se guardan, no van al log y se liberan al cerrar. Los recientes guardan solo el nombre de la utilidad.
 
-#### F. Medición y release v1.10.0
+#### F. Medición y release v1.11.0
 
-59. Línea base de v1.9.1 antes de tocar código, en `docs/PERFORMANCE.md`.
+59. Línea base de v1.10.0 antes de tocar código, en `docs/PERFORMANCE.md`.
 60. Escenario nuevo `xlr8 --bench workspace`.
 61. `Cargo.toml` a `1.10.0`, `CHANGELOG.md`, `README.md`, `docs/shortcuts.md`, `docs/configuration.md`, `docs/sessions.md`, `docs/editor.md`, y `docs/search.md` y `docs/utilities.md` nuevos.
-62. `docs/ROADMAP.md` y `docs/ROADMAP-SPECS.md`: esta spec pasa a v1.10.0, Perfiles SSH a v1.11.0 y Cliente SQL a v1.12.0. Se quitan los pendientes que cierra.
+62. `docs/ROADMAP.md` y `docs/ROADMAP-SPECS.md`: esta spec pasa a v1.11.0, Perfiles SSH a v1.12.0 y Cliente SQL a v1.13.0. Se quitan los pendientes que cierra.
 63. `schemas/config.schema.json` regenerado.
 64. Website: `release.ts` (después de publicar el tag), blog `v1-10-0.md`, docs de búsqueda, mosaico y utilidades, y `configuration/keybindings.mdx`, en inglés y español.
 
@@ -308,7 +308,7 @@ pub struct OutputRow { pub label: &'static str, pub value: String }
 
 > En cada paso: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `cargo check --no-default-features`.
 
-1. **Línea base.** Compilar v1.9.1 en release. Medir `--bench perf` (6 veces), `--bench` (6), `--bench typing` (3), `--bench files` (4) y el tamaño del binario. Registrar en `docs/PERFORMANCE.md`.
+1. **Línea base.** Compilar v1.10.0 en release. Medir `--bench perf` (6 veces), `--bench` (6), `--bench typing` (3), `--bench files` (4) y el tamaño del binario. Registrar en `docs/PERFORMANCE.md`.
 2. **Motor de búsqueda** (`engine.rs`), sin interfaz. Tests de mayúsculas, palabra completa, regex, `.gitignore`, Include sobre archivos ignorados, Exclude, binarios, tamaño, tope y cancelación.
 3. **Vista Search** en Files, acción `find_in_project`, `search-io`, lotes y liberación al cerrar. Test: con la búsqueda cerrada `App.project_search` es `None`.
 4. **Abrir en la línea** con la coincidencia seleccionada, y búsqueda en el texto de los archivos sin guardar.
@@ -319,12 +319,12 @@ pub struct OutputRow { pub label: &'static str, pub value: String }
 9. **Pesos por grupo** en `MosaicState`, sin cambiar lo que se ve. Los tests actuales del mosaico siguen pasando.
 10. **Árbol de splits** (`split.rs`), sin interfaz. Tests de dividir, cerrar, convertir desde automático y mínimos. La conversión da los mismos rectángulos que el reparto automático, con ±1 px.
 11. **Acciones `split_right`, `split_down` y `reset_layout`**, separadores, intercambio por arrastre, ventanas separadas y maximizado.
-12. **`session.json`:** guardar y restaurar árboles y pesos. Tests con archivo de v1.9.1, árbol dañado y ventana ausente.
+12. **`session.json`:** guardar y restaurar árboles y pesos. Tests con archivo de v1.10.0, árbol dañado y ventana ausente.
 13. **Escape de rutas** (`quote.rs`). Tests por shell con espacios, comillas, `$`, `&`, `(`, `%`, guion inicial, Unicode y rutas de WSL.
 14. **Soltar en la terminal** desde el árbol y desde el sistema.
 15. **Utilidades como funciones puras**, con tests. MD5 se prueba con los vectores de RFC 1321.
 16. **Modal de utilidades**, entrada desde la selección o el portapapeles, **Copy** y **Replace Selection**.
-17. **`--bench workspace`**, medición final con los binarios alternados, documentación y release v1.10.0.
+17. **`--bench workspace`**, medición final con los binarios alternados, documentación y release v1.11.0.
 
 ---
 
@@ -373,12 +373,12 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 
 ### Splits
 
-- [ ] Sin usar splits, 1, 2, 3, 4 y 5 terminales se reparten igual que en v1.9.1.
+- [ ] Sin usar splits, 1, 2, 3, 4 y 5 terminales se reparten igual que en v1.10.0.
 - [ ] El primer split no mueve ni redimensiona las demás ventanas del grupo.
 - [ ] `Ctrl+Alt+D` divide a la derecha y `Ctrl+Alt+S` hacia abajo, con el mismo perfil y carpeta. `Ctrl+D` sigue llegando al shell.
 - [ ] Cerrar una ventana da su espacio solo a su mitad vecina.
 - [ ] Tras cerrar y abrir xlr8, dos grupos, uno manual y otro automático, recuperan su reparto y sus tamaños con ±1 px en la misma ventana.
-- [ ] Un `session.json` de v1.9.1 se abre sin avisos. Uno con el árbol dañado restaura todas las terminales en automático.
+- [ ] Un `session.json` de v1.10.0 se abre sin avisos. Uno con el árbol dañado restaura todas las terminales en automático.
 - [ ] Separar una ventana y devolverla la deja en el mismo sitio.
 
 ### Soltar archivos
@@ -418,7 +418,7 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 - **Sí:** soltar también desde el explorador del sistema.
 - **Sí:** utilidades en el modal de la paleta.
 - **Sí:** guardar también los tamaños de los grupos automáticos.
-- **Sí:** v1.10.0, el siguiente número libre.
+- **Sí:** v1.11.0, el siguiente número libre.
 - **Sí:** límite de 500 KB de binario y ningún crate nuevo.
 
 **Propuestas, se confirman al aprobar la spec:**
