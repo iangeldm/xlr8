@@ -243,6 +243,30 @@ session remembers its own mode. With `"layout.maximize_on_switch": "restore"`,
 switching or opening goes back to the mosaic. The mode ends when the session is left
 with one window, and it is not saved: after a restart every session shows its mosaic.
 
+## Splits by hand
+
+A group tiles automatically until its first split. `split_right` (`Ctrl+Alt+D`,
+`Cmd+D`) and `split_down` (`Ctrl+Alt+S`, `Cmd+Shift+D`), the palette and the
+menu of a window's header (right click) halve the focused window, also a file
+window, with a new terminal that has the same profile and folder and the focus.
+The windows of the group keep their place and size at the first split.
+
+- A new window of the group (terminal, file, diff) halves the focused one along
+  its longer side; closing one gives its space to the other half of its split.
+- Each split has its own divider: drag it, or double click to equalize both
+  halves. A window is never under 160 × 90 px; a split that does not fit shows
+  «Not enough room to split», and a new window that does not fit halves the
+  largest one.
+- Dragging a header swaps the window with the one under it.
+- A window in a window of its own leaves its space to its neighbor and takes it
+  back when it returns. Splitting a maximized group restores it first.
+- **Reset to Automatic Layout** (`reset_layout`) tiles the group automatically
+  again, with equal sizes, and closes nothing.
+
+`session.json` saves the tree of each group arranged by hand and the column and
+row sizes of the automatic ones that are not equal. A damaged entry or a window
+that did not restore leaves that group tiled automatically; the rest restores.
+
 ## Windows of their own
 
 A terminal, a file or diff window, or the tools panel (Files and Source

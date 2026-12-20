@@ -1068,3 +1068,13 @@ the end of the spec counts. Medians; the range is in brackets.
 `--bench files` (50,000 files plus a `git add` and `git commit` of 100,000 files
 on this machine takes over 15 minutes to prepare) was not run before the code: it
 is measured at the end with both binaries, alternated.
+
+### After (`v1.11.0`)
+
+Not measured yet. The code of the spec was written while the machine could not
+open bench windows, so the alternated comparison with the binary above, and
+`--bench workspace` (`xlr8 --bench workspace`: first results, a search of 50,000
+files, cancel, scrolling 10,000 results, replacing in 1,000 files, idle redraws,
+freeing after close, ten cycles, 16 split windows and a utility on screen), are
+still to run. With the Step 7 code (before the splits) the release binary is
+`43,367,424` B, `+279,040` B over `v1.10.0`; the criterion is `+512,000` B.

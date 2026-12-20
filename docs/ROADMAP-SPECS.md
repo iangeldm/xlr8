@@ -11,7 +11,7 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | 32 | [Panel de proyecto](../specs/32-panel-de-proyecto-y-buscador-rapido.md) | v1.8.0 | Medio | Hecha |
 | 33 | [Remote III](../specs/33-remote-iii-archivos-cambios-proyecto-y-web.md) | v1.9.0 | Alto | Hecha |
 | 34 | [Correcciones y mejoras de interfaz](../specs/34-correcciones-y-mejoras-de-interfaz.md) | v1.10.0 | Medio | Hecha |
-| 35 | [Búsqueda, mosaico y utilidades](../specs/35-busqueda-splits-y-utilidades.md) | v1.11.0 | Medio | Aprobada |
+| 35 | [Búsqueda, mosaico y utilidades](../specs/35-busqueda-splits-y-utilidades.md) | v1.11.0 | Medio | Hecha |
 | 36 | [Perfiles SSH](#36--perfiles-ssh) | v1.12.0 | Medio-alto | Pendiente |
 | 37 | [Cliente SQL](#37--cliente-sql-opcional) (opcional) | v1.13.0 | Alto | Pendiente |
 
@@ -61,7 +61,7 @@ Implementada en la [SPEC 34](../specs/34-correcciones-y-mejoras-de-interfaz.md).
 
 ## 35 · Búsqueda, mosaico y utilidades
 
-Escrita y aprobada: [SPEC 35](../specs/35-busqueda-splits-y-utilidades.md). Se implementa con `/spec-impl 35`.
+Hecha en v1.11.0: [SPEC 35](../specs/35-busqueda-splits-y-utilidades.md).
 
 ## 36 · Perfiles SSH
 

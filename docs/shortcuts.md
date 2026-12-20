@@ -28,6 +28,12 @@ in `config.json`.
 | `open_palette` | `Ctrl+Shift+P` | `Cmd+Shift+P` | Open the fuzzy command palette (actions, tabs, profiles, themes) |
 | `quick_open` | `Ctrl+P` | `Cmd+P` | [Quick search](project-panel.md) in Files mode. Wins over the shells and full-screen programs; `null` gives the key back to them |
 | `toggle_project_panel` | `Ctrl+Shift+J` | `Cmd+Shift+J` | Show the tools panel on its Project tab; closes it when it already shows it |
+| `find_in_project` | `Ctrl+Alt+F` | `Cmd+Shift+F` | Open Files › [Search](search.md) with the field focused; a one line selection fills it. `Ctrl+Shift+F` still searches the terminal's output. With `null` the key reaches Emacs and other TUIs again |
+| `split_right` | `Ctrl+Alt+D` | `Cmd+D` | Halve the focused window side by side with a new terminal (same profile and folder). `Ctrl+D` still reaches the shell |
+| `split_down` | `Ctrl+Alt+S` | `Cmd+Shift+D` | Halve the focused window, one on top of the other |
+| `reset_layout` | — | — | Back to the automatic tiling of the group, with equal sizes. No window closes |
+
+`Ctrl+Alt` is `AltGr` on many keyboards: when the combination types a character (`AltGr+S` is `ś` in Polish), the character is written and the action does not run.
 
 ### Terminal & search
 

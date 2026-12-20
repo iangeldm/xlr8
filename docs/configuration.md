@@ -448,6 +448,10 @@ anything you leave out keeps its default. `null` disables a shortcut.
 | `open_palette` | `ctrl+shift+p` | `cmd+shift+p` |
 | `quick_open` | `ctrl+p` | `cmd+p` |
 | `toggle_project_panel` | — | — |
+| `find_in_project` | `ctrl+alt+f` | `cmd+shift+f` |
+| `split_right` | `ctrl+alt+d` | `cmd+d` |
+| `split_down` | `ctrl+alt+s` | `cmd+shift+d` |
+| `reset_layout` | — | — |
 | `prev_block` | `ctrl+up` | `cmd+up` |
 | `next_block` | `ctrl+down` | `cmd+down` |
 | `history_search` | `ctrl+r` (only in the input editor) | `ctrl+r` |

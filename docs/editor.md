@@ -75,6 +75,20 @@ Files with real values (`.env`, `.env.local`, `prod.env`, `.envrc`, `.dev.vars`â
 - **Drag & drop:** drag any file or folder onto another folder (or empty tree space for the root) to move it on disk. Hovering over a collapsed folder for ~500 ms expands it automatically; dropping a folder into itself or a descendant is blocked cleanly. Renaming or moving an open file updates its editor tab path without losing unsaved edits.
 - **Colored file & folder icons:** 147 icons, from the [Symbols](https://github.com/miguelsolorio/vscode-symbols) theme (MIT), by file name, extension and folder name, for dark and light themes. Thin guides join each folder with what it holds.
 
+### Dropping files on a terminal
+
+Drag a file or folder from Files onto a terminal of the mosaic, or drop files
+from the system on it: their path is pasted, quoted for the terminal's shell
+(PowerShell, `cmd.exe`, bash, zsh, fish), followed by a space and never by
+`Enter`. The path is relative when the file is inside the terminal's folder;
+hold `Shift` when dropping for an absolute one. In WSL the path is the one the
+distribution sees. A path with a line break is not pasted. Dropping on Files
+still copies. On Linux with Wayland only dragging from the tree works.
+
+`cmd.exe` expands `%VAR%` even between quotes: there is no reliable escape.
+
+Files also has a [project search](search.md) (`Ctrl+Alt+F`).
+
 ## Images and PDF
 
 Clicking an image, an SVG or a PDF in Files opens it as one more tab of the file window. Decoding, drawing and text extraction run on a separate thread.

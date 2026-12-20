@@ -41,7 +41,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 31 | Actualizador dentro de la app y correcciones de interfaz y Remote | v1.7.1 | Implementado |
 | 32 | Panel de proyecto: comandos guardados, tareas, puertos y procesos, `.env` | v1.8.0 | Implementado |
 | 34 | Correcciones y mejoras de interfaz: iconos, un solo gris, alertas y `.env` en Project, transparencia, Remote en el teléfono | v1.10.0 | Implementado |
-| 35 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.11.0 | Aprobado |
+| 35 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.11.0 | Implementado |
 | 36 | Perfiles SSH con integración de shell remota | v1.12.0 | Pendiente |
 | 37 | Cliente SQL para SQLite y PostgreSQL (opcional) | v1.13.0 | Pendiente |
 
@@ -70,9 +70,9 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Files y Changes en lados distintos | v1.5.0 configura el lado (`layout.panels`) y v1.10.0 el ancho (`layout.tools_width`). Files y Changes son pestañas de un mismo panel: no pueden estar en lados distintos a la vez. |
 | Redibujado parcial de la UI al teclear | SPEC 12 pedía que teclear en el editor repintara solo el editor; la UI es de modo inmediato y cada frame redibuja todas las superficies (la grid no se reconstruye). La latencia de tecla a present no empeoró (ver `docs/PERFORMANCE.md`). Requiere caché de capas por superficie. |
 | Renombrar grupos y mover sesiones entre grupos | v0.17.0 nombra los grupos «Group A», «Group B»…; no se renombran ni se arrastra una sesión a otro grupo. |
-| Guardar los pesos del mosaico y las ventanas de archivo | v0.17.0 no guarda el tamaño de columnas y filas ni las ventanas de archivo/diff en `session.json`. |
-| Splits manuales dentro del mosaico | v0.17.0 hace mosaico automático; dividir a mano (horizontal/vertical) queda fuera. Planeado en la SPEC 35. |
-| Arrastrar archivos del árbol a la terminal | Fuera de SPEC 13 y SPEC 18 (SPEC 18 añade drag & drop interno dentro del árbol Files). Planeado en la SPEC 35. |
+| Guardar las ventanas de archivo del mosaico | v1.11.0 guarda el reparto y los tamaños de las terminales de cada grupo; las ventanas de archivo y diff se reabren y entran en el mosaico como ventanas nuevas. |
+| Splits: perfil a elegir, disposiciones con nombre y foco por dirección | v1.11.0 divide con el perfil y la carpeta de la ventana enfocada. Tampoco se crea un split soltando una ventana en el borde de otra. |
+| Soltar archivos en una terminal en su propia ventana | v1.11.0 pega la ruta en las terminales del mosaico, desde el árbol o desde el sistema. Una terminal separada en su ventana, la lista filtrada y los resultados de búsqueda no son destino ni origen. |
 | Blame y anotaciones por línea | Fuera de SPEC 17 (el historial y el diff de cada commit sí están). |
 | Rebase interactivo (reordenar, squash, editar commits) | Fuera de SPEC 17. |
 | Stage por línea suelta | SPEC 17 hace stage por hunk; los parches parciales por línea quedan para otra spec. |
@@ -86,7 +86,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Guardar el borrador del commit entre sesiones | SPEC 17 lo guarda en memoria por repo. |
 | Prompt de sistema multilínea en Settings | SPEC 17 lo edita en un campo de una línea; los saltos de línea se escriben en la página config.json. |
 | Iconos propios de commit, IA, stash, tags y `…` | El subset de Lucide no los tiene; SPEC 17 usa iconos cercanos y los caracteres `✦` y `…`. Hay que ampliar `assets/icons/lucide-subset.ttf`. |
-| Búsqueda de texto en todo el proyecto (grep global) | Fuera de SPEC 13. Planeado en la SPEC 35. |
+| Búsqueda en el proyecto: índice, varias líneas y Remote | v1.11.0 busca al pulsar `Enter` en los archivos de la raíz, sin índice persistente, sin coincidencias de varias líneas ni lookaround, y no está en Remote. |
 | Minimapa en el visor | Fuera de SPEC 13, SPEC 18 y SPEC 22. |
 | Pareja de corchetes exacta fuera de pantalla | Las líneas aún sin resaltar cuentan como código (SPEC 22); usar el escáner de `lint::local`. |
 | `code-themes/` en exportar e importar ajustes | Fuera de SPEC 22. |

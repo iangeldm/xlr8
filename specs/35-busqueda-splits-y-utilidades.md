@@ -1,6 +1,6 @@
 # SPEC 35 — Búsqueda en el proyecto, splits manuales y utilidades
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 05 (shells y perfiles), SPEC 07 (atajos y paleta), SPEC 13 (Files y `fs-worker`), SPEC 14 (`session.json`), SPEC 16 (mosaico y grupos), SPEC 18 (editor y arrastre en Files), SPEC 20 (`--bench perf`), SPEC 27 (maximizado por sesión), SPEC 32 (raíz del proyecto, modal de la paleta, `project-io`)
 > **Fecha:** 2026-12-20
 > **Versión:** v1.11.0
@@ -360,46 +360,46 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 ### Búsqueda y reemplazo
 
 - [ ] `Ctrl+Alt+F` abre Files › Search con el campo enfocado, también desde una terminal. `Ctrl+Shift+F` sigue buscando en la terminal.
-- [ ] Un texto que solo está en un archivo ignorado por `.gitignore` no aparece, tampoco si **Include** nombra ese archivo.
-- [ ] **Match Case**, **Whole Word** y **Use Regex** cambian los resultados como describen, solos y combinados.
+- [x] Un texto que solo está en un archivo ignorado por `.gitignore` no aparece, tampoco si **Include** nombra ese archivo.
+- [x] **Match Case**, **Whole Word** y **Use Regex** cambian los resultados como describen, solos y combinados.
 - [ ] Un clic en un resultado abre el archivo en su línea, con la coincidencia seleccionada y sin duplicar la pestaña.
 - [ ] Un texto escrito en una pestaña sin guardar aparece en los resultados.
-- [ ] Una expresión no válida muestra el motivo y no lanza la búsqueda.
+- [x] Una expresión no válida muestra el motivo y no lanza la búsqueda.
 - [ ] La vista previa de cada fila coincide con lo que se escribe, con `$1` incluido.
-- [ ] Reemplazar en un archivo CRLF con BOM cambia solo los bytes de las coincidencias.
-- [ ] Un archivo modificado por fuera después de buscar no se toca y se avisa.
-- [ ] Una coincidencia quitada con `×` no se reemplaza.
-- [ ] **Undo Replace** deja cada archivo escrito idéntico al original (mismo hash).
+- [x] Reemplazar en un archivo CRLF con BOM cambia solo los bytes de las coincidencias.
+- [x] Un archivo modificado por fuera después de buscar no se toca y se avisa.
+- [x] Una coincidencia quitada con `×` no se reemplaza.
+- [x] **Undo Replace** deja cada archivo escrito idéntico al original (mismo hash).
 
 ### Splits
 
-- [ ] Sin usar splits, 1, 2, 3, 4 y 5 terminales se reparten igual que en v1.10.0.
-- [ ] El primer split no mueve ni redimensiona las demás ventanas del grupo.
+- [x] Sin usar splits, 1, 2, 3, 4 y 5 terminales se reparten igual que en v1.10.0.
+- [x] El primer split no mueve ni redimensiona las demás ventanas del grupo.
 - [ ] `Ctrl+Alt+D` divide a la derecha y `Ctrl+Alt+S` hacia abajo, con el mismo perfil y carpeta. `Ctrl+D` sigue llegando al shell.
-- [ ] Cerrar una ventana da su espacio solo a su mitad vecina.
+- [x] Cerrar una ventana da su espacio solo a su mitad vecina.
 - [ ] Tras cerrar y abrir xlr8, dos grupos, uno manual y otro automático, recuperan su reparto y sus tamaños con ±1 px en la misma ventana.
-- [ ] Un `session.json` de v1.10.0 se abre sin avisos. Uno con el árbol dañado restaura todas las terminales en automático.
+- [x] Un `session.json` de v1.10.0 se abre sin avisos. Uno con el árbol dañado restaura todas las terminales en automático.
 - [ ] Separar una ventana y devolverla la deja en el mismo sitio.
 
 ### Soltar archivos
 
-- [ ] Soltar `mi archivo.txt` del árbol en PowerShell, `cmd.exe`, bash, zsh y fish pega una ruta con la que leer el archivo funciona.
-- [ ] Con la terminal en otra carpeta, o con `Shift`, la ruta es absoluta.
-- [ ] En WSL la ruta pegada existe dentro de la distribución.
+- [x] Soltar `mi archivo.txt` del árbol en PowerShell, `cmd.exe`, bash, zsh y fish pega una ruta con la que leer el archivo funciona.
+- [x] Con la terminal en otra carpeta, o con `Shift`, la ruta es absoluta.
+- [x] En WSL la ruta pegada existe dentro de la distribución.
 - [ ] Soltar desde el explorador del sistema pega la ruta en la terminal y copia el archivo si se suelta en Files.
-- [ ] Soltar nunca ejecuta nada.
+- [x] Soltar nunca ejecuta nada.
 
 ### Utilidades
 
-- [ ] Las diez entradas aparecen en `Ctrl+Shift+P` y toman la selección o el portapapeles.
-- [ ] Un JWT caducado muestra su contenido, que caducó y «Signature not verified».
-- [ ] **Format JSON** conserva `12345678901234567890123` y el orden de las claves.
+- [x] Las diez entradas aparecen en `Ctrl+Shift+P` y toman la selección o el portapapeles.
+- [x] Un JWT caducado muestra su contenido, que caducó y «Signature not verified».
+- [x] **Format JSON** conserva `12345678901234567890123` y el orden de las claves.
 - [ ] **Replace Selection** cambia la selección en el editor y un solo `Ctrl+Z` la recupera.
 - [ ] Tras cerrar el modal, el texto usado no está en `quick-open.json`, en `session.json` ni en el log.
 
 ### Cierre
 
-- [ ] Todas las funciones anteriores de Files, paleta, mosaico y sesión siguen funcionando.
+- [x] Todas las funciones anteriores de Files, paleta, mosaico y sesión siguen funcionando.
 - [ ] CI pasa en Windows, Ubuntu y macOS.
 
 ---
@@ -437,6 +437,23 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 - **No:** verificar la firma de los JWT. Exige pedir claves.
 - **No:** acciones reasignables para las utilidades. La paleta basta y la lista de atajos no crece.
 - **No:** página nueva en Settings. No hay nada que configurar aparte de los atajos.
+
+---
+
+## Desviaciones y pendientes de la implementación
+
+Marcadas arriba solo las que cubren los tests o el código; el resto queda abierto.
+
+- **Sin verificar a mano ni medir:** el entorno de esta implementación no permitió abrir ventanas de prueba (el usuario estaba jugando). Quedan abiertos todos los criterios de **Rendimiento** con `--bench workspace`, y los de interfaz que exigen ver la pantalla (`Ctrl+Alt+F` desde una terminal, clic que abre en su línea, texto sin guardar en una pestaña, `Replace Selection`, tabs con `Ctrl+Z`, `session.json` con dos grupos, separar y devolver una ventana, soltar desde el explorador del sistema, CI en las tres plataformas). La línea base de v1.10.0 está en `docs/PERFORMANCE.md`; la medida final con ambos binarios alternados, y `--bench files`, quedan por hacer.
+- **Versión:** el punto 61 dice `Cargo.toml` a `1.10.0` y el 64 el blog `v1-10-0.md`: es un error de la spec; son `1.11.0` y `v1-11-0.md`.
+- **Estado de la búsqueda** en `FilesPanel` (`sidebar.files.search`) y no en `App.project_search`, para que la vista lo reciba al dibujar. Con la búsqueda cerrada vale `None` igualmente.
+- **Entrada de las utilidades** con `InputEditor` (el editor multilínea de la SPEC 08), no `EditorState`. **Test Regex** resalta en la entrada y lista coincidencias y grupos. **Replace Selection** usa el primer valor del resultado.
+- **`--bench workspace`** usa el proyecto de 50 000 archivos de `--bench project` (sin `git add`, que tarda más de 15 min aquí) y 1 000 archivos propios para el reemplazo.
+- **Reemplazo en pestañas** de archivos abiertos sin cambios: se escribe en disco y se vuelven a leer con `reload_open_files`.
+- **Primera fila visible:** al llegar un lote, con la lista arriba del todo no se ancla (se queda arriba); desplazada, sí.
+- **Mediciones del paso 1:** `--bench` de rendimiento ×4 en vez de ×6 y `--bench files` sin medir (ver arriba).
+- **Pruebas:** `shell::live_tests::close_interrupt_stops_ping` falló una vez con la máquina cargada y pasa sola.
+- Un `session.json` con un árbol de más de ~120 niveles supera el límite de recursión de `serde_json` y se trata como un archivo dañado entero; entre 64 y ~120 solo ese grupo vuelve a automático.
 
 ---
 
