@@ -3,12 +3,15 @@ import { $, $$, on } from "@/libs/dom"
 import { getStorageItem, setStorageItem } from "@/libs/storage"
 import { type Assertion, Client, type ConnectionState } from "./client"
 import { commandsView, forgetFavorites } from "./commands"
+import { filesView } from "./files"
 import { neighbor } from "./gestures"
 import { icon } from "./icons"
 import { register, unlock } from "./lock"
 import { installView, needsInstall, pairView } from "./pair"
 import type { Panel, PanelName } from "./panel"
 import {
+  type Command,
+  FRAME_FILE,
   type PairTarget,
   type ServerMessage,
   type ThemeColors,
@@ -206,7 +209,26 @@ export async function start(): Promise<void> {
   /** The terminal a panel is about: the open one, else the first. */
   const current = () => open ?? list.groups[0]?.sessions[0]?.tab
 
+  /** Where Files was, per terminal. */
+  const places = new Map<number, { path: string }>()
+  /** Asks about the current terminal; `0` when there is none to ask. */
+  const ask = (command: (tab: number) => Command) => {
+    const tab = current()
+    return ready && tab !== undefined ? client.send(command(tab)) : 0
+  }
+
   const panels: Partial<Record<PanelName, () => Panel>> = {
+    files: () => {
+      const tab = current() ?? 0
+      const place = places.get(tab) ?? { path: "" }
+      places.set(tab, place)
+      return filesView({
+        list: (path) => ask((tab) => ({ t: "list", tab, path })),
+        read: (path, offset) =>
+          ask((tab) => ({ t: "read", tab, path, offset })),
+        place
+      })
+    },
     project: () =>
       commandsView({
         ask: (query) => {
@@ -221,6 +243,8 @@ export async function start(): Promise<void> {
   /** What this computer and this device's permission allow. */
   const offered = (name: PanelName) => {
     if (name === "project") return hasCommands
+    if (name === "files")
+      return client.protocol >= 3 && client.permission === "full"
     return false
   }
 
@@ -228,7 +252,8 @@ export async function start(): Promise<void> {
   const offer = () => {
     hasCommands = client.protocol >= 2 && client.permission === "full"
     setStorageItem(COMMANDS_KEY, hasCommands)
-    if (view === "project" && !hasCommands) view = "terminal"
+    if (view !== "terminal" && view !== "sessions" && view !== "settings")
+      if (!offered(view)) view = "terminal"
   }
 
   const leavePanel = () => {
@@ -413,6 +438,7 @@ export async function start(): Promise<void> {
         else renderSidebar()
         break
       case "history":
+      case "dir":
         panel?.message(message)
         break
       case "size":
@@ -445,7 +471,19 @@ export async function start(): Promise<void> {
     {
       state: showStatus,
       message: onMessage,
-      output: (frame) => terminal?.output(frame),
+      output: (frame) => {
+        if (frame.kind !== FRAME_FILE) return terminal?.output(frame)
+        // The offset, then the size and the bytes.
+        const view = new DataView(
+          frame.content.buffer,
+          frame.content.byteOffset
+        )
+        panel?.chunk?.(
+          frame.tab,
+          Number(view.getBigUint64(0)),
+          frame.content.subarray(8)
+        )
+      },
       unlock: askUnlock
     },
     await loadIdentity()

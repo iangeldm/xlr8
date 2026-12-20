@@ -14,6 +14,9 @@ pub const MIN_PROTOCOL: u32 = 1;
 /// Binary frame types.
 pub const FRAME_SNAPSHOT: u8 = 0;
 pub const FRAME_DATA: u8 = 1;
+/// A piece of a file: the request's `seq` where the terminal id goes, then
+/// the offset and the file's size, 8 bytes each.
+pub const FRAME_FILE: u8 = 2;
 
 /// Limits of a size asked by the phone.
 pub const COLS_RANGE: (usize, usize) = (20, 500);
@@ -28,6 +31,11 @@ pub const BLOCK_ITEMS: usize = 50;
 /// Limits of the text answered to `output`; the end is kept.
 pub const OUTPUT_LINES: usize = 500;
 pub const OUTPUT_BYTES: usize = 256 * 1024;
+/// Entries of a folder that are listed.
+pub const LIST_ENTRIES: usize = 2_000;
+/// Bytes of a file sent per request, and the biggest file that is sent.
+pub const FILE_CHUNK: usize = 256 * 1024;
+pub const FILE_LIMIT: u64 = 200 * 1024 * 1024;
 
 /// `[type][terminal id, 8 bytes big endian][content]`.
 pub fn output_frame(kind: u8, tab: u64, content: &[u8]) -> Vec<u8> {
@@ -154,6 +162,19 @@ pub enum ClientMsg {
         tab: u64,
         lines: i32,
     },
+    /// A folder of the terminal's project; `path` is relative to it.
+    List {
+        seq: u64,
+        tab: u64,
+        path: String,
+    },
+    /// A piece of a file, from `offset`.
+    Read {
+        seq: u64,
+        tab: u64,
+        path: String,
+        offset: u64,
+    },
 }
 
 impl ClientMsg {
@@ -178,7 +199,9 @@ impl ClientMsg {
             | Self::History { seq, .. }
             | Self::Blocks { seq, .. }
             | Self::Output { seq, .. }
-            | Self::Scroll { seq, .. } => Some(*seq),
+            | Self::Scroll { seq, .. }
+            | Self::List { seq, .. }
+            | Self::Read { seq, .. } => Some(*seq),
         }
     }
 
@@ -251,6 +274,14 @@ pub struct BlockItem {
     pub cwd: String,
 }
 
+/// One entry of a folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DirEntry {
+    pub name: String,
+    pub dir: bool,
+    pub size: u64,
+}
+
 /// Server → client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -311,6 +342,15 @@ pub enum ServerMsg {
         /// It already left the terminal's history.
         gone: bool,
     },
+    Dir {
+        seq: u64,
+        /// The name of the project's folder.
+        root: String,
+        path: String,
+        entries: Vec<DirEntry>,
+        /// Some entries were left out.
+        truncated: bool,
+    },
     Closed {
         reason: String,
     },
@@ -346,7 +386,7 @@ mod tests {
     #[test]
     fn client_fixtures_parse() {
         let list: Vec<serde_json::Value> = serde_json::from_str(CLIENT).unwrap();
-        assert_eq!(list.len(), 17);
+        assert_eq!(list.len(), 19);
         for value in list {
             let msg = ClientMsg::parse(&value.to_string());
             assert!(msg.is_some(), "{value}");
@@ -438,6 +478,17 @@ mod tests {
                 text: text("test result: FAILED"),
                 truncated: false,
                 gone: false,
+            },
+            ServerMsg::Dir {
+                seq: 15,
+                root: text("xlr8"),
+                path: text("src"),
+                entries: vec![DirEntry {
+                    name: text("main.rs"),
+                    dir: false,
+                    size: 120,
+                }],
+                truncated: false,
             },
             ServerMsg::Closed {
                 reason: text("replaced"),

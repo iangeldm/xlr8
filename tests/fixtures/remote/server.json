@@ -114,6 +114,14 @@
     "gone": false
   },
   {
+    "t": "dir",
+    "seq": 15,
+    "root": "xlr8",
+    "path": "src",
+    "entries": [{ "name": "main.rs", "dir": false, "size": 120 }],
+    "truncated": false
+  },
+  {
     "t": "closed",
     "reason": "replaced"
   },

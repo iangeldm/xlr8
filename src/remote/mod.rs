@@ -7,6 +7,8 @@
 pub mod auth;
 pub mod blocks;
 pub mod devices;
+pub mod files;
+pub mod jobs;
 pub mod protocol;
 pub mod server;
 pub mod snapshot;

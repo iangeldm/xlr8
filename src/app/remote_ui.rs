@@ -32,7 +32,7 @@ use crate::remote::protocol::{
 use crate::remote::server::{ServerConfig, ServerEvent, ServerHandle};
 use crate::remote::snapshot::TermCapture;
 use crate::remote::tap::Outbox;
-use crate::remote::{self, Ready, blocks, tailscale};
+use crate::remote::{self, Ready, blocks, jobs, tailscale};
 use crate::renderer::ProjectedRow;
 use crate::scroll::alternate_scroll_bytes;
 use crate::session::{TermSession, TermSize};
@@ -95,7 +95,11 @@ impl RemoteEvent {
 fn is_query(msg: &ClientMsg) -> bool {
     matches!(
         msg,
-        ClientMsg::History { .. } | ClientMsg::Blocks { .. } | ClientMsg::Output { .. }
+        ClientMsg::History { .. }
+            | ClientMsg::Blocks { .. }
+            | ClientMsg::Output { .. }
+            | ClientMsg::List { .. }
+            | ClientMsg::Read { .. }
     )
 }
 
@@ -153,6 +157,8 @@ pub struct RemoteState {
     compared_at: Option<Instant>,
     size_sent: Option<TermSize>,
     blocks: Option<BlockWatch>,
+    /// The `remote-files` thread, started by the first request.
+    jobs: jobs::Jobs,
     /// Terminals whose shell line holds text the phone typed and did not run.
     typed: HashSet<TabId>,
     /// Terminals the phone asked for, still spawning.
@@ -468,6 +474,7 @@ impl App {
             compared_at: None,
             size_sent: None,
             blocks: None,
+            jobs: jobs::Jobs::default(),
             typed: HashSet::new(),
             spawning: HashSet::new(),
         }
@@ -1214,6 +1221,17 @@ impl App {
                     t.session.write_remote(&bytes);
                 }
             }
+            ClientMsg::List { seq, tab, path } => {
+                self.remote_job(&outbox, seq, tab, jobs::Kind::List { path });
+            }
+            ClientMsg::Read {
+                seq,
+                tab,
+                path,
+                offset,
+            } => {
+                self.remote_job(&outbox, seq, tab, jobs::Kind::Read { path, offset });
+            }
             ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {
                 let Some(profile) = self
@@ -1272,6 +1290,34 @@ impl App {
             seq,
             entries: history_items(history, query, project, now),
             paused: history.is_paused() || !self.settings.config.history.enabled,
+        }
+    }
+
+    /// Hands a request that touches the disk to the `remote-files` thread,
+    /// with the folder it is confined to: the terminal's project, else its
+    /// own.
+    fn remote_job(&mut self, outbox: &Arc<Outbox>, seq: u64, tab: u64, kind: jobs::Kind) {
+        let refuse = |code: &str, message: &str| {
+            outbox.send(&ServerMsg::error(Some(seq), code, message));
+        };
+        let Some(root) = self
+            .remote_terminal(tab)
+            .and_then(|t| t.project_root.clone().or_else(|| t.cwd.clone()))
+        else {
+            refuse("no_folder", "This terminal has no folder to show");
+            return;
+        };
+        let Some(state) = &mut self.remote else {
+            return;
+        };
+        let job = jobs::Job {
+            outbox: Arc::clone(outbox),
+            seq,
+            root,
+            kind,
+        };
+        if !state.jobs.send(job) {
+            refuse("busy", "The computer is busy. Try again");
         }
     }
 

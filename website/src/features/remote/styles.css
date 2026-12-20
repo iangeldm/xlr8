@@ -379,6 +379,163 @@ label {
   flex: none;
 }
 
+/* Files: the folder's rows and one file at a time. */
+.files {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.files-bar {
+  position: sticky;
+  z-index: 2;
+  top: -16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.files-bar strong {
+  flex: 1;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  padding: 0 4px;
+  text-align: left;
+}
+
+.entry:active {
+  background: var(--fill);
+}
+
+.entry span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry small {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.viewer img,
+.viewer video {
+  max-width: 100%;
+  margin: 0 auto;
+}
+
+.viewer audio {
+  width: 100%;
+}
+
+.viewer iframe {
+  height: 70dvh;
+  border: 1px solid var(--border);
+  background: #fff;
+}
+
+.code {
+  display: flex;
+  overflow-x: auto;
+  font: 12px/18px var(--mono);
+}
+
+.code pre {
+  flex: none;
+  font: inherit;
+  padding: 4px 8px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.code .numbers {
+  position: sticky;
+  left: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.markdown {
+  max-width: 70ch;
+  overflow-wrap: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.markdown > * + * {
+  margin-top: 12px;
+}
+
+.markdown h1,
+.markdown h2,
+.markdown h3 {
+  margin-top: 24px;
+  color: var(--fg);
+  text-transform: none;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 22px;
+}
+
+.markdown pre,
+.markdown code {
+  border-radius: var(--radius-sm);
+  background: var(--fill);
+  font: 12px/18px var(--mono);
+}
+
+.markdown code {
+  padding: 1px 4px;
+}
+
+.markdown pre {
+  overflow-x: auto;
+  padding: 10px;
+}
+
+.markdown blockquote {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.markdown a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+
 /* Sessions, as the app's panel: logo, title and folder. */
 .button.new {
   flex: none;

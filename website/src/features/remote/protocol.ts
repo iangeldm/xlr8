@@ -17,6 +17,8 @@ export function negotiate(server: number): number | null {
 /** Binary frame types. */
 export const FRAME_SNAPSHOT = 0
 export const FRAME_DATA = 1
+/** A piece of a file: its `tab` is the request's `seq`. */
+export const FRAME_FILE = 2
 
 export type Permission = "full" | "read_only"
 
@@ -65,6 +67,12 @@ export interface BlockItem {
   cwd: string
 }
 
+export interface DirEntry {
+  name: string
+  dir: boolean
+  size: number
+}
+
 export type ServerMessage =
   | { t: "challenge"; protocol: number; nonce: string; host: string }
   | {
@@ -95,6 +103,14 @@ export type ServerMessage =
       truncated: boolean
       gone: boolean
     }
+  | {
+      t: "dir"
+      seq: number
+      root: string
+      path: string
+      entries: DirEntry[]
+      truncated: boolean
+    }
   | { t: "closed"; reason: string }
   | { t: "error"; seq: number | null; code: string; message: string }
 
@@ -124,6 +140,8 @@ export type Command =
   | { t: "blocks"; tab: number; on: boolean }
   | { t: "output"; tab: number; block: number }
   | { t: "scroll"; tab: number; lines: number }
+  | { t: "list"; tab: number; path: string }
+  | { t: "read"; tab: number; path: string; offset: number }
 
 export type ClientMessage =
   | (Command & { seq: number })
@@ -183,6 +201,13 @@ const SERVER_FIELDS: Record<ServerMessage["t"], Record<string, Kind>> = {
     text: "string",
     truncated: "boolean",
     gone: "boolean"
+  },
+  dir: {
+    seq: "number",
+    root: "string",
+    path: "string",
+    entries: "array",
+    truncated: "boolean"
   },
   closed: { reason: "string" },
   error: { code: "string", message: "string" }
