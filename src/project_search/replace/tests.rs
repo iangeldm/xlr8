@@ -151,3 +151,19 @@ fn the_matches_left_out_move_with_the_text() {
     assert_eq!(written.kept[1].line, 2);
     let _ = std::fs::remove_file(path);
 }
+
+#[test]
+fn edits_become_positions_of_the_lines_of_a_buffer() {
+    let content = b"\xEF\xBB\xBFab\r\ncd x\r\nx";
+    let edits: Vec<Edit> = vec![(4..5, b"Y".to_vec().into()), (10..11, b"Z".to_vec().into())];
+    let got = buffer_edits(content, &edits);
+    // «b» is at line 0, column 1; the first «x» is at line 1, column 3.
+    assert_eq!(
+        got[0],
+        (CursorPos::new(0, 1), CursorPos::new(0, 2), "Y".into())
+    );
+    assert_eq!(
+        got[1],
+        (CursorPos::new(1, 3), CursorPos::new(1, 4), "Z".into())
+    );
+}

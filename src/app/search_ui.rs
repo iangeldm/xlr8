@@ -2,6 +2,7 @@
 //! keys and clicks. The state lives in the Files section and only while the
 //! search is open.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use winit::event::{ElementState, KeyEvent};
@@ -120,6 +121,7 @@ impl App {
 
     pub(super) fn on_search_event(&mut self, event: SearchEvent) {
         let visible = self.project_search_visible();
+        let mut reload: Vec<PathBuf> = Vec::new();
         let Some(search) = &mut self.sidebar.files.search else {
             return;
         };
@@ -134,6 +136,13 @@ impl App {
             }
             SearchEvent::Replaced { generation, report } => {
                 if generation == search.generation {
+                    // The open files that were written are read again.
+                    reload = report
+                        .written
+                        .iter()
+                        .filter(|w| !w.unsaved)
+                        .filter_map(|w| search.root.join(&w.rel).parent().map(PathBuf::from))
+                        .collect();
                     search.on_replaced(*report);
                 } else {
                     // A newer search replaced the list: only the undo is kept.
@@ -147,6 +156,11 @@ impl App {
                 true
             }
         };
+        if !reload.is_empty() {
+            reload.sort();
+            reload.dedup();
+            self.reload_open_files(&reload);
+        }
         if changed && visible {
             self.schedule_redraw();
         }
@@ -356,12 +370,23 @@ impl App {
         if search.busy || search.status == SearchStatus::Running {
             return;
         }
-        let plan = search.plan(scope);
+        let mut plan = search.plan(scope);
         if plan.is_empty() {
             return;
         }
         search.busy = true;
         let generation = search.generation;
+        // What is open with unsaved changes is replaced in its tab.
+        let in_tabs = self.replace_in_buffers(&mut plan);
+        let Some(search) = &mut self.sidebar.files.search else {
+            return;
+        };
+        search.carry = Some(in_tabs);
+        if plan.is_empty() {
+            search.on_replaced(project_search::replace::Report::default());
+            self.schedule_redraw();
+            return;
+        }
         let proxy = self.proxy.clone();
         self.search_io.submit(move || {
             let report = Box::new(project_search::replace::write(plan));
@@ -369,6 +394,106 @@ impl App {
             let _ = proxy.send_event(UserEvent::ProjectSearch(Box::new(event)));
         });
         self.schedule_redraw();
+    }
+
+    /// Replaces the files of `plan` that are open in the editor with unsaved
+    /// changes, in their tabs and as one `Ctrl+Z` step; they are not saved.
+    /// What is left in `plan` is for the disk.
+    fn replace_in_buffers(
+        &mut self,
+        plan: &mut Vec<project_search::replace::FileEdit>,
+    ) -> project_search::replace::Report {
+        let mut report = project_search::replace::Report::default();
+        let mut disk = Vec::new();
+        for file in plan.drain(..) {
+            let open = self.tabs.tabs().iter().find_map(|tab| {
+                let editor = tab.view.editor()?;
+                let at = editor.find_path(&file.path)?;
+                let dirty = editor.tabs[at]
+                    .buffer
+                    .as_ref()
+                    .is_some_and(|b| b.is_dirty());
+                dirty.then_some((tab.id, at))
+            });
+            let Some((tab, at)) = open else {
+                disk.push(file);
+                continue;
+            };
+            match self.replace_in_buffer(tab, at, &file) {
+                Ok(written) => report.written.push(written),
+                Err(reason) => report.skipped.push((file.rel, reason)),
+            }
+        }
+        *plan = disk;
+        report
+    }
+
+    fn editor_view_mut(
+        &mut self,
+        tab: crate::event::TabId,
+        at: usize,
+    ) -> Option<&mut crate::ui::viewer::FileView> {
+        self.tabs
+            .get_mut(tab)
+            .and_then(|t| t.view.editor_mut())
+            .and_then(|editor| editor.tabs.get_mut(at))
+    }
+
+    fn replace_in_buffer(
+        &mut self,
+        tab: crate::event::TabId,
+        at: usize,
+        file: &project_search::replace::FileEdit,
+    ) -> Result<project_search::replace::Written, String> {
+        use project_search::replace;
+        let content = self
+            .editor_view_mut(tab, at)
+            .and_then(|view| view.buffer.as_ref())
+            .map(|buffer| buffer.serialize_bytes(false))
+            .ok_or_else(|| replace::CHANGED.to_owned())?;
+        // Text that changed since the search is left alone.
+        if project_search::engine::content_hash(&content) != file.hash {
+            return Err(replace::CHANGED.to_owned());
+        }
+        let edits = replace::build_edits(file, &content);
+        let positions = replace::buffer_edits(&content, &edits);
+        let before = self.tabs.active_id();
+        self.tabs.activate_id(tab);
+        let edited = self
+            .tabs
+            .get_mut(tab)
+            .and_then(|t| t.view.editor_mut())
+            .and_then(|editor| {
+                editor.active = at;
+                editor
+                    .tabs
+                    .get_mut(at)?
+                    .buffer
+                    .as_mut()?
+                    .apply_edits_atomic(positions)
+            });
+        let line = edited.ok_or_else(|| replace::CHANGED.to_owned());
+        if let Ok(line) = line {
+            self.note_active_buffer_edited(line);
+        }
+        if let Some(before) = before {
+            self.tabs.activate_id(before);
+        }
+        line?;
+        let new = self
+            .editor_view_mut(tab, at)
+            .and_then(|view| view.buffer.as_ref())
+            .map(|buffer| buffer.serialize_bytes(false))
+            .unwrap_or_default();
+        let mut kept = file.kept.clone();
+        replace::shift(&mut kept, &edits, &new);
+        Ok(replace::Written {
+            rel: file.rel.clone(),
+            hash: project_search::engine::content_hash(&new),
+            replaced: edits.len(),
+            kept,
+            unsaved: true,
+        })
     }
 
     /// **Replace All** asks first, with the number of changes and files.

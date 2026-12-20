@@ -762,7 +762,7 @@ impl EditorWindow {
     }
 }
 
-fn paths_equal(a: &Path, b: &Path) -> bool {
+pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool {
     #[cfg(windows)]
     {
         a == b

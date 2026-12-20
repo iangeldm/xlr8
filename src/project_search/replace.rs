@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::engine::{LineMatch, content_hash, excerpt};
 use super::template::Template;
+use crate::files::code_buffer::CursorPos;
 use crate::files::ops::write_file_atomic;
 
 /// The reason a file that is no longer as searched is left alone.
@@ -93,6 +94,8 @@ pub struct Written {
     pub hash: u64,
     pub replaced: usize,
     pub kept: Vec<LineMatch>,
+    /// Replaced in the editor's tab, which is not saved.
+    pub unsaved: bool,
 }
 
 /// What **Undo Replace** needs: per file, the hash after writing and what
@@ -116,19 +119,7 @@ pub struct Report {
 pub fn write(files: Vec<FileEdit>) -> Report {
     let mut report = Report::default();
     for mut file in files {
-        let edit = |content: &[u8]| -> Vec<Edit> {
-            file.replace
-                .iter()
-                .map(|(range, groups)| {
-                    let old = content
-                        .get(range.start as usize..range.end as usize)
-                        .unwrap_or_default();
-                    let new = file.template.expand(&String::from_utf8_lossy(old), groups);
-                    (range.clone(), new.into_bytes().into())
-                })
-                .collect()
-        };
-        match write_one(&file.path, file.hash, edit) {
+        match write_one(&file.path, file.hash, |content| build_edits(&file, content)) {
             Ok((new, edits, undo)) => {
                 shift(&mut file.kept, &edits, &new);
                 let hash = content_hash(&new);
@@ -138,12 +129,55 @@ pub fn write(files: Vec<FileEdit>) -> Report {
                     hash,
                     replaced: edits.len(),
                     kept: file.kept,
+                    unsaved: false,
                 });
             }
             Err(reason) => report.skipped.push((file.rel, reason)),
         }
     }
     report
+}
+
+/// The edits that replace the matches of `file` in `content`.
+pub fn build_edits(file: &FileEdit, content: &[u8]) -> Vec<Edit> {
+    file.replace
+        .iter()
+        .map(|(range, groups)| {
+            let old = content
+                .get(range.start as usize..range.end as usize)
+                .unwrap_or_default();
+            let new = file.template.expand(&String::from_utf8_lossy(old), groups);
+            (range.clone(), new.into_bytes().into())
+        })
+        .collect()
+}
+
+/// `edits` of `content` as positions in a buffer of its lines (line and byte
+/// in the line), for a file open in the editor with unsaved changes.
+pub fn buffer_edits(content: &[u8], edits: &[Edit]) -> Vec<(CursorPos, CursorPos, String)> {
+    let bom = if content.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        3
+    } else {
+        0
+    };
+    let starts: Vec<usize> = super::engine::lines(&content[bom..])
+        .map(|(offset, _)| offset + bom)
+        .collect();
+    let at = |offset: u32| {
+        let offset = offset as usize;
+        let line = starts.partition_point(|&s| s <= offset).saturating_sub(1);
+        CursorPos::new(line, offset - starts.get(line).copied().unwrap_or(0))
+    };
+    edits
+        .iter()
+        .map(|(range, new)| {
+            (
+                at(range.start),
+                at(range.end),
+                String::from_utf8_lossy(new).into_owned(),
+            )
+        })
+        .collect()
 }
 
 /// The new content of a file, the edits made and the edits that undo them.

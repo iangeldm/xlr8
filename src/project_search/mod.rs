@@ -148,6 +148,9 @@ pub struct ProjectSearch {
     pub undo: Option<ReplaceUndo>,
     /// A replacement or an undo is running.
     pub busy: bool,
+    /// What a replacement already did in the editor's tabs, while the files
+    /// are being written.
+    pub carry: Option<Report>,
     /// What the last replacement did, line by line.
     pub notices: Vec<String>,
     /// Sorted by path.
@@ -199,6 +202,7 @@ impl ProjectSearch {
             names: Vec::new(),
             undo: None,
             busy: false,
+            carry: None,
             notices: Vec::new(),
             files: Vec::new(),
             total: 0,
@@ -359,8 +363,14 @@ impl ProjectSearch {
 
     /// What a replacement wrote: the files leave the list or keep the
     /// matches that were left, moved, and the rest is told.
-    pub fn on_replaced(&mut self, report: Report) {
+    pub fn on_replaced(&mut self, mut report: Report) {
         self.busy = false;
+        if let Some(mut tabs) = self.carry.take() {
+            tabs.written.append(&mut report.written);
+            tabs.skipped.append(&mut report.skipped);
+            tabs.undo.files.append(&mut report.undo.files);
+            report = tabs;
+        }
         let replaced: usize = report.written.iter().map(|w| w.replaced).sum();
         let files = report.written.len();
         self.keeping_view(|search| {
@@ -383,7 +393,16 @@ impl ProjectSearch {
             let noun = if files == 1 { "file" } else { "files" };
             self.notices
                 .push(format!("Replaced {replaced} {results} in {files} {noun}"));
-            self.undo = Some(report.undo);
+            let unsaved = report.written.iter().filter(|w| w.unsaved).count();
+            if unsaved > 0 {
+                let noun = if unsaved == 1 { "file is" } else { "files are" };
+                self.notices.push(format!(
+                    "{unsaved} {noun} open with unsaved changes: Ctrl+Z undoes it"
+                ));
+            }
+            if !report.undo.files.is_empty() {
+                self.undo = Some(report.undo);
+            }
         }
         self.skipped_notice(&report.skipped);
     }
