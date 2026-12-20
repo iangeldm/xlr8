@@ -278,9 +278,10 @@ impl Renderer {
         };
         surface.configure(&device, &config);
         log::debug!(
-            "renderer ready: {} ({:?}), format {format:?}, present mode {present_mode:?}",
+            "renderer ready: {} ({:?}), format {format:?}, present mode {present_mode:?}, alpha {:?}",
             adapter.get_info().name,
-            adapter.get_info().backend
+            adapter.get_info().backend,
+            caps.alpha_modes
         );
 
         let palette = Palette::from(theme);

@@ -6,13 +6,13 @@
 use crate::config::MOSAIC_GAP_RANGE;
 use crate::config::appearance::CORNER_RADIUS_RANGE;
 use crate::config::{
-    AI_MAX_DIFF_KB_RANGE, AI_RECENT_COMMITS_RANGE, AUTO_FETCH_MINUTES_RANGE,
+    AI_MAX_DIFF_KB_RANGE, AI_RECENT_COMMITS_RANGE, AREA_ZOOM_RANGE, AUTO_FETCH_MINUTES_RANGE,
     CODE_EDITOR_AUTO_SAVE_DELAY_RANGE, CODE_EDITOR_FONT_SIZE_RANGE, CODE_EDITOR_TAB_SIZE_RANGE,
     EDITOR_MAX_HEIGHT_RANGE, FONT_SIZE_RANGE, GRAPH_PAGE_SIZE_RANGE, HISTORY_MAX_ENTRIES_RANGE,
     LINE_HEIGHT_RANGE, LONG_COMMAND_SECS_RANGE, PADDING_RANGE, REMOTE_HTTPS_PORT_RANGE,
     REMOTE_LOCAL_PORT_RANGE, SCROLLBACK_RANGE, SESSION_CLOSE_TIMEOUT_RANGE,
-    SESSION_MAX_LINES_RANGE, SESSION_MAX_SAVE_DELAY_RANGE, SIDEBAR_WIDTH_RANGE, UI_SCALE_RANGE,
-    WEIGHT_RANGE,
+    SESSION_MAX_LINES_RANGE, SESSION_MAX_SAVE_DELAY_RANGE, SIDEBAR_WIDTH_RANGE, TOOLS_WIDTH_RANGE,
+    UI_SCALE_RANGE, WEIGHT_RANGE,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -464,6 +464,34 @@ pub static FIELDS: &[FieldDesc] = &[
         label: "Sidebar open at startup",
         help: "Whether the sidebar starts open (used in \"both\" and \"sidebar\" modes).",
         kind: Bool,
+    },
+    FieldDesc {
+        path: "layout.tools_width",
+        page: Layout,
+        label: "Tools panel width",
+        help: "Initial width of the tools panel (Files, Source Control, Project, API and Browser) in logical pixels.",
+        kind: float(TOOLS_WIDTH_RANGE, 20.0, true),
+    },
+    FieldDesc {
+        path: "layout.sessions_zoom",
+        page: Layout,
+        label: "Sessions size",
+        help: "Size of what the Sessions panel shows, over the interface's.",
+        kind: float(AREA_ZOOM_RANGE, 0.05, true),
+    },
+    FieldDesc {
+        path: "layout.tools_zoom",
+        page: Layout,
+        label: "Tools size",
+        help: "Size of what the tools panel shows, over the interface's.",
+        kind: float(AREA_ZOOM_RANGE, 0.05, true),
+    },
+    FieldDesc {
+        path: "layout.content_zoom",
+        page: Layout,
+        label: "Content size",
+        help: "Size of the content (terminals and files), over `font.size`.",
+        kind: float(AREA_ZOOM_RANGE, 0.05, true),
     },
     // Files (SPEC 13)
     FieldDesc {
@@ -1166,7 +1194,7 @@ mod tests {
                 .windows(2)
                 .all(|w| order(w[0].page) <= order(w[1].page))
         );
-        assert_eq!(fields_of(Layout).count(), 3);
+        assert_eq!(fields_of(Layout).count(), 7);
         assert!(fields_of(Themes).next().is_none());
     }
 

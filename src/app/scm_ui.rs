@@ -1455,7 +1455,8 @@ impl App {
 
     /// Dragging the Graph's top edge to `y` (physical pixels).
     pub(super) fn scm_graph_resize_to(&mut self, start_y: f32, start_h: f32, y: f32) {
-        let scale = self.effective_ui_scale().max(0.1);
+        let zoom = self.settings.config.layout.tools_zoom;
+        let scale = (self.effective_ui_scale() * zoom).max(0.1);
         let graph = &mut self.sidebar.scm.graph;
         graph.height = (start_h + (start_y - y) / scale).max(crate::ui::scm::graph::MIN_HEIGHT);
         self.schedule_redraw();

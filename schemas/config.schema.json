@@ -126,6 +126,10 @@
         "mode": "both",
         "sidebar_width": 240.0,
         "sidebar_open": true,
+        "tools_width": 380.0,
+        "sessions_zoom": 1.0,
+        "tools_zoom": 1.0,
+        "content_zoom": 1.0,
         "maximize_on_switch": "keep",
         "panels": {
           "sessions": "left",
@@ -720,6 +724,38 @@
           "type": "boolean",
           "description": "Whether the sidebar starts open (used in \"both\" and \"sidebar\" modes).",
           "default": true
+        },
+        "tools_width": {
+          "type": "number",
+          "format": "float",
+          "description": "Initial width of the tools panel (Files, Source Control, Project, API and Browser) in logical pixels.",
+          "minimum": 280.0,
+          "maximum": 1200.0,
+          "default": 380.0
+        },
+        "sessions_zoom": {
+          "type": "number",
+          "format": "float",
+          "description": "Size of what the Sessions panel shows, over the interface's.",
+          "minimum": 0.7,
+          "maximum": 1.6,
+          "default": 1.0
+        },
+        "tools_zoom": {
+          "type": "number",
+          "format": "float",
+          "description": "Size of what the tools panel shows, over the interface's.",
+          "minimum": 0.7,
+          "maximum": 1.6,
+          "default": 1.0
+        },
+        "content_zoom": {
+          "type": "number",
+          "format": "float",
+          "description": "Size of the content (terminals and files), over `font.size`.",
+          "minimum": 0.7,
+          "maximum": 1.6,
+          "default": 1.0
         },
         "maximize_on_switch": {
           "default": "keep",

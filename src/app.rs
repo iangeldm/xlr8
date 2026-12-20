@@ -785,7 +785,8 @@ impl App {
             None => crate::ui::dock::DockLayout::new(
                 settings.config.layout.sidebar_open,
                 settings.config.layout.sidebar_width,
-            ),
+            )
+            .with_tools_width(settings.config.layout.tools_width),
         };
         let sidebar_section = saved_layout.map(|l| l.sidebar_section).unwrap_or_default();
         let expanded_roots = saved_layout.map(|l| l.expanded.clone()).unwrap_or_default();
@@ -1929,6 +1930,7 @@ impl App {
             if let Some(id) = self.tabs.active_id() {
                 self.tab_bar.ensure_visible(id);
             }
+            let scale = scale * self.settings.config.layout.sessions_zoom;
             self.sidebar.ensure_visible(idx, self.tabs.len(), scale);
         }
         if let Some(renderer) = &mut self.renderer {
@@ -2608,9 +2610,7 @@ impl App {
         let mut resized = false;
         if let Some(renderer) = &mut self.renderer {
             if diff.font {
-                let mut params = FontParams::from(&config.font);
-                let (min, max) = crate::config::FONT_SIZE_RANGE;
-                params.size = (params.size + self.font_zoom).clamp(min, max);
+                let params = content_font(config, self.font_zoom);
                 resized |= renderer.set_font(&params, config.padding);
                 self.text_cache.clear();
             }
@@ -2674,6 +2674,10 @@ impl App {
             self.dock.set_width(
                 SidebarSection::Sessions,
                 self.settings.config.layout.sidebar_width,
+            );
+            self.dock.set_width(
+                SidebarSection::Files,
+                self.settings.config.layout.tools_width,
             );
             if self.layout_mode == LayoutMode::Tabs
                 && self.sidebar.section == SidebarSection::Sessions
@@ -3558,10 +3562,7 @@ impl App {
 
     /// Terminal font of `font.size` plus the session zoom.
     fn font_params(&self) -> FontParams {
-        let mut params = FontParams::from(&self.settings.config.font);
-        let (min, max) = crate::config::FONT_SIZE_RANGE;
-        params.size = (params.size + self.font_zoom).clamp(min, max);
-        params
+        content_font(&self.settings.config, self.font_zoom)
     }
 
     /// Zooms the terminal font by `delta` points for this session (not
@@ -6859,6 +6860,15 @@ fn zoom_factor(font_size: f32, font_zoom: f32) -> f32 {
     ((base + font_zoom).clamp(min, max) / base).clamp(0.25, 4.0)
 }
 
+/// The terminals' font: `font.size` plus the session zoom `font_zoom`, at
+/// `layout.content_zoom`.
+fn content_font(config: &crate::config::Config, font_zoom: f32) -> FontParams {
+    let mut params = FontParams::from(&config.font);
+    let (min, max) = crate::config::FONT_SIZE_RANGE;
+    params.size = ((params.size + font_zoom) * config.layout.content_zoom).clamp(min, max);
+    params
+}
+
 /// Icon of a session: a file or diff window's, else its profile's.
 fn tab_icon(tab: &Tab) -> Icon {
     if !tab.is_viewer() {
@@ -6923,10 +6933,13 @@ struct SettingsDiff {
 impl SettingsDiff {
     fn new(old: &Settings, new: &Settings) -> Self {
         let (a, b) = (&old.config, &new.config);
-        let font = a.font != b.font || a.padding != b.padding;
+        let font = a.font != b.font
+            || a.padding != b.padding
+            || a.layout.content_zoom != b.layout.content_zoom;
         let ui_scale = a.ui_scale != b.ui_scale;
         let layout = a.layout.mode != b.layout.mode
             || a.layout.sidebar_width != b.layout.sidebar_width
+            || a.layout.tools_width != b.layout.tools_width
             || a.layout.sidebar_open != b.layout.sidebar_open;
         let blocks_or_editor = a.blocks != b.blocks || a.editor != b.editor;
         let theme = old.theme != new.theme;
@@ -6935,6 +6948,8 @@ impl SettingsDiff {
             || a.behavior.word_separators != b.behavior.word_separators;
         let option_as_meta = a.behavior.option_as_meta != b.behavior.option_as_meta;
         let shape = a.appearance.shape() != b.appearance.shape()
+            || a.layout.sessions_zoom != b.layout.sessions_zoom
+            || a.layout.tools_zoom != b.layout.tools_zoom
             || a.layout.status_bar != b.layout.status_bar
             || a.layout.mosaic != b.layout.mosaic;
         Self {
@@ -8661,13 +8676,15 @@ impl App {
                 };
                 let viewer_diff_layout = self.diff_layout_preference();
                 let viewer_hunk = self.diff_hunk_label();
-                let viewer_font_px = ((self.settings.config.font.size + self.font_zoom)
-                    * win_scale)
-                    .round()
-                    .max(8.0);
+                let content_zoom = self.settings.config.layout.content_zoom;
+                let viewer_font_px =
+                    ((self.settings.config.font.size + self.font_zoom) * content_zoom * win_scale)
+                        .round()
+                        .max(8.0);
                 let code_editor = &self.settings.config.code_editor;
                 let editor_font_px = (code_editor.font_px(self.settings.config.font.size)
                     * self.zoom_factor()
+                    * content_zoom
                     * win_scale)
                     .round()
                     .max(8.0);
@@ -10169,12 +10186,18 @@ impl App {
                                 new_group_tip: &new_group_tip,
                                 now,
                             };
+                            let panel_zoom = match params.section {
+                                SidebarSection::Sessions => {
+                                    self.settings.config.layout.sessions_zoom
+                                }
+                                _ => self.settings.config.layout.tools_zoom,
+                            };
                             sidebar::render_panel(
                                 &params,
                                 &mut self.sidebar,
                                 &mut self.ui_state,
                                 &self.settings.theme,
-                                ui_scale,
+                                ui_scale * panel_zoom,
                                 renderer,
                                 &mut self.text_cache,
                                 &mut self.ui_draw,

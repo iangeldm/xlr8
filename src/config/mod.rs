@@ -83,6 +83,10 @@ pub const UI_SCALE_RANGE: (f32, f32) = (0.5, 3.0);
 pub const PADDING_RANGE: (f32, f32) = (0.0, 64.0);
 pub const SCROLLBACK_RANGE: (u64, u64) = (0, 100_000);
 pub const SIDEBAR_WIDTH_RANGE: (f32, f32) = (160.0, 480.0);
+/// Range of `layout.tools_width`.
+pub const TOOLS_WIDTH_RANGE: (f32, f32) = (280.0, 1200.0);
+/// Range of `layout.sessions_zoom`, `tools_zoom` and `content_zoom`.
+pub const AREA_ZOOM_RANGE: (f32, f32) = (0.7, 1.6);
 pub const EDITOR_MAX_HEIGHT_RANGE: (u64, u64) = (2, 32);
 pub const HISTORY_MAX_ENTRIES_RANGE: (u64, u64) = (100, 100_000);
 pub const SESSION_MAX_LINES_RANGE: (u64, u64) = (0, 50_000);
@@ -623,6 +627,19 @@ pub struct LayoutConfig {
     pub sidebar_width: f32,
     /// Whether the sidebar starts open (used in "both" and "sidebar" modes).
     pub sidebar_open: bool,
+    /// Initial width of the tools panel (Files, Source Control, Project, API
+    /// and Browser) in logical pixels.
+    #[cfg_attr(test, schemars(range(min = 280.0, max = 1200.0)))]
+    pub tools_width: f32,
+    /// Size of what the Sessions panel shows, over the interface's.
+    #[cfg_attr(test, schemars(range(min = 0.7, max = 1.6)))]
+    pub sessions_zoom: f32,
+    /// Size of what the tools panel shows, over the interface's.
+    #[cfg_attr(test, schemars(range(min = 0.7, max = 1.6)))]
+    pub tools_zoom: f32,
+    /// Size of the content (terminals and files), over `font.size`.
+    #[cfg_attr(test, schemars(range(min = 0.7, max = 1.6)))]
+    pub content_zoom: f32,
     /// "keep" (default) keeps a maximized session maximized when another of
     /// its windows is focused or opened; "restore" goes back to the mosaic.
     pub maximize_on_switch: MaximizeOnSwitch,
@@ -641,6 +658,10 @@ impl Default for LayoutConfig {
             mode: LayoutMode::Both,
             sidebar_width: 240.0,
             sidebar_open: true,
+            tools_width: 380.0,
+            sessions_zoom: 1.0,
+            tools_zoom: 1.0,
+            content_zoom: 1.0,
             maximize_on_switch: MaximizeOnSwitch::Keep,
             panels: PanelSidesConfig::default(),
             status_bar: StatusBarConfig::default(),
@@ -1567,6 +1588,10 @@ pub fn parse_config(
                     "mode",
                     "sidebar_width",
                     "sidebar_open",
+                    "tools_width",
+                    "sessions_zoom",
+                    "tools_zoom",
+                    "content_zoom",
                     "maximize_on_switch",
                     "panels",
                     "status_bar",
@@ -1593,6 +1618,28 @@ pub fn parse_config(
                     SIDEBAR_WIDTH_RANGE,
                 ),
                 sidebar_open: r.boolean(obj, "sidebar_open", p, d.layout.sidebar_open),
+                tools_width: r.float(
+                    obj,
+                    "tools_width",
+                    p,
+                    d.layout.tools_width,
+                    TOOLS_WIDTH_RANGE,
+                ),
+                sessions_zoom: r.float(
+                    obj,
+                    "sessions_zoom",
+                    p,
+                    d.layout.sessions_zoom,
+                    AREA_ZOOM_RANGE,
+                ),
+                tools_zoom: r.float(obj, "tools_zoom", p, d.layout.tools_zoom, AREA_ZOOM_RANGE),
+                content_zoom: r.float(
+                    obj,
+                    "content_zoom",
+                    p,
+                    d.layout.content_zoom,
+                    AREA_ZOOM_RANGE,
+                ),
                 maximize_on_switch: r.choice(
                     obj,
                     "maximize_on_switch",

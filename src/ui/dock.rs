@@ -120,6 +120,12 @@ impl DockLayout {
         layout
     }
 
+    /// The tools panel `width` wide (`layout.tools_width`).
+    pub fn with_tools_width(mut self, width: f32) -> Self {
+        self.set_width(SidebarSection::Files, width);
+        self
+    }
+
     /// Sessions and the tools panel (kept under `Files`) exactly once,
     /// widths in range (a saved layout may be from another version or
     /// edited by hand). Since v0.17.0 Changes is a tab of the tools panel:
