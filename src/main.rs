@@ -173,8 +173,17 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             std::process::exit(1);
         })
     });
+    // `--bench workspace` (SPEC 35): the same project and its own data.
+    let workspace_bench = (bench_kind == Some(BenchKind::Workspace)).then(|| {
+        settings.config.ui.show_app_usage = false;
+        bench_project::prepare().unwrap_or_else(|err| {
+            log::error!("bench: cannot prepare the workspace bench: {err}");
+            std::process::exit(1);
+        })
+    });
     let data_dir = project_bench
         .as_ref()
+        .or(workspace_bench.as_ref())
         .map(|b| b.data_dir.clone())
         .or(data_dir);
     // Local state (SPEC 12): tiny, read once; not used by `--bench`.
@@ -240,6 +249,10 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     };
     let bench = match project_bench {
         Some(project) => bench.map(|run| run.with_project(project)),
+        None => bench,
+    };
+    let bench = match workspace_bench {
+        Some(data) => bench.map(|run| run.with_workspace(data)),
         None => bench,
     };
     if let Some(paths) = paths {
@@ -401,6 +414,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     Some("project") => {
                         args.next();
                         BenchKind::Project
+                    }
+                    Some("workspace") => {
+                        args.next();
+                        BenchKind::Workspace
                     }
                     Some("api") => {
                         args.next();

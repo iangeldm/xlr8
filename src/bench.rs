@@ -47,6 +47,9 @@ pub enum BenchKind {
     Remote,
     /// `--bench project` (SPEC 32): the quick search and the Project tab.
     Project,
+    /// `--bench workspace` (SPEC 35): the project search, splits and
+    /// utilities.
+    Workspace,
 }
 
 impl BenchKind {
@@ -57,7 +60,12 @@ impl BenchKind {
             // The session bench dumps the throughput file too.
             Self::Throughput | Self::Session | Self::Remote => Some("xlr8-bench-100mb.txt"),
             Self::Drawing => Some("xlr8-bench-drawing-100mb.txt"),
-            Self::Typing | Self::Files | Self::Perf | Self::Api | Self::Project => None,
+            Self::Typing
+            | Self::Files
+            | Self::Perf
+            | Self::Api
+            | Self::Project
+            | Self::Workspace => None,
         }
     }
 }
@@ -216,6 +224,9 @@ pub struct BenchReport {
     /// `--bench project` only (SPEC 32).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<crate::bench_project::ProjectBenchReport>,
+    /// `--bench workspace` only (SPEC 35).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<crate::bench_project::WorkspaceBenchReport>,
     /// `--bench remote` (SPEC 29).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<crate::bench_remote::RemoteBenchReport>,
@@ -621,7 +632,8 @@ pub fn prepare_file(kind: BenchKind) -> io::Result<Option<PathBuf>> {
                 | BenchKind::Files
                 | BenchKind::Perf
                 | BenchKind::Api
-                | BenchKind::Project => {
+                | BenchKind::Project
+                | BenchKind::Workspace => {
                     return Ok(None);
                 }
             }

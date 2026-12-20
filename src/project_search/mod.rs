@@ -59,6 +59,10 @@ pub enum Scope {
     Match(u32, u32),
 }
 
+/// Walks finished, cancelled ones too; `--bench workspace` times a cancel
+/// with it.
+pub static WALKS_ENDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// A search to run.
 pub struct Run {
     pub generation: u64,
@@ -75,6 +79,7 @@ pub struct Run {
 pub fn run(job: &Run, emit: &(dyn Fn(SearchEvent) + Sync)) {
     let generation = job.generation;
     if job.cancel.load(Ordering::Relaxed) {
+        WALKS_ENDED.fetch_add(1, Ordering::Relaxed);
         return;
     }
     let summary = engine::run(
@@ -85,6 +90,7 @@ pub fn run(job: &Run, emit: &(dyn Fn(SearchEvent) + Sync)) {
         &job.cancel,
         &|files| emit(SearchEvent::Batch { generation, files }),
     );
+    WALKS_ENDED.fetch_add(1, Ordering::Relaxed);
     if !job.cancel.load(Ordering::Relaxed) {
         emit(SearchEvent::Done {
             generation,

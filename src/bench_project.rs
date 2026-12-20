@@ -48,6 +48,37 @@ pub struct ProjectBenchReport {
     pub cycles_rss_growth_bytes: i64,
 }
 
+/// Results of `--bench workspace` (SPEC 35).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WorkspaceBenchReport {
+    pub idle_rss_bytes: u64,
+    pub idle_threads: u32,
+    /// From `Enter` to the first results.
+    pub first_results_ms: f64,
+    /// A search that finds nothing in the 50 000 files, disk cache warm.
+    pub full_search_ms: f64,
+    /// UI frames while a search streams its results.
+    pub search_frame_p99_ms: f64,
+    /// From stopping a search to its walk ending.
+    pub cancel_ms: f64,
+    /// UI frames while scrolling 10,000 results.
+    pub scroll_frame_p99_ms: f64,
+    /// UI frames while 1,000 files are replaced.
+    pub replace_frame_p99_ms: f64,
+    pub replaced_files: usize,
+    /// Frames in 10 s with the results in view and nothing changing.
+    pub open_idle_redraws: usize,
+    pub search_io_running_after_close: bool,
+    /// 10 s after closing the search.
+    pub closed_rss_delta_bytes: i64,
+    /// RSS growth between the second and the tenth search and close.
+    pub cycles_rss_growth_bytes: i64,
+    /// Laying out 16 windows with splits.
+    pub split_layout_ms: f64,
+    /// Choosing a utility until it is on screen.
+    pub utility_on_screen_ms: f64,
+}
+
 /// The 50 000 file project, made once and kept, and a data folder of its own.
 pub fn prepare() -> io::Result<ProjectBench> {
     let root = std::env::temp_dir().join("xlr8-bench-project-50k");

@@ -98,6 +98,7 @@ pub use api_ui::PaletteApi;
 mod bench_files;
 mod bench_perf;
 mod bench_project_ui;
+mod bench_workspace_ui;
 mod browser_ui;
 mod detach_ui;
 mod diff_ui;
@@ -648,6 +649,8 @@ pub struct BenchRun {
     perf: Option<bench_perf::PerfRun>,
     api: Option<bench_api_ui::ApiRun>,
     project: Option<bench_project_ui::ProjectRun>,
+    /// `--bench workspace` (SPEC 35).
+    workspace: Option<bench_workspace_ui::WorkspaceRun>,
     /// `--bench remote` (SPEC 29).
     remote: Option<bench_remote_ui::RemoteRun>,
 }
@@ -665,12 +668,19 @@ impl BenchRun {
             remote: (kind == BenchKind::Remote).then(bench_remote_ui::RemoteRun::new),
             api: None,
             project: None,
+            workspace: None,
         }
     }
 
     /// `--bench project` (SPEC 32): the generated project.
     pub fn with_project(mut self, data: crate::bench_project::ProjectBench) -> Self {
         self.project = Some(bench_project_ui::ProjectRun::new(data));
+        self
+    }
+
+    /// `--bench workspace` (SPEC 35): the generated project.
+    pub fn with_workspace(mut self, data: crate::bench_project::ProjectBench) -> Self {
+        self.workspace = Some(bench_workspace_ui::WorkspaceRun::new(data));
         self
     }
 
@@ -2577,6 +2587,7 @@ impl App {
             perf: run.perf.as_ref().map(bench_perf::PerfRun::finished_report),
             api: run.api.as_ref().map(|a| a.report.clone()),
             project: run.project.as_ref().map(|p| p.report.clone()),
+            workspace: run.workspace.as_ref().map(|p| p.report.clone()),
             remote: run.remote.as_ref().map(|r| r.report.clone()),
         };
         match report.write() {
@@ -8305,6 +8316,12 @@ impl ApplicationHandler<UserEvent> for App {
         self.bench_perf_tick(now, event_loop);
         self.bench_api_tick(now, event_loop);
         self.bench_project_tick(now, event_loop);
+        self.bench_workspace_tick(now, event_loop);
+        let bench_workspace_at = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.workspace.as_ref())
+            .and_then(|p| p.deadline);
         let bench_project_at = self
             .bench
             .as_ref()
@@ -8478,6 +8495,7 @@ impl ApplicationHandler<UserEvent> for App {
             perf_at,
             bench_api_at,
             bench_project_at,
+            bench_workspace_at,
             gutter_resize_at,
             remote_at,
             bench_remote_at,
