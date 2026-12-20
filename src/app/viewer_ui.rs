@@ -4215,7 +4215,7 @@ impl App {
                 let max_line = view.line_count().saturating_sub(1);
                 let line = target_line.min(max_line);
                 view.scroll_line =
-                    (view.row_of(line as usize) as f32).clamp(0.0, view.max_scroll_line());
+                    (view.row_of(line) as f32).clamp(0.0, view.max_scroll_line());
                 if let Some(buf) = view.buffer.as_mut() {
                     let clamped = line.min(buf.line_count().saturating_sub(1));
                     buf.cursor = crate::files::code_buffer::CursorPos {

@@ -598,7 +598,7 @@ impl NavTooltips {
             };
         Self {
             sessions: label(Action::ToggleSidebar, "Sessions"),
-            tools: label(Action::TogglePanel, "Source Control, Files and Browser"),
+            tools: label(Action::TogglePanel, "Tools"),
             stats: label(Action::OpenStats, "Stats"),
             settings: label(Action::OpenSettings, "Settings"),
         }
@@ -2932,6 +2932,9 @@ impl App {
         if let Some(renderer) = &mut self.renderer {
             renderer.note_activity(Instant::now());
         }
+        if self.panel_shortcut(event, event_loop) {
+            return;
+        }
         if self.settings_ui.is_some() {
             self.settings_key(event, event_loop);
             return;
@@ -3031,6 +3034,61 @@ impl App {
             }
             self.scroll_viewport(Scroll::Bottom);
         }
+    }
+
+    /// The shortcuts that open and close the side panels work wherever the
+    /// keyboard is (v1.9.1): a search field, the commit message, the settings,
+    /// a file. Returns whether the key was one of them.
+    fn panel_shortcut(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
+        // A dialog, or a shortcut being recorded, takes every key.
+        let busy = match &self.prompt {
+            Prompt::PasteConfirm(_)
+            | Prompt::Palette(_)
+            | Prompt::HistorySearch(_)
+            | Prompt::Welcome(_)
+            | Prompt::BranchPicker(_)
+            | Prompt::ApiDialog(_) => true,
+            _ => self
+                .settings_ui
+                .as_ref()
+                .is_some_and(|s| s.capture.is_some()),
+        };
+        if busy {
+            return false;
+        }
+        let mods = Mods::from_winit(&self.modifiers);
+        let Some(action) = self
+            .settings
+            .keymap
+            .lookup(&event.key_without_modifiers(), mods)
+            .filter(|action| action.is_panel())
+        else {
+            return false;
+        };
+        if action == Action::ToggleSidebar && self.program_keeps_ctrl_b() {
+            return false;
+        }
+        // Held down, it toggles once.
+        if event.state == ElementState::Pressed && !event.repeat {
+            self.perform(action, event_loop);
+        }
+        true
+    }
+
+    /// Whether the focused terminal runs a program whose own commands start
+    /// with `Ctrl+B`: tmux and the pagers and editors of the vi family. Any
+    /// other full-screen program leaves it to the Sessions panel.
+    fn program_keeps_ctrl_b(&self) -> bool {
+        if self.settings_ui.is_some() || !matches!(self.prompt, Prompt::None) {
+            return false;
+        }
+        let Some(tab) = self.tabs.active().filter(|t| !t.is_viewer()) else {
+            return false;
+        };
+        if !tab.session.mode().contains(TermMode::ALT_SCREEN) {
+            return false;
+        }
+        tab.running_command.as_deref().is_some_and(uses_ctrl_b)
     }
 
     /// Routes a key press to the active tab's [`InputEditor`] in
@@ -6650,13 +6708,6 @@ impl App {
                 true
             }
             Action::ToggleSidebar => {
-                // A full-screen app (tmux, vim) keeps its own keys.
-                if self
-                    .active_session()
-                    .is_some_and(|s| s.mode().contains(TermMode::ALT_SCREEN))
-                {
-                    return false;
-                }
                 self.toggle_sidebar();
                 true
             }
@@ -7027,6 +7078,18 @@ enum Prompt {
     RemoteConfirm(Box<crate::ui::confirm_dialog::ConfirmDialog<remote_ui::RemoteAsk>>),
     /// `Kill process` of the Project tab's ports (SPEC 32).
     KillConfirm(Box<crate::ui::confirm_dialog::ConfirmDialog<project_ports::KillAsk>>),
+}
+
+/// Whether `command` runs a program that uses `Ctrl+B` itself.
+fn uses_ctrl_b(command: &str) -> bool {
+    const PROGRAMS: [&str; 8] = ["tmux", "byobu", "vim", "nvim", "vi", "less", "man", "more"];
+    command
+        .split_whitespace()
+        // `FOO=1 sudo vim x`: the program after assignments and `sudo`.
+        .find(|word| !word.contains('=') && *word != "sudo")
+        .and_then(|word| word.rsplit(['/', '\\']).next())
+        .map(|name| name.trim_end_matches(".exe"))
+        .is_some_and(|name| PROGRAMS.contains(&name))
 }
 
 /// What a key in the search bar asks for.
@@ -11014,6 +11077,23 @@ mod tests {
             refresh_interval(Some(144_000)),
             Duration::from_secs_f64(1.0 / 144.0)
         );
+    }
+
+    #[test]
+    fn only_tmux_and_the_vi_family_keep_ctrl_b() {
+        for keeps in [
+            "tmux",
+            "tmux attach -t 0",
+            "sudo vim /etc/hosts",
+            "EDITOR=x nvim a",
+            "/usr/bin/less log",
+            r"C:\tools\nvim.exe a",
+        ] {
+            assert!(uses_ctrl_b(keeps), "{keeps}");
+        }
+        for free in ["claude", "npx vim-thing", "lazygit", "htop", ""] {
+            assert!(!uses_ctrl_b(free), "{free}");
+        }
     }
 
     #[test]

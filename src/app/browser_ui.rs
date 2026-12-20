@@ -444,6 +444,9 @@ impl App {
                 Some(msg @ PageMessage::Key { .. }) => match msg.key() {
                     Some(PageKey::FocusUrl) => self.browser_focus_url(),
                     Some(PageKey::TogglePanel) => self.close_browser_panel(),
+                    Some(PageKey::Sessions) => {
+                        self.toggle_panel(crate::ui::sidebar::SidebarSection::Sessions)
+                    }
                     Some(PageKey::DevTools) => self.browser_devtools(),
                     Some(PageKey::Reload) => self.browser_reload(),
                     None => {}

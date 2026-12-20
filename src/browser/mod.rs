@@ -419,6 +419,8 @@ pub enum PageMessage {
 pub enum PageKey {
     FocusUrl,
     TogglePanel,
+    /// `Ctrl+B`: the Sessions panel.
+    Sessions,
     DevTools,
     Reload,
 }
@@ -435,6 +437,7 @@ impl PageMessage {
         match k.as_str() {
             "focus-url" => Some(PageKey::FocusUrl),
             "toggle" => Some(PageKey::TogglePanel),
+            "sessions" => Some(PageKey::Sessions),
             "devtools" => Some(PageKey::DevTools),
             "reload" => Some(PageKey::Reload),
             _ => None,
@@ -444,7 +447,7 @@ impl PageMessage {
 
 /// Injected in every page's main frame: reports console errors and
 /// warnings, uncaught errors and rejected promises, and the shortcuts
-/// xlr8 keeps while the page has the keyboard (`Ctrl+L`, `Ctrl+Shift+B`,
+/// xlr8 keeps while the page has the keyboard (`Ctrl+L`, `Ctrl+B`, `Ctrl+Shift+B`,
 /// `F12`, `F5` — `Cmd` on macOS).
 #[cfg_attr(not(feature = "browser"), allow(dead_code))]
 pub const PAGE_SCRIPT: &str = r#"(function () {
@@ -483,6 +486,7 @@ pub const PAGE_SCRIPT: &str = r#"(function () {
     var k = null;
     if (mod && !e.shiftKey && !e.altKey && key === 'l') k = 'focus-url';
     else if (mod && e.shiftKey && key === 'b') k = 'toggle';
+    else if (mod && !e.altKey && key === 'b') k = 'sessions';
     else if (e.key === 'F12') k = 'devtools';
     else if (e.key === 'F5' || (mod && !e.shiftKey && key === 'r')) k = 'reload';
     if (k) { e.preventDefault(); e.stopPropagation(); post({ t: 'key', k: k }); }
