@@ -3,3 +3,4 @@
 
 pub mod file_icons;
 pub mod panel;
+pub mod search;

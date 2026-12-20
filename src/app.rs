@@ -117,6 +117,7 @@ mod remote_ui;
 mod task_ui;
 pub use remote_ui::RemoteEvent;
 mod scm_ui;
+mod search_ui;
 mod session_ui;
 mod shutdown_ui;
 mod tabs_ui;
@@ -154,6 +155,9 @@ pub struct App {
     /// The alerts of the focused project and the thread that checks them.
     alerts: project_alerts::AlertsState,
     alerts_io: crate::api::io::IoHandle,
+    /// The `search-io` thread (SPEC 35), only while a search runs.
+    search_io: crate::api::io::IoHandle,
+    search_generation: u64,
     /// The Project tab's state; `None` while the tab is not on screen.
     project: Option<Box<crate::project::ProjectState>>,
     project_generation: u64,
@@ -941,6 +945,8 @@ impl App {
             project_io: crate::project::io(),
             alerts: project_alerts::AlertsState::default(),
             alerts_io: crate::project::alerts_io(),
+            search_io: crate::project_search::io(),
+            search_generation: 0,
             project: None,
             api_env: api_ui::ApiEnv::default(),
             project_generation: 0,
@@ -3002,10 +3008,7 @@ impl App {
         }
         // `quick_open` wins everywhere, also over the viewer's keys
         // (SPEC 32).
-        let bound = self.settings.keymap.lookup(
-            &event.key_without_modifiers(),
-            Mods::from_winit(&self.modifiers),
-        );
+        let bound = self.bound_action(event);
         if bound == Some(Action::QuickOpen) {
             if event.state == ElementState::Pressed {
                 self.perform(Action::QuickOpen, event_loop);
@@ -3020,8 +3023,7 @@ impl App {
         }
         let mode = self.sync_active_input_mode();
         let mods = Mods::from_winit(&self.modifiers);
-        let base = event.key_without_modifiers();
-        if let Some(action) = self.settings.keymap.lookup(&base, mods) {
+        if let Some(action) = self.bound_action(event) {
             let consumed = if event.state == ElementState::Released {
                 // A shortcut's release is swallowed with it, unless the
                 // press went to the PTY.
@@ -4629,6 +4631,16 @@ impl App {
         {
             self.files_cancel_inline_edit(false);
         }
+        if pressed
+            && matches!(self.prompt, Prompt::ProjectSearch)
+            && !matches!(
+                self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id),
+                Some(WidgetId::Search(_))
+            )
+        {
+            self.prompt = Prompt::None;
+            self.schedule_redraw();
+        }
         // Likewise the Files tree keeps the keyboard only for presses on it.
         if pressed
             && matches!(self.prompt, Prompt::FilesTree)
@@ -5239,6 +5251,7 @@ impl App {
                             WidgetId::ScmCommitMenu | WidgetId::ScmMore => {
                                 self.open_scm_menu(clicked);
                             }
+                            WidgetId::Search(widget) => self.project_search_click(widget),
                             WidgetId::FilesRepoRoot => self.files_go_to_repo_root(),
                             WidgetId::FilesHeaderAction(action) => self.files_header_action(action),
                             WidgetId::FilesDocsLink => self.open_shell_integration_docs(),
@@ -5621,7 +5634,11 @@ impl App {
                 MouseScrollDelta::LineDelta(_, y) => -y * 36.0 * scale,
                 MouseScrollDelta::PixelDelta(p) => -(p.y as f32),
             };
-            let moved = if self.sidebar.files.list_rect.contains(px, py) {
+            let moved = if let Some(search) = &mut self.sidebar.files.search
+                && search.list_rect.contains(px, py)
+            {
+                search.scroll_by(shift_px)
+            } else if self.sidebar.files.list_rect.contains(px, py) {
                 self.sidebar.files.scroll_by(shift_px)
             } else if self.sidebar.scm.list_rect.contains(px, py) {
                 self.sidebar.scm.scroll_by(shift_px)
@@ -5713,6 +5730,25 @@ impl App {
                 MouseScrollDelta::PixelDelta(p) => -(p.y as f32),
             };
             if self.sidebar.scm.scroll_by(shift_px) {
+                self.schedule_redraw();
+            }
+            return;
+        }
+        if self
+            .sidebar
+            .files
+            .search
+            .as_ref()
+            .is_some_and(|s| s.list_rect.contains(px, py))
+        {
+            let scale = self.effective_ui_scale();
+            let shift_px = match delta {
+                MouseScrollDelta::LineDelta(_, y) => -y * 36.0 * scale,
+                MouseScrollDelta::PixelDelta(p) => -(p.y as f32),
+            };
+            if let Some(search) = &mut self.sidebar.files.search
+                && search.scroll_by(shift_px)
+            {
                 self.schedule_redraw();
             }
             return;
@@ -5863,8 +5899,18 @@ impl App {
         }
     }
 
+    /// The shortcut of `event`. A `Ctrl+Alt` one that types a character is
+    /// `AltGr` on that keyboard and no shortcut (SPEC 35).
+    fn bound_action(&self, event: &KeyEvent) -> Option<Action> {
+        let mods = Mods::from_winit(&self.modifiers);
+        let base = event.key_without_modifiers();
+        if crate::bindings::types_text(&event.logical_key, &base, mods) {
+            return None;
+        }
+        self.settings.keymap.lookup(&base, mods)
+    }
+
     /// The selected text, if anything is selected.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn selection_text(&self) -> Option<String> {
         let session = self.active_session()?;
         let term = session.term().lock();
@@ -5953,6 +5999,10 @@ impl App {
         }
         if matches!(self.prompt, Prompt::ApiDialog(_)) {
             self.api_dialog_key(event);
+            return;
+        }
+        if matches!(self.prompt, Prompt::ProjectSearch) {
+            self.project_search_key(event, event_loop);
             return;
         }
         if matches!(self.prompt, Prompt::FilesTree) {
@@ -6635,6 +6685,10 @@ impl App {
                 self.open_settings(SettingsPage::Appearance);
                 true
             }
+            Action::FindInProject => {
+                self.find_in_project();
+                true
+            }
             Action::ToggleFiles => {
                 self.toggle_files();
                 true
@@ -7138,6 +7192,8 @@ enum Prompt {
     SidebarSearch,
     /// The Files tree has the keyboard (SPEC 13).
     FilesTree,
+    /// The project search: one of its fields, or its results (SPEC 35).
+    ProjectSearch,
     /// Inline create/rename input inside the Files tree (SPEC 18).
     FilesInlineEdit,
     /// Confirmation dialog for deleting files or folders in Files (SPEC 18).
@@ -7766,6 +7822,7 @@ impl ApplicationHandler<UserEvent> for App {
                         let line = first_line.to_owned();
                         self.browser_url_paste(&line);
                     }
+                    Prompt::ProjectSearch => self.project_search_paste(first_line),
                     Prompt::FilesInlineEdit => {
                         self.files_inline_paste(first_line);
                     }
@@ -8151,6 +8208,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Remote(event) => self.on_remote_event(*event),
             UserEvent::Update(event) => self.on_update_event(event, event_loop),
             UserEvent::Project(event) => self.on_project_event(*event),
+            UserEvent::ProjectSearch(event) => self.on_search_event(*event),
             UserEvent::SessionSaved => self.on_session_saved(event_loop),
             UserEvent::BrowserOpenFailed(message) => self.push_toast(ToastKind::Error, message),
             UserEvent::Browser(event) => self.on_browser_event(event),
@@ -8321,8 +8379,10 @@ impl ApplicationHandler<UserEvent> for App {
         let decoding = self.media_tick();
         let animation_at = self.media_animate(now);
         let drawing_at = self.media_draw(now);
+        self.release_project_search();
         let spinner_at =
-            (decoding || !self.scm_pending.is_empty()).then_some(shown + scm_ui::SPINNER_FRAME);
+            (decoding || !self.scm_pending.is_empty() || self.project_search_running())
+                .then_some(shown + scm_ui::SPINNER_FRAME);
         let auto_fetch_at = self.auto_fetch_tick(now);
         let files_drag_at = self.files_drag_tick(now);
         let editor_timers_at = self.editor_timers_tick(now);
@@ -10274,6 +10334,10 @@ impl App {
                                     && self.sidebar.section == section,
                                 sections: sidebar_sections,
                                 scm_focused: matches!(self.prompt, Prompt::ScmList),
+                                project_search_focused: matches!(
+                                    self.prompt,
+                                    Prompt::ProjectSearch
+                                ),
                                 scm_busy: &scm_busy,
                                 scm_busy_label,
                                 scm_message_focused: matches!(self.prompt, Prompt::ScmMessage),
@@ -10450,6 +10514,10 @@ impl App {
                                 search_focused: matches!(self.prompt, Prompt::FloatSearch),
                                 sections: &[SidebarSection::Files, SidebarSection::Changes],
                                 scm_focused: matches!(self.prompt, Prompt::ScmList),
+                                project_search_focused: matches!(
+                                    self.prompt,
+                                    Prompt::ProjectSearch
+                                ),
                                 scm_busy: &scm_busy,
                                 scm_busy_label,
                                 scm_message_focused: matches!(self.prompt, Prompt::ScmMessage),

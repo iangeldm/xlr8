@@ -179,6 +179,8 @@ pub enum WidgetId {
     FilesListBg,
     /// «Go to repo root» in the Files header.
     FilesRepoRoot,
+    /// The project search of the Files tab (SPEC 35).
+    Search(super::files::search::SearchWidget),
     /// Shell integration docs link of the Files empty state.
     FilesDocsLink,
     /// A file row of the Source Control panel (`scm::row_id`, SPEC 17).

@@ -152,6 +152,8 @@ pub enum Action {
     RemoteStop,
     /// Opens and closes the Project tab (SPEC 32).
     ToggleProjectPanel,
+    /// Files › Search: find in every file of the project (SPEC 35).
+    FindInProject,
 }
 
 impl Action {
@@ -170,7 +172,7 @@ impl Action {
     }
 
     /// Total number of actions.
-    pub const COUNT: usize = 81;
+    pub const COUNT: usize = 82;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -255,6 +257,7 @@ impl Action {
         Action::ToggleApiPanel,
         Action::RemoteStop,
         Action::ToggleProjectPanel,
+        Action::FindInProject,
     ];
 
     /// Name in `config.json`.
@@ -341,6 +344,7 @@ impl Action {
             Action::ToggleApiPanel => "toggle_api_panel",
             Action::RemoteStop => "remote_stop",
             Action::ToggleProjectPanel => "toggle_project_panel",
+            Action::FindInProject => "find_in_project",
         }
     }
 
@@ -429,6 +433,7 @@ impl Action {
             Action::ToggleApiPanel => "API: Open Panel",
             Action::RemoteStop => "Stop Remote",
             Action::ToggleProjectPanel => "Project: Open Panel",
+            Action::FindInProject => "Find in Project",
         }
     }
 
@@ -830,7 +835,24 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         None,
         // SPEC 32: toggle_project_panel (its combination since v1.10.0).
         Some((ch('j'), secondary)),
+        // SPEC 35: find_in_project (Ctrl+Alt+F, Cmd+Shift+F on macOS).
+        match platform {
+            Platform::Macos => Some((ch('f'), ModMask::CMD.with(ModMask::SHIFT))),
+            Platform::Windows | Platform::Linux => Some((ch('f'), ctrl.with(ModMask::ALT))),
+        },
     ]
+}
+
+/// Whether a `Ctrl+Alt` key typed a character of its own: `AltGr` on that
+/// keyboard (`AltGr+S` writes `ś` in Polish), so it is text and no shortcut.
+pub fn types_text(logical: &Key, base: &Key, mods: Mods) -> bool {
+    if !(mods.ctrl() && mods.alt()) {
+        return false;
+    }
+    match (logical, base) {
+        (Key::Character(typed), Key::Character(key)) => typed.to_lowercase() != key.to_lowercase(),
+        _ => false,
+    }
 }
 
 /// Parses a combination such as `"ctrl+shift+c"` (case-insensitive):
@@ -1601,5 +1623,19 @@ mod tests {
             overridden.lookup(&Key::Named(NamedKey::ArrowDown), ctrl),
             None
         );
+    }
+
+    #[test]
+    fn alt_gr_text_is_not_a_shortcut() {
+        let key = |c: &str| Key::Character(c.into());
+        let alt_gr = mods(false, true, true, false);
+        assert!(types_text(&key("ś"), &key("s"), alt_gr));
+        assert!(!types_text(&key("s"), &key("s"), alt_gr));
+        assert!(!types_text(&key("S"), &key("s"), alt_gr));
+        assert!(!types_text(
+            &key("ś"),
+            &key("s"),
+            mods(false, true, false, false)
+        ));
     }
 }

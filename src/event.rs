@@ -26,6 +26,8 @@ pub enum UserEvent {
     Api(Box<crate::api::ApiEvent>),
     /// The `project-io` thread answered (SPEC 32).
     Project(Box<crate::project::ProjectEvent>),
+    /// The `search-io` thread answered (SPEC 35).
+    ProjectSearch(Box<crate::project_search::SearchEvent>),
     /// The update check or download (v1.7.1).
     Update(crate::update::UpdateEvent),
     /// Remote (SPEC 29): `remote-ts` or a connection thread.
@@ -351,6 +353,7 @@ impl fmt::Debug for UserEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             UserEvent::Project(event) => f.debug_tuple("Project").field(event).finish(),
+            UserEvent::ProjectSearch(_) => f.write_str("ProjectSearch"),
             Self::PtyOutput(id) => f.debug_tuple("PtyOutput").field(id).finish(),
             // Never its content: it may carry what the phone typed.
             Self::Remote(_) => f.write_str("Remote"),

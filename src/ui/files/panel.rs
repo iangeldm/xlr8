@@ -289,6 +289,11 @@ pub struct FilesPanel {
     pub inline_edit: Option<InlineEdit>,
     /// Active drag-and-drop state in the tree (SPEC 18).
     pub drag: Option<FileDrag>,
+    /// The **Tree / Search** switch is on **Search** (SPEC 35).
+    pub searching: bool,
+    /// The project search, only while it is open: closing the panel drops
+    /// it.
+    pub search: Option<Box<crate::project_search::ProjectSearch>>,
     /// Text of the sidebar search field while Files is the active section.
     pub filter: String,
     pub scroll_y: f32,

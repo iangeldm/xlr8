@@ -187,6 +187,9 @@ impl SidebarState {
     /// draws it (its own one while detached, v0.19.0).
     pub fn begin_tools_frame(&mut self) {
         self.files.list_rect = Rect::default();
+        if let Some(search) = &mut self.files.search {
+            search.list_rect = Rect::default();
+        }
         self.scm.list_rect = Rect::default();
     }
 
@@ -355,6 +358,8 @@ pub struct SidebarParams<'a> {
     pub changes: ScmView<'a>,
     /// The Source Control list has the keyboard.
     pub scm_focused: bool,
+    /// The project search has the keyboard (SPEC 35).
+    pub project_search_focused: bool,
     /// The commit message box has the keyboard.
     pub scm_message_focused: bool,
     /// Branch, upstream and the rest of the panel's repo (SPEC 17).
@@ -637,15 +642,24 @@ pub fn render_panel(
         }
     }
 
+    // Files switches between its tree and the project search (SPEC 35).
+    let mut under_header = header.bottom() + p.s(SPACE[2]);
+    if section == SidebarSection::Files {
+        let area = Rect::new(
+            content.x,
+            under_header,
+            content.w,
+            content.bottom() - under_header,
+        );
+        under_header =
+            files_switch(p, params, state, ui_state, area, clip, now, hits) + p.s(SPACE[2]);
+    }
+    let search_shown = !(section == SidebarSection::Files && state.files.searching);
+
     // The search field.
-    let search_rect = Rect::new(
-        header.x,
-        header.bottom() + p.s(SPACE[2]),
-        header.w,
-        p.s(metric_control_h()),
-    );
+    let search_rect = Rect::new(header.x, under_header, header.w, p.s(metric_control_h()));
     let filter = state.filter_for(section).to_owned();
-    if search_rect.w > p.s(SPACE[7]) {
+    if search_shown && search_rect.w > p.s(SPACE[7]) {
         let edit = params.search_focused.then_some(EditView {
             text: &filter,
             cursor: filter.len(),
@@ -719,7 +733,7 @@ pub fn render_panel(
                 hits,
             );
         }
-        SidebarSection::Files => {
+        SidebarSection::Files if search_shown => {
             panel::render_files(
                 p,
                 &mut state.files,
@@ -729,6 +743,7 @@ pub fn render_panel(
                 hits,
             );
         }
+        SidebarSection::Files => {}
     }
 
     // Resize handle last, so it wins along the inner edge.
@@ -917,12 +932,22 @@ pub fn render_explorer_float(
         p.s(metric_control_h()),
     );
     render_section_switcher(p, params, state.section, ui_state, bar, panel, hits);
-    let search_rect = Rect::new(
-        bar.x,
-        bar.bottom() + p.s(SPACE[2]),
-        bar.w,
-        p.s(metric_control_h()),
-    );
+    let mut under_bar = bar.bottom() + p.s(SPACE[2]);
+    if state.section == SidebarSection::Files {
+        let area = Rect::new(
+            content.x,
+            under_bar,
+            content.w,
+            content.bottom() - under_bar,
+        );
+        under_bar =
+            files_switch(p, params, state, ui_state, area, panel, now, hits) + p.s(SPACE[2]);
+        if state.files.searching {
+            float::push_edges(p, hits, PanelKind::Explorer, rect);
+            return;
+        }
+    }
+    let search_rect = Rect::new(bar.x, under_bar, bar.w, p.s(metric_control_h()));
     let filter = state.active_filter().to_owned();
     if search_rect.w > p.s(SPACE[7]) {
         let edit = params.search_focused.then_some(EditView {
@@ -997,6 +1022,32 @@ pub fn render_explorer_float(
         panel::render_files(p, &mut state.files, ui_state, area, now, hits);
     }
     float::push_edges(p, hits, PanelKind::Explorer, rect);
+}
+
+/// The **Tree / Search** switch of Files and, on **Search**, the search view
+/// below it in the rest of `area` (SPEC 35). Returns the switch's bottom.
+#[allow(clippy::too_many_arguments)]
+fn files_switch(
+    p: &mut Painter,
+    params: &SidebarParams<'_>,
+    state: &mut SidebarState,
+    ui_state: &UiState,
+    area: Rect,
+    clip: Rect,
+    now: Instant,
+    hits: &mut Vec<HitRegion>,
+) -> f32 {
+    use super::files::search;
+    let y = search::render_switch(p, ui_state, hits, area, state.files.searching);
+    if state.files.searching
+        && let Some(open) = state.files.search.as_deref_mut()
+    {
+        let top = y + p.s(SPACE[2]);
+        let rest = Rect::new(area.x, top, area.w, (area.bottom() - top).max(0.0));
+        let focused = params.project_search_focused;
+        search::render(p, open, ui_state, rest.intersect(clip), focused, now, hits);
+    }
+    y
 }
 
 /// The segmented section switcher: icon and name per section (the name
