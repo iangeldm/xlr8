@@ -289,6 +289,7 @@ impl App {
         if let Some(view) = &pending.view {
             self.restore_view(id, view);
         }
+        self.apply_saved_mosaic();
         self.mark_session_dirty();
     }
 
@@ -474,6 +475,7 @@ impl App {
     /// A restored tab could not start.
     pub(super) fn restored_tab_failed(&mut self, id: TabId) {
         self.pending_restore.remove(&id);
+        self.apply_saved_mosaic();
     }
 
     /// The metadata to save; `allow_empty` for the final save after the
@@ -523,6 +525,54 @@ impl App {
         })
     }
 
+    /// How each group is arranged, by the group's name and the windows' keys.
+    fn mosaic_snapshot(&self) -> Vec<crate::restore::model::GroupLayoutSnapshot> {
+        let key = |id: TabId| {
+            self.tabs
+                .get(id)
+                .filter(|t| !t.is_viewer())
+                .map(|t| t.key.clone())
+        };
+        let mut layouts: Vec<_> = self.mosaic.layouts.iter().collect();
+        layouts.sort_by_key(|(group, _)| **group);
+        layouts
+            .into_iter()
+            .filter_map(|(group, layout)| {
+                crate::restore::mosaic::snapshot(self.group_name(*group)?, layout, &key)
+            })
+            .collect()
+    }
+
+    /// Puts the saved arrangement of each group back, once every restored
+    /// terminal has been placed (or failed).
+    pub(super) fn apply_saved_mosaic(&mut self) {
+        if !self.pending_restore.is_empty() || self.saved_mosaic.is_empty() {
+            return;
+        }
+        let saved = std::mem::take(&mut self.saved_mosaic);
+        for entry in saved {
+            let Some(group) = self
+                .groups
+                .iter()
+                .find(|g| g.name == entry.group)
+                .map(|g| g.id)
+            else {
+                continue;
+            };
+            let windows: std::collections::HashMap<String, TabId> = self
+                .tabs
+                .tabs()
+                .iter()
+                .filter(|t| t.group == group && !t.is_viewer())
+                .map(|t| (t.key.clone(), t.id))
+                .collect();
+            if let Some(layout) = crate::restore::mosaic::restore(&entry.layout, &windows) {
+                self.mosaic.layouts.insert(group, layout);
+            }
+        }
+        self.relayout();
+    }
+
     fn layout_snapshot(&self) -> LayoutSnapshot {
         // The tree showing now first, then the other remembered roots.
         let current = self.current_expanded().map(|mut e| {
@@ -568,6 +618,7 @@ impl App {
                 device: self.browser.device,
                 zoom: self.browser.zoom,
             },
+            mosaic: self.mosaic_snapshot(),
         }
     }
 }

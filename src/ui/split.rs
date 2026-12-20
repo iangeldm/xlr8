@@ -9,7 +9,8 @@ use super::layout::Rect;
 pub const MIN_RATIO: f32 = 0.05;
 pub const MAX_RATIO: f32 = 0.95;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum SplitAxis {
     /// The halves side by side.
     Horizontal,
@@ -364,15 +365,6 @@ impl SplitNode {
         if let Some(target) = largest.or(first).or_else(|| self.panes().first().copied()) {
             let axis = along(target).unwrap_or(SplitAxis::Horizontal);
             self.split(target, new, axis);
-        }
-    }
-
-    /// Levels of the tree.
-    #[allow(dead_code)] // Checked when a session is restored, next step.
-    pub fn depth(&self) -> usize {
-        match self {
-            Self::Pane(_) => 1,
-            Self::Split { first, second, .. } => 1 + first.depth().max(second.depth()),
         }
     }
 }

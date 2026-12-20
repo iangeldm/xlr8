@@ -105,6 +105,55 @@ pub struct LayoutSnapshot {
     pub explorer_float_open: bool,
     /// The built-in browser panel.
     pub browser: BrowserSnapshot,
+    /// How each group's windows are arranged (SPEC 35); a group tiled
+    /// automatically with equal sizes is not written. A group whose entry is
+    /// not valid is left out when the file is read, and tiles automatically.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "lenient_mosaic"
+    )]
+    pub mosaic: Vec<GroupLayoutSnapshot>,
+}
+
+/// The layout of one group (SPEC 35).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GroupLayoutSnapshot {
+    /// The group's name, as in `TabSnapshot::group`.
+    pub group: String,
+    pub layout: LayoutKindSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum LayoutKindSnapshot {
+    Auto { cols: Vec<f32>, rows: Vec<Vec<f32>> },
+    Manual { root: SplitSnapshot },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum SplitSnapshot {
+    /// `TabSnapshot::key`.
+    Pane { pane: String },
+    Split {
+        axis: crate::ui::split::SplitAxis,
+        /// Share of `first`, 0.05 to 0.95.
+        ratio: f32,
+        first: Box<SplitSnapshot>,
+        second: Box<SplitSnapshot>,
+    },
+}
+
+/// Reads the entries one by one, so a damaged one does not cost the file.
+fn lenient_mosaic<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<GroupLayoutSnapshot>, D::Error> {
+    let entries = Vec::<Value>::deserialize(deserializer).unwrap_or_default();
+    Ok(entries
+        .into_iter()
+        .filter_map(|entry| serde_json::from_value(entry).ok())
+        .collect())
 }
 
 impl Default for LayoutSnapshot {
@@ -120,6 +169,7 @@ impl Default for LayoutSnapshot {
             explorer_float: None,
             explorer_float_open: false,
             browser: BrowserSnapshot::default(),
+            mosaic: Vec::new(),
         }
     }
 }
@@ -441,6 +491,13 @@ mod tests {
                     device: Device::Mobile,
                     zoom: 1.25,
                 },
+                mosaic: vec![GroupLayoutSnapshot {
+                    group: "Group A".to_owned(),
+                    layout: LayoutKindSnapshot::Auto {
+                        cols: vec![1.0, 1.5],
+                        rows: vec![vec![1.0], vec![1.0, 2.0]],
+                    },
+                }],
             },
             active_tab: 1,
             tabs: vec![

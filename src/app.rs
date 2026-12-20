@@ -430,6 +430,9 @@ pub struct App {
     deferred_restore: Vec<session_ui::RestoreTab>,
     /// Restored tabs still spawning.
     pending_restore: std::collections::HashMap<TabId, session_ui::PendingRestore>,
+    /// The arrangement of the groups in the saved session, put back when its
+    /// terminals are in (SPEC 35).
+    saved_mosaic: Vec<crate::restore::model::GroupLayoutSnapshot>,
     /// The windows side by side (v0.17.0).
     mosaic: crate::ui::mosaic::MosaicState,
     /// A window dragged by its header.
@@ -1030,6 +1033,7 @@ impl App {
             restore_notice,
             deferred_restore: Vec::new(),
             pending_restore: std::collections::HashMap::new(),
+            saved_mosaic: Vec::new(),
             closed_tabs: Vec::new(),
             tools_tab,
             mosaic: Default::default(),
@@ -7441,6 +7445,7 @@ impl ApplicationHandler<UserEvent> for App {
         let mut plan = match self.restored_session.take() {
             Some(file) if !file.tabs.is_empty() => {
                 let active = file.active_tab.min(file.tabs.len() - 1);
+                self.saved_mosaic.clone_from(&file.layout.mosaic);
                 let plan = self.restore_plan(&file, &mut notices);
                 // The groups in their saved order (the active tab starts
                 // first, wherever its group was).
@@ -7541,6 +7546,10 @@ impl ApplicationHandler<UserEvent> for App {
         // shells and their saved output never delay it (SPEC 14).
         if let Some((plan, _)) = plan {
             self.deferred_restore = plan;
+        }
+        // Nothing else to wait for: the groups take their saved arrangement.
+        if self.deferred_restore.is_empty() {
+            self.apply_saved_mosaic();
         }
         self.mark_session_dirty();
         for text in notice

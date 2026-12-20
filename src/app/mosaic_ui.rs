@@ -512,6 +512,7 @@ impl App {
     pub(super) fn mosaic_drag_end(&mut self) -> bool {
         if self.gutter_drag.take().is_some() {
             self.pending_pane_resize = None;
+            self.mark_session_dirty();
             self.relayout();
             return true;
         }
