@@ -92,12 +92,17 @@ impl App {
             self.schedule_redraw();
             return;
         };
+        let root = search.root.clone();
+        let overrides = self.unsaved_texts(&root);
+        let Some(search) = &self.sidebar.files.search else {
+            return;
+        };
         let job = project_search::Run {
             generation,
             pattern,
             root: search.root.clone(),
             opts,
-            overrides: std::collections::HashMap::new(),
+            overrides,
             cancel,
         };
         // The walker threads share it.
@@ -252,6 +257,81 @@ impl App {
         }
     }
 
+    /// Opens the file of the match and selects it there; an open one is
+    /// brought forward.
+    pub(super) fn open_match(
+        &mut self,
+        path: std::path::PathBuf,
+        found: &project_search::LineMatch,
+    ) {
+        let (line, col, len) = (
+            found.line as usize,
+            found.col as usize,
+            (found.range.end - found.range.start) as usize,
+        );
+        self.open_file(path.clone());
+        let loaded = self
+            .active_file_view_mut()
+            .filter(|view| view.path == path && view.is_loaded());
+        if let Some(view) = loaded {
+            view.select_match(line, col, len);
+            self.schedule_redraw();
+        } else {
+            self.search_pending_select = Some((path, line, col, len));
+        }
+    }
+
+    /// The match waiting for the file read by `request`.
+    pub(super) fn apply_pending_select(&mut self, request: u64) {
+        let Some((path, line, col, len)) = self.search_pending_select.take() else {
+            return;
+        };
+        let view = self
+            .tabs
+            .tabs_mut()
+            .iter_mut()
+            .filter_map(|t| t.view.editor_mut())
+            .flat_map(|ed| ed.tabs.iter_mut())
+            .find(|v| v.request == request);
+        match view {
+            Some(view) if view.path == path && view.is_loaded() => {
+                view.select_match(line, col, len);
+            }
+            // Another file, or this one failed to load: not for it.
+            Some(view) if view.path != path => {
+                self.search_pending_select = Some((path, line, col, len))
+            }
+            _ => {}
+        }
+    }
+
+    /// The text of the files with unsaved changes under `root`, as it would
+    /// be saved, by [`project_search::engine::path_key`].
+    fn unsaved_texts(
+        &self,
+        root: &std::path::Path,
+    ) -> std::collections::HashMap<String, Arc<[u8]>> {
+        let mut texts = std::collections::HashMap::new();
+        for tab in self.tabs.tabs() {
+            let Some(editor) = tab.view.editor() else {
+                continue;
+            };
+            for view in &editor.tabs {
+                let Some(buffer) = view.buffer.as_ref().filter(|b| b.is_dirty()) else {
+                    continue;
+                };
+                if view.scratch || view.git_output.is_some() {
+                    continue;
+                }
+                if let Some(rel) = project_search::engine::relative(root, &view.path) {
+                    let bytes = buffer.serialize_bytes(false);
+                    texts.insert(project_search::engine::path_key(&rel), Arc::from(bytes));
+                }
+            }
+        }
+        texts
+    }
+
     /// A click or `Enter` on row `i`: a file folds, a match opens.
     pub(super) fn project_search_activate(&mut self, i: usize) {
         let Some(search) = &mut self.sidebar.files.search else {
@@ -263,7 +343,13 @@ impl App {
                 let folded = search.files[f as usize].folded;
                 search.set_folded(f, !folded);
             }
-            Some(Row::Match(..)) | None => {}
+            Some(Row::Match(f, m)) => {
+                let file = &search.files[f as usize];
+                let found = file.matches[m as usize].clone();
+                let path = search.root.join(&file.path);
+                self.open_match(path, &found);
+            }
+            None => {}
         }
         self.schedule_redraw();
     }

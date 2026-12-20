@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-pub use engine::{FileMatches, MAX_MATCHES, Pattern, QueryError, SearchQuery, Summary};
+pub use engine::{FileMatches, LineMatch, MAX_MATCHES, Pattern, QueryError, SearchQuery, Summary};
 
 use crate::api::io::IoHandle;
 use crate::files::worker::WalkOpts;
@@ -407,7 +407,6 @@ impl ProjectSearch {
 
 #[cfg(test)]
 mod tests {
-    use super::engine::LineMatch;
     use super::*;
 
     fn file(path: &str, matches: u32) -> FileMatches {

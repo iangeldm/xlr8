@@ -1603,6 +1603,39 @@ impl FileView {
         self.scroll_line = (self.row_of(index) as f32 - third).clamp(0.0, self.max_scroll_line());
     }
 
+    /// Selects `len` bytes at byte `col` of 1-based `line` and scrolls to it
+    /// (a match of the project search). A line that is gone is the last one.
+    pub fn select_match(&mut self, line: usize, col: usize, len: usize) {
+        self.go_to_line(line);
+        let count = self.line_count();
+        if count == 0 {
+            return;
+        }
+        let index = line.clamp(1, count) - 1;
+        let text = self.line_str(index).to_owned();
+        let boundary = |at: usize| {
+            let mut at = at.min(text.len());
+            while !text.is_char_boundary(at) {
+                at -= 1;
+            }
+            at
+        };
+        let (start, end) = (boundary(col), boundary(col.saturating_add(len)));
+        if let Some(buf) = &mut self.buffer {
+            buf.set_cursor(CursorPos::new(index, start), false);
+            buf.set_cursor(CursorPos::new(index, end), true);
+        } else {
+            let at = |byte: usize| TextPos {
+                line: u32::try_from(index).unwrap_or(u32::MAX),
+                byte: u32::try_from(byte).unwrap_or(u32::MAX),
+            };
+            self.selection = Some(TextRange {
+                anchor: at(start),
+                head: at(end),
+            });
+        }
+    }
+
     /// 1-based line «Open in editor» uses: the cursor's/selection's, else the
     /// top visible one.
     pub fn editor_line(&self) -> u32 {
@@ -3594,6 +3627,30 @@ mod tests {
         assert!(ro.read_only);
         assert!(!ro.is_editable());
         assert!(ro.buffer.is_none());
+    }
+
+    #[test]
+    fn a_search_match_is_selected_in_an_editable_and_a_read_only_view() {
+        let text = "one\ntwo é three\n";
+        let mut v = FileView::new(PathBuf::from("/x/a.rs"), "a.rs".into(), 1);
+        v.apply_loaded(Ok(doc(text)));
+        // «three» starts after «two é » (7 bytes with the accent).
+        v.select_match(2, 7, 5);
+        let buf = v.buffer.as_ref().expect("buffer");
+        assert_eq!(buf.selected_text().as_deref(), Some("three"));
+        // A line that is gone is the last one; a byte inside a char moves back.
+        v.select_match(99, 5, 1);
+        let buf = v.buffer.as_ref().expect("buffer");
+        assert_eq!(buf.cursor.line, 2);
+
+        let mut ro = view(text);
+        ro.select_match(2, 4, 2);
+        let range = ro.selection.expect("selection");
+        assert_eq!(range.ordered().0, TextPos { line: 1, byte: 4 });
+        assert_eq!(range.ordered().1, TextPos { line: 1, byte: 6 });
+        // «é» is two bytes: a cut in its middle moves to its start.
+        ro.select_match(2, 5, 1);
+        assert_eq!(ro.selection.expect("selection").ordered().0.byte, 4);
     }
 
     #[test]

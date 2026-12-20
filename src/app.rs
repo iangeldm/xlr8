@@ -317,6 +317,9 @@ pub struct App {
     lsp_nav_stack: crate::lsp::nav::NavStack,
     /// Pending cursor jump `(path, line, utf16_col)` once an opened definition file finishes loading.
     lsp_pending_jump: Option<(PathBuf, usize, u32)>,
+    /// A match of the project search to select once its file loads: path,
+    /// 1-based line, byte column and length (SPEC 35).
+    search_pending_select: Option<(PathBuf, usize, usize, usize)>,
     /// Debounced pointer hover request `(deadline, path, line, byte_col)` (SPEC 26).
     lsp_hover_due: Option<(Instant, PathBuf, usize, usize)>,
     /// `diff-worker`, started with the first diff opened.
@@ -972,6 +975,7 @@ impl App {
             lsp_next_request_id: 1,
             lsp_nav_stack: crate::lsp::nav::NavStack::default(),
             lsp_pending_jump: None,
+            search_pending_select: None,
             lsp_hover_due: None,
             diff_worker: None,
             diff_layout_choice: None,

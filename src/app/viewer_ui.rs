@@ -333,6 +333,7 @@ impl App {
         if let Some((path, kind)) = media {
             self.request_media(request, path, kind);
         }
+        self.apply_pending_select(request);
         self.schedule_redraw();
     }
 
