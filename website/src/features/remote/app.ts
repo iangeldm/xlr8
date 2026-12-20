@@ -2,11 +2,12 @@
 import { $, $$, on } from "@/libs/dom"
 import { getStorageItem, setStorageItem } from "@/libs/storage"
 import { type Assertion, Client, type ConnectionState } from "./client"
-import { type CommandsView, commandsView, forgetFavorites } from "./commands"
+import { commandsView, forgetFavorites } from "./commands"
 import { neighbor } from "./gestures"
 import { icon } from "./icons"
 import { register, unlock } from "./lock"
 import { installView, needsInstall, pairView } from "./pair"
+import type { Panel, PanelName } from "./panel"
 import {
   type PairTarget,
   type ServerMessage,
@@ -17,7 +18,7 @@ import { type SessionList, sessionsView } from "./sessions"
 import { loadPreferences, settingsView } from "./settings"
 import { forgetIdentity, loadIdentity, saveIdentity } from "./store"
 import { type TerminalView, terminalView } from "./terminal-view"
-import { button, el, sheet, toast } from "./ui"
+import { button, el, iconButton, sheet, toast } from "./ui"
 
 const STATE_TITLES: Record<ConnectionState, string> = {
   connecting: "Connecting…",
@@ -41,11 +42,11 @@ const HINTS: Partial<Record<ConnectionState, string>> = {
     "local network: allow it."
 }
 
-type View = "sessions" | "terminal" | "commands" | "settings"
+type View = "sessions" | "terminal" | "settings" | PanelName
 
 /** The terminal on screen, so a reload comes back to it. */
 const OPEN_KEY = "xlr8-remote-open"
-/** Whether the computer had Commands, to show favorites without it. */
+/** Whether the computer had the history, to show favorites without it. */
 const COMMANDS_KEY = "xlr8-remote-commands"
 
 function applyTheme(theme: ThemeColors): void {
@@ -108,7 +109,9 @@ export async function start(): Promise<void> {
   if (open !== null) view = "terminal"
   let computer = ""
   let terminal: TerminalView | null = null
-  let commands: CommandsView | null = null
+  let panel: Panel | null = null
+  /** The panel `panel` is. */
+  let shown: PanelName | null = null
   let hasCommands = getStorageItem(COMMANDS_KEY, false)
   /** Whether the computer accepted this device at least once. */
   let ready = false
@@ -141,16 +144,30 @@ export async function start(): Promise<void> {
 
   const sessionNodes = (pick = show) => sessionsView(client, list, pick, open)
 
+  const settings = () => {
+    view = "settings"
+    render()
+  }
+  const settingsButton = (before = () => {}) =>
+    iconButton("settings", "Settings", () => {
+      before()
+      settings()
+    })
+
   /** On a phone, the terminal's name opens the list over it. */
   const switcher = () => {
     if (desktop.matches) return
     const body = el("div", { className: "switcher" })
-    const close = sheet("Terminals", body)
+    const close: () => void = sheet("Terminals", body)
     refreshSwitcher = () =>
       body.replaceChildren(
         ...sessionNodes((tab) => {
           close()
           show(tab)
+        }),
+        button("Settings", () => {
+          close()
+          settings()
         })
       )
     refreshSwitcher()
@@ -170,7 +187,8 @@ export async function start(): Promise<void> {
       { className: "panel-header" },
       icon("terminal"),
       el("strong", { textContent: "Sessions" }),
-      el("small", { textContent: computer })
+      el("small", { textContent: computer }),
+      settingsButton()
     )
 
   /** Fills the command field and goes to the terminal it will run in. */
@@ -185,52 +203,90 @@ export async function start(): Promise<void> {
     render()
   }
 
-  const commandsSection = () =>
-    commandsView({
-      ask: (query) => {
-        const tab = open ?? list.groups[0]?.sessions[0]?.tab
-        if (!ready || tab === undefined) return 0
-        return client.send({ t: "history", tab, query })
-      },
-      pick
-    })
+  /** The terminal a panel is about: the open one, else the first. */
+  const current = () => open ?? list.groups[0]?.sessions[0]?.tab
 
-  /** Commands needs xlr8's history: protocol 2 and full control. */
-  const offerCommands = () => {
+  const panels: Partial<Record<PanelName, () => Panel>> = {
+    project: () =>
+      commandsView({
+        ask: (query) => {
+          const tab = current()
+          if (!ready || tab === undefined) return 0
+          return client.send({ t: "history", tab, query })
+        },
+        pick
+      })
+  }
+
+  /** What this computer and this device's permission allow. */
+  const offered = (name: PanelName) => {
+    if (name === "project") return hasCommands
+    return false
+  }
+
+  /** The history needs protocol 2 and full control. */
+  const offer = () => {
     hasCommands = client.protocol >= 2 && client.permission === "full"
     setStorageItem(COMMANDS_KEY, hasCommands)
-    if (!hasCommands && view === "commands") view = "sessions"
+    if (view === "project" && !hasCommands) view = "terminal"
+  }
+
+  const leavePanel = () => {
+    panel?.destroy?.()
+    panel = null
+    shown = null
   }
 
   const render = () => {
     const identity = client.paired
-    tabs.hidden = !ready
     sidebar.hidden = !ready || !desktop.matches
     if (desktop.matches && view === "sessions") view = "terminal"
     renderSidebar()
-    for (const tab of $$<HTMLButtonElement>("button", tabs))
-      tab.setAttribute(
-        "aria-current",
-        tab.dataset.view === view ? "page" : "false"
-      )
-    $<HTMLButtonElement>('[data-view="commands"]', tabs).hidden = !hasCommands
+    let destinations = 0
+    for (const tab of $$<HTMLButtonElement>("button", tabs)) {
+      const name = tab.dataset.view as View
+      // The sessions and the settings are under the Terminal tab on a phone.
+      const at = view === "sessions" || view === "settings" ? "terminal" : view
+      tab.setAttribute("aria-current", name === at ? "page" : "false")
+      tab.hidden = name !== "terminal" && !offered(name as PanelName)
+      if (!tab.hidden) destinations += 1
+    }
+    // A bar with one place to go is no bar.
+    tabs.hidden = !ready || destinations < 2
     if (view !== "terminal") leaveTerminal()
-    if (view !== "commands") commands = null
+    if (view !== shown) leavePanel()
     screen.classList.toggle("terminal-screen", view === "terminal")
     if (!ready || !identity) return
     if (view === "sessions") {
       screen.replaceChildren(
-        el("h1", { textContent: "Terminals" }),
+        el(
+          "header",
+          { className: "screen-title" },
+          el("h1", { textContent: "Terminals" }),
+          settingsButton()
+        ),
         ...sessionNodes()
       )
-    } else if (view === "commands") {
-      // Kept while it is on screen: its filter and focus survive updates.
-      if (!commands) {
-        commands = commandsSection()
-        screen.replaceChildren(...commands.nodes)
+    } else if (
+      view === "files" ||
+      view === "changes" ||
+      view === "web" ||
+      view === "project"
+    ) {
+      // Kept while it is on screen: its place and focus survive updates.
+      if (!panel) {
+        const create = panels[view]
+        if (!create) return
+        panel = create()
+        shown = view
+        screen.replaceChildren(...panel.nodes)
       }
     } else if (view === "settings") {
       screen.replaceChildren(
+        iconButton("back", "Back", () => {
+          view = open === null ? "sessions" : "terminal"
+          render()
+        }),
         ...settingsView(identity, preferences, {
           locked,
           setLock: async (on) => {
@@ -323,14 +379,14 @@ export async function start(): Promise<void> {
         ready = true
         computer = message.pc
         locked = message.lock
-        const offered = hasCommands
-        offerCommands()
-        if (first || view === "settings" || offered !== hasCommands) {
+        const before = hasCommands
+        offer()
+        if (first || view === "settings" || before !== hasCommands) {
           // What was drawn without the computer is drawn again.
-          if (first) commands = null
+          if (first) leavePanel()
           render()
         } else if (reconnected) terminal?.reopen()
-        else commands?.refresh()
+        else panel?.refresh()
         break
       }
       case "theme":
@@ -351,13 +407,13 @@ export async function start(): Promise<void> {
         }
         refreshSwitcher()
         // Asked before the list arrived, with no terminal to name.
-        if (view === "commands" && open === null) commands?.refresh()
+        if (view === "project" && open === null) panel?.refresh()
         // After a reload the terminal is restored once the list is known.
         if (view === "sessions" || (view === "terminal" && !terminal)) render()
         else renderSidebar()
         break
       case "history":
-        commands?.history(message.seq, message.entries, message.paused)
+        panel?.message(message)
         break
       case "size":
         if (message.tab === open)
@@ -368,6 +424,7 @@ export async function start(): Promise<void> {
         terminal?.answer(message)
         break
       case "error":
+        panel?.message(message)
         terminal?.answer(message)
         toast(message.message)
         break
@@ -398,7 +455,11 @@ export async function start(): Promise<void> {
   desktop.addEventListener("change", render)
   for (const tab of $$<HTMLButtonElement>("button", tabs))
     on(tab, "click", () => {
-      view = tab.dataset.view as View
+      const next = tab.dataset.view as View
+      // Terminal again, or with none open: the list of them.
+      if (next === "terminal" && (view === "terminal" || open === null))
+        view = "sessions"
+      else view = next
       render()
     })
 
@@ -428,7 +489,7 @@ export async function start(): Promise<void> {
   const begin = () => {
     if (client.paired) {
       // Favorites are on the phone: usable before, or without, the computer.
-      if (hasCommands) screen.replaceChildren(...commandsSection().nodes)
+      if (hasCommands) screen.replaceChildren(...panels.project!().nodes)
       client.connect()
       return
     }

@@ -365,6 +365,20 @@ label {
   gap: 4px;
 }
 
+.screen-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#screen > .tool:first-child {
+  align-self: flex-start;
+}
+
+.panel-header .tool {
+  flex: none;
+}
+
 /* Sessions, as the app's panel: logo, title and folder. */
 .button.new {
   flex: none;
@@ -1057,7 +1071,7 @@ nav button[aria-current="page"] {
   .app {
     display: grid;
     grid-template-columns: 260px minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr);
   }
 
   #status {
@@ -1066,7 +1080,7 @@ nav button[aria-current="page"] {
 
   #sidebar {
     display: flex;
-    grid-area: 2 / 1;
+    grid-area: 2 / 1 / 4 / 2;
     flex-direction: column;
     gap: 4px;
     min-height: 0;
@@ -1104,7 +1118,7 @@ nav button[aria-current="page"] {
   }
 
   #screen {
-    grid-area: 2 / 2 / 4 / 3;
+    grid-area: 3 / 2;
   }
 
   #screen.terminal-screen {
@@ -1120,29 +1134,31 @@ nav button[aria-current="page"] {
     display: none;
   }
 
+  /* The views are tabs over the main area; the sessions stay beside. */
   nav {
-    grid-area: 3 / 1;
-    border-right: 1px solid var(--border);
+    grid-area: 2 / 2;
+    gap: 2px;
+    border-top: 0;
+    border-bottom: 1px solid var(--border);
     padding: 4px 8px;
   }
 
   nav button {
+    flex: none;
     flex-direction: row;
-    justify-content: flex-start;
     gap: 8px;
-    min-height: 32px;
+    min-height: 30px;
     border-radius: var(--radius);
     font-size: 13px;
-    padding: 0 8px;
+    padding: 0 12px;
   }
 
   nav button[aria-current="page"] {
     background: var(--fill);
   }
 
-  /* A session opens the terminal, so only Settings is a destination. */
-  nav button:not([data-view="settings"], [data-view="commands"]) {
-    display: none;
+  nav button:hover {
+    color: var(--fg);
   }
 
   .tool {

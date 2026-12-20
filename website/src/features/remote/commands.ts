@@ -5,6 +5,7 @@ import {
   setStorageItem
 } from "@/libs/storage"
 import { filterFavorites, toggleFavorite } from "./favorites"
+import type { Panel } from "./panel"
 import type { HistoryItem } from "./protocol"
 import { el, iconButton, toast } from "./ui"
 
@@ -24,14 +25,7 @@ export interface CommandsActions {
   pick(command: string): void
 }
 
-export interface CommandsView {
-  nodes: HTMLElement[]
-  history(seq: number, entries: HistoryItem[], paused: boolean): void
-  /** Asks again: after a reconnection. */
-  refresh(): void
-}
-
-export function commandsView(actions: CommandsActions): CommandsView {
+export function commandsView(actions: CommandsActions): Panel {
   let favorites = getStorageItem<string[]>(KEY, [])
   let entries: HistoryItem[] | null = null
   let paused = false
@@ -119,12 +113,12 @@ export function commandsView(actions: CommandsActions): CommandsView {
   ask()
 
   return {
-    nodes: [el("h1", { textContent: "Commands" }), filter, list],
-    history: (seq, items, isPaused) => {
+    nodes: [el("h1", { textContent: "Project" }), filter, list],
+    message: (message) => {
       // An older answer must not replace what a newer filter shows.
-      if (seq !== asked) return
-      entries = items
-      paused = isPaused
+      if (message.t !== "history" || message.seq !== asked) return
+      entries = message.entries
+      paused = message.paused
       draw()
     },
     refresh: ask
