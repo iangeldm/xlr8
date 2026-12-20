@@ -101,6 +101,16 @@ impl App {
         )
     }
 
+    /// The group whose windows the mosaic shows: the active one's, or the one
+    /// of the window that is alone in its own.
+    pub(super) fn visible_group(&self) -> u64 {
+        let tab = match self.solo {
+            Some(super::detach_ui::DetachKind::Tab(id)) => self.tabs.get(id),
+            _ => self.tabs.active(),
+        };
+        tab.map_or(0, |t| t.group)
+    }
+
     /// The windows tiled in `area` (on a copy of the weights).
     pub(super) fn panes_in(&self, area: Rect, eff: f32) -> Vec<PaneRect> {
         let mut state = self.mosaic.clone();
@@ -108,7 +118,8 @@ impl App {
         let border = eff.max(1.0).round();
         let ids = self.visible_panes();
         let headers = self.pane_headers(&ids, eff);
-        mosaic::layout(&mut state, area, &ids, gap, &headers, border)
+        let group = self.visible_group();
+        mosaic::layout(&mut state, group, area, &ids, gap, &headers, border)
     }
 
     /// Header height of each window: none for a file or diff window.
@@ -156,7 +167,7 @@ impl App {
         let border = eff.max(1.0).round();
         let header = (mosaic::header_h() * eff).round();
         let dummy = TabId(0);
-        let Some(pane) = mosaic::layout(&mut state, area, &[dummy], gap, &[header], border)
+        let Some(pane) = mosaic::layout(&mut state, 0, area, &[dummy], gap, &[header], border)
             .into_iter()
             .next()
         else {
@@ -387,7 +398,8 @@ impl App {
         if let Some(g) = self.gutter_drag {
             let gap = (mosaic::gap() * self.effective_ui_scale()).round();
             let at = if g.row.is_some() { pos[1] } else { pos[0] };
-            self.mosaic.drag_gutter(g, at, gap);
+            let group = self.visible_group();
+            self.mosaic.drag_gutter(group, g, at, gap);
             let now = Instant::now();
             let due = self.pending_pane_resize.is_none_or(|p| {
                 now.saturating_duration_since(p.last_sent) >= GUTTER_RESIZE_COALESCE

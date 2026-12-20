@@ -8866,6 +8866,7 @@ impl App {
                 // The mosaic's windows (v0.17.0), gathered before the
                 // renderer is borrowed.
                 let pane_ids = self.visible_panes();
+                let pane_group = self.visible_group();
                 let pane_headers = self.pane_headers(&pane_ids, self.effective_ui_scale());
                 // The detach button of each window (v0.19.0).
                 let detach_of = |id: TabId| {
@@ -9632,6 +9633,7 @@ impl App {
                     let border = eff.max(1.0).round();
                     let targets = mosaic::layout(
                         &mut self.mosaic,
+                        pane_group,
                         area,
                         &pane_ids,
                         gap,

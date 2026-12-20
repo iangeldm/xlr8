@@ -7,7 +7,7 @@
 //! on (`⌈√n⌉` columns, the extra rows in the last columns). Column widths
 //! and row heights follow weights the gutters between them change.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use winit::window::CursorIcon;
@@ -87,13 +87,34 @@ pub struct PaneRect {
     pub content: Rect,
 }
 
+/// The weights of an automatically tiled group (SPEC 35: each group has its
+/// own).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct AutoWeights {
+    /// One per column; reset when the number of columns changes.
+    pub cols: Vec<f32>,
+    /// One per row of each column.
+    pub rows: Vec<Vec<f32>>,
+}
+
+/// How a group is arranged.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GroupLayout {
+    Auto(AutoWeights),
+}
+
+impl Default for GroupLayout {
+    fn default() -> Self {
+        Self::Auto(AutoWeights::default())
+    }
+}
+
 /// Weights and last layout of the mosaic.
 #[derive(Debug, Default, Clone)]
 pub struct MosaicState {
-    /// One per column; reset when the number of columns changes.
-    pub col_weights: Vec<f32>,
-    /// One per row of each column.
-    pub row_weights: Vec<Vec<f32>>,
+    /// How each group is arranged, by its id; a group not in the map is
+    /// tiled automatically with equal weights.
+    pub layouts: HashMap<u64, GroupLayout>,
     /// The windows drawn last frame, in order.
     pub panes: Vec<PaneRect>,
     /// The gutters of the last frame (physical rectangles).
@@ -122,64 +143,71 @@ pub fn columns(n: usize) -> Vec<usize> {
         .collect()
 }
 
-impl MosaicState {
+impl AutoWeights {
     /// Weights matching `shape` (kept when the shape did not change).
     fn fit(&mut self, shape: &[usize]) {
-        if self.col_weights.len() != shape.len() {
-            self.col_weights = vec![1.0; shape.len()];
+        if self.cols.len() != shape.len() {
+            self.cols = vec![1.0; shape.len()];
         }
-        if self.row_weights.len() != shape.len()
-            || self
-                .row_weights
-                .iter()
-                .zip(shape)
-                .any(|(w, &n)| w.len() != n)
+        if self.rows.len() != shape.len() || self.rows.iter().zip(shape).any(|(w, &n)| w.len() != n)
         {
-            self.row_weights = shape.iter().map(|&n| vec![1.0; n]).collect();
+            self.rows = shape.iter().map(|&n| vec![1.0; n]).collect();
         }
     }
+}
 
-    /// Moves the gutter `g` to physical `pos` (x for a column gutter, y for
-    /// a row gutter): the two sides share their weight anew.
-    pub fn drag_gutter(&mut self, g: Gutter, pos: f32, gap: f32) {
+impl MosaicState {
+    /// The weights of `group`, made to fit `shape`.
+    fn weights(&mut self, group: u64, shape: &[usize]) -> &mut AutoWeights {
+        let GroupLayout::Auto(weights) = self.layouts.entry(group).or_default();
+        weights.fit(shape);
+        weights
+    }
+
+    /// Moves the gutter `g` of `group` to physical `pos` (x for a column
+    /// gutter, y for a row gutter): the two sides share their weight anew.
+    pub fn drag_gutter(&mut self, group: u64, g: Gutter, pos: f32, gap: f32) {
         let area = self.area;
         let col = usize::from(g.col);
+        let Some(GroupLayout::Auto(weights)) = self.layouts.get_mut(&group) else {
+            return;
+        };
         match g.row {
             None => {
-                let Some(pair) = self.col_weights.get(col..col + 2) else {
+                let Some(pair) = weights.cols.get(col..col + 2) else {
                     return;
                 };
-                let total: f32 = self.col_weights.iter().sum();
-                let n = self.col_weights.len() as f32;
+                let total: f32 = weights.cols.iter().sum();
+                let n = weights.cols.len() as f32;
                 let usable = (area.w - gap * (n - 1.0)).max(1.0);
-                let before: f32 = self.col_weights[..col].iter().sum();
+                let before: f32 = weights.cols[..col].iter().sum();
                 let left_x = area.x + usable * before / total + gap * col as f32;
                 let pair_sum = pair[0] + pair[1];
                 let pair_px = usable * pair_sum / total;
                 let t = ((pos - left_x - gap * 0.5) / pair_px).clamp(0.0, 1.0);
                 let a = (pair_sum * t).clamp(MIN_WEIGHT, pair_sum - MIN_WEIGHT);
-                self.col_weights[col] = a;
-                self.col_weights[col + 1] = pair_sum - a;
+                weights.cols[col] = a;
+                weights.cols[col + 1] = pair_sum - a;
             }
             Some(row) => {
                 let row = usize::from(row);
-                let Some(weights) = self.row_weights.get_mut(col) else {
+                let Some(rows) = weights.rows.get_mut(col) else {
                     return;
                 };
-                if row + 1 >= weights.len() {
+                if row + 1 >= rows.len() {
                     return;
                 }
-                let total: f32 = weights.iter().sum();
-                let n = weights.len() as f32;
+                let total: f32 = rows.iter().sum();
+                let n = rows.len() as f32;
                 let usable = (area.h - gap * (n - 1.0)).max(1.0);
-                let before: f32 = weights[..row].iter().sum();
+                let before: f32 = rows[..row].iter().sum();
                 let top_y = area.y + usable * before / total + gap * row as f32;
-                let pair_sum = weights[row] + weights[row + 1];
+                let pair_sum = rows[row] + rows[row + 1];
                 let pair_px = usable * pair_sum / total;
                 let t = ((pos - top_y - gap * 0.5) / pair_px).clamp(0.0, 1.0);
                 let a = (pair_sum * t).clamp(MIN_WEIGHT, pair_sum - MIN_WEIGHT);
-                weights[row] = a;
-                weights[row + 1] = pair_sum - a;
+                rows[row] = a;
+                rows[row + 1] = pair_sum - a;
             }
         }
     }
@@ -245,11 +273,13 @@ impl MosaicState {
     }
 }
 
-/// Tiles `ids` in `area` (physical pixels): `gap` between windows and a
-/// header of `headers[i]` in window `i` (0 for a file or diff window, whose
-/// viewer bar is its header). Updates the weights and the gutters.
+/// Tiles `ids`, the windows of `group`, in `area` (physical pixels): `gap`
+/// between windows and a header of `headers[i]` in window `i` (0 for a file
+/// or diff window, whose viewer bar is its header). Updates the group's
+/// weights and the gutters.
 pub fn layout(
     state: &mut MosaicState,
+    group: u64,
     area: Rect,
     ids: &[TabId],
     gap: f32,
@@ -259,13 +289,13 @@ pub fn layout(
     state.area = area;
     state.gutters.clear();
     let shape = columns(ids.len());
-    state.fit(&shape);
+    let weights = state.weights(group, &shape).clone();
     let mut out = Vec::with_capacity(ids.len());
     if ids.is_empty() || area.is_empty() {
         return out;
     }
     let cols = shape.len() as f32;
-    let col_total: f32 = state.col_weights.iter().sum();
+    let col_total: f32 = weights.cols.iter().sum();
     let usable_w = (area.w - gap * (cols - 1.0)).max(0.0);
     let mut x = area.x;
     let mut next = ids.iter();
@@ -273,13 +303,13 @@ pub fn layout(
         let w = if c + 1 == shape.len() {
             (area.right() - x).max(0.0)
         } else {
-            (usable_w * state.col_weights[c] / col_total).round()
+            (usable_w * weights.cols[c] / col_total).round()
         };
-        let weights = &state.row_weights[c];
-        let row_total: f32 = weights.iter().sum();
+        let row_weights = &weights.rows[c];
+        let row_total: f32 = row_weights.iter().sum();
         let usable_h = (area.h - gap * (rows as f32 - 1.0)).max(0.0);
         let mut y = area.y;
-        for (r, weight) in weights.iter().enumerate() {
+        for (r, weight) in row_weights.iter().enumerate() {
             let h = if r + 1 == rows {
                 (area.bottom() - y).max(0.0)
             } else {
@@ -694,7 +724,7 @@ mod tests {
     fn layout_fills_the_area_with_gaps() {
         let mut state = MosaicState::default();
         let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
-        let panes = layout(&mut state, area, &ids(3), 6.0, &[30.0; 3], 1.0);
+        let panes = layout(&mut state, 0, area, &ids(3), 6.0, &[30.0; 3], 1.0);
         assert_eq!(panes.len(), 3);
         assert_eq!(panes[0].frame, Rect::new(0.0, 0.0, 500.0, 600.0));
         assert_eq!(panes[1].frame.x, 506.0);
@@ -707,24 +737,38 @@ mod tests {
     }
 
     #[test]
+    fn each_group_keeps_its_own_weights() {
+        let mut state = MosaicState::default();
+        let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
+        layout(&mut state, 1, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        layout(&mut state, 2, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        state.drag_gutter(1, Gutter { col: 0, row: None }, 303.0, 6.0);
+        let first = layout(&mut state, 1, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        let second = layout(&mut state, 2, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        assert!((first[0].frame.w - 300.0).abs() <= 1.0);
+        assert_eq!(second[0].frame.w, 500.0);
+    }
+
+    #[test]
     fn gutters_move_the_weights_within_bounds() {
         let mut state = MosaicState::default();
         let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
-        layout(&mut state, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        layout(&mut state, 0, area, &ids(2), 6.0, &[30.0; 2], 1.0);
         let g = Gutter { col: 0, row: None };
-        state.drag_gutter(g, 303.0, 6.0);
-        let panes = layout(&mut state, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        state.drag_gutter(0, g, 303.0, 6.0);
+        let panes = layout(&mut state, 0, area, &ids(2), 6.0, &[30.0; 2], 1.0);
         assert!((panes[0].frame.w - 300.0).abs() <= 1.0, "{:?}", panes[0]);
-        state.drag_gutter(g, 0.0, 6.0);
-        assert!(state.col_weights[0] >= MIN_WEIGHT);
-        assert!((state.col_weights.iter().sum::<f32>() - 2.0).abs() < 1e-4);
+        state.drag_gutter(0, g, 0.0, 6.0);
+        let GroupLayout::Auto(weights) = &state.layouts[&0];
+        assert!(weights.cols[0] >= MIN_WEIGHT);
+        assert!((weights.cols.iter().sum::<f32>() - 2.0).abs() < 1e-4);
     }
 
     #[test]
     fn panes_and_slots_are_found() {
         let mut state = MosaicState::default();
         let area = Rect::new(0.0, 0.0, 1006.0, 600.0);
-        state.panes = layout(&mut state, area, &ids(2), 6.0, &[30.0; 2], 1.0);
+        state.panes = layout(&mut state, 0, area, &ids(2), 6.0, &[30.0; 2], 1.0);
         assert_eq!(state.pane_at(10.0, 10.0), Some(TabId(1)));
         assert_eq!(state.pane_at(503.0, 10.0), None);
         assert_eq!(state.nearest_slot(900.0, 300.0), Some(1));
