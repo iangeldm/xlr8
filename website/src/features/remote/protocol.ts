@@ -27,6 +27,8 @@ export interface SessionInfo {
   cwd: string
   command: string | null
   activity: boolean
+  /** The logo xlr8 shows for it; missing from computers older than 1.10. */
+  brand?: string | null
 }
 
 export interface GroupInfo {

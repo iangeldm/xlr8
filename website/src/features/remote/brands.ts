@@ -3,20 +3,44 @@ import { icon } from "./icons"
 import type { SessionInfo } from "./protocol"
 import { el } from "./ui"
 
-const LOGOS: [pattern: RegExp, file: string][] = [
-  [/claude/i, "claude.svg"],
-  [/codex/i, "codex-dark.svg"],
-  [/\bpnpm\b/i, "pnpm-dark.svg"],
-  [/powershell|pwsh/i, "powershell.svg"]
+/** Logos drawn differently on a light background. */
+const LIGHT = new Set([
+  "bash",
+  "codex",
+  "copilot",
+  "cursor",
+  "deno",
+  "ollama",
+  "openai",
+  "opencode",
+  "pnpm",
+  "qwen",
+  "rust"
+])
+
+/** For a computer that does not name the logo itself. */
+const GUESSES: [pattern: RegExp, name: string][] = [
+  [/claude/i, "claude"],
+  [/codex/i, "codex"],
+  [/\bpnpm\b/i, "pnpm"],
+  [/powershell|pwsh/i, "powershell"],
+  [/\bbash\b/i, "bash"]
 ]
 
-function logo(text: string): string | undefined {
-  return LOGOS.find(([pattern]) => pattern.test(text))?.[1]
+function guess(text: string): string | undefined {
+  return GUESSES.find(([pattern]) => pattern.test(text))?.[1]
+}
+
+/** The logo of a brand name, in the variant for the current theme. */
+export function brandFile(name: string): string {
+  const light = document.documentElement.style.colorScheme === "light"
+  return `/brands/${name}${light && LIGHT.has(name) ? "-light" : ""}.svg`
 }
 
 /** The running command's logo, else the shell's, else a terminal. */
 export function brandMark(session: SessionInfo): Element {
-  const file = session.command ? logo(session.command) : logo(session.profile)
-  if (!file) return icon("terminal")
-  return el("img", { className: "icon", src: `/brands/${file}`, alt: "" })
+  const name =
+    session.brand ?? guess(session.command ? session.command : session.profile)
+  if (!name || !/^[a-z]+$/.test(name)) return icon("terminal")
+  return el("img", { className: "icon", src: brandFile(name), alt: "" })
 }

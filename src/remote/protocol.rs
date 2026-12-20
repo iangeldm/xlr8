@@ -198,6 +198,8 @@ pub struct SessionInfo {
     pub command: Option<String>,
     /// The terminal has output the PC has not shown.
     pub activity: bool,
+    /// The logo the PC shows for it (SPEC 33), as `Brand::name`.
+    pub brand: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -391,6 +393,7 @@ mod tests {
                         cwd: text("C:\\dev"),
                         command: Some(text("npm run dev")),
                         activity: false,
+                        brand: Some(text("pnpm")),
                     }],
                 }],
                 profiles: vec![text("PowerShell")],

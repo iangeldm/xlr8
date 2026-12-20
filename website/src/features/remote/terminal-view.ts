@@ -415,7 +415,10 @@ export function terminalView(
       job.update(info.command)
       title.textContent = info.title
       mark.replaceChildren(brandMark(info))
-      shell.replaceChildren(brandMark({ ...info, command: null }), info.profile)
+      shell.replaceChildren(
+        brandMark({ ...info, command: null, brand: null }),
+        info.profile
+      )
       path.textContent = info.cwd || "~"
       path.title = info.cwd
       // What runs gets the text: a shell a command, an agent a message.

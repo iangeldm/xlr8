@@ -1002,6 +1002,7 @@ impl App {
             }),
             command: tab.running_command.clone(),
             activity: tab.activity != TabActivity::None,
+            brand: tab.brand().map(|b| b.name()),
         };
         let groups = self
             .groups

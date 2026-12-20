@@ -164,6 +164,11 @@ impl Brand {
         Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
     }
 
+    /// The name Remote sends, and the web app's file name (SPEC 33).
+    pub fn name(self) -> String {
+        format!("{self:?}").to_ascii_lowercase()
+    }
+
     /// Stable index, for the atlas key.
     pub fn index(self) -> u8 {
         Brand::ALL.iter().position(|&b| b == self).unwrap_or(0) as u8
@@ -322,6 +327,15 @@ pub fn is_path_title(title: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_web_app_has_every_logo() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("website/public/brands");
+        for brand in Brand::ALL {
+            let file = folder.join(format!("{}.svg", brand.name()));
+            assert!(file.is_file(), "{}", file.display());
+        }
+    }
     use std::path::PathBuf;
 
     #[test]
