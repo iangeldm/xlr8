@@ -1,4 +1,4 @@
-//! Protocol version 2 (SPEC 29, SPEC 30): JSON control messages in text frames with
+//! Protocol version 3 (SPEC 29, 30, 33): JSON control messages in text frames with
 //! the type in `t`, terminal output in binary frames. The fixtures of
 //! `tests/fixtures/remote/` are checked here and by the web app.
 
@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use super::devices::Permission;
 use crate::shell::record::CommandState;
 
-pub const PROTOCOL: u32 = 2;
-/// The oldest web app still served: 1 never sends the messages added by 2.
+pub const PROTOCOL: u32 = 3;
+/// The oldest web app still served: it never sends the newer messages.
 pub const MIN_PROTOCOL: u32 = 1;
 
 /// Binary frame types.
@@ -148,6 +148,12 @@ pub enum ClientMsg {
         tab: u64,
         block: u64,
     },
+    /// The wheel over a full-screen program; positive scrolls up.
+    Scroll {
+        seq: u64,
+        tab: u64,
+        lines: i32,
+    },
 }
 
 impl ClientMsg {
@@ -171,7 +177,8 @@ impl ClientMsg {
             | Self::Close { seq, .. }
             | Self::History { seq, .. }
             | Self::Blocks { seq, .. }
-            | Self::Output { seq, .. } => Some(*seq),
+            | Self::Output { seq, .. }
+            | Self::Scroll { seq, .. } => Some(*seq),
         }
     }
 
@@ -339,7 +346,7 @@ mod tests {
     #[test]
     fn client_fixtures_parse() {
         let list: Vec<serde_json::Value> = serde_json::from_str(CLIENT).unwrap();
-        assert_eq!(list.len(), 16);
+        assert_eq!(list.len(), 17);
         for value in list {
             let msg = ClientMsg::parse(&value.to_string());
             assert!(msg.is_some(), "{value}");

@@ -14,5 +14,6 @@
   { "t": "close", "seq": 10, "tab": 2 },
   { "t": "history", "seq": 11, "tab": 2, "query": "car" },
   { "t": "blocks", "seq": 12, "tab": 2, "on": true },
-  { "t": "output", "seq": 13, "tab": 2, "block": 3 }
+  { "t": "output", "seq": 13, "tab": 2, "block": 3 },
+  { "t": "scroll", "seq": 14, "tab": 2, "lines": -3 }
 ]

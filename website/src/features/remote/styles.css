@@ -741,41 +741,61 @@ label {
   }
 }
 
-/* The terminal's text, selectable. */
-.selector {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
+/* The finger: it scrolls and selects the live terminal in place. */
+.viewport {
+  position: relative;
+  touch-action: pan-x;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
-.selector pre {
-  flex: 1;
-  overflow: auto;
-  font: 13px/18px var(--mono);
-  padding: 8px 10px;
-  user-select: text;
-  -webkit-user-select: text;
-  -webkit-touch-callout: default;
-  white-space: pre-wrap;
-  word-break: break-word;
+.handle {
+  position: absolute;
+  z-index: 7;
+  width: 44px;
+  height: 36px;
+  margin-left: -22px;
+  touch-action: none;
 }
 
-.selector footer {
+.handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 15px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.selection-bar,
+.latest {
+  position: sticky;
+  z-index: 8;
+  bottom: 8px;
+  left: 0;
+}
+
+.selection-bar {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  border-top: 1px solid var(--border);
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   background: var(--panel);
-  padding: 6px 8px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  padding: 6px;
 }
 
-.selector footer span {
-  flex: 1;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 16px;
+.button.latest {
+  display: flex;
+  margin: 0 8px 0 auto;
+  background: var(--panel);
 }
 
 /* Takes the soft keyboard; what it holds is sent key by key. */

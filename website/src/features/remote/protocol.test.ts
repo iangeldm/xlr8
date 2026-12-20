@@ -46,14 +46,15 @@ test("client fixtures cover every message the app sends", () => {
       "close",
       "history",
       "blocks",
-      "output"
+      "output",
+      "scroll"
     ]
   )
 })
 
-test("computers on 1 and 2 are spoken to in their version", () => {
+test("computers on 1 to 3 are spoken to in their version", () => {
   assert.equal(negotiate(1), 1)
-  assert.equal(negotiate(PROTOCOL), 2)
+  assert.equal(negotiate(PROTOCOL), 3)
   assert.equal(negotiate(PROTOCOL + 1), null)
   assert.equal(negotiate(0), null)
 })

@@ -1,14 +1,14 @@
 /**
- * Protocol version 2 between the web app and xlr8 (SPEC 29, SPEC 30). The
+ * Protocol version 3 between the web app and xlr8 (SPEC 29, 30, 33). The
  * fixtures of `tests/fixtures/remote/` are checked here and by xlr8.
  */
 
-export const PROTOCOL = 2
+export const PROTOCOL = 3
 
 /**
  * The version to speak with a computer that speaks `server`, or `null` when
- * this app is too old for it. A computer on 1 closes the connection on a
- * message of 2, so what 2 added is not offered to it.
+ * this app is too old for it. An older computer closes the connection on a
+ * message it does not know, so what came later is not offered to it.
  */
 export function negotiate(server: number): number | null {
   return server >= 1 && server <= PROTOCOL ? server : null
@@ -123,6 +123,7 @@ export type Command =
   | { t: "history"; tab: number; query: string }
   | { t: "blocks"; tab: number; on: boolean }
   | { t: "output"; tab: number; block: number }
+  | { t: "scroll"; tab: number; lines: number }
 
 export type ClientMessage =
   | (Command & { seq: number })

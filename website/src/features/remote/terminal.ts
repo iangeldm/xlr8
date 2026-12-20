@@ -6,6 +6,7 @@
 import { WebglAddon } from "@xterm/addon-webgl"
 import { type ITheme, Terminal } from "@xterm/xterm"
 import type { ThemeColors } from "./protocol"
+import { type Cell, span } from "./span"
 import "@xterm/xterm/css/xterm.css"
 
 export interface Screen {
@@ -18,8 +19,27 @@ export interface Screen {
   capacity(size: number): { cols: number; rows: number }
   /** The history and the screen as plain text. */
   text(): string
-  /** What is selected with the mouse, if anything. */
+  /** What is selected, with the mouse or a finger. */
   selection(): string
+  select(a: Cell, b: Cell): void
+  unselect(): void
+  /** The cell under a point of the page, kept inside the screen. */
+  cellAt(x: number, y: number): Cell | null
+  /** Where a cell is on the page, while it is on screen. */
+  cellBox(cell: Cell): DOMRect | null
+  cellHeight(): number
+  /** The text of a row of the buffer. */
+  line(row: number): string
+  /** Moves through the history; negative is older. */
+  scroll(lines: number): void
+  atBottom(): boolean
+  toBottom(): void
+  /** A full-screen program, which keeps no history here. */
+  alternate(): boolean
+  /** Runs `changed` when the view moves or the text does. */
+  watch(changed: () => void): void
+  /** The mouse wheel on a full screen; positive scrolls up. */
+  wheel(send: (lines: number) => void): void
   bracketedPaste(): boolean
   /** Scrolls the view so the cursor's line stays in sight. */
   reveal(): void
@@ -110,6 +130,9 @@ export function screen(container: HTMLElement, webgl: boolean): Screen {
   let size = 14
   let fitted = false
 
+  const grid = () =>
+    container.querySelector(".xterm-screen")?.getBoundingClientRect()
+
   /** Width and height of one cell per pixel of font size. */
   const cell = () => {
     const grid = container.querySelector<HTMLElement>(".xterm-screen")
@@ -161,6 +184,55 @@ export function screen(container: HTMLElement, webgl: boolean): Screen {
       return text.replace(/\n+$/, "")
     },
     selection: () => term.getSelection(),
+    select: (a, b) => {
+      const { col, row, length } = span(a, b, term.cols)
+      term.select(col, row, length)
+    },
+    unselect: () => term.clearSelection(),
+    cellAt: (x, y) => {
+      const box = grid()
+      if (!box) return null
+      const clamp = (value: number, max: number) =>
+        Math.min(max - 1, Math.max(0, Math.floor(value)))
+      return {
+        col: clamp(((x - box.left) / box.width) * term.cols, term.cols),
+        row:
+          term.buffer.active.viewportY +
+          clamp(((y - box.top) / box.height) * term.rows, term.rows)
+      }
+    },
+    cellBox: ({ col, row }) => {
+      const box = grid()
+      const at = row - term.buffer.active.viewportY
+      if (!box || at < 0 || at >= term.rows) return null
+      const width = box.width / term.cols
+      const height = box.height / term.rows
+      return new DOMRect(
+        box.left + col * width,
+        box.top + at * height,
+        width,
+        height
+      )
+    },
+    cellHeight: () => (grid()?.height ?? term.rows * 16) / term.rows,
+    line: (row) =>
+      term.buffer.active.getLine(row)?.translateToString(false) ?? "",
+    scroll: (lines) => term.scrollLines(lines),
+    atBottom: () => term.buffer.active.viewportY >= term.buffer.active.baseY,
+    toBottom: () => term.scrollToBottom(),
+    alternate: () => term.buffer.active.type === "alternate",
+    watch: (changed) => {
+      term.onScroll(changed)
+      term.onWriteParsed(changed)
+      term.onResize(changed)
+    },
+    wheel: (send) =>
+      term.attachCustomWheelEventHandler((event) => {
+        if (term.buffer.active.type !== "alternate") return true
+        event.preventDefault()
+        if (event.deltaY) send(event.deltaY < 0 ? 3 : -3)
+        return false
+      }),
     bracketedPaste: () => term.modes.bracketedPasteMode,
     reveal: () => {
       const line = cell().height * (term.options.fontSize ?? size)

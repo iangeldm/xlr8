@@ -1,7 +1,7 @@
 [
   {
     "t": "challenge",
-    "protocol": 2,
+    "protocol": 3,
     "nonce": "bm9uY2U=",
     "host": "pc.tail.ts.net:8443"
   },

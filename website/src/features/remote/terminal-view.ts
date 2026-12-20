@@ -14,7 +14,8 @@ import {
   type ThemeColors
 } from "./protocol"
 import type { Screen } from "./terminal"
-import { button, el, iconButton, toast } from "./ui"
+import { touch } from "./touch"
+import { el, iconButton, toast } from "./ui"
 
 export interface Preferences {
   fontSize: number
@@ -84,6 +85,8 @@ export function terminalView(
     screen = module.screen(container, webgl)
     if (theme) screen.theme(theme)
     screen.font(preferences.fontSize, preferences.fitWidth)
+    screen.watch(() => finger.place())
+    if (wheel) screen.wheel(wheel)
     pending.forEach((run) => run())
     pending = []
     open()
@@ -172,63 +175,31 @@ export function terminalView(
       .then(() => toast("Copied."))
       .catch(() => toast("Cannot write the clipboard."))
 
-  // Selecting: the terminal's text in the page, with the phone's own handles.
-  const output = el("pre")
-  const chosen = () => window.getSelection()?.toString() || output.textContent!
-  const done = () => {
-    selector.hidden = true
-    container.hidden = false
-    screen?.reveal()
-  }
-  const copyChosen = button(
-    "Copy",
-    () => {
-      write(chosen())
-      done()
-    },
-    "button primary"
-  )
-  // Tapping it must not drop the selection before it is read.
-  copyChosen.addEventListener("pointerdown", (event) => event.preventDefault())
-  const selector = el(
-    "div",
-    { className: "selector", hidden: true },
-    output,
-    el(
-      "footer",
-      {},
-      el("span", { textContent: "Select text, or copy everything." }),
-      button("Done", done),
-      copyChosen
-    )
-  )
-  const select = () => {
-    output.textContent = screen?.text() ?? ""
-    selector.hidden = false
-    container.hidden = true
-    output.scrollTop = output.scrollHeight
-  }
+  // A full-screen program scrolls itself. Computers before 1.10 do not take
+  // the wheel, so they get the arrows it stands for.
+  const wheel = readOnly
+    ? null
+    : (lines: number) => {
+        const amount = Math.max(-20, Math.min(20, lines))
+        if (client.protocol >= 3)
+          client.send({ t: "scroll", tab, lines: amount })
+        else {
+          const key = amount > 0 ? "ArrowUp" : "ArrowDown"
+          for (let i = 0; i < Math.abs(amount); i++)
+            client.send({ t: "key", tab, press: { key } })
+        }
+      }
+  const finger = touch(container, {
+    screen: () => screen,
+    wheel,
+    copy: write
+  })
+  /** The button's copy: what is selected, else everything. */
   const copy = () => {
-    const selected = screen?.selection()
-    if (selected) write(selected)
-    else select()
+    const text = screen?.selection() || screen?.text()
+    if (text) write(text)
   }
 
-  // A long press on a touch screen starts selecting.
-  let press = 0
-  let start = [0, 0]
-  const release = () => window.clearTimeout(press)
-  container.addEventListener("pointerdown", (event) => {
-    if (event.pointerType !== "touch") return
-    start = [event.clientX, event.clientY]
-    press = window.setTimeout(select, 500)
-  })
-  container.addEventListener("pointermove", (event) => {
-    const moved = Math.hypot(event.clientX - start[0], event.clientY - start[1])
-    if (moved > 10) release()
-  })
-  container.addEventListener("pointerup", release)
-  container.addEventListener("pointercancel", release)
   // Ctrl+C copies a mouse selection instead of interrupting, as xlr8 does.
   capture.capture.addEventListener(
     "keydown",
@@ -255,7 +226,6 @@ export function terminalView(
   const blocksButton = iconButton("blocks", "Blocks", () => {
     const on = !blocks
     if (on) {
-      done()
       blocks = blocksView({
         ask: (block) => client.send({ t: "output", tab, block }),
         copy: write,
@@ -308,7 +278,9 @@ export function terminalView(
     el("span", { className: "path" }, icon("folder"), path),
     grid
   )
-  const nodes: HTMLElement[] = [toolbar, container, selector]
+  // Over the terminal and scrolling with it.
+  container.append(...finger.nodes)
+  const nodes: HTMLElement[] = [toolbar, container]
   if (readOnly) {
     nodes.push(
       el("p", {
@@ -356,7 +328,7 @@ export function terminalView(
   // A fitted terminal follows the keyboard and the rotation.
   let resizing = 0
   const observer = new ResizeObserver(() => {
-    // Hidden while selecting: there is no size to ask for.
+    // Hidden under the blocks: there is no size to ask for.
     if (container.hidden) return
     screen?.reveal()
     window.clearTimeout(resizing)
@@ -430,7 +402,7 @@ export function terminalView(
     destroy: () => {
       gone = true
       job.destroy()
-      release()
+      finger.destroy()
       observer.disconnect()
       screen?.destroy()
       screen = null

@@ -22,6 +22,7 @@ use crate::config::patch::ConfigPatch;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
 use crate::history::History;
+use crate::input::mouse::{MouseAction, MouseButton, MouseReport, encode_mouse};
 use crate::input::{KeyInput, KeyState, KeyboardMode, Mods, encode_key};
 use crate::remote::devices::{DeviceBook, Permission, clean_name};
 use crate::remote::protocol::{
@@ -33,6 +34,7 @@ use crate::remote::snapshot::TermCapture;
 use crate::remote::tap::Outbox;
 use crate::remote::{self, Ready, blocks, tailscale};
 use crate::renderer::ProjectedRow;
+use crate::scroll::alternate_scroll_bytes;
 use crate::session::{TermSession, TermSize};
 use crate::shell::profiles::Profile;
 use crate::shell::record::AbsLine;
@@ -66,6 +68,8 @@ const STOP: u8 = 3;
 
 /// How often the phone's session list is compared, at most.
 const SESSIONS_EVERY: Duration = Duration::from_millis(100);
+/// Lines of wheel taken from one `scroll`.
+const MAX_WHEEL: i32 = 20;
 /// How often an open block list is sent again, at most.
 const BLOCKS_EVERY: Duration = Duration::from_millis(500);
 /// How long the approval dialog waits.
@@ -311,6 +315,33 @@ fn physical_key(c: char) -> Option<KeyCode> {
     } else {
         c.to_digit(10).and_then(|d| DIGITS.get(d as usize).copied())
     }
+}
+
+/// What the wheel over the middle of the screen types: mouse reports for a
+/// program that asked for the mouse, arrows for one in the alternate screen
+/// with alternate scroll, nothing otherwise. As the PC's wheel.
+fn wheel_bytes(lines: i32, mode: TermMode, size: TermSize) -> Vec<u8> {
+    let lines = lines.clamp(-MAX_WHEEL, MAX_WHEEL);
+    if mode.intersects(TermMode::MOUSE_MODE) {
+        let button = if lines > 0 {
+            MouseButton::WheelUp
+        } else {
+            MouseButton::WheelDown
+        };
+        let report = MouseReport {
+            button: Some(button),
+            action: MouseAction::Press,
+            col: size.cols / 2,
+            line: size.rows / 2,
+            mods: Mods::default(),
+        };
+        return encode_mouse(&report, mode)
+            .map_or_else(Vec::new, |b| b.repeat(lines.unsigned_abs() as usize));
+    }
+    if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+        return alternate_scroll_bytes(lines, mode.contains(TermMode::APP_CURSOR));
+    }
+    Vec::new()
 }
 
 /// Erases the shell's input line, for the next whole command.
@@ -1173,6 +1204,16 @@ impl App {
                 };
                 outbox.send(&self.remote_output(seq, t, block));
             }
+            ClientMsg::Scroll { tab, lines, .. } => {
+                let Some(t) = self.remote_terminal(tab) else {
+                    gone();
+                    return;
+                };
+                let bytes = wheel_bytes(lines, t.session.mode(), t.session.size());
+                if !bytes.is_empty() {
+                    t.session.write_remote(&bytes);
+                }
+            }
             ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {
                 let Some(profile) = self
@@ -1600,6 +1641,17 @@ mod tests {
             shift: false,
         };
         assert_eq!(key_bytes(&up, &mode), Some(b"\x1bOA".to_vec()));
+    }
+
+    #[test]
+    fn the_wheel_types_what_the_program_asked_for() {
+        let size = TermSize { cols: 80, rows: 24 };
+        assert!(wheel_bytes(3, TermMode::empty(), size).is_empty());
+        let less = TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL;
+        assert_eq!(wheel_bytes(2, less, size), b"\x1b[A\x1b[A");
+        let mouse = TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
+        assert_eq!(wheel_bytes(-1, mouse, size), b"\x1b[<65;41;13M");
+        assert_eq!(wheel_bytes(999, less, size).len(), 3 * MAX_WHEEL as usize);
     }
 
     #[test]
