@@ -1,4 +1,4 @@
-# SPEC 34 — Búsqueda en el proyecto, splits manuales y utilidades
+# SPEC 35 — Búsqueda en el proyecto, splits manuales y utilidades
 
 > **Estado:** Aprobado
 > **Depende de:** SPEC 05 (shells y perfiles), SPEC 07 (atajos y paleta), SPEC 13 (Files y `fs-worker`), SPEC 14 (`session.json`), SPEC 16 (mosaico y grupos), SPEC 18 (editor y arrastre en Files), SPEC 20 (`--bench perf`), SPEC 27 (maximizado por sesión), SPEC 32 (raíz del proyecto, modal de la paleta, `project-io`)
@@ -126,7 +126,7 @@ Los textos de la interfaz van en inglés, como en el resto de la app.
 
 #### F. Medición y release v1.10.0
 
-59. Línea base de v1.9.0 antes de tocar código, en `docs/PERFORMANCE.md`.
+59. Línea base de v1.9.1 antes de tocar código, en `docs/PERFORMANCE.md`.
 60. Escenario nuevo `xlr8 --bench workspace`.
 61. `Cargo.toml` a `1.10.0`, `CHANGELOG.md`, `README.md`, `docs/shortcuts.md`, `docs/configuration.md`, `docs/sessions.md`, `docs/editor.md`, y `docs/search.md` y `docs/utilities.md` nuevos.
 62. `docs/ROADMAP.md` y `docs/ROADMAP-SPECS.md`: esta spec pasa a v1.10.0, Perfiles SSH a v1.11.0 y Cliente SQL a v1.12.0. Se quitan los pendientes que cierra.
@@ -308,7 +308,7 @@ pub struct OutputRow { pub label: &'static str, pub value: String }
 
 > En cada paso: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` y `cargo check --no-default-features`.
 
-1. **Línea base.** Compilar v1.9.0 en release. Medir `--bench perf` (6 veces), `--bench` (6), `--bench typing` (3), `--bench files` (4) y el tamaño del binario. Registrar en `docs/PERFORMANCE.md`.
+1. **Línea base.** Compilar v1.9.1 en release. Medir `--bench perf` (6 veces), `--bench` (6), `--bench typing` (3), `--bench files` (4) y el tamaño del binario. Registrar en `docs/PERFORMANCE.md`.
 2. **Motor de búsqueda** (`engine.rs`), sin interfaz. Tests de mayúsculas, palabra completa, regex, `.gitignore`, Include sobre archivos ignorados, Exclude, binarios, tamaño, tope y cancelación.
 3. **Vista Search** en Files, acción `find_in_project`, `search-io`, lotes y liberación al cerrar. Test: con la búsqueda cerrada `App.project_search` es `None`.
 4. **Abrir en la línea** con la coincidencia seleccionada, y búsqueda en el texto de los archivos sin guardar.
@@ -319,7 +319,7 @@ pub struct OutputRow { pub label: &'static str, pub value: String }
 9. **Pesos por grupo** en `MosaicState`, sin cambiar lo que se ve. Los tests actuales del mosaico siguen pasando.
 10. **Árbol de splits** (`split.rs`), sin interfaz. Tests de dividir, cerrar, convertir desde automático y mínimos. La conversión da los mismos rectángulos que el reparto automático, con ±1 px.
 11. **Acciones `split_right`, `split_down` y `reset_layout`**, separadores, intercambio por arrastre, ventanas separadas y maximizado.
-12. **`session.json`:** guardar y restaurar árboles y pesos. Tests con archivo de v1.9.0, árbol dañado y ventana ausente.
+12. **`session.json`:** guardar y restaurar árboles y pesos. Tests con archivo de v1.9.1, árbol dañado y ventana ausente.
 13. **Escape de rutas** (`quote.rs`). Tests por shell con espacios, comillas, `$`, `&`, `(`, `%`, guion inicial, Unicode y rutas de WSL.
 14. **Soltar en la terminal** desde el árbol y desde el sistema.
 15. **Utilidades como funciones puras**, con tests. MD5 se prueba con los vectores de RFC 1321.
@@ -373,12 +373,12 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 
 ### Splits
 
-- [ ] Sin usar splits, 1, 2, 3, 4 y 5 terminales se reparten igual que en v1.9.0.
+- [ ] Sin usar splits, 1, 2, 3, 4 y 5 terminales se reparten igual que en v1.9.1.
 - [ ] El primer split no mueve ni redimensiona las demás ventanas del grupo.
 - [ ] `Ctrl+Alt+D` divide a la derecha y `Ctrl+Alt+S` hacia abajo, con el mismo perfil y carpeta. `Ctrl+D` sigue llegando al shell.
 - [ ] Cerrar una ventana da su espacio solo a su mitad vecina.
 - [ ] Tras cerrar y abrir xlr8, dos grupos, uno manual y otro automático, recuperan su reparto y sus tamaños con ±1 px en la misma ventana.
-- [ ] Un `session.json` de v1.9.0 se abre sin avisos. Uno con el árbol dañado restaura todas las terminales en automático.
+- [ ] Un `session.json` de v1.9.1 se abre sin avisos. Uno con el árbol dañado restaura todas las terminales en automático.
 - [ ] Separar una ventana y devolverla la deja en el mismo sitio.
 
 ### Soltar archivos
