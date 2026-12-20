@@ -122,6 +122,49 @@
     "truncated": false
   },
   {
+    "t": "changes",
+    "seq": 17,
+    "branch": "main",
+    "files": [
+      {
+        "path": "src/main.rs",
+        "staged": null,
+        "unstaged": "M",
+        "staged_stat": null,
+        "unstaged_stat": [2, 1]
+      }
+    ]
+  },
+  {
+    "t": "diff",
+    "seq": 18,
+    "path": "src/main.rs",
+    "text": "@@ -1 +1 @@",
+    "truncated": false
+  },
+  {
+    "t": "log",
+    "seq": 19,
+    "commits": [
+      {
+        "hash": "abcd1234",
+        "subject": "first",
+        "author": "me",
+        "time": 0,
+        "refs": ["HEAD", "main"],
+        "lane": 0,
+        "edges": [[0, 0, 2]]
+      }
+    ]
+  },
+  {
+    "t": "commit",
+    "seq": 20,
+    "hash": "abcd1234",
+    "message": "first",
+    "files": [{ "path": "a.txt", "stat": [1, 0] }]
+  },
+  {
     "t": "closed",
     "reason": "replaced"
   },

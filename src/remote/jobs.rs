@@ -10,14 +10,29 @@ use std::thread;
 use super::files::{self, Refused};
 use super::protocol::{FRAME_FILE, ServerMsg, output_frame};
 use super::tap::Outbox;
-use super::ws;
+use super::{repo, ws};
 
 /// Requests waiting: a client asks for one thing at a time.
 const WAITING: usize = 16;
 
 pub enum Kind {
-    List { path: String },
-    Read { path: String, offset: u64 },
+    List {
+        path: String,
+    },
+    Read {
+        path: String,
+        offset: u64,
+    },
+    Changes,
+    Diff {
+        path: String,
+        staged: bool,
+        commit: Option<String>,
+    },
+    Log,
+    Commit {
+        hash: String,
+    },
 }
 
 pub struct Job {
@@ -67,7 +82,19 @@ fn run(job: Job) {
         outbox.send(&ServerMsg::error(Some(seq), code, message));
     };
     let outside = || refuse("no_path", "That is not in this folder");
+    let answer = |result: Result<ServerMsg, repo::Refused>| match result {
+        Ok(message) => outbox.send(&message),
+        Err((code, message)) => refuse(code, message),
+    };
     match kind {
+        Kind::Changes => answer(repo::changes(&root, seq)),
+        Kind::Diff {
+            path,
+            staged,
+            commit,
+        } => answer(repo::diff(&root, seq, &path, staged, commit.as_deref())),
+        Kind::Log => answer(repo::log(&root, seq)),
+        Kind::Commit { hash } => answer(repo::commit(&root, seq, &hash)),
         Kind::List { path } => {
             let Some(dir) = files::resolve(&root, &path) else {
                 return outside();

@@ -1,6 +1,7 @@
 /** Wires the connection to the sections. */
 import { $, $$, on } from "@/libs/dom"
 import { getStorageItem, setStorageItem } from "@/libs/storage"
+import { changesView } from "./changes"
 import { type Assertion, Client, type ConnectionState } from "./client"
 import { commandsView, forgetFavorites } from "./commands"
 import { filesView } from "./files"
@@ -218,6 +219,14 @@ export async function start(): Promise<void> {
   }
 
   const panels: Partial<Record<PanelName, () => Panel>> = {
+    changes: () =>
+      changesView({
+        changes: () => ask((tab) => ({ t: "changes", tab })),
+        log: () => ask((tab) => ({ t: "log", tab })),
+        commit: (hash) => ask((tab) => ({ t: "commit", tab, hash })),
+        diff: (path, staged, commit) =>
+          ask((tab) => ({ t: "diff", tab, path, staged, commit }))
+      }),
     files: () => {
       const tab = current() ?? 0
       const place = places.get(tab) ?? { path: "" }
@@ -243,7 +252,7 @@ export async function start(): Promise<void> {
   /** What this computer and this device's permission allow. */
   const offered = (name: PanelName) => {
     if (name === "project") return hasCommands
-    if (name === "files")
+    if (name === "files" || name === "changes")
       return client.protocol >= 3 && client.permission === "full"
     return false
   }
@@ -439,6 +448,10 @@ export async function start(): Promise<void> {
         break
       case "history":
       case "dir":
+      case "changes":
+      case "diff":
+      case "log":
+      case "commit":
         panel?.message(message)
         break
       case "size":

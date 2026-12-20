@@ -37,6 +37,7 @@
   --accent: #61a4ff;
   --fill: color-mix(in srgb, var(--fg) 8%, var(--bg));
   --error: #f85149;
+  --added: #3fb950;
   --radius-sm: 4px;
   --radius: 6px;
   --radius-lg: 10px;
@@ -534,6 +535,171 @@ label {
 .markdown a {
   color: var(--accent);
   text-underline-offset: 2px;
+}
+
+/* Changes: files or the graph, then one diff. */
+.segments {
+  display: flex;
+  gap: 2px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  padding: 2px;
+}
+
+.segments button {
+  flex: 1;
+  min-height: 34px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.segments button[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.changed {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+}
+
+.changed b {
+  color: var(--muted);
+  font: 600 12px var(--mono);
+  text-align: center;
+}
+
+.changed b[data-kind="A"],
+.changed b[data-kind="U"],
+.added {
+  color: var(--added);
+}
+
+.changed b[data-kind="D"],
+.changed b[data-kind="C"],
+.removed {
+  color: var(--error);
+}
+
+/* The end of a long path is the part that tells files apart. */
+.changed span {
+  direction: rtl;
+  text-align: left;
+  unicode-bidi: plaintext;
+}
+
+.changes .entry {
+  flex: none;
+}
+
+.diff {
+  overflow-x: auto;
+  font: 12px/18px var(--mono);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.diff div {
+  width: max-content;
+  min-width: 100%;
+  white-space: pre;
+  padding: 0 6px;
+}
+
+.diff .added {
+  background: color-mix(in srgb, var(--added) 14%, transparent);
+  color: inherit;
+}
+
+.diff .removed {
+  background: color-mix(in srgb, var(--error) 14%, transparent);
+  color: inherit;
+}
+
+.diff .hunk {
+  background: var(--fill);
+  color: var(--muted);
+}
+
+.graph-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  padding: 0;
+  text-align: left;
+}
+
+.graph-row:active {
+  background: var(--fill);
+}
+
+.graph-row svg {
+  flex: none;
+  height: 48px;
+  fill: none;
+  stroke-width: 1.5;
+}
+
+.graph-row > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.graph-row strong,
+.graph-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graph-row strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.graph-row small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.graph-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ref {
+  margin-right: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font: 11px var(--mono);
+  padding: 0 4px;
+}
+
+.message {
+  font: 13px/20px var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* Sessions, as the app's panel: logo, title and folder. */

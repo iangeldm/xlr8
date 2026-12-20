@@ -10,6 +10,7 @@ pub mod devices;
 pub mod files;
 pub mod jobs;
 pub mod protocol;
+pub mod repo;
 pub mod server;
 pub mod snapshot;
 pub mod tailscale;

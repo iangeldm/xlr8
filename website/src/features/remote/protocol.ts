@@ -73,6 +73,30 @@ export interface DirEntry {
   size: number
 }
 
+export interface ChangeItem {
+  path: string
+  staged: string | null
+  unstaged: string | null
+  staged_stat: [number, number] | null
+  unstaged_stat: [number, number] | null
+}
+
+export interface GraphItem {
+  hash: string
+  subject: string
+  author: string
+  time: number
+  refs: string[]
+  lane: number
+  /** `[from lane, to lane, kind]`: 0 passes, 1 into the dot, 2 out of it. */
+  edges: [number, number, number][]
+}
+
+export interface CommitItem {
+  path: string
+  stat: [number, number] | null
+}
+
 export type ServerMessage =
   | { t: "challenge"; protocol: number; nonce: string; host: string }
   | {
@@ -111,6 +135,22 @@ export type ServerMessage =
       entries: DirEntry[]
       truncated: boolean
     }
+  | { t: "changes"; seq: number; branch: string; files: ChangeItem[] }
+  | {
+      t: "diff"
+      seq: number
+      path: string
+      text: string
+      truncated: boolean
+    }
+  | { t: "log"; seq: number; commits: GraphItem[] }
+  | {
+      t: "commit"
+      seq: number
+      hash: string
+      message: string
+      files: CommitItem[]
+    }
   | { t: "closed"; reason: string }
   | { t: "error"; seq: number | null; code: string; message: string }
 
@@ -142,6 +182,16 @@ export type Command =
   | { t: "scroll"; tab: number; lines: number }
   | { t: "list"; tab: number; path: string }
   | { t: "read"; tab: number; path: string; offset: number }
+  | { t: "changes"; tab: number }
+  | {
+      t: "diff"
+      tab: number
+      path: string
+      staged: boolean
+      commit: string | null
+    }
+  | { t: "log"; tab: number }
+  | { t: "commit"; tab: number; hash: string }
 
 export type ClientMessage =
   | (Command & { seq: number })
@@ -208,6 +258,20 @@ const SERVER_FIELDS: Record<ServerMessage["t"], Record<string, Kind>> = {
     path: "string",
     entries: "array",
     truncated: "boolean"
+  },
+  changes: { seq: "number", branch: "string", files: "array" },
+  diff: {
+    seq: "number",
+    path: "string",
+    text: "string",
+    truncated: "boolean"
+  },
+  log: { seq: "number", commits: "array" },
+  commit: {
+    seq: "number",
+    hash: "string",
+    message: "string",
+    files: "array"
   },
   closed: { reason: "string" },
   error: { code: "string", message: "string" }

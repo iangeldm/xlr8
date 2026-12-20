@@ -100,6 +100,10 @@ fn is_query(msg: &ClientMsg) -> bool {
             | ClientMsg::Output { .. }
             | ClientMsg::List { .. }
             | ClientMsg::Read { .. }
+            | ClientMsg::Changes { .. }
+            | ClientMsg::Diff { .. }
+            | ClientMsg::Log { .. }
+            | ClientMsg::Commit { .. }
     )
 }
 
@@ -1231,6 +1235,27 @@ impl App {
                 offset,
             } => {
                 self.remote_job(&outbox, seq, tab, jobs::Kind::Read { path, offset });
+            }
+            ClientMsg::Changes { seq, tab } => {
+                self.remote_job(&outbox, seq, tab, jobs::Kind::Changes);
+            }
+            ClientMsg::Diff {
+                seq,
+                tab,
+                path,
+                staged,
+                commit,
+            } => {
+                let kind = jobs::Kind::Diff {
+                    path,
+                    staged,
+                    commit,
+                };
+                self.remote_job(&outbox, seq, tab, kind);
+            }
+            ClientMsg::Log { seq, tab } => self.remote_job(&outbox, seq, tab, jobs::Kind::Log),
+            ClientMsg::Commit { seq, tab, hash } => {
+                self.remote_job(&outbox, seq, tab, jobs::Kind::Commit { hash });
             }
             ClientMsg::Unfit { .. } => self.remote_release_size(),
             ClientMsg::New { group, profile, .. } => {

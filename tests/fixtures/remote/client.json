@@ -17,5 +17,9 @@
   { "t": "output", "seq": 13, "tab": 2, "block": 3 },
   { "t": "scroll", "seq": 14, "tab": 2, "lines": -3 },
   { "t": "list", "seq": 15, "tab": 2, "path": "src" },
-  { "t": "read", "seq": 16, "tab": 2, "path": "src/main.rs", "offset": 0 }
+  { "t": "read", "seq": 16, "tab": 2, "path": "src/main.rs", "offset": 0 },
+  { "t": "changes", "seq": 17, "tab": 2 },
+  { "t": "diff", "seq": 18, "tab": 2, "path": "src/main.rs", "staged": false, "commit": null },
+  { "t": "log", "seq": 19, "tab": 2 },
+  { "t": "commit", "seq": 20, "tab": 2, "hash": "abcd1234" }
 ]

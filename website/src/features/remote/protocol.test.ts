@@ -49,7 +49,11 @@ test("client fixtures cover every message the app sends", () => {
       "output",
       "scroll",
       "list",
-      "read"
+      "read",
+      "changes",
+      "diff",
+      "log",
+      "commit"
     ]
   )
 })

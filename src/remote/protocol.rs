@@ -36,6 +36,9 @@ pub const LIST_ENTRIES: usize = 2_000;
 /// Bytes of a file sent per request, and the biggest file that is sent.
 pub const FILE_CHUNK: usize = 256 * 1024;
 pub const FILE_LIMIT: u64 = 200 * 1024 * 1024;
+/// Bytes of a diff that are sent, and commits of the graph.
+pub const DIFF_BYTES: usize = 512 * 1024;
+pub const GRAPH_COMMITS: usize = 200;
 
 /// `[type][terminal id, 8 bytes big endian][content]`.
 pub fn output_frame(kind: u8, tab: u64, content: &[u8]) -> Vec<u8> {
@@ -175,6 +178,29 @@ pub enum ClientMsg {
         path: String,
         offset: u64,
     },
+    /// The changed files of the terminal's repository.
+    Changes {
+        seq: u64,
+        tab: u64,
+    },
+    Diff {
+        seq: u64,
+        tab: u64,
+        path: String,
+        staged: bool,
+        /// The diff in this commit instead of the working tree.
+        commit: Option<String>,
+    },
+    /// The commit graph.
+    Log {
+        seq: u64,
+        tab: u64,
+    },
+    Commit {
+        seq: u64,
+        tab: u64,
+        hash: String,
+    },
 }
 
 impl ClientMsg {
@@ -201,7 +227,11 @@ impl ClientMsg {
             | Self::Output { seq, .. }
             | Self::Scroll { seq, .. }
             | Self::List { seq, .. }
-            | Self::Read { seq, .. } => Some(*seq),
+            | Self::Read { seq, .. }
+            | Self::Changes { seq, .. }
+            | Self::Diff { seq, .. }
+            | Self::Log { seq, .. }
+            | Self::Commit { seq, .. } => Some(*seq),
         }
     }
 
@@ -282,6 +312,37 @@ pub struct DirEntry {
     pub size: u64,
 }
 
+/// A changed file: `A`, `M`, `D`, `R`, `U` (untracked) or `C` (conflict)
+/// per side, with its `(+, −)` lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangeItem {
+    pub path: String,
+    pub staged: Option<String>,
+    pub unstaged: Option<String>,
+    pub staged_stat: Option<(u32, u32)>,
+    pub unstaged_stat: Option<(u32, u32)>,
+}
+
+/// A row of the commit graph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GraphItem {
+    pub hash: String,
+    pub subject: String,
+    pub author: String,
+    /// Unix seconds.
+    pub time: i64,
+    pub refs: Vec<String>,
+    pub lane: u16,
+    /// `[from lane, to lane, kind]`: 0 passes, 1 into the dot, 2 out of it.
+    pub edges: Vec<[u16; 3]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CommitItem {
+    pub path: String,
+    pub stat: Option<(u32, u32)>,
+}
+
 /// Server → client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
@@ -351,6 +412,27 @@ pub enum ServerMsg {
         /// Some entries were left out.
         truncated: bool,
     },
+    Changes {
+        seq: u64,
+        branch: String,
+        files: Vec<ChangeItem>,
+    },
+    Diff {
+        seq: u64,
+        path: String,
+        text: String,
+        truncated: bool,
+    },
+    Log {
+        seq: u64,
+        commits: Vec<GraphItem>,
+    },
+    Commit {
+        seq: u64,
+        hash: String,
+        message: String,
+        files: Vec<CommitItem>,
+    },
     Closed {
         reason: String,
     },
@@ -386,7 +468,7 @@ mod tests {
     #[test]
     fn client_fixtures_parse() {
         let list: Vec<serde_json::Value> = serde_json::from_str(CLIENT).unwrap();
-        assert_eq!(list.len(), 19);
+        assert_eq!(list.len(), 23);
         for value in list {
             let msg = ClientMsg::parse(&value.to_string());
             assert!(msg.is_some(), "{value}");
@@ -489,6 +571,44 @@ mod tests {
                     size: 120,
                 }],
                 truncated: false,
+            },
+            ServerMsg::Changes {
+                seq: 17,
+                branch: text("main"),
+                files: vec![ChangeItem {
+                    path: text("src/main.rs"),
+                    staged: None,
+                    unstaged: Some(text("M")),
+                    staged_stat: None,
+                    unstaged_stat: Some((2, 1)),
+                }],
+            },
+            ServerMsg::Diff {
+                seq: 18,
+                path: text("src/main.rs"),
+                text: text("@@ -1 +1 @@"),
+                truncated: false,
+            },
+            ServerMsg::Log {
+                seq: 19,
+                commits: vec![GraphItem {
+                    hash: text("abcd1234"),
+                    subject: text("first"),
+                    author: text("me"),
+                    time: 0,
+                    refs: vec![text("HEAD"), text("main")],
+                    lane: 0,
+                    edges: vec![[0, 0, 2]],
+                }],
+            },
+            ServerMsg::Commit {
+                seq: 20,
+                hash: text("abcd1234"),
+                message: text("first"),
+                files: vec![CommitItem {
+                    path: text("a.txt"),
+                    stat: Some((1, 0)),
+                }],
             },
             ServerMsg::Closed {
                 reason: text("replaced"),
