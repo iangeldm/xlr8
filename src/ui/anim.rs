@@ -90,8 +90,6 @@ pub enum AnimKey {
     PopupEnter(WidgetId),
     /// Entrance progress of a dialog (palette, statistics, welcome).
     ModalEnter,
-    /// Exit progress of the overlay that just closed (1 → 0).
-    OverlayExit,
     /// Pixel scroll offset of a session.
     SmoothScroll(u64),
     /// Cursor slide of a session.
@@ -126,7 +124,6 @@ impl AnimKey {
             | AnimKey::OverlayFade
             | AnimKey::PopupEnter(_)
             | AnimKey::ModalEnter
-            | AnimKey::OverlayExit
             | AnimKey::CopyFeedback(_) => MotionKind::Fade,
         }
     }
@@ -373,7 +370,6 @@ mod tests {
             AnimKey::SidebarOffset(1),
             AnimKey::PopupEnter(w),
             AnimKey::ModalEnter,
-            AnimKey::OverlayExit,
             AnimKey::SmoothScroll(1),
             AnimKey::SmoothCursor(1),
             AnimKey::CopyFeedback(w),

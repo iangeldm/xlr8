@@ -366,30 +366,6 @@ impl UiDrawList {
             .collect();
         DrawSnapshot { layers }
     }
-
-    /// Draws `snapshot` again on top, faded and moved: an overlay's exit
-    /// after it closed.
-    pub fn replay(&mut self, snapshot: &DrawSnapshot, alpha: f32, dy: f32) {
-        self.finish_layer();
-        for (rects, glyphs, images) in &snapshot.layers {
-            for r in rects {
-                let mut r = *r;
-                fade_rect(&mut r, alpha, dy);
-                self.rects.push(r);
-            }
-            for g in glyphs {
-                let mut g = *g;
-                fade_glyph(&mut g, alpha, dy);
-                self.glyphs.push(g);
-            }
-            for &(id, mut i) in images {
-                fade_image(&mut i, alpha, dy);
-                self.images.push(i);
-                self.image_ids.push(id);
-            }
-            self.finish_layer();
-        }
-    }
 }
 
 /// Position in a [`UiDrawList`] (see [`UiDrawList::mark`]).
@@ -411,14 +387,6 @@ type SnapshotLayer = (
 #[derive(Debug, Clone, Default)]
 pub struct DrawSnapshot {
     layers: Vec<SnapshotLayer>,
-}
-
-impl DrawSnapshot {
-    pub fn is_empty(&self) -> bool {
-        self.layers
-            .iter()
-            .all(|(r, g, i)| r.is_empty() && g.is_empty() && i.is_empty())
-    }
 }
 
 fn shift_clip_x(clip: &mut [f32; 4], dx: f32) {
@@ -483,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn marks_transform_only_their_range_and_snapshots_replay_faded() {
+    fn marks_transform_only_their_range_and_snapshots_copy_it() {
         let mut list = UiDrawList::default();
         list.push_rect(RectInstance::solid([0.0, 0.0], [4.0, 4.0], [1.0; 4]));
         let from = list.mark();
@@ -501,13 +469,9 @@ mod tests {
         assert_eq!(list.rects[2].color[3], 1.0);
 
         let snap = list.snapshot(from, to);
-        assert!(!snap.is_empty());
-        let mut next = UiDrawList::default();
-        next.replay(&snap, 0.5, 0.0);
-        assert_eq!(next.rects.len(), 1);
-        assert_eq!(next.rects[0].color[3], 0.25);
-        assert_eq!(next.glyphs[0].color[3], 0.25);
-        assert!(DrawSnapshot::default().is_empty());
+        let (rects, glyphs, images) = &snap.layers[0];
+        assert_eq!((rects.len(), glyphs.len(), images.len()), (1, 1, 0));
+        assert_eq!(rects[0].color[3], 0.5);
     }
 
     use super::*;
@@ -644,10 +608,7 @@ mod tests {
         assert_eq!(list.images[0].pos[1], 5.0);
 
         let snapshot = list.snapshot(from, to);
-        let mut next = UiDrawList::default();
-        next.replay(&snapshot, 0.5, 0.0);
-        assert_eq!(next.image_ids, [ImageId(7)]);
-        assert_eq!(next.images[0].params[0], 0.25);
+        assert_eq!(snapshot.layers[0].2[0].0, ImageId(7));
 
         let layers = list.layers();
         assert_eq!(layers.len(), 3);
