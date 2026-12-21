@@ -31,6 +31,7 @@ import { Aside } from "@astrojs/starlight/components"
 | `theme`            | `string`         | `"xlr8 Dark"`            | Theme name (case-insensitive) | Active theme (built-in or in `themes/`). An unknown name falls back to `"xlr8 Dark"` with a notice.  |
 | `default_profile`  | `string \| null` | `null`                   | Profile name or `null`        | Profile launched on startup; `null` uses the OS default. `--profile` takes precedence.               |
 | `profiles`         | `array`          | `[]`                     | List of `ProfileConfig`       | Custom profiles, overrides for auto-detected profiles, or hidden profiles.                           |
+| `ssh`              | `object`         | see below                | `command`, `read_ssh_config`  | Path of the `ssh` program (`null` uses `PATH`) and whether `~/.ssh/config` hosts are listed.         |
 
 ---
 

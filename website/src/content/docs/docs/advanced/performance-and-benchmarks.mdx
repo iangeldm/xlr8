@@ -67,3 +67,7 @@ Reference results for v0.21.0 on a _release_ build (`lto = true`, `codegen-units
 ## v1.11.0: project search, splits and utilities
 
 Measured against v1.10.0 with both release binaries alternated: the binary grows 509 KB, idle memory, threads and redraws do not change, and startup is the same. With the 50,000-file project (`xlr8 --bench workspace`): first results in 14 ms, a full search that finds nothing in 2.6 s, cancel in 2 ms, and frames under 7 ms (p99) while searching, scrolling 10,000 results or replacing in 1,000 files. Closing the search frees its thread at once; the process keeps about 8 MB more than before until the allocator returns it.
+
+## v1.12.0: SSH profiles
+
+Measured against v1.11.0 with both release binaries alternated: startup, idle memory and threads of local tabs do not change, and neither do typing latency or throughput. The binary grows 480 KB, above the 300 KB planned. With a fake `ssh` on Windows (`xlr8 --bench ssh`): the profile menu with 200 hosts opens in 15 ms and four SSH tabs printing keep frames at 2.6 ms (p99). Connecting with the integration takes 3.3 s there, most of it Git Bash process creation, and closing four SSH tabs leaves about 9 MB until the allocator returns it. Real Linux hosts have not been measured.

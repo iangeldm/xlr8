@@ -52,6 +52,10 @@ Profiles are matched by `name` **case-insensitively**. An object in `profiles` w
 | `integration` | `"auto" \| "off"` | `"auto"`     | `"auto"` injects shell integration into `pwsh`, `powershell`, `bash`, `zsh`, and `fish` (when `args` is empty); `"off"` launches the shell as-is.         |
 | `hidden`      | `boolean`         | `false`      | Hides the profile from menus, `--list-profiles`, and startup selection without deleting it.                                                               |
 
+## SSH profiles
+
+A profile with an `ssh` object opens a remote host with your system's `ssh`; `command` and `args` are then ignored. See [SSH profiles](/docs/daily-use/ssh).
+
 ## Practical examples
 
 ```json

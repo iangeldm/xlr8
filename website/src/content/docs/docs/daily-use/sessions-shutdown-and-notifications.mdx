@@ -26,6 +26,8 @@ When you reopen xlr8 (with `session.restore: true`, enabled by default), it rest
 - Restored commands are **not** re-added to history or statistics.
 - If a directory no longer exists, the tab starts in the profile's directory (with a banner notice); if the profile no longer exists, it falls back to the default profile with a notice.
 
+[SSH tabs](/docs/daily-use/ssh) come back **disconnected**, with their output and last remote folder; nothing connects until you press **Reconnect**.
+
 ### When and where it is saved
 
 A dedicated thread (`session-store`) atomically saves the session **2 seconds** after the last change and, under continuous output, at least every `session.max_save_delay_secs` (**10 s** by default), plus a final save on exit. An unexpected crash loses at most those few seconds. Only new lines from tabs that changed are serialized.

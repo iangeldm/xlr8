@@ -77,6 +77,10 @@ A session runs in **classic mode** (no injection) when:
 
 Even in classic mode, the parser stays active: shells or prompts that emit `OSC 133` and `OSC 7` on their own (such as **Nushell** or **Starship**) continue generating command records and updating `cwd` (just without `OSC 633;E` command text). If another integrator also emits `OSC 133`, xlr8 automatically deduplicates repeated markers.
 
+## On SSH hosts
+
+[SSH profiles](/docs/daily-use/ssh) use the same bash, zsh and fish scripts, sent inside the command `ssh` runs and deleted on the host once loaded. The nonce travels over the terminal, never on the command line.
+
 ## Manual integration
 
 If you use a profile with custom `args` or `"integration": "off"` and still want `OSC 133` and `OSC 7` markers, you can source the script manually at the end of your startup file:

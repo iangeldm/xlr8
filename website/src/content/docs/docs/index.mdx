@@ -1,6 +1,6 @@
 ---
 title: Introduction to xlr8
-description: Complete official documentation for xlr8 v0.16.0 — the all-in-one, GPU-accelerated terminal written in Rust for daily development and AI agents.
+description: Complete official documentation for xlr8 — the all-in-one, GPU-accelerated terminal written in Rust for daily development and AI agents.
 ---
 
 import { Aside, Card, CardGrid } from "@astrojs/starlight/components"
@@ -23,7 +23,7 @@ import { Aside, Card, CardGrid } from "@astrojs/starlight/components"
 3. **Show what's running:** each session displays the official color logo of the tool or agent running inside it (Claude Code, Codex CLI, Gemini CLI, OpenCode, Cursor, Amp, Qwen, pnpm, Node, Bun, Python, Rust, Go, Docker, PowerShell, Bash, and more).
 4. **Everything in one native app:** no Electron, no DOM, and no web runtime for the UI. A single Rust binary compiled with `lto = true`.
 
-## What's included in xlr8 v0.16.0
+## What's included in xlr8
 
 <CardGrid>
   <Card
@@ -71,6 +71,14 @@ import { Aside, Card, CardGrid } from "@astrojs/starlight/components"
   >
     Visual settings center (`Ctrl+,`), hot reload in under 100 ms, 10 built-in
     themes, offline JSON Schema, and single-file export/import.
+  </Card>
+  <Card
+    title="SSH profiles"
+    icon="random"
+  >
+    Saved hosts and `~/.ssh/config`, with blocks on the server, passwords in the
+    system keyring, port forwarding and reconnect. See
+    [SSH profiles](/docs/daily-use/ssh).
   </Card>
 </CardGrid>
 

@@ -77,6 +77,10 @@ Una sesión entra en **modo clásico** (sin inyección) cuando:
 
 Incluso en modo clásico el parser sigue escuchando: shells o prompts que emiten `OSC 133` y `OSC 7` por su cuenta (como **Nushell** o **Starship**) continúan generando registros y actualizando el `cwd` (solo sin texto `OSC 633;E`). Si otro integrador también emite `OSC 133`, xlr8 deduplica marcas repetidas automáticamente.
 
+## En hosts SSH
+
+Los [perfiles SSH](/es/docs/daily-use/ssh) usan los mismos scripts de bash, zsh y fish, enviados dentro del comando que ejecuta `ssh` y borrados del host al cargarse. El nonce viaja por el terminal, nunca en la línea de comandos.
+
 ## Integración manual
 
 Si usas un perfil con `args` personalizados o `"integration": "off"` y deseas marcas `OSC 133` y `OSC 7`, puedes cargar el script manualmente al final de tu archivo de inicio:

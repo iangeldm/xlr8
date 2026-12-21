@@ -92,6 +92,20 @@ If blocks are not appearing:
 
 ---
 
+## SSH
+
+### An SSH tab opens but has no blocks
+
+The integration needs a POSIX `/bin/sh`, `base64`, `gzip` and `mktemp` on the host, and
+`bash`, `zsh` or `fish` as login shell. With `"integration": "off"`, or on a Windows
+host, the tab runs in classic mode. See [SSH profiles](ssh.md).
+
+### My saved password is not typed
+
+xlr8 answers only `ssh`'s own questions naming the profile's host (or the `HostName`
+`~/.ssh/config` gives it), only before the shell is up and before you type anything, and
+once per connection. A jump host's password is never filled in.
+
 ## Sessions & Recovery
 
 ### Where are saved sessions stored, and how do I clear a stuck session?
@@ -149,6 +163,7 @@ Build in release mode (`cargo build --release`) and run any of:
 ./target/release/xlr8 --bench typing   # Key-to-present latency
 ./target/release/xlr8 --bench files    # 50k-file index, 10k-line viewer & diff
 ./target/release/xlr8 --bench session  # 10-tab session restore & snapshots
+./target/release/xlr8 --bench ssh      # SSH profiles with a fake ssh
 ./target/release/xlr8 --bench perf     # Startup, idle 1 & 10 tabs RAM/CPU, Tab latency
 ```
 

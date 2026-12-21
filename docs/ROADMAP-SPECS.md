@@ -65,6 +65,8 @@ Hecha en v1.11.0: [SPEC 35](../specs/35-busqueda-splits-y-utilidades.md).
 
 ## 36 · Perfiles SSH
 
+Hecha en v1.12.0: [SPEC 36](../specs/36-perfiles-ssh-e-integracion-remota.md), [guía](ssh.md).
+
 ```text
 /spec Perfiles SSH: guardar hosts y conectarse desde xlr8 como un perfil más.
 

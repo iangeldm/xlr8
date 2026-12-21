@@ -68,3 +68,7 @@ Resultados de referencia de v0.21.0 en compilación _release_ (`lto = true`, `co
 ## v1.11.0: búsqueda en el proyecto, splits y utilidades
 
 Medido frente a v1.10.0 con los dos binarios release alternados: el binario crece 509 KB, la memoria en reposo, los hilos y los redibujados no cambian y el arranque es el mismo. Con el proyecto de 50 000 archivos (`xlr8 --bench workspace`): primeros resultados en 14 ms, una búsqueda completa sin coincidencias en 2,6 s, cancelar en 2 ms y fotogramas por debajo de 7 ms (p99) al buscar, desplazar 10 000 resultados o reemplazar en 1 000 archivos. Cerrar la búsqueda libera su hilo al instante; el proceso conserva unos 8 MB más que antes hasta que el asignador los devuelve.
+
+## v1.12.0: perfiles SSH
+
+Medido contra v1.11.0 alternando los dos binarios release: el arranque, la memoria en reposo y los hilos de las pestañas locales no cambian, tampoco la latencia de teclado ni el throughput. El binario crece 480 KB, por encima de los 300 KB previstos. Con un `ssh` falso en Windows (`xlr8 --bench ssh`): el menú de perfiles con 200 hosts abre en 15 ms y cuatro pestañas SSH imprimiendo mantienen los fotogramas en 2,6 ms (p99). Conectar con la integración tarda ahí 3,3 s, casi todo por la creación de procesos de Git Bash, y cerrar cuatro pestañas SSH deja unos 9 MB hasta que el asignador los devuelve. No se han medido hosts Linux reales.

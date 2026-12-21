@@ -52,6 +52,10 @@ Los perfiles se emparejan por `name` **sin distinguir mayúsculas ni minúsculas
 | `integration` | `"auto" \| "off"` | `"auto"`      | `"auto"` inyecta la integración de shell en `pwsh`, `powershell`, `bash`, `zsh` y `fish` (cuando `args` está vacío); `"off"` lanza el shell tal cual.          |
 | `hidden`      | `boolean`         | `false`       | Oculta el perfil del menú, `--list-profiles` y la selección de inicio sin borrarlo.                                                                            |
 
+## Perfiles SSH
+
+Un perfil con un objeto `ssh` abre un host remoto con el `ssh` de tu sistema; `command` y `args` se ignoran. Ver [Perfiles SSH](/es/docs/daily-use/ssh).
+
 ## Ejemplos prácticos
 
 ```json

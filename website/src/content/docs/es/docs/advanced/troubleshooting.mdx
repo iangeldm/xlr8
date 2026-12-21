@@ -36,6 +36,10 @@ Comprueba estas cuatro causas habituales:
 3. **El perfil tiene `"args"` no vacío o `"integration": "off"`:** en xlr8, añadir cualquier elemento a `"args"` desactiva la inyección automática para evitar conflictos de flags. Usa `"env"` y `"cwd"` en su lugar, o carga el script manualmente (ver [Integración de shell](/es/docs/configuration/shell-integration#integración-manual)).
 4. **Un plugin de tu shell sobrescribió los hooks:** si una herramienta cargada después del inicio reemplaza por completo `function:prompt`, `PROMPT_COMMAND` o el trap `DEBUG` sin encadenarse, los hooks de xlr8 pueden perderse. Encadena el valor previo o vuelve a cargar el script de xlr8 al final.
 
+## Una pestaña SSH no tiene bloques o dice que la integración no arrancó
+
+El host necesita un `/bin/sh` POSIX, `base64`, `gzip` y `mktemp`, y `bash`, `zsh` o `fish` como shell de login. Los hosts Windows no pueden: elige **Always use classic mode for this host**. Ver [Perfiles SSH](/es/docs/daily-use/ssh).
+
 ## El navegador integrado no se abre dentro de xlr8
 
 - **Windows:** verifica que **Microsoft Edge WebView2 Runtime** esté instalado y actualizado.

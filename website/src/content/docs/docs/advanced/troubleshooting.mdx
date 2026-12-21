@@ -36,6 +36,10 @@ Check these four common causes:
 3. **The profile has non-empty `"args"` or `"integration": "off"`:** in xlr8, adding any entry to `"args"` disables automatic injection to avoid flag conflicts. Use `"env"` and `"cwd"` instead, or source the script manually (see [Shell Integration](/docs/configuration/shell-integration#manual-integration)).
 4. **A shell plugin overwrote the hooks:** if a tool loaded after startup completely replaces `function:prompt`, `PROMPT_COMMAND`, or the `DEBUG` trap without chaining, xlr8's hooks can be lost. Chain the previous value or re-source xlr8's script at the end of your rc file.
 
+## An SSH Tab Has No Blocks, or Says Shell Integration Did Not Start
+
+The host needs a POSIX `/bin/sh`, `base64`, `gzip` and `mktemp`, and `bash`, `zsh` or `fish` as login shell. Windows hosts cannot run it: choose **Always use classic mode for this host**. See [SSH profiles](/docs/daily-use/ssh).
+
 ## The Embedded Browser Won't Open Inside xlr8
 
 - **Windows:** verify that **Microsoft Edge WebView2 Runtime** is installed and up to date.

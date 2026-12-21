@@ -26,6 +26,8 @@ Cuando vuelves a abrir xlr8 (con `session.restore: true`, activo por defecto), r
 - Los comandos restaurados **no** se vuelven a sumar al historial ni a las estadísticas.
 - Si una carpeta ya no existe, la pestaña arranca en la carpeta del perfil (y la banda te avisa); si el perfil ya no existe, usa el perfil por defecto con un aviso.
 
+Las [pestañas SSH](/es/docs/daily-use/ssh) vuelven **desconectadas**, con su salida y su última carpeta remota; nada conecta hasta que pulsas **Reconnect**.
+
 ### Cuándo y dónde se guarda
 
 Un hilo independiente (`session-store`) guarda la sesión de forma atómica **2 segundos** después del último cambio y, bajo salida continua, como máximo cada `session.max_save_delay_secs` (**10 s** por defecto), además de un guardado final al cerrar. Un fallo inesperado pierde como máximo esos segundos. Solo se convierten las líneas nuevas de las pestañas que cambiaron.

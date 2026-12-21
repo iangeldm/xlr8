@@ -31,6 +31,7 @@ import { Aside } from "@astrojs/starlight/components"
 | `theme`            | `string`         | `"xlr8 Dark"`            | Nombre de tema (sin distinguir mayúsculas) | Tema activo (incluido o en `themes/`). Un nombre desconocido vuelve a `"xlr8 Dark"` con aviso.             |
 | `default_profile`  | `string \| null` | `null`                   | Nombre de perfil o `null`                  | Perfil lanzado al arrancar; `null` usa el predeterminado del SO. `--profile` tiene prioridad.              |
 | `profiles`         | `array`          | `[]`                     | Lista de `ProfileConfig`                   | Perfiles personalizados, overrides de perfiles detectados o perfiles ocultos.                              |
+| `ssh`              | `object`         | ver abajo                | `command`, `read_ssh_config`  | Ruta del programa `ssh` (`null` usa `PATH`) y si se listan los hosts de `~/.ssh/config`.             |
 
 ---
 

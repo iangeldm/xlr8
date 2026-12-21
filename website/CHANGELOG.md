@@ -7,6 +7,14 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Added
 
+- Notas de versión de `v1.12.0` en inglés y español y docs de los perfiles SSH; Remote marca las terminales SSH.
+
+### Changed
+
+- Las descargas apuntan a `v1.12.0`.
+
+### Added
+
 - Notas de versión de `v1.10.0` en inglés y español, y docs de alertas, `.env` tapados, ajuste de línea, transparencia, tamaños por zona, paneles unidos y de las secciones `code_editor`, `markdown`, `project` y `source_control` de `config.json`.
 - Remote: menú **More**, `⇧Tab`, flechas que se repiten al mantenerlas, `.env` tapados y cierre de menús al tocar fuera.
 

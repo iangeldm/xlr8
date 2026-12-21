@@ -86,6 +86,12 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Guardar el borrador del commit entre sesiones | SPEC 17 lo guarda en memoria por repo. |
 | Prompt de sistema multilínea en Settings | SPEC 17 lo edita en un campo de una línea; los saltos de línea se escriben en la página config.json. |
 | Iconos propios de commit, IA, stash, tags y `…` | El subset de Lucide no los tiene; SPEC 17 usa iconos cercanos y los caracteres `✦` y `…`. Hay que ampliar `assets/icons/lucide-subset.ttf`. |
+| SFTP, archivos, editor y git remotos | Fuera de SPEC 36; las pestañas SSH solo son terminales. |
+| Túneles sin pestaña y reenvíos en vivo | v1.12.0 aplica los reenvíos al conectar (`ControlMaster` no existe en el ssh de Windows). |
+| Reconexión automática y `mosh` | Fuera de SPEC 36. |
+| Integración en hosts Windows, `nu` y `tcsh`, y en un `ssh` tecleado a mano | Fuera de SPEC 36. |
+| `ProxyJump` en el formulario, editar `~/.ssh/config` e importar de PuTTY o Termius | Fuera de SPEC 36; `ProxyJump` funciona desde `~/.ssh/config`. |
+| SPEC 36: límites de rendimiento sin cumplir | Binario +480 KB (límite 300), arranque remoto y RSS tras cerrar en Windows (`docs/PERFORMANCE.md`), y pruebas contra un `sshd` real. |
 | Búsqueda en el proyecto: índice, varias líneas y Remote | v1.11.0 busca al pulsar `Enter` en los archivos de la raíz, sin índice persistente, sin coincidencias de varias líneas ni lookaround, y no está en Remote. |
 | Minimapa en el visor | Fuera de SPEC 13, SPEC 18 y SPEC 22. |
 | Pareja de corchetes exacta fuera de pantalla | Las líneas aún sin resaltar cuentan como código (SPEC 22); usar el escáner de `lint::local`. |
