@@ -10,7 +10,10 @@ keywords = ["terminal", "emulator", "gpu", "wgpu"]
 categories = ["command-line-utilities"]
 
 [features]
-default = ["browser", "avif"]
+default = ["browser", "avif", "sql"]
+# The SQL client for SQLite and PostgreSQL (SPEC 37). SQLite is compiled
+# from source and linked in; PostgreSQL is spoken by our own protocol.
+sql = ["dep:rusqlite"]
 # AVIF images (SPEC 23) through `dav1d`, the only C library added: built from
 # source and linked in (see `.cargo/config.toml`). Without it they show their
 # details and «Open with system viewer».
@@ -71,6 +74,8 @@ rustls-native-certs = "0.8"
 ring = "0.17"
 # The pairing QR code (SPEC 29). No dependencies of its own.
 qrcodegen = "1.8"
+# SQLite for the SQL client (SPEC 37), compiled from source on every OS.
+rusqlite = { version = "0.37", default-features = false, features = ["bundled", "column_decltype"], optional = true }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
 url = "2"

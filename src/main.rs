@@ -52,6 +52,8 @@ mod search;
 mod session;
 mod shell;
 mod shutdown;
+#[cfg(feature = "sql")]
+mod sql;
 mod ssh;
 mod suggest;
 mod tabs;
