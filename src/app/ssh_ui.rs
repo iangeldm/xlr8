@@ -28,6 +28,7 @@ pub(super) struct SshBar {
     pub buttons: &'static [(SshButton, &'static str)],
 }
 
+const NONE: &[(SshButton, &str)] = &[];
 const RECONNECT: &[(SshButton, &str)] = &[(SshButton::Reconnect, "Reconnect")];
 const BOOT_FAILED: &[(SshButton, &str)] = &[
     (
@@ -49,6 +50,8 @@ pub(super) fn bar_for(state: SshState, host: &str) -> Option<SshBar> {
             format!("Connection to {host} closed (code {code})"),
             RECONNECT,
         ),
+        // A restored tab whose profile is gone has no host to go back to.
+        SshState::Restored if host.is_empty() => ("Profile not found".to_owned(), NONE),
         SshState::Restored => (format!("Disconnected from {host}"), RECONNECT),
     };
     Some(SshBar { text, buttons })
@@ -350,7 +353,7 @@ impl App {
         let Some(tab) = self.tabs.get(id) else {
             return;
         };
-        if !is_down(&tab.session) {
+        if !is_down(&tab.session) || tab.profile.ssh.as_ref().is_some_and(|t| t.host.is_empty()) {
             return;
         }
         let mut profile = tab.relaunch_profile();
@@ -463,6 +466,11 @@ mod tests {
         let closed = bar_for(SshState::Closed { code: 255 }, "api").expect("bar");
         assert_eq!(closed.text, "Connection to api closed (code 255)");
         assert_eq!(closed.buttons, RECONNECT);
+        let gone = bar_for(SshState::Restored, "").expect("bar");
+        assert_eq!(
+            (gone.text.as_str(), gone.buttons),
+            ("Profile not found", NONE)
+        );
         let failed = bar_for(SshState::BootFailed, "api").expect("bar");
         assert_eq!(failed.buttons.len(), 2);
     }

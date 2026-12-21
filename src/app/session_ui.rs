@@ -172,12 +172,24 @@ impl App {
             .zip(profiles)
             .enumerate()
             .map(|(order, (saved, profile))| {
-                let profile = profile.unwrap_or_else(|| {
+                // An SSH tab is never restored as a local shell (SPEC 36).
+                let ssh = saved.remote_cwd.is_some();
+                let mut profile = profile.unwrap_or_else(|| {
+                    if ssh {
+                        return missing_host(&saved.profile);
+                    }
                     if !missing.contains(&saved.profile) {
                         missing.push(saved.profile.clone());
                     }
                     self.default_profile()
                 });
+                // Its folder is on the host; nothing is launched until the
+                // user reconnects.
+                if let Some(target) = &mut profile.ssh
+                    && let Some(cwd) = saved.remote_cwd.as_ref().filter(|c| !c.is_empty())
+                {
+                    target.remote_cwd = Some(cwd.clone());
+                }
                 let mut note = None;
                 let start_dir = match &saved.cwd {
                     Some(cwd) if cwd.is_dir() => Some(cwd.clone()),
@@ -199,6 +211,7 @@ impl App {
                     None => profile.start_dir(&RealSystem),
                 };
                 let mut launch = self.launch_in(&profile, start_dir);
+                launch.disconnected = profile.ssh.is_some();
                 launch.prelude = Some(Prelude {
                     ansi: session_dir
                         .as_deref()
@@ -687,9 +700,27 @@ fn tab_meta(
         custom_title: tab.custom_title.clone(),
         osc_title: tab.osc_title.clone(),
         cwd: tab.cwd.clone(),
+        // A restored tab that never reconnected keeps the folder it had.
+        remote_cwd: tab.profile.ssh.as_ref().map(|target| {
+            tab.session
+                .remote_cwd()
+                .map(|cwd| cwd.path)
+                .or_else(|| target.remote_cwd.clone())
+                .unwrap_or_default()
+        }),
         view,
         blocks,
         group,
+    }
+}
+
+/// The profile of a restored SSH tab whose profile is gone: no host, so
+/// its bar says so and offers nothing.
+fn missing_host(name: &str) -> Profile {
+    Profile {
+        ssh: Some(Box::default()),
+        detected: false,
+        ..Profile::detected(name, std::path::PathBuf::from("ssh"))
     }
 }
 

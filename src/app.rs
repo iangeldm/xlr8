@@ -1383,6 +1383,7 @@ impl App {
                     profile: profile.name.clone(),
                     target: (**target).clone(),
                     integrate: integrated,
+                    program: self.settings.config.ssh.command.clone(),
                 })
             }),
             disconnected: false,

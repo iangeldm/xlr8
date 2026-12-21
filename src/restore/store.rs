@@ -86,6 +86,8 @@ pub struct TabMeta {
     pub osc_title: Option<String>,
     pub cwd: Option<PathBuf>,
     pub view: Option<ViewSnapshot>,
+    /// Only for SSH tabs: see [`TabSnapshot::remote_cwd`].
+    pub remote_cwd: Option<String>,
     pub blocks: Vec<BlockMeta>,
     /// Name of its group (v0.17.0).
     pub group: Option<String>,
@@ -819,6 +821,7 @@ fn tab_snapshot(tab: &TabMeta, written: Option<&WrittenOutput>) -> TabSnapshot {
         osc_title: tab.osc_title.clone(),
         cwd: tab.cwd.clone(),
         view: tab.view.clone(),
+        remote_cwd: tab.remote_cwd.clone(),
         output_lines: written.map_or(0, WrittenOutput::lines),
         blocks,
         group: tab.group.clone(),
@@ -1047,6 +1050,7 @@ mod tests {
 
     fn tab_meta(tab: u64, key: &str, blocks: Vec<BlockMeta>) -> TabMeta {
         TabMeta {
+            remote_cwd: None,
             tab: TabId(tab),
             key: key.to_owned(),
             profile: "bash".to_owned(),

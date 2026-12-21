@@ -361,6 +361,17 @@ impl TermSession {
                 tab_id, launch, size, notifier, settings,
             )?);
         }
+        let mut launch = launch;
+        // `ssh` is looked for here, off the UI thread (SPEC 36).
+        if let Some(ssh) = &launch.ssh
+            && let Some(program) = crate::ssh::config_file::find_program(
+                ssh.program.as_deref(),
+                dirs::home_dir().as_deref(),
+            )
+            && let Some(first) = launch.command.get_argv_mut().first_mut()
+        {
+            *first = program.into_os_string();
+        }
         let pair = native_pty_system().openpty(size.pty_size())?;
         allow_ctrl_c_in_children();
         let mut child = pair.slave.spawn_command(launch.command)?;
@@ -526,7 +537,16 @@ impl TermSession {
         let writer: SharedWriter = Arc::new(Mutex::new(Box::new(std::io::sink())));
         let mut session = Self::empty(tab_id, size, notifier.clone(), writer, settings);
         session.exited.store(true, Ordering::Release);
-        session.save = launch.save;
+        // Reported once after the replay, so the next snapshot keeps the
+        // output of a tab that stays disconnected.
+        let mut save = launch.save.map(|sink| {
+            let source = Arc::new(OutputSource {
+                term: Arc::clone(&session.term),
+                counter: Arc::clone(&session.counter),
+            });
+            SaveReporter::new(sink, source)
+        });
+        session.save = save.as_ref().map(|save| save.sink.clone());
         session.ssh = launch.ssh.map(|ssh| {
             let mut ssh = SshSession::new(*ssh);
             ssh.restored = true;
@@ -551,6 +571,9 @@ impl TermSession {
                     let mut state =
                         ReadState::new(MarkScanner::new(String::new(), String::new()), counter);
                     state.restore(&prelude, &shared);
+                    if let Some(save) = &mut save {
+                        save.output(shared.tab_id);
+                    }
                     shared
                         .notifier
                         .notify(UserEvent::CommandLogChanged(shared.tab_id));

@@ -227,6 +227,10 @@ pub struct TabSnapshot {
     pub cwd: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<ViewSnapshot>,
+    /// Only for SSH tabs (SPEC 36): the last cwd on the host, empty if it
+    /// reported none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_cwd: Option<String>,
     /// Logical lines of the `.ansi` file (0 = no output).
     #[serde(default)]
     pub output_lines: u32,
@@ -444,6 +448,17 @@ fn quarantine(path: &Path, reason: String) -> LoadOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tab saved by v1.11.0 has no `remote_cwd`; a local one writes none.
+    #[test]
+    fn remote_cwd_is_optional() {
+        let old: TabSnapshot =
+            serde_json::from_str(r#"{"key": "00000000000000ff", "profile": "bash"}"#)
+                .expect("an old tab");
+        assert_eq!(old.remote_cwd, None);
+        let text = serde_json::to_string(&old).expect("json");
+        assert!(!text.contains("remote_cwd"), "{text}");
+    }
     use crate::persist::temp_dir;
     use std::time::Duration;
 
@@ -512,6 +527,7 @@ mod tests {
                         mode: DiffMode::Staged,
                         top_row: 12,
                     }),
+                    remote_cwd: None,
                     output_lines: 812,
                     group: None,
                     blocks: vec![BlockSnapshot {
@@ -540,6 +556,7 @@ mod tests {
                         tabs: Vec::new(),
                         active_tab: 0,
                     }),
+                    remote_cwd: None,
                     output_lines: 0,
                     group: None,
                     blocks: vec![BlockSnapshot {

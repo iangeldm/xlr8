@@ -121,6 +121,8 @@ impl Host {
                 profile: "api".to_owned(),
                 target,
                 integrate,
+                // The fake one is the command itself.
+                program: Some(shell_path(&self.sh)),
             })),
             ..Launch::classic(cmd)
         }
@@ -315,4 +317,28 @@ fn reconnects_in_the_same_tab() {
             && commands.iter().any(|c| c == "echo after"),
         "{commands:?}"
     );
+}
+
+/// A restored tab launches nothing until it reconnects.
+#[test]
+fn a_restored_tab_launches_nothing() {
+    let Some(host) = Host::new("bash") else {
+        return;
+    };
+    let (tx, rx) = channel();
+    let launch = Launch {
+        disconnected: true,
+        ..host.launch(None, true)
+    };
+    let session = TermSession::spawn(
+        TabId(1),
+        launch,
+        TermSize { cols: 80, rows: 24 },
+        tx,
+        &Config::default(),
+    )
+    .expect("no process to start");
+    assert!(session.has_exited() && session.shell_pid().is_none());
+    let tab = Tab { session, rx };
+    assert_eq!(tab.state(), SshState::Restored);
 }

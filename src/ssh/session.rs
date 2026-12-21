@@ -43,6 +43,8 @@ pub struct SshLaunch {
     pub target: SshTarget,
     /// The command carries the bootstrap.
     pub integrate: bool,
+    /// `ssh.command`; `None` looks for `ssh`.
+    pub program: Option<String>,
 }
 
 /// Exit code not known yet.

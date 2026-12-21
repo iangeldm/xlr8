@@ -116,6 +116,7 @@ pub fn prepare(profile: &str) -> io::Result<BenchSession> {
         let key = format!("{:016x}", 0xbe0c_0000_u64 + i as u64);
         std::fs::write(dir.join(format!("{key}.ansi")), tab_output(i as u64))?;
         tabs.push(TabSnapshot {
+            remote_cwd: None,
             key,
             profile: profile.to_owned(),
             custom_title: Some(format!("restored {}", i + 1)),
