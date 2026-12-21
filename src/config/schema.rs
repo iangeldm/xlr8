@@ -47,6 +47,18 @@ pub fn config_schema() -> String {
 #[cfg(test)]
 pub const API_PROJECT_SCHEMA_FILE: &str = "api-project.schema.json";
 
+/// File name of the SQL connections schema (SPEC 37).
+#[cfg(all(test, feature = "sql"))]
+pub const SQL_SCHEMA_FILE: &str = "sql-connections.schema.json";
+
+/// Schema of `sql/connections.json`.
+#[cfg(all(test, feature = "sql"))]
+pub fn sql_connections_schema() -> String {
+    let mut schema = root_schema::<crate::sql::store::SqlConnections>();
+    allow_schema_key(&mut schema);
+    to_text(&schema)
+}
+
 /// Schema of an API project file (`.xlr8/api/*.json`).
 #[cfg(test)]
 pub fn api_project_schema() -> String {
@@ -220,6 +232,8 @@ mod tests {
             (CODE_THEME_SCHEMA_FILE, code_theme_schema()),
             (API_PROJECT_SCHEMA_FILE, api_project_schema()),
             (COMMANDS_SCHEMA_FILE, commands_schema()),
+            #[cfg(feature = "sql")]
+            (SQL_SCHEMA_FILE, sql_connections_schema()),
         ] {
             let path = repo_schema(name);
             if update {

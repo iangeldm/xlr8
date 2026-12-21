@@ -1,0 +1,119 @@
+{
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0
+    },
+    "connections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/SqlConnection"
+      },
+      "default": []
+    },
+    "$schema": {
+      "description": "Path of the JSON Schema used by editors.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "SqlConnections",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "SqlConnection": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "16 hex digits, stable across renames; keyring account and history file."
+        },
+        "name": {
+          "type": "string",
+          "description": "Unique, non-empty."
+        },
+        "production": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "engine": {
+              "type": "string",
+              "const": "sqlite"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "engine",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "engine": {
+              "type": "string",
+              "const": "postgres"
+            },
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0,
+              "maximum": 65535,
+              "default": 5432
+            },
+            "database": {
+              "type": "string"
+            },
+            "user": {
+              "type": "string"
+            },
+            "sslmode": {
+              "default": "prefer",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SslMode"
+                }
+              ]
+            },
+            "remember_password": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "engine",
+            "host",
+            "database",
+            "user"
+          ]
+        }
+      ]
+    },
+    "SslMode": {
+      "type": "string",
+      "enum": [
+        "disable",
+        "prefer",
+        "require",
+        "verify-full"
+      ]
+    }
+  }
+}
