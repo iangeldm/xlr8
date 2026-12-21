@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-20
+
+SSH hosts as profiles, with blocks and the remote folder on the host and nothing changed in its dotfiles ([SPEC 36](specs/36-perfiles-ssh-e-integracion-remota.md), [SSH](docs/ssh.md)).
+
+### Added
+
+- **SSH profiles** (`profiles[].ssh`): host, user, port, key, starting folder and port forwardings, run with the system's `ssh`. In the profile menu, the palette, `--profile` and `--list-profiles`.
+- **Hosts from `~/.ssh/config`** (with `Include`) as `SSH: <alias>`, read only when a list of hosts opens.
+- **Shell integration on the host** for `bash`, `zsh` and `fish`: blocks, status, exit code and cwd. The scripts travel in the command and are deleted once loaded.
+- Connection states: connecting dot, **Reconnect** bar, classic-mode fallback; restored SSH tabs come back disconnected.
+- **Remember password** in the system keyring, typed only during authentication and once per connection.
+- **Port forwarding** popover (`⇄ N`) with state, **Copy address** and **Open in Browser**.
+- **Settings › SSH**: hosts, form, **Copy to xlr8** and **Test Connection**. `ssh.command` and `ssh.read_ssh_config`.
+- `xlr8 --bench ssh`.
+
+### Changed
+
+- The profile menu scrolls when its profiles do not fit.
+- Remote marks SSH terminals and offers no Files, changes or project for them.
+
 ## [1.11.0] - 2026-12-20
 
 Work on a project without leaving xlr8: search and replace in its files, splits by hand, files dropped on a terminal and local utilities ([SPEC 35](specs/35-busqueda-splits-y-utilidades.md), [search](docs/search.md), [utilities](docs/utilities.md)).
@@ -974,7 +994,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.11.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.12.0...HEAD
+[1.12.0]: https://github.com/iangelmanuel/xlr8/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/iangelmanuel/xlr8/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/iangelmanuel/xlr8/compare/v1.8.0...v1.9.0

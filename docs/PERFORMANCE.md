@@ -1160,3 +1160,42 @@ alternated (medians).
 
 Three runs do not separate the start-up difference from noise (the branch's three
 were `1,627`, `1,632` and `2,829` ms): the final comparison repeats it.
+
+### After (`v1.12.0`)
+
+Release builds, alternated, `--bench perf` ×6, `--bench typing` ×3 and `--bench`
+throughput ×3 (medians), the same machine and profile as the baseline.
+
+| Metric | `v1.11.0` | `v1.12.0` | Limit |
+| ------ | --------- | --------- | ----- |
+| binary size | `43,597,824` B | `44,078,080` B (+`480,256`) | +300,000, **not met** |
+| `first_frame_ms` | `1,433` | `1,329` | +3 % |
+| `idle_rss_bytes` | `250.1` MB | `250.3` MB (+0.1 %) | +1 % |
+| `idle_private_bytes` | `244.5` MB | `245.1` MB (+0.2 %) | +1 % |
+| `idle_threads` | `28` | `28` | same |
+| `idle_cpu_pct` | `1.87` (1.25–2.50) | `2.34` (1.87–4.69) | +0.1, **inconclusive** |
+| `idle_redraws` | `0` (0–2) | `0` (0–18) | no rise |
+| editor `key_to_present` p99 | `3.59` ms | `3.46` ms | +3 % |
+| classic `key_to_present` p99 | `12.02` ms | `11.86` ms | +3 % |
+| `mb_per_s` | `0.533` | `0.532` | −2 % |
+
+The bench windows were moved between monitors by a helper script while these ran,
+for both binaries. That can cost redraws and CPU, which would explain the run with
+18 redraws; `idle_cpu_pct` needs repeating on a quiet machine before it is judged.
+
+### `--bench ssh` (`v1.12.0`, three runs, medians)
+
+Windows, with the fake `ssh` running the bootstrap under Git Bash.
+
+| Metric | Result | Limit |
+| ------ | ------ | ----- |
+| `ssh_config_parse_ms`, files just written | `6.2` ms | 5 ms, **not met** |
+| same, files already cached | `1.2` ms | |
+| `profile_menu_open_ms` | `14.9` ms | 16 ms |
+| `ssh_boot_ms` | `3,312` ms (bare local shell `1,693`) | local + 150 ms, **not met** |
+| `ssh_frame_p99_ms` | `2.6` ms | < 8 ms |
+| RSS 10 s after closing four tabs, over idle | `+9.5` MB (2.0–17.2) | +2 MB, **not met** |
+
+The boot time is dominated by MSYS process creation: the bootstrap runs `mktemp`,
+`chmod`, `base64`, `gzip` and `rm`, and the comparison shell loads no integration.
+It has not been measured against a Linux host.

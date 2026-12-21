@@ -1,6 +1,6 @@
 # SPEC 36 — Perfiles SSH e integración de shell remota
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 05 (shells, perfiles y marcas), SPEC 07 (menú de perfiles y paleta), SPEC 08 (bloques y editor de entrada), SPEC 09 (historial), SPEC 10 (centro de configuración), SPEC 14 (`session.json`), SPEC 17 (`keyring`), SPEC 20 (`--bench perf`), SPEC 29 (Remote), SPEC 32 (panel de proyecto y `port-probe`), SPEC 35 (`shell/quote.rs` y splits)
 > **Fecha:** 2026-12-20
 > **Versión:** v1.12.0
@@ -319,63 +319,63 @@ No necesita un servidor. Usa una carpeta temporal con:
 
 Máquina de referencia, Windows, binario release. Medianas de ejecuciones alternadas frente a la línea base del paso 1.
 
-- [ ] El binario crece ≤ 300 000 B y `Cargo.lock` no tiene crates nuevos.
-- [ ] `first_frame_ms` ≤ +3 % (6 ejecuciones alternadas), con y sin `~/.ssh/config` de 200 hosts.
-- [ ] `idle_rss_bytes` e `idle_private_bytes` ≤ +1 %.
-- [ ] `idle_threads` igual que antes.
-- [ ] `idle_redraws` no sube respecto a la línea base.
-- [ ] `idle_cpu_pct` ≤ +0,1 puntos.
-- [ ] `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` ≤ +3 %, en una pestaña local.
-- [ ] `mb_per_s` ≥ −2 % en una pestaña local.
-- [ ] Al arrancar sin abrir el menú, la paleta ni Settings, xlr8 no lee ningún archivo de `~/.ssh/` (comprobado con Process Monitor o `strace`).
-- [ ] Cumple todos los límites de `--bench ssh` de la tabla del **Modelo de datos**.
-- [ ] Una pestaña SSH abierta y quieta durante 10 s hace 0 redibujados y no tiene hilos aparte de los de una pestaña local.
-- [ ] 10 s después de cerrar la última pestaña SSH no existen los hilos `ssh-config`, `ssh-test` ni el del keyring. El RSS está a ≤ +2 MB del reposo.
-- [ ] Entre el segundo y el décimo ciclo de abrir y cerrar el menú de perfiles con 200 hosts, el RSS crece ≤ 256 KB.
+- [ ] El binario crece ≤ 300 000 B y `Cargo.lock` no tiene crates nuevos. **No cumplido: +480.256 B (sin crates nuevos).**
+- [ ] `first_frame_ms` ≤ +3 % (6 ejecuciones alternadas), con y sin `~/.ssh/config` de 200 hosts. **Parcial: sin la config de 200 hosts, −7 %; con ella no se midió (el arranque no la lee).**
+- [x] `idle_rss_bytes` e `idle_private_bytes` ≤ +1 %.
+- [x] `idle_threads` igual que antes.
+- [ ] `idle_redraws` no sube respecto a la línea base. **Mediana 0 = 0; una ejecución dio 18, con las ventanas movidas por un script durante la medida.**
+- [ ] `idle_cpu_pct` ≤ +0,1 puntos. **No concluyente: +0,47 puntos con mucho ruido; repetir en una máquina quieta.**
+- [x] `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` ≤ +3 %, en una pestaña local.
+- [x] `mb_per_s` ≥ −2 % en una pestaña local.
+- [ ] Al arrancar sin abrir el menú, la paleta ni Settings, xlr8 no lee ningún archivo de `~/.ssh/` (comprobado con Process Monitor o `strace`). **Sin verificar con Process Monitor.**
+- [ ] Cumple todos los límites de `--bench ssh` de la tabla del **Modelo de datos**. **No cumplido: parse 6,2 ms (1,2 en caché), arranque remoto 3,3 s frente a 1,7 s del shell local, RSS +9,5 MB.**
+- [ ] Una pestaña SSH abierta y quieta durante 10 s hace 0 redibujados y no tiene hilos aparte de los de una pestaña local. **Sin medir.**
+- [ ] 10 s después de cerrar la última pestaña SSH no existen los hilos `ssh-config`, `ssh-test` ni el del keyring. El RSS está a ≤ +2 MB del reposo. **No cumplido el RSS (+9,5 MB); hilos sin verificar.**
+- [ ] Entre el segundo y el décimo ciclo de abrir y cerrar el menú de perfiles con 200 hosts, el RSS crece ≤ 256 KB. **Sin medir.**
 
 ### Perfiles e importación
 
-- [ ] Un perfil SSH de `config.json` sale en el menú de perfiles, en la paleta y en `--list-profiles`, y abre una pestaña conectada al host.
-- [ ] `--profile api-prod` abre ese perfil al arrancar.
-- [ ] Los `Host` sin comodines de `~/.ssh/config` y de sus `Include` salen como `SSH: <alias>`. Los que tienen `*` y los `Match` no salen.
-- [ ] Un perfil de `config.json` con el mismo nombre sustituye al importado, y `hidden: true` lo oculta.
-- [ ] Sin `ssh` en el sistema, los perfiles SSH salen deshabilitados con «OpenSSH client not found». Con `ssh.command` apuntando al de Git for Windows, conectan.
+- [ ] Un perfil SSH de `config.json` sale en el menú de perfiles, en la paleta y en `--list-profiles`, y abre una pestaña conectada al host. **`--list-profiles` verificado; menú, paleta y conexión a un host real sin verificar.**
+- [ ] `--profile api-prod` abre ese perfil al arrancar. **Sin verificar contra un host real.**
+- [x] Los `Host` sin comodines de `~/.ssh/config` y de sus `Include` salen como `SSH: <alias>`. Los que tienen `*` y los `Match` no salen. (test)
+- [x] Un perfil de `config.json` con el mismo nombre sustituye al importado, y `hidden: true` lo oculta. (test)
+- [ ] Sin `ssh` en el sistema, los perfiles SSH salen deshabilitados con «OpenSSH client not found». Con `ssh.command` apuntando al de Git for Windows, conectan. **Solo por tests; sin probar en una máquina sin ssh.**
 
 ### Integración remota
 
 Contra un `sshd` real, un Linux con bash, otro con zsh y un macOS con fish, desde Windows, Linux y macOS:
 
-- [ ] Cada comando remoto es un bloque con su texto, su estado y su código de salida.
-- [ ] `cd /tmp` en el host cambia el título a `host:/tmp`, y git, Files y el panel de proyecto no reaccionan.
-- [ ] El prompt remoto del usuario (starship, oh-my-zsh o el suyo) se ve igual que con un `ssh` a mano.
-- [ ] Ningún dotfile del host cambia (mismo hash antes y después), y tras conectar no queda ningún `xlr8.*` en `$TMPDIR`.
-- [ ] `ps` en el host, durante la conexión, no muestra el nonce.
-- [ ] Un host con `integration: "off"`, o un host Windows tras **Always use classic mode for this host**, abre su shell sin marcas y funciona.
-- [ ] Split y duplicar en una pestaña SSH abren el mismo host en la misma carpeta remota.
-- [ ] Los comandos remotos aparecen en el autocompletado y en las estadísticas.
+- [ ] Cada comando remoto es un bloque con su texto, su estado y su código de salida. **Pendiente de verificación manual.**
+- [ ] `cd /tmp` en el host cambia el título a `host:/tmp`, y git, Files y el panel de proyecto no reaccionan. **Pendiente de verificación manual.**
+- [ ] El prompt remoto del usuario (starship, oh-my-zsh o el suyo) se ve igual que con un `ssh` a mano. **Pendiente de verificación manual.**
+- [ ] Ningún dotfile del host cambia (mismo hash antes y después), y tras conectar no queda ningún `xlr8.*` en `$TMPDIR`. **Pendiente de verificación manual.**
+- [ ] `ps` en el host, durante la conexión, no muestra el nonce. **Pendiente de verificación manual.**
+- [ ] Un host con `integration: "off"`, o un host Windows tras **Always use classic mode for this host**, abre su shell sin marcas y funciona. **Pendiente de verificación manual.**
+- [ ] Split y duplicar en una pestaña SSH abren el mismo host en la misma carpeta remota. **Pendiente de verificación manual.**
+- [ ] Los comandos remotos aparecen en el autocompletado y en las estadísticas. **Pendiente de verificación manual.**
 
 ### Estados, secretos y reenvíos
 
-- [ ] Cortar la red (o matar `sshd`) deja la pestaña con su salida y «Connection to <host> closed · Reconnect». `Enter` reconecta en la misma carpeta.
-- [ ] `exit` en el host cierra la pestaña.
-- [ ] Con **Remember password**, la conexión a un host con contraseña entra sin teclear nada. Tras cambiar la contraseña del servidor, xlr8 la rellena una sola vez y avisa del rechazo.
-- [ ] La contraseña guardada no aparece en `config.json`, `session.json`, `history.json`, el log ni el `.ansi` de la sesión.
-- [ ] Una línea `user@host's password: ` impresa por un comando remoto después de conectar no recibe ningún secreto.
-- [ ] Una contraseña tecleada a mano no entra en `history.json`.
-- [ ] Un reenvío `local` 5432 sale **Listening** en el popover, y **Open in Browser** abre `http://127.0.0.1:<puerto>` en un reenvío web.
-- [ ] Un reenvío local a un puerto ocupado sale **Failed**.
-- [ ] **Test Connection** distingue un host con agente («Connected»), uno con contraseña («Reachable, needs a password or passphrase») y uno inexistente (error de ssh) en ≤ 10 s.
+- [ ] Cortar la red (o matar `sshd`) deja la pestaña con su salida y «Connection to <host> closed · Reconnect». `Enter` reconecta en la misma carpeta. **Pendiente de verificación manual.**
+- [ ] `exit` en el host cierra la pestaña. **Pendiente de verificación manual.**
+- [ ] Con **Remember password**, la conexión a un host con contraseña entra sin teclear nada. Tras cambiar la contraseña del servidor, xlr8 la rellena una sola vez y avisa del rechazo. **Pendiente de verificación manual.**
+- [ ] La contraseña guardada no aparece en `config.json`, `session.json`, `history.json`, el log ni el `.ansi` de la sesión. **Pendiente de verificación manual.**
+- [x] Una línea `user@host's password: ` impresa por un comando remoto después de conectar no recibe ningún secreto. (test)
+- [ ] Una contraseña tecleada a mano no entra en `history.json`. **Pendiente de verificación manual.**
+- [ ] Un reenvío `local` 5432 sale **Listening** en el popover, y **Open in Browser** abre `http://127.0.0.1:<puerto>` en un reenvío web. **Pendiente de verificación manual.**
+- [ ] Un reenvío local a un puerto ocupado sale **Failed**. **Pendiente de verificación manual.**
+- [ ] **Test Connection** distingue un host con agente («Connected»), uno con contraseña («Reachable, needs a password or passphrase») y uno inexistente (error de ssh) en ≤ 10 s. **Pendiente de verificación manual.**
 
 ### Sesión y Remote
 
-- [ ] Tras cerrar y abrir xlr8, cada pestaña SSH vuelve con su salida y «Disconnected from <host> · Reconnect», sin lanzar ssh. Reconnect conecta en su último cwd remoto.
-- [ ] Un `session.json` de v1.11.0 se abre sin avisos.
-- [ ] Desde el teléfono, una pestaña SSH se ve, recibe comandos y muestra sus bloques. Files, cambios y proyecto no se ofrecen para ella.
+- [ ] Tras cerrar y abrir xlr8, cada pestaña SSH vuelve con su salida y «Disconnected from <host> · Reconnect», sin lanzar ssh. Reconnect conecta en su último cwd remoto. **Pendiente de verificación manual.**
+- [x] Un `session.json` de v1.11.0 se abre sin avisos. (test)
+- [ ] Desde el teléfono, una pestaña SSH se ve, recibe comandos y muestra sus bloques. Files, cambios y proyecto no se ofrecen para ella. **Pendiente de verificación manual.**
 
 ### Cierre
 
-- [ ] Las pestañas locales, los perfiles detectados, la integración local de SPEC 05 y todas las funciones anteriores siguen funcionando.
-- [ ] CI pasa en Windows, Ubuntu y macOS, incluidos los tests con el `ssh` falso.
+- [ ] Las pestañas locales, los perfiles detectados, la integración local de SPEC 05 y todas las funciones anteriores siguen funcionando. **Pendiente de verificación manual.**
+- [ ] CI pasa en Windows, Ubuntu y macOS, incluidos los tests con el `ssh` falso. **Pendiente de verificación manual.**
 
 ---
 
@@ -415,6 +415,18 @@ Contra un `sshd` real, un Linux con bash, otro con zsh y un macOS con fish, desd
 - **No:** `ProxyJump`, `ServerAliveInterval` ni más opciones en el formulario. Desde `~/.ssh/config` ya funcionan.
 
 ---
+
+## Desviaciones de la implementación (v1.12.0)
+
+- **Eventos:** no hay `SshPrompt` ni `SshSecret`. El `pty-reader` lanza el hilo `ssh-keyring`, que escribe la contraseña sin pasar por la UI. Hay eventos propios para rechazo, reenvío fallido, reconexión, prueba y diálogo de clave.
+- **`SshSession`:** guarda el destino y calcula el estado; el cwd remoto sigue en el `CommandLog`.
+- **Pregunta de contraseña:** se lee de la rejilla (línea del cursor). Se acepta el host del perfil o su `HostName` en `~/.ssh/config`.
+- **Perfiles SSH:** no salen en Settings › Profiles, solo en Settings › SSH.
+- **Test «sin abrir el menú, App no tiene estado SSH»:** no escrito; `App` no tiene ningún campo SSH que comprobar.
+- **`--bench ssh`:** informa además `ssh_config_parse_cached_ms` y el tiempo del shell local.
+- **Commits:** el lector de `~/.ssh/config` entró con el paso 3.
+- **`release.ts` del website:** pendiente hasta publicar el tag.
+- **Sin probar:** ningún `sshd` real, ni Linux o macOS. zsh y fish no están instalados en la máquina de referencia; sus tests se saltan.
 
 ## Riesgos
 
