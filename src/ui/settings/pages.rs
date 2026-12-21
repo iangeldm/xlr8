@@ -69,6 +69,9 @@ pub fn render_page(
     if state.page == SettingsPage::Keybindings {
         y += keybindings::render(p, ui, hits, state, area.x, y, area.w, clip);
     }
+    if state.page == SettingsPage::Ssh {
+        y += super::ssh::render(p, ui, hits, state, area.x, y, area.w, clip);
+    }
     if state.page == SettingsPage::Profiles {
         y += profiles::render(p, ui, hits, state, ctx, area.x, y, area.w, clip);
     }

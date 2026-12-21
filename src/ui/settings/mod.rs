@@ -20,6 +20,7 @@ mod pages;
 pub mod profiles;
 pub mod remote;
 mod search;
+pub mod ssh;
 pub mod theme_editor;
 pub mod themes;
 pub mod transfer;
@@ -79,6 +80,8 @@ pub enum SettingsButton {
     ResetStats,
     OpenStats,
     NewProfile,
+    /// A button of the SSH page (SPEC 36).
+    Ssh(ssh::SshOp),
     /// Operation on a row of the profile list.
     Profile(u16, profiles::ProfileOp),
     /// Operation on a row of the keybinding list.
@@ -145,6 +148,8 @@ pub enum ConfirmTarget {
     ClearSession,
     /// Row of the profile list.
     DeleteProfile(u16),
+    /// The host selected on the SSH page.
+    DeleteSshHost,
     /// Card of the theme gallery.
     DeleteTheme(u16),
     ResetAll,
@@ -160,6 +165,9 @@ impl ConfirmTarget {
             ConfirmTarget::ResetStats => WidgetId::SettingsButton(SettingsButton::ResetStats),
             ConfirmTarget::ClearSession => {
                 WidgetId::SettingsButton(SettingsButton::ClearSavedSession)
+            }
+            ConfirmTarget::DeleteSshHost => {
+                WidgetId::SettingsButton(SettingsButton::Ssh(ssh::SshOp::Delete))
             }
             ConfirmTarget::DeleteProfile(row) => {
                 WidgetId::SettingsButton(SettingsButton::Profile(row, profiles::ProfileOp::Delete))
@@ -202,6 +210,8 @@ pub enum SettingsAction {
     PreviewTheme(Box<Theme>),
     /// Dock the side panels at their configured sides (SPEC 27).
     ResetPanels,
+    /// Something the SSH page needs done off the UI thread (SPEC 36).
+    Ssh(ssh::SshCommand),
     /// Open a native file dialog.
     Dialog(transfer::DialogKind),
     /// Export user snippets to a JSON file (SPEC 26).
@@ -298,6 +308,8 @@ pub struct SettingsState {
     pub page: SettingsPage,
     /// The Remote page's data and state (SPEC 29).
     pub remote: remote::RemotePage,
+    /// The SSH page (SPEC 36): empty unless it is shown.
+    pub ssh: ssh::SshPage,
     pub search: String,
     /// Page scroll in physical pixels.
     pub scroll: f32,
@@ -377,6 +389,7 @@ impl SettingsState {
         Self {
             page,
             remote: remote::RemotePage::default(),
+            ssh: ssh::SshPage::default(),
             search: String::new(),
             scroll: 0.0,
             max_scroll: 0.0,
@@ -431,6 +444,9 @@ impl SettingsState {
         self.kb_conflict = None;
         if page != SettingsPage::Themes {
             self.theme_editor = None;
+        }
+        if page != SettingsPage::Ssh {
+            self.ssh = ssh::SshPage::default();
         }
         if self.page == page && self.scroll == 0.0 {
             return false;

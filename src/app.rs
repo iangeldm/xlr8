@@ -1475,6 +1475,13 @@ impl App {
     fn on_ssh_config(&mut self, scan: crate::ssh::config_file::SshScan) {
         let imported =
             crate::shell::profiles::imported(&scan.hosts, &self.settings.config.profiles);
+        if let Some(state) = self.settings_ui.as_mut()
+            && state.page == SettingsPage::Ssh
+        {
+            state.ssh.scan = Some(scan);
+            self.schedule_redraw();
+            return;
+        }
         match &mut self.prompt {
             Prompt::ProfileMenu(menu) => menu.add_ssh(imported, scan.program.as_deref()),
             Prompt::Palette(palette) if palette.mode == PaletteMode::Actions => {
@@ -1947,6 +1954,7 @@ impl App {
                         ),
                     }
                 }
+                SettingsAction::Ssh(command) => self.ssh_command(command),
                 SettingsAction::Dialog(kind) => self.open_file_dialog(kind),
                 SettingsAction::ExportSnippets => self.export_snippets_dialog(),
                 SettingsAction::ImportSnippets { default_language } => {
@@ -7920,6 +7928,9 @@ impl ApplicationHandler<UserEvent> for App {
                     self.schedule_redraw();
                 }
             }
+            UserEvent::SshTestDone(profile, result) => self.on_ssh_test(profile, result),
+            UserEvent::SshSecretsChecked(status) => self.on_ssh_secrets(status),
+            UserEvent::SshKeyPicked { profile, path } => self.on_ssh_key(&profile, path),
             UserEvent::SshPasswordRejected(_) => self.push_toast(
                 ToastKind::Warning,
                 "Saved password was rejected · Update in Settings".to_owned(),
@@ -10817,6 +10828,16 @@ impl App {
                         (viewport.w - work_insets.left - work_insets.right).max(0.0),
                         (viewport.h - work_insets.top - work_insets.bottom).max(0.0),
                     );
+                    // The SSH page reads `~/.ssh/config` when it shows
+                    // (SPEC 36).
+                    if state.page == SettingsPage::Ssh && !state.ssh.requested {
+                        state.ssh.requested = true;
+                        crate::ssh::spawn_scan(
+                            self.settings.config.ssh.clone(),
+                            self.home_dir.clone(),
+                            self.proxy.clone(),
+                        );
+                    }
                     render_settings(
                         state,
                         &settings_ctx,

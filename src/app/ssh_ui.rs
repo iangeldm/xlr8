@@ -8,10 +8,16 @@ use crate::config::IntegrationMode;
 use crate::config::patch::ConfigPatch;
 use crate::config::ssh::ForwardKind;
 use crate::ports::Probe;
+use crate::ssh::SshTarget;
+use crate::ssh::config_file;
 use crate::ssh::forward::ForwardState;
+use crate::ssh::secret::{self, SecretKind};
 use crate::ssh::session::{SshSession, SshState};
+use crate::ssh::test;
 use crate::ui::forwards_menu::ForwardsMenu;
 use crate::ui::layout::{Rect, rgba};
+use crate::ui::settings::fields::SettingsPage;
+use crate::ui::settings::ssh::{SecretStatus, SshCommand};
 use crate::ui::state::{HitRegion, SshButton, WidgetId};
 use crate::ui::widgets::{self, Painter};
 
@@ -116,7 +122,130 @@ pub(super) fn forwards_changed(config: &crate::config::Config, ssh: &SshSession)
         .is_some_and(|current| current.forwards != ssh.target.forwards)
 }
 
+/// Runs `work` on its own short-lived thread.
+fn run(name: &str, work: impl FnOnce() + Send + 'static) {
+    if let Err(err) = std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(work)
+    {
+        log::warn!("{name} thread failed to start: {err}");
+    }
+}
+
+fn secret_status(profile: String) -> SecretStatus {
+    let mut status = SecretStatus {
+        profile,
+        ..SecretStatus::default()
+    };
+    for kind in SecretKind::ALL {
+        match secret::load(&status.profile, kind) {
+            Ok(found) => match kind {
+                SecretKind::Password => status.password = found.is_some(),
+                SecretKind::Passphrase => status.passphrase = found.is_some(),
+            },
+            Err(err) => status.error = Some(err),
+        }
+    }
+    status
+}
+
 impl App {
+    /// Runs what the SSH page asks for, always off the UI thread.
+    pub(super) fn ssh_command(&mut self, command: SshCommand) {
+        let proxy = self.proxy.clone();
+        let global = self.settings.config.ssh.clone();
+        let home = self.home_dir.clone();
+        match command {
+            SshCommand::Test { profile, config } => {
+                run("ssh-test", move || {
+                    let target = SshTarget::from_config(&config, home.as_deref());
+                    let program =
+                        config_file::find_program(global.command.as_deref(), home.as_deref());
+                    let result = test::connect(program.as_deref(), &target);
+                    let _ = proxy.send_event(UserEvent::SshTestDone(profile, result));
+                });
+            }
+            SshCommand::CheckSecrets(profile) => {
+                run("ssh-keyring", move || {
+                    let _ = proxy.send_event(UserEvent::SshSecretsChecked(secret_status(profile)));
+                });
+            }
+            SshCommand::StoreSecret {
+                profile,
+                kind,
+                secret,
+            } => {
+                run("ssh-keyring", move || {
+                    let stored = secret::store(&profile, kind, &secret);
+                    let mut status = secret_status(profile);
+                    status.error = stored.err().or(status.error);
+                    let _ = proxy.send_event(UserEvent::SshSecretsChecked(status));
+                });
+            }
+            SshCommand::DeleteSecrets(profile) => {
+                run("ssh-keyring", move || {
+                    if let Err(err) = secret::delete_all(&profile) {
+                        log::warn!("ssh: the keyring entries were not removed: {err}");
+                    }
+                });
+            }
+            SshCommand::RenameSecrets { from, to } => {
+                run("ssh-keyring", move || {
+                    if let Err(err) = secret::rename(&from, &to) {
+                        log::warn!("ssh: the keyring entries were not moved: {err}");
+                    }
+                });
+            }
+            SshCommand::PickKey(profile) => {
+                let dialog = rfd::AsyncFileDialog::new()
+                    .set_title("Private key")
+                    .set_directory(home.unwrap_or_default().join(".ssh"));
+                // Created here, waited for on its own thread.
+                let picked = dialog.pick_file();
+                run("ssh-dialog", move || {
+                    if let Some(file) = pollster::block_on(picked) {
+                        let _ = proxy.send_event(UserEvent::SshKeyPicked {
+                            profile,
+                            path: file.path().to_path_buf(),
+                        });
+                    }
+                });
+            }
+        }
+    }
+
+    pub(super) fn on_ssh_test(&mut self, profile: String, result: String) {
+        if let Some(state) = self.settings_ui.as_mut()
+            && state.page == SettingsPage::Ssh
+        {
+            state.ssh.test = Some((profile, Some(result)));
+            self.schedule_redraw();
+        }
+    }
+
+    pub(super) fn on_ssh_secrets(&mut self, status: SecretStatus) {
+        if let Some(state) = self.settings_ui.as_mut()
+            && state.ssh.selected.as_deref() == Some(status.profile.as_str())
+        {
+            state.ssh.secrets = status;
+            self.schedule_redraw();
+        }
+    }
+
+    pub(super) fn on_ssh_key(&mut self, profile: &str, path: std::path::PathBuf) {
+        let Some(state) = self.settings_ui.as_mut() else {
+            return;
+        };
+        let mut out = crate::ui::settings::Outcome::default();
+        crate::ui::settings::ssh::set_identity_file(state, profile, path, &mut out);
+        for action in out.actions {
+            if let crate::ui::settings::SettingsAction::Patch(patch) = action {
+                self.send_settings_job(crate::ui::settings::worker::SettingsJob::Patch(patch));
+            }
+        }
+        self.schedule_redraw();
+    }
+
     /// The status bar's `⇄ N`: the popover, checking the local ports once.
     pub(super) fn open_forwards(&mut self) {
         let Some(tab) = self.tabs.active() else {

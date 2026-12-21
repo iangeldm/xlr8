@@ -49,6 +49,12 @@ pub enum UserEvent {
         id: TabId,
         failure: crate::ssh::forward::Failure,
     },
+    /// «Test Connection» of a profile finished (SPEC 36).
+    SshTestDone(String, String),
+    /// What the keyring holds for a profile.
+    SshSecretsChecked(crate::ui::settings::ssh::SecretStatus),
+    /// A private key was picked in the file dialog.
+    SshKeyPicked { profile: String, path: PathBuf },
     /// New PTY bytes were processed into the terminal; request a redraw if active.
     PtyOutput(TabId),
     /// The child process exited; close the tab (or window if it was the last).
@@ -378,6 +384,9 @@ impl fmt::Debug for UserEvent {
             Self::SshForwardFailed { id, .. } => {
                 f.debug_tuple("SshForwardFailed").field(id).finish()
             }
+            Self::SshTestDone(..) => f.write_str("SshTestDone"),
+            Self::SshSecretsChecked(_) => f.write_str("SshSecretsChecked"),
+            Self::SshKeyPicked { .. } => f.write_str("SshKeyPicked"),
             Self::SshStateChanged(id) => f.debug_tuple("SshStateChanged").field(id).finish(),
             // Host names stay out of the log.
             Self::SshConfigLoaded(scan) => write!(f, "SshConfigLoaded({} hosts)", scan.hosts.len()),

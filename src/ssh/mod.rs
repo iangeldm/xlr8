@@ -16,6 +16,7 @@ pub mod forward;
 mod live_tests;
 pub mod secret;
 pub mod session;
+pub mod test;
 
 use std::path::{Path, PathBuf};
 

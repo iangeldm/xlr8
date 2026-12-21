@@ -157,6 +157,8 @@ impl SettingsState {
     fn pick_option(&mut self, owner: u16, value: Value, ctx: &PageContext, out: &mut Outcome) {
         if owner == theme_editor::VARIANT {
             theme_editor::pick(self, value, out);
+        } else if super::ssh::owns(owner) {
+            super::ssh::pick(self, owner, &value, out);
         } else if profiles::owns(owner) {
             profiles::pick(self, owner, value, ctx, out);
         } else {
@@ -214,6 +216,15 @@ impl SettingsState {
             self.ai.key_draft = edit.text;
             out.redraw = true;
             return true;
+        }
+        if let WidgetId::SettingsField(i) = id
+            && super::ssh::owns(i)
+        {
+            let ok = super::ssh::commit(self, i, edit, out);
+            if ok {
+                self.edit_error = false;
+            }
+            return ok;
         }
         if let WidgetId::SettingsField(i) | WidgetId::SettingsPart(i, _) = id
             && profiles::owns(i)
@@ -433,7 +444,13 @@ impl SettingsState {
             WidgetId::SettingsButton(SettingsButton::Remote(button)) => {
                 super::remote::press_button(self, button, &mut out);
             }
+            WidgetId::SettingsButton(SettingsButton::Ssh(op)) => {
+                super::ssh::press_button(self, op, &mut out);
+            }
             WidgetId::SettingsButton(button) => self.press_button(button, &mut out),
+            WidgetId::SettingsField(i) if super::ssh::owns(i) => {
+                super::ssh::press(self, i, rect, &mut out);
+            }
             WidgetId::SettingsField(i) if ai_page::owns(i) => {
                 let draft = self.ai.key_draft.clone();
                 self.start_edit(WidgetId::SettingsField(i), draft, &mut out);
@@ -591,7 +608,7 @@ impl SettingsState {
                 out.actions.push(SettingsAction::RefreshExtensions);
             }
             // Handled by `remote::press_button`.
-            SettingsButton::Remote(_) => {}
+            SettingsButton::Remote(_) | SettingsButton::Ssh(_) => {}
         }
     }
 

@@ -23,6 +23,8 @@ pub enum SettingsPage {
     Customize,
     Terminal,
     Profiles,
+    /// SSH hosts (SPEC 36).
+    Ssh,
     Layout,
     /// File explorer, diff and external editor (SPEC 13).
     Files,
@@ -44,12 +46,13 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Pages in the order of the category column.
-    pub const ALL: [SettingsPage; 16] = [
+    pub const ALL: [SettingsPage; 17] = [
         SettingsPage::Appearance,
         SettingsPage::Themes,
         SettingsPage::Customize,
         SettingsPage::Terminal,
         SettingsPage::Profiles,
+        SettingsPage::Ssh,
         SettingsPage::Layout,
         SettingsPage::Files,
         SettingsPage::Extensions,
@@ -70,6 +73,7 @@ impl SettingsPage {
             SettingsPage::Customize => "Customize",
             SettingsPage::Terminal => "Terminal",
             SettingsPage::Profiles => "Profiles",
+            SettingsPage::Ssh => "SSH",
             SettingsPage::Layout => "Layout",
             SettingsPage::Files => "Files",
             SettingsPage::Extensions => "Extensions",
@@ -459,14 +463,14 @@ pub static FIELDS: &[FieldDesc] = &[
     },
     FieldDesc {
         path: "ssh.command",
-        page: Profiles,
+        page: Ssh,
         label: "SSH program",
         help: "Path of the `ssh` program; `null` uses `ssh` from `PATH` (and the System32 one on Windows).",
         kind: OptText,
     },
     FieldDesc {
         path: "ssh.read_ssh_config",
-        page: Profiles,
+        page: Ssh,
         label: "Read ~/.ssh/config",
         help: "`false`: do not read `~/.ssh/config`.",
         kind: Bool,
