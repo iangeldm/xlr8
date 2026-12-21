@@ -1,0 +1,72 @@
+//! SSH profiles (SPEC 36): a host of `config.json` or of `~/.ssh/config`
+//! opened with the system's `ssh`.
+//!
+//! Nothing here exists until a list of hosts opens or an SSH tab starts: a
+//! local profile and a local session each carry one null pointer.
+
+// Removed once every step of SPEC 36 is wired.
+#![allow(dead_code)]
+
+pub mod command;
+pub mod config_file;
+
+use std::path::{Path, PathBuf};
+
+use crate::config::ssh::{ForwardConfig, SshConfig};
+
+/// Start of the name of a profile imported from `~/.ssh/config`.
+pub const IMPORTED_PREFIX: &str = "SSH: ";
+
+/// Shown where an SSH profile cannot run.
+pub const NO_PROGRAM: &str = "OpenSSH client not found";
+
+/// What an SSH profile connects to.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SshTarget {
+    pub host: String,
+    pub user: Option<String>,
+    pub port: Option<u16>,
+    pub identity_file: Option<PathBuf>,
+    pub remote_cwd: Option<String>,
+    pub forwards: Vec<ForwardConfig>,
+    pub remember_password: bool,
+    /// From `~/.ssh/config`: read-only, launched as `ssh -t <alias>`.
+    pub imported: bool,
+}
+
+impl SshTarget {
+    pub fn from_config(config: &SshConfig, home: Option<&Path>) -> Self {
+        Self {
+            host: config.host.clone(),
+            user: config.user.clone(),
+            port: config.port,
+            identity_file: config
+                .identity_file
+                .as_deref()
+                .map(|path| crate::shell::profiles::expand_home(path, home)),
+            remote_cwd: config.remote_cwd.clone(),
+            forwards: config.forwards.clone(),
+            remember_password: config.remember_password,
+            imported: false,
+        }
+    }
+
+    /// A host of `~/.ssh/config`: `user`, `port` are only shown.
+    pub fn imported(host: &config_file::SshHost) -> Self {
+        Self {
+            host: host.alias.clone(),
+            user: host.user.clone(),
+            port: host.port,
+            imported: true,
+            ..Self::default()
+        }
+    }
+
+    /// `user@host`, or just the host: the tab's first title.
+    pub fn address(&self) -> String {
+        match &self.user {
+            Some(user) if !self.imported => format!("{user}@{}", self.host),
+            _ => self.host.clone(),
+        }
+    }
+}

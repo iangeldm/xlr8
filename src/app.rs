@@ -1369,7 +1369,8 @@ impl App {
         Launch {
             command,
             nonce: if integrated { nonce } else { String::new() },
-            cwd: start_dir,
+            // An SSH tab's cwd is on the host (SPEC 36).
+            cwd: start_dir.filter(|_| profile.ssh.is_none()),
             save: self
                 .session_store
                 .as_ref()

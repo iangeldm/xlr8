@@ -8,6 +8,7 @@ use portable_pty::CommandBuilder;
 
 use super::detect::{self, RealSystem, System};
 use crate::config::{Config, ConfigWarning, IntegrationMode, ProfileConfig};
+use crate::ssh::{self, SshTarget, config_file};
 
 /// Shells xlr8 has an integration script for, by executable name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +35,8 @@ pub struct Profile {
     pub hidden: bool,
     /// Found on the system rather than defined in `config.json`.
     pub detected: bool,
+    /// An SSH host (SPEC 36): `command` is then the `ssh` program.
+    pub ssh: Option<Box<SshTarget>>,
 }
 
 impl Profile {
@@ -49,6 +52,7 @@ impl Profile {
             integration: IntegrationMode::Auto,
             hidden: false,
             detected: true,
+            ssh: None,
         }
     }
 
@@ -75,9 +79,9 @@ impl Profile {
     /// Whether the integration script is injected: `auto`, a known shell
     /// and no arguments of its own.
     pub fn integrates(&self) -> bool {
+        // On an SSH host the script is chosen there.
         self.integration == IntegrationMode::Auto
-            && self.kind() != ShellKind::Other
-            && self.args.is_empty()
+            && (self.ssh.is_some() || (self.kind() != ShellKind::Other && self.args.is_empty()))
     }
 
     /// The directory the shell starts in: the profile's if it exists, else
@@ -122,7 +126,8 @@ impl Profile {
     /// The command line as text, for logs and `--list-profiles`.
     pub fn command_line(&self) -> String {
         let mut line = self.command.display().to_string();
-        for arg in &self.args {
+        let ssh_args = self.ssh.as_ref().map(|t| ssh::command::args(t, None));
+        for arg in ssh_args.as_deref().unwrap_or(&self.args) {
             line.push(' ');
             if arg.is_empty() || arg.contains(char::is_whitespace) {
                 line.push_str(&format!("{arg:?}"));
@@ -178,6 +183,20 @@ pub fn merge(
 }
 
 fn user_profile(config: &ProfileConfig, home: Option<&Path>) -> Option<Profile> {
+    if let Some(ssh) = &config.ssh {
+        return Some(Profile {
+            name: config.name.clone(),
+            command: PathBuf::from("ssh"),
+            args: Vec::new(),
+            env: config.env.clone(),
+            cwd: None,
+            icon: config.icon.clone(),
+            integration: config.integration,
+            hidden: config.hidden,
+            detected: false,
+            ssh: Some(Box::new(SshTarget::from_config(ssh, home))),
+        });
+    }
     let command = config.command.as_deref().filter(|c| !c.trim().is_empty())?;
     Some(Profile {
         name: config.name.clone(),
@@ -189,7 +208,46 @@ fn user_profile(config: &ProfileConfig, home: Option<&Path>) -> Option<Profile> 
         integration: config.integration,
         hidden: config.hidden,
         detected: false,
+        ssh: None,
     })
+}
+
+/// The hosts of `~/.ssh/config` as profiles (`SSH: <alias>`), without those
+/// an entry of `config.json` with the same name replaces or hides.
+pub fn imported(hosts: &[config_file::SshHost], user: &[ProfileConfig]) -> Vec<Profile> {
+    hosts
+        .iter()
+        .filter_map(|host| {
+            let name = format!("{}{}", ssh::IMPORTED_PREFIX, host.alias);
+            (!user.iter().any(|p| p.name.eq_ignore_ascii_case(&name))).then(|| Profile {
+                detected: false,
+                ssh: Some(Box::new(SshTarget::imported(host))),
+                ..Profile::detected(&name, PathBuf::from("ssh"))
+            })
+        })
+        .collect()
+}
+
+/// The imported profile called `name`. Reads `~/.ssh/config`: only for a
+/// name the user asked for.
+fn ssh_by_name(name: &str, config: &Config, home: Option<&Path>) -> Option<Profile> {
+    let prefix = ssh::IMPORTED_PREFIX;
+    name.get(..prefix.len())
+        .filter(|head| head.eq_ignore_ascii_case(prefix))?;
+    if !config.ssh.read_ssh_config {
+        return None;
+    }
+    imported(&config_file::read_hosts(home?), &config.profiles)
+        .into_iter()
+        .find(|p| p.name.eq_ignore_ascii_case(name))
+}
+
+/// `profile` with its `ssh` program found; `None` without one.
+fn with_program(mut profile: Profile, config: &Config, home: Option<&Path>) -> Option<Profile> {
+    if profile.ssh.is_some() {
+        profile.command = config_file::find_program(config.ssh.command.as_deref(), home)?;
+    }
+    Some(profile)
 }
 
 /// `~` and `~/…` (or `~\…`) relative to `home`; other paths as written.
@@ -232,6 +290,15 @@ pub fn list_all(config: &Config) -> Vec<Profile> {
         log::debug!("profiles: {warning}");
     }
     profiles.retain(|p| !p.hidden);
+    if let Some(home) = sys.home().filter(|_| config.ssh.read_ssh_config) {
+        profiles.extend(imported(&config_file::read_hosts(&home), &config.profiles));
+    }
+    let program = config_file::find_program(config.ssh.command.as_deref(), sys.home().as_deref());
+    if let Some(program) = program {
+        for profile in profiles.iter_mut().filter(|p| p.ssh.is_some()) {
+            profile.command.clone_from(&program);
+        }
+    }
     profiles
 }
 
@@ -260,6 +327,12 @@ pub(crate) fn resolve_with(
         warnings,
     );
     let visible: Vec<&Profile> = profiles.iter().filter(|p| !p.hidden).collect();
+    // The platform default is never an SSH host.
+    let local: Vec<&Profile> = visible
+        .iter()
+        .copied()
+        .filter(|p| p.ssh.is_none())
+        .collect();
     let wanted = match requested {
         Some(name) => Some(("--profile", name)),
         None => config
@@ -268,20 +341,28 @@ pub(crate) fn resolve_with(
             .map(|name| ("default_profile", name)),
     };
     if let Some((source, name)) = wanted {
-        if let Some(profile) = visible.iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
-            return (*profile).clone();
-        }
-        if let Some(profile) = wsl_by_name(sys, name) {
+        let found = visible
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+            .map(|p| (*p).clone())
+            .or_else(|| wsl_by_name(sys, name))
+            .or_else(|| ssh_by_name(name, config, home.as_deref()));
+        let missing = if found.is_some() {
+            ssh::NO_PROGRAM
+        } else {
+            "profile not found"
+        };
+        if let Some(profile) = found.and_then(|p| with_program(p, config, home.as_deref())) {
             return profile;
         }
-        let fallback = platform_default(sys, &visible);
+        let fallback = platform_default(sys, &local);
         warnings.push(ConfigWarning::new(
             source,
-            format!("profile {name:?} not found; launching {:?}", fallback.name),
+            format!("profile {name:?}: {missing}; launching {:?}", fallback.name),
         ));
         return fallback;
     }
-    platform_default(sys, &visible)
+    platform_default(sys, &local)
 }
 
 /// The profiles of the saved tabs (SPEC 14), with one detection for all of
@@ -311,6 +392,7 @@ pub(crate) fn resolve_saved_with(
                 .find(|p| p.name.eq_ignore_ascii_case(name))
                 .cloned()
                 .or_else(|| wsl_by_name(sys, name))
+                .or_else(|| ssh_by_name(name, config, home.as_deref()))
         })
         .collect()
 }
@@ -396,6 +478,44 @@ mod tests {
             Profile::detected("PowerShell", PathBuf::from("pwsh.exe")),
             Profile::detected("Command Prompt", PathBuf::from("cmd.exe")),
         ]
+    }
+
+    #[test]
+    fn ssh_profiles_and_imported_hosts() {
+        let mut api = user("api", None);
+        api.ssh = Some(crate::config::ssh::SshConfig {
+            host: "api.example.com".to_owned(),
+            user: Some("deploy".to_owned()),
+            identity_file: Some("~/key".to_owned()),
+            ..Default::default()
+        });
+        let mut hide = user("ssh: Hidden", None);
+        hide.hidden = true;
+        let config = [api, hide];
+        let mut warnings = Vec::new();
+        let merged = merge(
+            Vec::new(),
+            &config,
+            Some(Path::new("/home/me")),
+            &mut warnings,
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(names(&merged), ["api"]);
+        assert!(merged[0].integrates());
+        assert!(merged[0].command_line().starts_with("ssh -t -l deploy -i "));
+        let target = merged[0].ssh.as_ref().expect("ssh");
+        assert_eq!(
+            target.identity_file,
+            Some(Path::new("/home/me").join("key"))
+        );
+
+        let hosts = ["box", "hidden"].map(|alias| config_file::SshHost {
+            alias: alias.to_owned(),
+            ..Default::default()
+        });
+        let found = imported(&hosts, &config);
+        assert_eq!(names(&found), ["SSH: box"]);
+        assert_eq!(found[0].command_line(), "ssh -t box");
     }
 
     #[test]

@@ -1467,6 +1467,7 @@ mod tests {
             integration: settings::IntegrationMode::Off,
             detected: false,
             hidden: false,
+            ssh: None,
         };
         let launch = Launch::classic(profile.command_builder(None));
         TermSession::spawn_async(

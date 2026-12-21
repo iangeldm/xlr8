@@ -52,6 +52,7 @@ mod search;
 mod session;
 mod shell;
 mod shutdown;
+mod ssh;
 mod suggest;
 mod tabs;
 mod ui;
@@ -515,8 +516,9 @@ fn profile_table(profiles: &[shell::profiles::Profile], launched: &str) -> Strin
         } else {
             ""
         };
+        let ssh = if profile.ssh.is_some() { "  (ssh)" } else { "" };
         text.push_str(&format!(
-            "{:width$}  {integration:4}  {}{default}\n",
+            "{:width$}  {integration:4}  {}{ssh}{default}\n",
             profile.name,
             profile.command_line(),
         ));
