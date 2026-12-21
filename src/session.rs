@@ -435,11 +435,9 @@ impl TermSession {
             if ssh.is_some() {
                 scanner = scanner.remote();
             }
-            let ssh_reader = ssh.as_ref().map(|ssh| SshReader {
-                shared: Arc::clone(&ssh.shared),
-                nonce: launch.nonce,
-                writer: Arc::clone(&writer),
-            });
+            let ssh_reader = ssh
+                .as_ref()
+                .map(|ssh| SshReader::new(ssh, launch.nonce, Arc::clone(&writer)));
             let prelude = launch.prelude;
             let ports = launch.ports;
             let reader_counter = Arc::clone(&counter);
@@ -1299,12 +1297,26 @@ fn read_loop(
             shared.modify_other_keys.store(level, Ordering::Release);
         }
         let log_changed = state.process(&buf[..n], shared);
-        if let Some(ssh) = &mut ssh
-            && ssh.after(std::mem::take(&mut state.seen))
-        {
-            shared
-                .notifier
-                .notify(UserEvent::SshStateChanged(shared.tab_id));
+        if let Some(ssh) = &mut ssh {
+            let mut seen = std::mem::take(&mut state.seen);
+            seen.bytes = n;
+            if ssh.wants_line() {
+                let term = shared.term.lock();
+                let at = lock(&state.counter).lines_to_history()
+                    + u64::try_from(term.grid().cursor.point.line.0).unwrap_or(0);
+                seen.line = Some((crate::ssh::auth::cursor_line(&term), at));
+            }
+            let changes = ssh.after(seen);
+            if changes.state {
+                shared
+                    .notifier
+                    .notify(UserEvent::SshStateChanged(shared.tab_id));
+            }
+            if changes.rejected {
+                shared
+                    .notifier
+                    .notify(UserEvent::SshPasswordRejected(shared.tab_id));
+            }
         }
         for (title, body) in state.notifications.drain(..) {
             shared.notifier.notify(UserEvent::Notify {

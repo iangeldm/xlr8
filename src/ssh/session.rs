@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::SshTarget;
+use super::auth::{self, Answer, Auth};
+use super::secret::{self, SecretKind};
 use crate::session::SharedWriter;
 
 /// Where the connection stands.
@@ -134,10 +136,24 @@ impl SshSession {
 pub struct Seen {
     /// The bootstrap's marker.
     pub boot: bool,
+    /// Bytes read.
+    pub bytes: usize,
+    /// The text before the cursor, and its absolute line: only filled while
+    /// the reader is connecting.
+    pub line: Option<(String, u64)>,
     /// An `OSC 133` or `OSC 7`.
     pub mark: bool,
     /// Host of an `OSC 7`.
     pub cwd_host: Option<String>,
+}
+
+/// What [`SshReader::after`] has to tell the window.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// The state changed.
+    pub state: bool,
+    /// The saved secret was asked for twice.
+    pub rejected: bool,
 }
 
 /// The reader's side of an SSH session.
@@ -145,11 +161,38 @@ pub struct SshReader {
     pub shared: Arc<SshShared>,
     pub nonce: String,
     pub writer: SharedWriter,
+    pub integrate: bool,
+    /// The authentication phase, for a profile that saves its secrets.
+    auth: Option<Auth>,
+    profile: String,
 }
 
 impl SshReader {
-    /// Handles what a read showed. `true`: the state changed.
-    pub fn after(&mut self, seen: Seen) -> bool {
+    pub fn new(session: &SshSession, nonce: String, writer: SharedWriter) -> Self {
+        let auth = session.target.remember_password.then(|| {
+            Auth::new(super::expected(
+                &session.target,
+                dirs::home_dir().as_deref(),
+            ))
+        });
+        Self {
+            shared: Arc::clone(&session.shared),
+            nonce,
+            writer,
+            integrate: session.integrate,
+            auth,
+            profile: session.profile.clone(),
+        }
+    }
+
+    /// Whether the text before the cursor matters yet.
+    pub fn wants_line(&self) -> bool {
+        self.auth.as_ref().is_some_and(|auth| !auth.is_over())
+            || (!self.integrate && !self.shared.open.load(Ordering::Acquire))
+    }
+
+    /// Handles what a read showed.
+    pub fn after(&mut self, seen: Seen) -> Changes {
         if let Some(host) = seen.cwd_host {
             *self
                 .shared
@@ -161,11 +204,58 @@ impl SshReader {
             // The bootstrap reads this line with the echo off.
             let mut line = self.nonce.clone().into_bytes();
             line.push(b'\r');
-            let mut writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Err(err) = writer.write_all(&line).and_then(|()| writer.flush()) {
-                log::warn!("ssh: the nonce was not sent: {err}");
+            send(&self.writer, &line);
+        }
+        let mut changes = Changes::default();
+        // Without integration, a prompt says the host answered.
+        let prompt = !self.integrate
+            && seen
+                .line
+                .as_ref()
+                .is_some_and(|(line, _)| auth::looks_like_prompt(line));
+        let connected = seen.boot || seen.mark || prompt;
+        if let Some(auth) = &mut self.auth {
+            if connected || self.shared.typed.load(Ordering::Acquire) {
+                auth.end();
+            } else if let Some((line, at)) = &seen.line {
+                match auth.observe(seen.bytes, line, *at) {
+                    Some(Answer::Fill(kind)) => self.fill(kind),
+                    Some(Answer::Rejected) => changes.rejected = true,
+                    None => {}
+                }
             }
         }
-        (seen.boot || seen.mark) && !self.shared.open.swap(true, Ordering::AcqRel)
+        changes.state = connected && !self.shared.open.swap(true, Ordering::AcqRel);
+        changes
+    }
+
+    /// Reads the secret and types it on a thread of its own: a locked
+    /// keyring must not stop the output.
+    fn fill(&self, kind: SecretKind) {
+        let profile = self.profile.clone();
+        let writer = Arc::clone(&self.writer);
+        let shared = Arc::clone(&self.shared);
+        let spawned = std::thread::Builder::new()
+            .name("ssh-keyring".into())
+            .spawn(move || match secret::load(&profile, kind) {
+                Ok(Some(secret)) if !shared.typed.load(Ordering::Acquire) => {
+                    let mut bytes = secret.expose().to_vec();
+                    bytes.push(b'\r');
+                    send(&writer, &bytes);
+                    secret::SecretBytes::new(bytes).wipe();
+                }
+                Ok(_) => {}
+                Err(err) => log::warn!("ssh: the keyring cannot be read: {err}"),
+            });
+        if let Err(err) = spawned {
+            log::warn!("ssh-keyring thread failed to start: {err}");
+        }
+    }
+}
+
+fn send(writer: &SharedWriter, bytes: &[u8]) {
+    let mut writer = writer.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Err(err) = writer.write_all(bytes).and_then(|()| writer.flush()) {
+        log::warn!("ssh: could not write to the terminal: {err}");
     }
 }

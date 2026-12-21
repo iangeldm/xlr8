@@ -7900,6 +7900,10 @@ impl ApplicationHandler<UserEvent> for App {
             // are still being read; the sentinel title marks the real end.
             UserEvent::SshConfigLoaded(scan) => self.on_ssh_config(scan),
             UserEvent::SshStateChanged(_) => self.schedule_redraw(),
+            UserEvent::SshPasswordRejected(_) => self.push_toast(
+                ToastKind::Warning,
+                "Saved password was rejected · Update in Settings".to_owned(),
+            ),
             UserEvent::PtyExited(_tab_id) if self.bench.is_some() => {
                 log::info!("bench: dump command exited, waiting for the sentinel");
             }

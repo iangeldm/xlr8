@@ -7,11 +7,13 @@
 // Removed once every step of SPEC 36 is wired.
 #![allow(dead_code)]
 
+pub mod auth;
 pub mod bootstrap;
 pub mod command;
 pub mod config_file;
 #[cfg(test)]
 mod live_tests;
+pub mod secret;
 pub mod session;
 
 use std::path::{Path, PathBuf};
@@ -47,6 +49,23 @@ pub fn spawn_scan<N: SessionNotifier>(global: SshGlobal, home: Option<PathBuf>, 
     if let Err(err) = spawned {
         log::warn!("ssh-config thread failed to start: {err}");
     }
+}
+
+/// What a password question of this connection must name. Reads
+/// `~/.ssh/config` for an alias's `HostName`: not for the UI thread.
+pub fn expected(target: &SshTarget, home: Option<&Path>) -> auth::Expected {
+    let mut hosts = vec![target.host.clone()];
+    let alias = home.and_then(|home| {
+        config_file::read_hosts(home)
+            .into_iter()
+            .find(|host| host.alias == target.host)
+    });
+    let mut user = target.user.clone();
+    if let Some(alias) = alias {
+        hosts.extend(alias.host_name);
+        user = user.filter(|_| !target.imported).or(alias.user);
+    }
+    auth::Expected { hosts, user }
 }
 
 /// What an SSH profile connects to.
