@@ -2433,6 +2433,10 @@ impl App {
         let Some(tab) = self.tabs.get(terminal) else {
             return;
         };
+        // A path of this machine means nothing on an SSH host (SPEC 36).
+        if tab.session.ssh().is_some() {
+            return;
+        }
         let cwd = tab.cwd.as_ref().map(|p| p.to_string_lossy().into_owned());
         let syntax = crate::project::env_ref::Syntax::of(&tab.profile);
         let wsl = crate::project::env_ref::is_wsl(&tab.profile);

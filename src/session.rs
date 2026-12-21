@@ -758,13 +758,11 @@ impl TermSession {
     }
 
     /// The SSH connection of the session, if it is one.
-    #[allow(dead_code)]
     pub fn ssh(&self) -> Option<&SshSession> {
         self.ssh.as_deref()
     }
 
     /// The cwd on the host, from its last `OSC 7`.
-    #[allow(dead_code)]
     pub fn remote_cwd(&self) -> Option<RemoteCwd> {
         let ssh = self.ssh.as_ref()?;
         let path = lock(&self.command_log)

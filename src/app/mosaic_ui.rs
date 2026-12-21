@@ -778,7 +778,7 @@ impl App {
             .active()
             .filter(|t| t.view.is_terminal())
             .or_else(|| self.search_terminal())?;
-        Some((tab.profile.clone(), tab.cwd.clone()))
+        Some((tab.relaunch_profile(), tab.cwd.clone()))
     }
 
     /// `split_right` and `split_down`: a new terminal halves the focused

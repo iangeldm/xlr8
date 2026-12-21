@@ -5538,6 +5538,12 @@ impl App {
             && button == MouseButton::Left
             && let Some(link) = &self.hover_link
         {
+            // A file of an SSH host is not on this machine (SPEC 36).
+            if link.uri.starts_with("file:")
+                && self.active_tab().is_some_and(|t| t.session.ssh().is_some())
+            {
+                return;
+            }
             // Local servers open in the built-in browser (SPEC 14).
             let uri = link.uri.clone();
             if self.browser_embedded() && crate::browser::local_port(&uri).is_some() {
@@ -7769,13 +7775,19 @@ impl ApplicationHandler<UserEvent> for App {
                         .command_log()
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let (newly_finished, last) = collect_finished(
+                    let (mut newly_finished, last) = collect_finished(
                         log.records(),
                         tab.last_recorded_cmd_id,
                         tab.private_cmd_id,
                         tab.project_root.as_deref(),
                     );
                     tab.last_recorded_cmd_id = last;
+                    // A folder of the host is not a folder here (SPEC 36).
+                    if tab.session.ssh().is_some() {
+                        for finished in &mut newly_finished {
+                            finished.cwd = None;
+                        }
+                    }
                     if tab.private_cmd_id.is_some_and(|id| id <= last) {
                         tab.private_cmd_id = None;
                     }
@@ -7797,8 +7809,19 @@ impl ApplicationHandler<UserEvent> for App {
                         .map(|r| (r.id, r.exit_code == Some(0)));
                     (running, running_cmd, finished, newly_finished)
                 };
-                let title_changed = tab.running_command != running_cmd;
+                let remote_title = tab.session.ssh().and_then(|ssh| {
+                    let cwd = tab.session.remote_cwd()?;
+                    let host = if cwd.host.is_empty() {
+                        &ssh.target.host
+                    } else {
+                        &cwd.host
+                    };
+                    Some(crate::tabs::remote_title(host, &cwd.path))
+                });
+                let title_changed =
+                    tab.running_command != running_cmd || tab.remote_title != remote_title;
                 tab.running_command = running_cmd;
+                tab.remote_title = remote_title;
                 let cwd_changed = cwd.is_some() && cwd != tab.cwd;
                 if cwd_changed {
                     tab.cwd = cwd.clone();

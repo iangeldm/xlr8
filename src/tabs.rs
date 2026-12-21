@@ -90,6 +90,9 @@ pub struct Tab<S = TermSession> {
     pub group: u64,
     /// The terminal a file or diff window was opened from (v1.10.0).
     pub opener: Option<TabId>,
+    /// `host:~/dir` of an SSH tab, once the host reported its cwd
+    /// (SPEC 36).
+    pub remote_title: Option<String>,
 }
 
 impl<S> Tab<S> {
@@ -123,6 +126,7 @@ impl<S> Tab<S> {
             kind: TabKind::Terminal,
             group: id.0,
             opener: None,
+            remote_title: None,
         }
     }
 
@@ -148,11 +152,17 @@ impl<S> Tab<S> {
         {
             return custom.to_owned();
         }
+        // An SSH tab: the folder on the host, else `user@host`.
+        let ssh = self.profile.ssh.as_ref().map(|target| {
+            self.remote_title
+                .clone()
+                .unwrap_or_else(|| target.address())
+        });
         topbar::resolve_title(
             self.running_command.as_deref(),
             self.osc_title.as_deref(),
             brands::shell_label(&self.profile),
-            &self.profile.name,
+            ssh.as_deref().unwrap_or(&self.profile.name),
         )
     }
 
@@ -166,6 +176,42 @@ impl<S> Tab<S> {
             .as_deref()
             .and_then(brands::detect)
             .or_else(|| brands::shell_brand(&self.profile))
+    }
+}
+
+impl Tab {
+    /// The profile to open another terminal like this one: an SSH tab's
+    /// starts in its last cwd on the host.
+    pub fn relaunch_profile(&self) -> Profile {
+        let mut profile = self.profile.clone();
+        if let Some(target) = &mut profile.ssh
+            && let Some(cwd) = self.session.remote_cwd()
+        {
+            target.remote_cwd = Some(cwd.path);
+        }
+        profile
+    }
+}
+
+/// `host:~/dir`: the title of an SSH tab with a cwd. The home is guessed
+/// from the usual places, since only the path comes from the host.
+pub fn remote_title(host: &str, path: &str) -> String {
+    let under = |root: &str| {
+        path.strip_prefix(root)
+            .map(|rest| rest.split_once('/').map_or("", |(_, rest)| rest))
+    };
+    let home =
+        under("/home/")
+            .or_else(|| under("/Users/"))
+            .or_else(|| match path.strip_prefix("/root") {
+                Some("") => Some(""),
+                Some(rest) => rest.strip_prefix('/'),
+                None => None,
+            });
+    match home {
+        Some("") => format!("{host}:~"),
+        Some(rest) => format!("{host}:~/{rest}"),
+        None => format!("{host}:{path}"),
     }
 }
 
@@ -427,6 +473,16 @@ impl<S> TabManager<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_titles() {
+        assert_eq!(remote_title("box", "/home/me"), "box:~");
+        assert_eq!(remote_title("box", "/home/me/dev/x"), "box:~/dev/x");
+        assert_eq!(remote_title("box", "/Users/me/a"), "box:~/a");
+        assert_eq!(remote_title("box", "/root/a"), "box:~/a");
+        assert_eq!(remote_title("box", "/rootless"), "box:/rootless");
+        assert_eq!(remote_title("box", "/tmp"), "box:/tmp");
+    }
 
     fn profile(name: &str) -> Profile {
         Profile::detected(name, PathBuf::from(name))

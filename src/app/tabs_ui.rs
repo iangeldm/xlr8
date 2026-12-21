@@ -80,7 +80,7 @@ impl App {
             crate::restore::snapshot::term_text(&term, CLOSED_LINES)
         };
         self.closed_tabs.push(ClosedTab {
-            profile: tab.profile.clone(),
+            profile: tab.relaunch_profile(),
             cwd: tab.cwd.clone(),
             custom_title: tab.custom_title.clone(),
             text,
@@ -333,7 +333,7 @@ impl App {
             SessionAction::Rename => self.start_rename_tab(id),
             SessionAction::Duplicate => {
                 if let Some(tab) = self.tabs.get(id) {
-                    let (profile, cwd) = (tab.profile.clone(), tab.cwd.clone());
+                    let (profile, cwd) = (tab.relaunch_profile(), tab.cwd.clone());
                     self.next_spawn_group = Some(tab.group);
                     let slot = SpawnSlot {
                         index: index + 1,
@@ -344,7 +344,7 @@ impl App {
             }
             SessionAction::Restart => {
                 if let Some(tab) = self.tabs.get(id) {
-                    let (profile, cwd) = (tab.profile.clone(), tab.cwd.clone());
+                    let (profile, cwd) = (tab.relaunch_profile(), tab.cwd.clone());
                     self.next_spawn_group = Some(tab.group);
                     let slot = SpawnSlot {
                         index,
