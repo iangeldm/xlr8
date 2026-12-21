@@ -1199,3 +1199,28 @@ Windows, with the fake `ssh` running the bootstrap under Git Bash.
 The boot time is dominated by MSYS process creation: the bootstrap runs `mktemp`,
 `chmod`, `base64`, `gzip` and `rm`, and the comparison shell loads no integration.
 It has not been measured against a Linux host.
+
+## SPEC 37 — SQL client (`v1.12.0` baseline → `v1.13.0`)
+
+### Baseline (`v1.12.0`, before touching code)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release builds of `v1.12.0`,
+default configuration in an empty profile (`APPDATA` and `LOCALAPPDATA` pointing to
+empty folders). Medians; the range is in brackets.
+
+| Metric | `v1.12.0` |
+| ------ | --------- |
+| binary size | `44,078,080` B |
+| binary size, `--no-default-features` | `41,277,440` B |
+| `first_frame_ms` (`--bench perf` ×6) | `1,410` (1,319–2,206) |
+| `idle_rss_bytes` | `244.9` MB (244.3–301.5) |
+| `idle_private_bytes` | `244.7` MB (244.1–268.0) |
+| `idle_threads` | `28` |
+| `idle_cpu_pct` | `1.56` (1.25–1.88) |
+| `idle_redraws` | `0` |
+| `tab_uncached_ms` | `1.4` (1.3–1.8) |
+| `context_menu_open_ms` | `4.1` (3.1–4.5) |
+| `--bench` throughput ×6: `mb_per_s` | `0.539` (0.535–0.546) |
+| `--bench` throughput: `frame_p99_ms` | `2.1` (2.1–2.1) |
+| `--bench typing` ×3: editor `key_to_present` mean / p99 | `1.71` / `3.34` ms |
+| `--bench typing`: classic `key_to_present` mean / p99 | `3.48` / `12.11` ms |
