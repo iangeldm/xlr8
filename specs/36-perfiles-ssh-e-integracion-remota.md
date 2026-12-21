@@ -375,7 +375,7 @@ Contra un `sshd` real, un Linux con bash, otro con zsh y un macOS con fish, desd
 ### Cierre
 
 - [ ] Las pestañas locales, los perfiles detectados, la integración local de SPEC 05 y todas las funciones anteriores siguen funcionando. **Pendiente de verificación manual.**
-- [ ] CI pasa en Windows, Ubuntu y macOS, incluidos los tests con el `ssh` falso. **Pendiente de verificación manual.**
+- [x] CI pasa en Windows, Ubuntu y macOS, incluidos los tests con el `ssh` falso. (tag v1.12.0; en Windows al relanzar: un test ajeno de 5 s falló la primera vez)
 
 ---
 
