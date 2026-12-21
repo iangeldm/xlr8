@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-21
+
+A SQL client for SQLite and PostgreSQL that costs nothing until opened ([SPEC 37](specs/37-cliente-sql-sqlite-y-postgresql.md), [SQL client](docs/sql-client.md)).
+
+### Added
+
+- **SQL tab** in the tools panel: saved connections and a schema tree read one level at a time.
+- **Query windows** with SQL highlighting, **Run** (selection or statement), **Run all**, **Cancel** and a timeout.
+- **Results** in a virtualized table with column resizing, cell selection and TSV copy.
+- **Production** connections open read-only, enforced by the database, with **Unlock writes**.
+- **Export** to CSV or JSON, streamed without the row limit, and a searchable **history** per connection.
+- **Open in SQL** for `.db`, `.sqlite` and `.sqlite3` files in Files.
+- **Settings › SQL**, `config.json` → `sql`, `sql_run`, `sql_run_all`, `toggle_sql_panel` and `xlr8 --bench sql`.
+- The `sql` Cargo feature, on by default. PostgreSQL uses our own protocol; the only new dependency is SQLite.
+
 ## [1.12.0] - 2026-12-20
 
 SSH hosts as profiles, with blocks and the remote folder on the host and nothing changed in its dotfiles ([SPEC 36](specs/36-perfiles-ssh-e-integracion-remota.md), [SSH](docs/ssh.md)).
@@ -994,7 +1009,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.12.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.13.0...HEAD
+[1.13.0]: https://github.com/iangelmanuel/xlr8/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/iangelmanuel/xlr8/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/iangelmanuel/xlr8/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/iangelmanuel/xlr8/compare/v1.9.0...v1.10.0
