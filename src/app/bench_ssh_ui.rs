@@ -22,6 +22,7 @@ use crate::ssh::{SshTarget, bootstrap, command, config_file};
 const SETTLE: Duration = Duration::from_secs(6);
 const POLL: Duration = Duration::from_millis(2);
 const TEN: Duration = Duration::from_secs(10);
+const PAUSE: Duration = Duration::from_millis(500);
 const FLOOD: Duration = Duration::from_secs(5);
 const TIMEOUT: Duration = Duration::from_secs(60);
 const HOSTS: usize = 200;
@@ -33,6 +34,8 @@ enum Phase {
     Settle,
     /// The same shell without `ssh`, for comparison.
     Local,
+    /// The comparison tab closes: a close shuts the open menu.
+    LocalClosed,
     Menu,
     Boot,
     MoreTabs,
@@ -125,7 +128,11 @@ fn launch(dir: &Path, sh: &Path, bash: &str, integrate: bool) -> (Profile, Launc
         host: "bench".to_owned(),
         ..SshTarget::default()
     };
-    let remote = integrate.then(|| bootstrap::command(None, false));
+    let remote = Some(if integrate {
+        bootstrap::command(None, false)
+    } else {
+        "exec \"$SHELL\" -l".to_owned()
+    });
     let mut cmd = CommandBuilder::new(sh);
     cmd.arg(posix(&dir.join("fake-ssh.sh")));
     cmd.args(command::args(&target, remote.as_deref()));
@@ -228,6 +235,11 @@ impl App {
                     let hosts = config_file::read_hosts(&run.dir);
                     run.report.ssh_config_parse_ms = bench::ms(started.elapsed());
                     run.report.hosts = hosts.len();
+                    // Again with the files already in the system's cache,
+                    // as a real `~/.ssh/config` is.
+                    let started = Instant::now();
+                    std::hint::black_box(config_file::read_hosts(&run.dir));
+                    run.report.ssh_config_parse_cached_ms = bench::ms(started.elapsed());
                     if let Some((sh, bash)) = &shell {
                         let (profile, launch) = launch(&run.dir, sh, bash, false);
                         run.tabs = vec![self.ssh_bench_spawn(profile, launch)];
@@ -247,10 +259,14 @@ impl App {
                     run.report.local_shell_ms = bench::ms(elapsed);
                     self.pending_force_closes.push(id);
                     run.tabs.clear();
-                    self.home_dir = Some(run.dir.clone());
-                    self.open_profile_menu(None);
-                    run.phase = Phase::Menu;
+                    run.phase = Phase::LocalClosed;
+                    wait = PAUSE;
                 }
+            }
+            Phase::LocalClosed => {
+                self.home_dir = Some(run.dir.clone());
+                self.open_profile_menu(None);
+                run.phase = Phase::Menu;
             }
             Phase::Menu => {
                 let shown = matches!(&self.prompt, Prompt::ProfileMenu(menu)

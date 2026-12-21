@@ -81,6 +81,7 @@ pub struct SshBenchReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped: Option<String>,
     pub ssh_config_parse_ms: f64,
+    pub ssh_config_parse_cached_ms: f64,
     pub profile_menu_open_ms: f64,
     /// The bare shell to its prompt.
     pub local_shell_ms: f64,
