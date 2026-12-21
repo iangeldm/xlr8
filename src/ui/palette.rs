@@ -38,6 +38,9 @@ const MAX_RUN_MATCHES: usize = 50;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PaletteKind {
     Action(Action),
+    /// An SSH host (SPEC 36), with everything needed to open it: the
+    /// imported ones are only known while the palette is open.
+    Ssh(Box<crate::shell::profiles::Profile>),
     /// A file of the project, relative to its root (SPEC 32).
     File(String),
     /// A saved command: its index in [`PaletteState::saved`].
@@ -325,6 +328,22 @@ pub struct PaletteEntry {
     pub detail: Option<String>,
     pub shortcut: Option<String>,
     pub icon: Icon,
+}
+
+/// The row of an SSH profile. An empty `command`: there is no `ssh`.
+pub fn ssh_entry(profile: crate::shell::profiles::Profile) -> PaletteEntry {
+    let name = profile
+        .name
+        .strip_prefix(crate::ssh::IMPORTED_PREFIX)
+        .unwrap_or(&profile.name);
+    PaletteEntry {
+        title: format!("New Tab: SSH: {name}"),
+        icon: Icon::Server,
+        category: "Profile",
+        detail: None,
+        shortcut: None,
+        kind: PaletteKind::Ssh(Box::new(profile)),
+    }
 }
 
 /// The row of a file: its name, then its folder.
@@ -620,6 +639,42 @@ impl PaletteState {
             self.scroll = scroll;
             self.ensure_selected_visible();
         }
+    }
+
+    /// The hosts of `~/.ssh/config` and where `ssh` is (SPEC 36): the
+    /// hosts go after the ones listed, in the same order as the menu.
+    pub fn add_ssh(
+        &mut self,
+        imported: Vec<crate::shell::profiles::Profile>,
+        program: Option<&std::path::Path>,
+    ) {
+        for entry in &mut self.base {
+            if let PaletteKind::Ssh(profile) = &mut entry.kind {
+                match program {
+                    Some(program) => program.clone_into(&mut profile.command),
+                    None => {
+                        profile.command.clear();
+                        entry.detail = Some(crate::ssh::NO_PROGRAM.to_owned());
+                    }
+                }
+            }
+        }
+        let entries = imported
+            .into_iter()
+            .map(|mut profile| {
+                match program {
+                    Some(program) => program.clone_into(&mut profile.command),
+                    None => profile.command.clear(),
+                }
+                let mut entry = ssh_entry(profile);
+                entry.detail = Some(match program {
+                    Some(_) => "~/.ssh/config".to_owned(),
+                    None => crate::ssh::NO_PROGRAM.to_owned(),
+                });
+                entry
+            })
+            .collect();
+        self.extend(entries);
     }
 
     /// The groups for an empty field and the recent files, read from disk

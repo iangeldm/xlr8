@@ -21,6 +21,8 @@ pub const IMPORTED_PREFIX: &str = "SSH: ";
 
 /// Shown where an SSH profile cannot run.
 pub const NO_PROGRAM: &str = "OpenSSH client not found";
+/// The guide the «no ssh» notices link to.
+pub const GUIDE_URL: &str = "https://github.com/iangelmanuel/xlr8/blob/main/docs/ssh.md";
 
 /// Runs [`config_file::scan`] on the `ssh-config` thread, which answers with
 /// [`UserEvent::SshConfigLoaded`] and ends.
@@ -44,7 +46,7 @@ pub fn spawn_scan<N: SessionNotifier>(global: SshGlobal, home: Option<PathBuf>, 
 }
 
 /// What an SSH profile connects to.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SshTarget {
     pub host: String,
     pub user: Option<String>,

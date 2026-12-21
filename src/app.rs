@@ -1449,6 +1449,52 @@ impl App {
             self.show_bar(None);
         }
         self.prompt = Prompt::ProfileMenu(ProfileMenuState::new(profiles, anchor));
+        self.scan_ssh();
+        self.schedule_redraw();
+    }
+
+    /// Reads `~/.ssh/config` and finds `ssh` for a list that just opened
+    /// (SPEC 36); the answer lives with the list.
+    fn scan_ssh(&self) {
+        crate::ssh::spawn_scan(
+            self.settings.config.ssh.clone(),
+            self.home_dir.clone(),
+            self.proxy.clone(),
+        );
+    }
+
+    fn on_ssh_config(&mut self, scan: crate::ssh::config_file::SshScan) {
+        let imported =
+            crate::shell::profiles::imported(&scan.hosts, &self.settings.config.profiles);
+        match &mut self.prompt {
+            Prompt::ProfileMenu(menu) => menu.add_ssh(imported, scan.program.as_deref()),
+            Prompt::Palette(palette) if palette.mode == PaletteMode::Actions => {
+                palette.add_ssh(imported, scan.program.as_deref());
+            }
+            _ => return,
+        }
+        self.schedule_redraw();
+    }
+
+    /// Activates row `index` of the profile menu: a new tab, or why the
+    /// host cannot open.
+    fn pick_profile(&mut self, menu: ProfileMenuState, index: usize) {
+        if menu.disabled(index) {
+            self.no_ssh_notice();
+        } else if let Some(profile) = menu.profiles.into_iter().nth(index) {
+            self.spawn_tab(profile);
+        }
+    }
+
+    pub(crate) fn no_ssh_notice(&mut self) {
+        self.toasts.push_with_action(
+            ToastKind::Warning,
+            crate::ssh::NO_PROGRAM.to_owned(),
+            Some(crate::ui::toast::ToastAction::OpenGuide(
+                crate::ssh::GUIDE_URL,
+            )),
+            Instant::now(),
+        );
         self.schedule_redraw();
     }
 
@@ -4694,9 +4740,8 @@ impl App {
                 && let Some(WidgetId::ProfileMenuItem(idx)) = hit_id
             {
                 if let Prompt::ProfileMenu(menu) = std::mem::replace(&mut self.prompt, Prompt::None)
-                    && let Some(profile) = menu.profiles.into_iter().nth(idx)
                 {
-                    self.spawn_tab(profile);
+                    self.pick_profile(menu, idx);
                 }
                 self.schedule_redraw();
                 return;
@@ -5646,6 +5691,18 @@ impl App {
             }
             return;
         }
+        if let Prompt::ProfileMenu(menu) = &mut self.prompt {
+            let rows = match delta {
+                MouseScrollDelta::LineDelta(_, y) => -y.signum() as isize,
+                MouseScrollDelta::PixelDelta(p) => {
+                    -(p.y / f64::from(line.max(1.0))).round() as isize
+                }
+            };
+            if menu.wheel(rows) {
+                self.schedule_redraw();
+            }
+            return;
+        }
         if let Prompt::Palette(palette) = &mut self.prompt {
             if palette.list_rect.contains(px, py) {
                 let rows = match delta {
@@ -6119,9 +6176,9 @@ impl App {
                 Key::Named(NamedKey::Enter) => {
                     if let Prompt::ProfileMenu(menu) =
                         std::mem::replace(&mut self.prompt, Prompt::None)
-                        && let Some(profile) = menu.selected_profile()
                     {
-                        self.spawn_tab(profile);
+                        let selected = menu.selected;
+                        self.pick_profile(menu, selected);
                     }
                     self.schedule_redraw();
                 }
@@ -7789,7 +7846,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             // In `--bench` the dump command may exit while its last bytes
             // are still being read; the sentinel title marks the real end.
-            UserEvent::SshConfigLoaded(_) => {}
+            UserEvent::SshConfigLoaded(scan) => self.on_ssh_config(scan),
             UserEvent::PtyExited(_tab_id) if self.bench.is_some() => {
                 log::info!("bench: dump command exited, waiting for the sentinel");
             }

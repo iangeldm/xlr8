@@ -51,6 +51,9 @@ pub fn profile_icon(profile: Option<&Profile>) -> Icon {
         {
             return icon;
         }
+        if p.ssh.is_some() {
+            return Icon::Server;
+        }
         return match p.kind() {
             ShellKind::Pwsh | ShellKind::PowerShell => Icon::SquareTerminal,
             ShellKind::Bash | ShellKind::Zsh | ShellKind::Fish | ShellKind::Other => Icon::Terminal,

@@ -54,6 +54,7 @@ impl App {
         }
         match mode {
             PaletteMode::Actions => {
+                self.scan_ssh();
                 self.request_themes();
                 self.request_palette_commands();
             }
@@ -468,8 +469,12 @@ impl App {
             });
         }
 
-        // 3. Visible shell profiles.
-        for profile in self.visible_profiles() {
+        // 3. Visible shell profiles, then the SSH ones.
+        let (ssh, local): (Vec<_>, Vec<_>) = self
+            .visible_profiles()
+            .into_iter()
+            .partition(|p| p.ssh.is_some());
+        for profile in local {
             let icon = statusbar::profile_icon(Some(&profile));
             entries.push(PaletteEntry {
                 kind: PaletteKind::Profile(profile.name.clone()),
@@ -480,6 +485,8 @@ impl App {
                 icon,
             });
         }
+
+        entries.extend(ssh.into_iter().map(crate::ui::palette::ssh_entry));
 
         // 4. Themes: the bundled ones now; the user's `themes/*.json`
         // arrive from `project-io`, which reads the folder.
@@ -868,6 +875,13 @@ impl App {
                     .find(|p| p.name.eq_ignore_ascii_case(&name))
                 {
                     self.spawn_tab(profile);
+                }
+            }
+            PaletteKind::Ssh(profile) => {
+                if profile.command.as_os_str().is_empty() {
+                    self.no_ssh_notice();
+                } else {
+                    self.spawn_tab(*profile);
                 }
             }
             PaletteKind::Theme(name) => {

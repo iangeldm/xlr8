@@ -2211,6 +2211,11 @@ impl App {
         match action {
             ToastAction::ShowGitOutput => self.open_git_output(),
             ToastAction::RunInTerminal { dir, command } => self.run_in_terminal(dir, command),
+            ToastAction::OpenGuide(url) => {
+                if let Err(err) = open::that_detached(url) {
+                    log::warn!("cannot open {url}: {err}");
+                }
+            }
         }
         self.schedule_redraw();
     }

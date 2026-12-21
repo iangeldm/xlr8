@@ -57,6 +57,8 @@ pub enum ToastAction {
         dir: std::path::PathBuf,
         command: String,
     },
+    /// «Open Guide»: opens a documentation page.
+    OpenGuide(&'static str),
 }
 
 impl ToastAction {
@@ -64,6 +66,7 @@ impl ToastAction {
         match self {
             Self::ShowGitOutput => "Show Output",
             Self::RunInTerminal { .. } => "Run in Terminal",
+            Self::OpenGuide(_) => "Open Guide",
         }
     }
 }

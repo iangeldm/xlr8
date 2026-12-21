@@ -105,6 +105,8 @@ pub enum Icon {
     Ellipsis,
     /// Stats.
     BarChart,
+    /// SSH hosts (SPEC 36).
+    Server,
 }
 
 impl Icon {
@@ -114,6 +116,7 @@ impl Icon {
     pub const fn codepoint(self) -> char {
         match self {
             Self::Terminal => '\u{E181}',         // terminal
+            Self::Server => '\u{E153}',           // server
             Self::SquareTerminal => '\u{E20A}',   // square-terminal
             Self::Folder => '\u{E0D7}',           // folder
             Self::FolderOpen => '\u{E247}',       // folder-open
@@ -200,6 +203,7 @@ impl Icon {
         "globe",
         "git-branch",
         "file-code",
+        "server",
         "settings",
         "chart",
         "search",
@@ -216,6 +220,7 @@ impl Icon {
             "folder" => Some(Self::Folder),
             "folder-open" => Some(Self::FolderOpen),
             "globe" | "browser" => Some(Self::Globe),
+            "server" | "ssh" => Some(Self::Server),
             "settings" => Some(Self::Settings),
             "git-branch" | "git" => Some(Self::GitBranch),
             "arrow-up" => Some(Self::ArrowUp),
