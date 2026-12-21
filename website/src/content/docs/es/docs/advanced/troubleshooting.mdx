@@ -40,6 +40,10 @@ Comprueba estas cuatro causas habituales:
 
 El host necesita un `/bin/sh` POSIX, `base64`, `gzip` y `mktemp`, y `bash`, `zsh` o `fish` como shell de login. Los hosts Windows no pueden: elige **Always use classic mode for this host**. Ver [Perfiles SSH](/es/docs/daily-use/ssh).
 
+## Una conexión SQL no conecta
+
+**Settings › SQL › Test Connection** muestra el error del motor. `verify-full` exige un certificado válido para ese nombre; `require` cifra sin comprobarlo. Una contraseña en claro sin TLS se rechaza. Ver [Cliente SQL](/es/docs/daily-use/sql-client).
+
 ## El navegador integrado no se abre dentro de xlr8
 
 - **Windows:** verifica que **Microsoft Edge WebView2 Runtime** esté instalado y actualizado.

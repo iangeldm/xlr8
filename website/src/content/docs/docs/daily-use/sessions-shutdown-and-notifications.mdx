@@ -28,6 +28,8 @@ When you reopen xlr8 (with `session.restore: true`, enabled by default), it rest
 
 [SSH tabs](/docs/daily-use/ssh) come back **disconnected**, with their output and last remote folder; nothing connects until you press **Reconnect**.
 
+[SQL query windows](/docs/daily-use/sql-client) come back with their connection and text, and connect only when you run.
+
 ### When and where it is saved
 
 A dedicated thread (`session-store`) atomically saves the session **2 seconds** after the last change and, under continuous output, at least every `session.max_save_delay_secs` (**10 s** by default), plus a final save on exit. An unexpected crash loses at most those few seconds. Only new lines from tabs that changed are serialized.

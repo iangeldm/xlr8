@@ -1,0 +1,65 @@
+---
+title: SQL client
+description: Query SQLite and PostgreSQL inside xlr8 with saved connections, a schema tree, a highlighted editor, a virtualized results table, CSV and JSON export and read-only production connections.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.13 includes a **SQL client for SQLite and PostgreSQL** next to your terminal. It **costs nothing until you open it**: no connections are read, no database is opened, no thread is started.
+
+## Open it
+
+- The **SQL** tab of the tools panel.
+- Command palette: `SQL: Open Panel`, `SQL: New Query`, `SQL: New Connection`, `SQL: Run`, `SQL: Run All`, `SQL: Cancel`.
+- **Open in SQL** on a `.db`, `.sqlite` or `.sqlite3` file in Files (or a double click), without saving a connection.
+- `toggle_sql_panel`, without a default shortcut.
+
+## Connections
+
+Create and edit them in **Settings › SQL**, with **Test Connection**. PostgreSQL takes host, port, database, user and SSL mode; SQLite takes a file path. With **Remember password** the password lives in the system keyring; otherwise it is asked when connecting. `connections.json` never holds a password.
+
+| SSL mode      | Encryption | Certificate checked |
+| ------------- | ---------- | ------------------- |
+| `disable`     | no         | no                  |
+| `prefer`      | if offered | no                  |
+| `require`     | yes        | no                  |
+| `verify-full` | yes        | chain and host name |
+
+<Aside type="caution">
+  `prefer` and `require` do not protect against someone who can intercept the
+  connection. Use `verify-full` across networks you do not control.
+</Aside>
+
+Authentication: `trust`, SCRAM-SHA-256, MD5 and a cleartext password over TLS only.
+
+## Schema tree
+
+Each level is read when you open it. A double click on a table opens a window with `SELECT * FROM <table> LIMIT 100;` without running it.
+
+## Query windows
+
+| Action                             | Keys                                   |
+| ---------------------------------- | -------------------------------------- |
+| Run the selection or the statement | `Ctrl+Enter` (`Cmd+Enter`)             |
+| Run everything                     | `Ctrl+Shift+Enter` (`Cmd+Shift+Enter`) |
+| Cancel                             | **Cancel** or `Esc`                    |
+| Copy selected cells as TSV         | `Ctrl+C` (`Cmd+C`)                     |
+
+Results load up to 10,000 rows (`sql.max_rows`), queries are cancelled after 30 seconds (`sql.query_timeout_secs`), and PostgreSQL errors show their `SQLSTATE` and position.
+
+## Production connections
+
+They open read-only, enforced by the database. **Unlock writes** asks first and lasts until the window closes.
+
+<Aside>
+  This guards against accidents; it is not a permission system. For that,
+  connect with a role without write privileges.
+</Aside>
+
+## Export and history
+
+**Export** runs the statement again on a read-only connection and writes every row to CSV or JSON as it arrives. **History** keeps the last runs per connection; statements with the word `PASSWORD` are not saved.
+
+## Sessions
+
+Query windows come back with their connection and text, and connect on the first run.

@@ -356,6 +356,17 @@ Límites del [cliente de APIs](/es/docs/daily-use/api-client/), también en Sett
 | `api.history_per_endpoint` | `number`  | `20`    | `0` – `200`  | Respuestas por endpoint; `0` lo desactiva.        |
 | `api.use_system_certs`     | `boolean` | `true`  |              | Confiar también en los certificados del sistema.  |
 
+## `sql`
+
+Límites del [cliente SQL](/es/docs/daily-use/sql-client) (Settings › **SQL**).
+
+| Clave                    | Tipo     | Valor   | Rango             | Descripción                                               |
+| ------------------------ | -------- | ------- | ----------------- | --------------------------------------------------------- |
+| `sql.max_rows`           | `number` | `10000` | `100` – `1000000` | Filas cargadas por resultado.                             |
+| `sql.query_timeout_secs` | `number` | `30`    | `0` – `86400`     | Segundos antes de cancelar una consulta; `0`: sin límite. |
+| `sql.max_cell_chars`     | `number` | `500`   | `50` – `100000`   | Caracteres pintados por celda.                            |
+| `sql.history_limit`      | `number` | `1000`  | `0` – `100000`    | Consultas guardadas por conexión; `0` lo desactiva.       |
+
 ## `remote`
 
 Acceso desde el teléfono ([Remote](/es/docs/daily-use/remote/)), apagado por defecto.

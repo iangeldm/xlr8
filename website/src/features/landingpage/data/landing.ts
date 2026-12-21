@@ -17,7 +17,8 @@ export const HOW_IT_WORKS_PILLARS: FeaturePillar[] = [
       "Scroll virtual O(log N) sin duplicación de celdas incluso en bloques de 100,000 líneas",
       "Sugerencias ghost-text basadas en historial por frecencia y proyecto git, 100 % local",
       "Completado estilo Zsh con Tab para ejecutables, ramas git, scripts pnpm/npm y cargo",
-      "Perfiles SSH con los mismos bloques en el servidor, sin tocar sus dotfiles"
+      "Perfiles SSH con los mismos bloques en el servidor, sin tocar sus dotfiles",
+      "Cliente SQL para SQLite y PostgreSQL, sin coste hasta que lo abres"
     ],
     shortcut: "Ctrl+↑ / ↓",
     meta: "OSC 133 · OSC 633 · Sin tocar tus dotfiles"

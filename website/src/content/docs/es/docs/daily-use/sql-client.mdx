@@ -1,0 +1,67 @@
+---
+title: Cliente SQL
+description: Consulta SQLite y PostgreSQL dentro de xlr8 con conexiones guardadas, árbol de esquema, editor con resaltado, resultados en tabla virtualizada, exportación a CSV y JSON y conexiones de producción en solo lectura.
+---
+
+import { Aside } from "@astrojs/starlight/components"
+
+xlr8 1.13 incluye un **cliente SQL para SQLite y PostgreSQL** junto a tu terminal. **No cuesta nada hasta que lo abres**: no se leen conexiones, no se abre ninguna base y no se crea ningún hilo.
+
+La interfaz de xlr8 está en inglés; aquí se usan los nombres tal como aparecen en pantalla.
+
+## Abrirlo
+
+- La pestaña **SQL** del panel de herramientas.
+- Paleta de comandos: `SQL: Open Panel`, `SQL: New Query`, `SQL: New Connection`, `SQL: Run`, `SQL: Run All`, `SQL: Cancel`.
+- **Open in SQL** sobre un archivo `.db`, `.sqlite` o `.sqlite3` en Files (o doble clic), sin guardar la conexión.
+- `toggle_sql_panel`, sin atajo por defecto.
+
+## Conexiones
+
+Se crean y editan en **Settings › SQL**, con **Test Connection**. PostgreSQL pide host, puerto, base, usuario y modo SSL; SQLite, la ruta del archivo. Con **Remember password** la contraseña vive en el llavero del sistema; si no, se pide al conectar. `connections.json` nunca guarda contraseñas.
+
+| Modo SSL      | Cifrado      | Comprueba el certificado |
+| ------------- | ------------ | ------------------------ |
+| `disable`     | no           | no                       |
+| `prefer`      | si se ofrece | no                       |
+| `require`     | sí           | no                       |
+| `verify-full` | sí           | cadena y nombre del host |
+
+<Aside type="caution">
+  `prefer` y `require` no protegen frente a quien pueda interceptar la conexión.
+  Usa `verify-full` en redes que no controlas.
+</Aside>
+
+Autenticación: `trust`, SCRAM-SHA-256, MD5 y contraseña en claro solo sobre TLS.
+
+## Árbol de esquema
+
+Cada nivel se lee al abrirlo. Un doble clic en una tabla abre una ventana con `SELECT * FROM <tabla> LIMIT 100;` sin ejecutarlo.
+
+## Ventanas de consulta
+
+| Acción                               | Teclas                                 |
+| ------------------------------------ | -------------------------------------- |
+| Ejecutar la selección o la sentencia | `Ctrl+Enter` (`Cmd+Enter`)             |
+| Ejecutar todo                        | `Ctrl+Shift+Enter` (`Cmd+Shift+Enter`) |
+| Cancelar                             | **Cancel** o `Esc`                     |
+| Copiar las celdas como TSV           | `Ctrl+C` (`Cmd+C`)                     |
+
+Los resultados cargan hasta 10.000 filas (`sql.max_rows`), las consultas se cancelan a los 30 segundos (`sql.query_timeout_secs`) y los errores de PostgreSQL muestran su `SQLSTATE` y la posición.
+
+## Conexiones de producción
+
+Se abren en solo lectura, impuesta por la base. **Unlock writes** pide confirmación y dura hasta cerrar la ventana.
+
+<Aside>
+  Protege de accidentes; no es un sistema de permisos. Para eso, conéctate con
+  un rol sin permisos de escritura.
+</Aside>
+
+## Exportación e historial
+
+**Export** vuelve a ejecutar la sentencia en una conexión de solo lectura y escribe cada fila a CSV o JSON según llega. **History** guarda las últimas ejecuciones por conexión; las sentencias con la palabra `PASSWORD` no se guardan.
+
+## Sesiones
+
+Las ventanas de consulta vuelven con su conexión y su texto, y conectan en la primera ejecución.

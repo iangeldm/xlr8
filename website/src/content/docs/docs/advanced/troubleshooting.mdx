@@ -40,6 +40,10 @@ Check these four common causes:
 
 The host needs a POSIX `/bin/sh`, `base64`, `gzip` and `mktemp`, and `bash`, `zsh` or `fish` as login shell. Windows hosts cannot run it: choose **Always use classic mode for this host**. See [SSH profiles](/docs/daily-use/ssh).
 
+## A SQL Connection Does Not Connect
+
+**Settings › SQL › Test Connection** shows the engine's error. `verify-full` needs a certificate valid for that name; `require` encrypts without checking it. A cleartext password without TLS is refused. See [SQL client](/docs/daily-use/sql-client).
+
 ## The Embedded Browser Won't Open Inside xlr8
 
 - **Windows:** verify that **Microsoft Edge WebView2 Runtime** is installed and up to date.
