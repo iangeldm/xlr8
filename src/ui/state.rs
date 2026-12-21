@@ -47,6 +47,11 @@ pub enum SshButton {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(dead_code)] // Variants used across topbar, sidebar, overlays, statusbar and toasts.
 pub enum WidgetId {
+    /// The status bar's `⇄ N` of an SSH tab (SPEC 36).
+    StatusForwards,
+    /// «Copy address» and «Open in Browser» of forwarding `n`.
+    ForwardCopy(u16),
+    ForwardOpen(u16),
     /// A button of the bar of a disconnected SSH tab (SPEC 36).
     SshBar {
         tab: u64,

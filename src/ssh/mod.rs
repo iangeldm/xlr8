@@ -11,6 +11,7 @@ pub mod auth;
 pub mod bootstrap;
 pub mod command;
 pub mod config_file;
+pub mod forward;
 #[cfg(test)]
 mod live_tests;
 pub mod secret;

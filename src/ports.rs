@@ -142,7 +142,7 @@ impl PlainLineFilter {
         self.filter(bytes, on_line);
     }
 
-    fn filter(&mut self, bytes: &[u8], mut on_line: impl FnMut(&[u8])) {
+    pub(crate) fn filter(&mut self, bytes: &[u8], mut on_line: impl FnMut(&[u8])) {
         let mut i = 0;
         while i < bytes.len() {
             if self.state == Esc::Ground {

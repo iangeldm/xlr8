@@ -903,6 +903,10 @@ impl TermSession {
         self.ssh.as_deref()
     }
 
+    pub fn ssh_mut(&mut self) -> Option<&mut SshSession> {
+        self.ssh.as_deref_mut()
+    }
+
     /// The cwd on the host, from its last `OSC 7`.
     pub fn remote_cwd(&self) -> Option<RemoteCwd> {
         let ssh = self.ssh.as_ref()?;
@@ -1306,7 +1310,14 @@ fn read_loop(
                     + u64::try_from(term.grid().cursor.point.line.0).unwrap_or(0);
                 seen.line = Some((crate::ssh::auth::cursor_line(&term), at));
             }
-            let changes = ssh.after(seen);
+            let mut changes = ssh.after(seen);
+            ssh.scan(&buf[..n], &mut changes);
+            for failure in changes.failures.drain(..) {
+                shared.notifier.notify(UserEvent::SshForwardFailed {
+                    id: shared.tab_id,
+                    failure,
+                });
+            }
             if changes.state {
                 shared
                     .notifier

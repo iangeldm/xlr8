@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use super::SshTarget;
 use super::auth::{self, Answer, Auth};
+use super::forward::{self, Failure, ForwardState, ForwardStatus};
 use super::secret::{self, SecretKind};
+use crate::ports::PlainLineFilter;
 use crate::session::SharedWriter;
 
 /// Where the connection stands.
@@ -95,16 +97,48 @@ pub struct SshSession {
     /// Restored from the saved session and not reconnected yet.
     pub restored: bool,
     pub shared: Arc<SshShared>,
+    /// The forwardings asked for, as the interface knows them.
+    pub forwards: Vec<ForwardState>,
 }
 
 impl SshSession {
     pub fn new(launch: SshLaunch) -> Self {
         Self {
+            forwards: forward::initial(&launch.target),
             profile: launch.profile,
             target: launch.target,
             integrate: launch.integrate,
             restored: false,
             shared: Arc::default(),
+        }
+    }
+
+    /// `ssh` could not set a forwarding up.
+    pub fn forward_failed(&mut self, failure: Failure) {
+        use crate::config::ssh::ForwardKind;
+        for state in &mut self.forwards {
+            if (state.config.kind == ForwardKind::Remote) == failure.remote
+                && state.port() == Some(failure.port)
+            {
+                state.status = ForwardStatus::Failed;
+            }
+        }
+    }
+
+    /// The `port-probe` thread checked a local port.
+    pub fn forward_probed(&mut self, port: u16, listening: bool) {
+        use crate::config::ssh::ForwardKind;
+        for state in &mut self.forwards {
+            if state.config.kind != ForwardKind::Remote
+                && state.status != ForwardStatus::Failed
+                && state.port() == Some(port)
+            {
+                state.status = if listening {
+                    ForwardStatus::Listening
+                } else {
+                    ForwardStatus::NotListening
+                };
+            }
         }
     }
 
@@ -154,6 +188,8 @@ pub struct Changes {
     pub state: bool,
     /// The saved secret was asked for twice.
     pub rejected: bool,
+    /// Forwardings `ssh` reported as failed.
+    pub failures: Vec<Failure>,
 }
 
 /// The reader's side of an SSH session.
@@ -165,6 +201,8 @@ pub struct SshReader {
     /// The authentication phase, for a profile that saves its secrets.
     auth: Option<Auth>,
     profile: String,
+    /// Looks for `ssh`'s forwarding errors in the first output.
+    forwards: Option<Box<(PlainLineFilter, usize)>>,
 }
 
 impl SshReader {
@@ -182,6 +220,25 @@ impl SshReader {
             integrate: session.integrate,
             auth,
             profile: session.profile.clone(),
+            forwards: (!session.target.forwards.is_empty()).then(Box::default),
+        }
+    }
+
+    /// Looks for forwarding errors in `bytes`, during the first output of
+    /// the connection.
+    pub fn scan(&mut self, bytes: &[u8], changes: &mut Changes) {
+        let Some(forwards) = &mut self.forwards else {
+            return;
+        };
+        let (filter, read) = &mut **forwards;
+        filter.filter(bytes, |line| {
+            changes
+                .failures
+                .extend(forward::failure(&String::from_utf8_lossy(line)));
+        });
+        *read += bytes.len();
+        if *read > auth::MAX_AUTH_BYTES {
+            self.forwards = None;
         }
     }
 

@@ -6,7 +6,11 @@ use winit::event_loop::ActiveEventLoop;
 use super::*;
 use crate::config::IntegrationMode;
 use crate::config::patch::ConfigPatch;
-use crate::ssh::session::SshState;
+use crate::config::ssh::ForwardKind;
+use crate::ports::Probe;
+use crate::ssh::forward::ForwardState;
+use crate::ssh::session::{SshSession, SshState};
+use crate::ui::forwards_menu::ForwardsMenu;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, SshButton, WidgetId};
 use crate::ui::widgets::{self, Painter};
@@ -101,7 +105,87 @@ pub(super) fn draw_bar(
     }
 }
 
+/// Whether the profile's forwardings changed since `ssh` was started with
+/// them.
+pub(super) fn forwards_changed(config: &crate::config::Config, ssh: &SshSession) -> bool {
+    config
+        .profiles
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(&ssh.profile))
+        .and_then(|p| p.ssh.as_ref())
+        .is_some_and(|current| current.forwards != ssh.target.forwards)
+}
+
 impl App {
+    /// The status bar's `⇄ N`: the popover, checking the local ports once.
+    pub(super) fn open_forwards(&mut self) {
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
+        let Some(ssh) = tab.session.ssh() else {
+            return;
+        };
+        let id = tab.id;
+        let ports: Vec<u16> = ssh
+            .forwards
+            .iter()
+            .filter(|f| f.config.kind != ForwardKind::Remote)
+            .filter_map(ForwardState::port)
+            .collect();
+        // Opened above the pointer, which is on `⇄ N`.
+        let position = self.pointer.position;
+        let anchor = Rect::new(position.x as f32, position.y as f32, 0.0, 0.0);
+        self.prompt = Prompt::Forwards(ForwardsMenu {
+            tab: id,
+            anchor,
+            rect: Rect::default(),
+        });
+        for port in ports {
+            self.probe(Probe {
+                tab: id,
+                port,
+                ipv6: false,
+                retries: 0,
+            });
+        }
+        self.schedule_redraw();
+    }
+
+    /// A press while the popover is open.
+    pub(super) fn forwards_press(&mut self, pos: [f32; 2]) {
+        let Prompt::Forwards(menu) = &self.prompt else {
+            return;
+        };
+        let (id, rect) = (menu.tab, menu.rect);
+        let hit = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id);
+        let forward = |index: u16| {
+            let ssh = self.tabs.get(id)?.session.ssh()?;
+            ssh.forwards.get(usize::from(index))
+        };
+        match hit {
+            Some(WidgetId::ForwardCopy(index)) => {
+                if let Some(address) = forward(index).map(ForwardState::address) {
+                    self.clipboard.store(ClipboardKind::Clipboard, address);
+                }
+                self.prompt = Prompt::None;
+            }
+            Some(WidgetId::ForwardOpen(index)) => {
+                let url = forward(index).and_then(ForwardState::url);
+                self.prompt = Prompt::None;
+                if let Some(url) = url {
+                    if self.browser_embedded() {
+                        self.open_url_in_panel(url);
+                    } else {
+                        super::open_link(&url);
+                    }
+                }
+            }
+            _ if !rect.contains(pos[0], pos[1]) => self.prompt = Prompt::None,
+            _ => {}
+        }
+        self.schedule_redraw();
+    }
+
     /// `ssh` ended in tab `id`: a clean `exit` closes it like a local one;
     /// anything else keeps its output and shows the bar.
     pub(super) fn on_ssh_exit(&mut self, id: TabId, event_loop: &ActiveEventLoop) {

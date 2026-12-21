@@ -84,6 +84,12 @@ impl App {
 
     /// `UserEvent::PortProbed`.
     pub(super) fn on_port_probed(&mut self, tab: TabId, port: u16, listening: bool) {
+        // A local forwarding of an SSH tab (SPEC 36).
+        if let Some(ssh) = self.tabs.get_mut(tab).and_then(|t| t.session.ssh_mut()) {
+            ssh.forward_probed(port, listening);
+            self.schedule_redraw();
+            return;
+        }
         let changed = self
             .tabs
             .get_mut(tab)
@@ -113,7 +119,7 @@ impl App {
         }
     }
 
-    fn probe(&mut self, probe: Probe) {
+    pub(super) fn probe(&mut self, probe: Probe) {
         if self.port_prober.is_none() {
             let proxy = self.proxy.clone();
             match PortProber::spawn(PROBE_RETRY_EVERY, move |tab, port, listening| {

@@ -14,6 +14,7 @@ pub mod design;
 pub mod dock;
 pub mod files;
 pub mod float;
+pub mod forwards_menu;
 pub mod guides;
 pub mod history_search;
 pub mod icons;

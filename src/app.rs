@@ -4944,6 +4944,10 @@ impl App {
             self.context_menu_press(pos, button == MouseButton::Left);
             return;
         }
+        if pressed && matches!(self.prompt, Prompt::Forwards(_)) {
+            self.forwards_press(pos);
+            return;
+        }
         if pressed && matches!(self.prompt, Prompt::BrowserMenu(_)) {
             self.browser_menu_press(pos, button == MouseButton::Left);
             return;
@@ -5308,6 +5312,7 @@ impl App {
                             }
                             WidgetId::NewGroup => self.open_new_group(),
                             WidgetId::StatusCwd => self.open_cwd_folder(),
+                            WidgetId::StatusForwards => self.open_forwards(),
                             WidgetId::StatusOpenWith => {
                                 let anchor = self
                                     .ui_state
@@ -6188,6 +6193,13 @@ impl App {
         }
         if matches!(self.prompt, Prompt::ContextMenu(_)) {
             self.context_menu_key(event);
+            return;
+        }
+        if matches!(self.prompt, Prompt::Forwards(_)) {
+            if event.logical_key == Key::Named(NamedKey::Escape) {
+                self.prompt = Prompt::None;
+                self.schedule_redraw();
+            }
             return;
         }
         if matches!(self.prompt, Prompt::BrowserMenu(_)) {
@@ -7331,6 +7343,8 @@ enum Prompt {
     },
     /// Profile selector dropdown menu.
     ProfileMenu(ProfileMenuState),
+    /// The port forwardings of an SSH tab (SPEC 36).
+    Forwards(crate::ui::forwards_menu::ForwardsMenu),
     /// Centered fuzzy command palette modal.
     Palette(Box<PaletteState>),
     /// `Ctrl+R` fuzzy history search above the input editor (SPEC 09).
@@ -7900,6 +7914,12 @@ impl ApplicationHandler<UserEvent> for App {
             // are still being read; the sentinel title marks the real end.
             UserEvent::SshConfigLoaded(scan) => self.on_ssh_config(scan),
             UserEvent::SshStateChanged(_) => self.schedule_redraw(),
+            UserEvent::SshForwardFailed { id, failure } => {
+                if let Some(ssh) = self.tabs.get_mut(id).and_then(|t| t.session.ssh_mut()) {
+                    ssh.forward_failed(failure);
+                    self.schedule_redraw();
+                }
+            }
             UserEvent::SshPasswordRejected(_) => self.push_toast(
                 ToastKind::Warning,
                 "Saved password was rejected · Update in Settings".to_owned(),
@@ -10630,6 +10650,10 @@ impl App {
                             .show_app_usage
                             .then_some(self.app_usage)
                             .flatten(),
+                        self.tabs
+                            .active()
+                            .and_then(|t| t.session.ssh())
+                            .map_or(0, |ssh| ssh.forwards.len()),
                         &self.settings.config.layout.status_bar.items,
                         &self.settings.theme,
                         status_rect,
@@ -10932,6 +10956,27 @@ impl App {
                         &mut hits,
                     );
                     overlay_drawn = Some((OverlayKind::ContextMenu, from, self.ui_draw.mark()));
+                }
+                if let Prompt::Forwards(menu) = &mut self.prompt {
+                    let ssh = self.tabs.get(menu.tab).and_then(|t| t.session.ssh());
+                    if let Some(ssh) = ssh {
+                        let stale = ssh_ui::forwards_changed(&self.settings.config, ssh);
+                        let from = self.ui_draw.mark();
+                        crate::ui::forwards_menu::render(
+                            menu,
+                            &ssh.forwards,
+                            stale,
+                            &self.ui_state,
+                            &self.settings.theme,
+                            viewport,
+                            ui_scale,
+                            renderer,
+                            &mut self.text_cache,
+                            &mut self.ui_draw,
+                            &mut hits,
+                        );
+                        overlay_drawn = Some((OverlayKind::ContextMenu, from, self.ui_draw.mark()));
+                    }
                 }
                 if let Prompt::ProfileMenu(menu) = &mut self.prompt {
                     let from = self.ui_draw.mark();

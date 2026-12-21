@@ -172,6 +172,7 @@ pub fn render_statusbar(
     git: Option<&GitStatus>,
     activity: Option<(&str, bool)>,
     usage: Option<AppUsage>,
+    forwards: usize,
     items: &[StatusItem],
     theme: &Theme,
     bar: Rect,
@@ -321,6 +322,26 @@ pub fn render_statusbar(
             }
             StatusItem::Profile | StatusItem::Cwd => {}
         }
+    }
+
+    // The port forwardings of an SSH tab (SPEC 36): opens their popover.
+    if forwards > 0 {
+        let shaped = p.styled(&format!("⇄ {forwards}"), medium, None);
+        right -= shaped.width.ceil();
+        let color = if ui_state_hovered(hovered, WidgetId::StatusForwards) {
+            rgba(t.accent, 1.0)
+        } else {
+            fg
+        };
+        p.emit_centered_y(&shaped, right, inner.y, inner.h, color, bar);
+        hits.push(HitRegion {
+            id: WidgetId::StatusForwards,
+            rect: Rect::new(right - gap, bar.y, shaped.width.ceil() + gap * 2.0, bar.h),
+            cursor: CursorIcon::Pointer,
+            tooltip: Some("Port forwardings".to_owned()),
+            enabled: true,
+        });
+        right -= group_gap;
     }
 
     // Live app resource usage (CPU, GPU, RAM) when enabled in settings.

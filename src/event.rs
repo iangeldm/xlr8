@@ -44,6 +44,11 @@ pub enum UserEvent {
     },
     /// `ssh` asked again for a secret xlr8 had typed (SPEC 36).
     SshPasswordRejected(TabId),
+    /// `ssh` said a port forwarding failed (SPEC 36).
+    SshForwardFailed {
+        id: TabId,
+        failure: crate::ssh::forward::Failure,
+    },
     /// New PTY bytes were processed into the terminal; request a redraw if active.
     PtyOutput(TabId),
     /// The child process exited; close the tab (or window if it was the last).
@@ -369,6 +374,9 @@ impl fmt::Debug for UserEvent {
             Self::SshReconnected { id, .. } => f.debug_tuple("SshReconnected").field(id).finish(),
             Self::SshPasswordRejected(id) => {
                 f.debug_tuple("SshPasswordRejected").field(id).finish()
+            }
+            Self::SshForwardFailed { id, .. } => {
+                f.debug_tuple("SshForwardFailed").field(id).finish()
             }
             Self::SshStateChanged(id) => f.debug_tuple("SshStateChanged").field(id).finish(),
             // Host names stay out of the log.

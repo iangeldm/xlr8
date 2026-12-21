@@ -530,6 +530,7 @@ impl App {
             Prompt::ContextMenu(m) => Some(m.menu.rect),
             Prompt::ProfileMenu(m) => Some(m.menu_rect),
             Prompt::BrowserMenu(m) => Some(m.rect),
+            Prompt::Forwards(m) => Some(m.rect),
             _ => None,
         };
         if menu.is_some_and(|r| !r.intersect(page).is_empty()) {
