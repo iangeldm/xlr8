@@ -19,7 +19,9 @@ Since xlr8 1.12 an SSH host is a profile like any other. xlr8 runs your system's
         "user": "deploy",
         "port": 2222,
         "remote_cwd": "/srv/api",
-        "forwards": [{ "kind": "local", "listen": "5432", "target": "localhost:5432" }]
+        "forwards": [
+          { "kind": "local", "listen": "5432", "target": "localhost:5432" }
+        ]
       }
     }
   ]
