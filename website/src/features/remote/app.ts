@@ -259,6 +259,8 @@ export async function start(): Promise<void> {
 
   /** What this computer and this device's permission allow. */
   const offered = (name: PanelName) => {
+    // The files of an SSH terminal are on another machine.
+    if (name !== "web" && open !== null && sessionOf(open)?.ssh) return false
     if (name === "project") return hasCommands
     if (name === "files" || name === "changes" || name === "web")
       return client.protocol >= 3 && client.permission === "full"

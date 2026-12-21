@@ -31,6 +31,8 @@ export interface SessionInfo {
   activity: boolean
   /** The logo xlr8 shows for it; missing from computers older than 1.9. */
   brand?: string | null
+  /** An SSH terminal: it has no folder of this computer (xlr8 1.12). */
+  ssh?: boolean
 }
 
 export interface GroupInfo {

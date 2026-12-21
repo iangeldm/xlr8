@@ -1060,12 +1060,15 @@ impl App {
             tab: tab.id.0,
             title: tab.display_title(home),
             profile: tab.profile.name.clone(),
-            cwd: tab.cwd.as_deref().map_or_else(String::new, |cwd| {
-                crate::ui::statusbar::abbreviate_cwd(cwd, home, 60)
-            }),
+            // An SSH tab shows its `host:~/dir`, not a folder here.
+            cwd: tab.cwd.as_deref().map_or_else(
+                || tab.remote_title.clone().unwrap_or_default(),
+                |cwd| crate::ui::statusbar::abbreviate_cwd(cwd, home, 60),
+            ),
             command: tab.running_command.clone(),
             activity: tab.activity != TabActivity::None,
             brand: tab.brand().map(|b| b.name()),
+            ssh: tab.session.ssh().is_some(),
         };
         let groups = self
             .groups

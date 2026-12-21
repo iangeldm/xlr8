@@ -286,6 +286,9 @@ pub struct SessionInfo {
     pub activity: bool,
     /// The logo the PC shows for it (SPEC 33), as `Brand::name`.
     pub brand: Option<String>,
+    /// An SSH tab (SPEC 36): Files, changes and project are not offered.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ssh: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -582,6 +585,7 @@ mod tests {
                         command: Some(text("npm run dev")),
                         activity: false,
                         brand: Some(text("pnpm")),
+                        ssh: false,
                     }],
                 }],
                 profiles: vec![text("PowerShell")],
