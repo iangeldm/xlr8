@@ -1115,3 +1115,30 @@ The 50,000 file project of `--bench project`.
 The two memory limits are not met: the allocator keeps part of what the results
 and the walk used (the risk the spec names for SPEC 28, 29 and 32). They stay
 open for a later release.
+
+## SPEC 36 — SSH profiles (`v1.11.0` baseline → `v1.12.0`)
+
+### Baseline (`v1.11.0`, before touching code)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release build of `v1.11.0`,
+default configuration in an empty profile (`APPDATA` and `LOCALAPPDATA` pointing to
+empty folders), with other programs open. Medians; the range is in brackets.
+
+| Metric | `v1.11.0` |
+| ------ | --------- |
+| binary size | `43,597,824` B |
+| `first_frame_ms` (`--bench perf` ×6) | `2,052` (1,653–2,912) |
+| `idle_rss_bytes` | `250.3` MB (249.9–250.6) |
+| `idle_private_bytes` | `246.2` MB (244.3–249.4) |
+| `idle_threads` | `28` |
+| `idle_cpu_pct` | `1.87` (1.25–2.50) |
+| `idle_redraws` | `0` |
+| `tab_uncached_ms` | `5.4` (2.3–8.4) |
+| `context_menu_open_ms` | `8.1` (3.5–13.1) |
+| `--bench` throughput ×3: `mb_per_s` | `0.491` (0.439–0.540) |
+| `--bench` throughput: `frame_p99_ms` | `2.4` (2.2–3.4) |
+| `--bench typing` ×3: editor `key_to_present` mean / p99 | `2.62` / `7.43` ms |
+| `--bench typing`: classic `key_to_present` mean / p99 | `4.77` / `16.58` ms |
+
+The throughput bench takes over three minutes a run here, so it ran three times
+instead of six.
