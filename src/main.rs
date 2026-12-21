@@ -420,6 +420,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                         args.next();
                         BenchKind::Workspace
                     }
+                    Some("ssh") => {
+                        args.next();
+                        BenchKind::Ssh
+                    }
                     Some("api") => {
                         args.next();
                         BenchKind::Api

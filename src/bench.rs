@@ -50,6 +50,8 @@ pub enum BenchKind {
     /// `--bench workspace` (SPEC 35): the project search, splits and
     /// utilities.
     Workspace,
+    /// `--bench ssh` (SPEC 36): 200 hosts and a fake `ssh`.
+    Ssh,
 }
 
 impl BenchKind {
@@ -65,9 +67,29 @@ impl BenchKind {
             | Self::Perf
             | Self::Api
             | Self::Project
-            | Self::Workspace => None,
+            | Self::Workspace
+            | Self::Ssh => None,
         }
     }
+}
+
+/// The `--bench ssh` figures (SPEC 36).
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct SshBenchReport {
+    pub hosts: usize,
+    /// Why the tabs were not run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
+    pub ssh_config_parse_ms: f64,
+    pub profile_menu_open_ms: f64,
+    /// The bare shell to its prompt.
+    pub local_shell_ms: f64,
+    pub ssh_boot_ms: f64,
+    pub ssh_frame_p99_ms: f64,
+    pub flood_frames: usize,
+    pub idle_rss_bytes: u64,
+    pub ssh_rss_after_close_bytes: u64,
+    pub rss_delta_bytes: i64,
 }
 
 /// Printable keys injected by `--bench typing` in each mode.
@@ -227,6 +249,9 @@ pub struct BenchReport {
     /// `--bench workspace` only (SPEC 35).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub workspace: Option<crate::bench_project::WorkspaceBenchReport>,
+    /// `--bench ssh` only (SPEC 36).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ssh: Option<SshBenchReport>,
     /// `--bench remote` (SPEC 29).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<crate::bench_remote::RemoteBenchReport>,
@@ -633,7 +658,8 @@ pub fn prepare_file(kind: BenchKind) -> io::Result<Option<PathBuf>> {
                 | BenchKind::Perf
                 | BenchKind::Api
                 | BenchKind::Project
-                | BenchKind::Workspace => {
+                | BenchKind::Workspace
+                | BenchKind::Ssh => {
                     return Ok(None);
                 }
             }

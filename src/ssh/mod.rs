@@ -4,9 +4,6 @@
 //! Nothing here exists until a list of hosts opens or an SSH tab starts: a
 //! local profile and a local session each carry one null pointer.
 
-// Removed once every step of SPEC 36 is wired.
-#![allow(dead_code)]
-
 pub mod auth;
 pub mod bootstrap;
 pub mod command;

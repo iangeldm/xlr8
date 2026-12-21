@@ -94,6 +94,7 @@ mod ai_ui;
 mod api_ui;
 mod bench_api_ui;
 mod bench_remote_ui;
+mod bench_ssh_ui;
 pub use api_ui::PaletteApi;
 mod bench_files;
 mod bench_perf;
@@ -652,6 +653,8 @@ pub struct BenchRun {
     project: Option<bench_project_ui::ProjectRun>,
     /// `--bench workspace` (SPEC 35).
     workspace: Option<bench_workspace_ui::WorkspaceRun>,
+    /// `--bench ssh` (SPEC 36).
+    ssh: Option<bench_ssh_ui::SshRun>,
     /// `--bench remote` (SPEC 29).
     remote: Option<bench_remote_ui::RemoteRun>,
 }
@@ -670,6 +673,7 @@ impl BenchRun {
             api: None,
             project: None,
             workspace: None,
+            ssh: (kind == BenchKind::Ssh).then(bench_ssh_ui::SshRun::new),
         }
     }
 
@@ -2655,6 +2659,7 @@ impl App {
             api: run.api.as_ref().map(|a| a.report.clone()),
             project: run.project.as_ref().map(|p| p.report.clone()),
             workspace: run.workspace.as_ref().map(|p| p.report.clone()),
+            ssh: run.ssh.as_ref().map(|s| s.report.clone()),
             remote: run.remote.as_ref().map(|r| r.report.clone()),
         };
         match report.write() {
@@ -8490,6 +8495,12 @@ impl ApplicationHandler<UserEvent> for App {
         self.bench_api_tick(now, event_loop);
         self.bench_project_tick(now, event_loop);
         self.bench_workspace_tick(now, event_loop);
+        self.bench_ssh_tick(now, event_loop);
+        let bench_ssh_at = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.ssh.as_ref())
+            .and_then(|p| p.deadline);
         let bench_workspace_at = self
             .bench
             .as_ref()
@@ -8669,6 +8680,7 @@ impl ApplicationHandler<UserEvent> for App {
             bench_api_at,
             bench_project_at,
             bench_workspace_at,
+            bench_ssh_at,
             gutter_resize_at,
             remote_at,
             bench_remote_at,

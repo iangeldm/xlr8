@@ -41,10 +41,6 @@ impl SecretBytes {
         &self.0
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     /// Overwrites the bytes with zeros.
     pub fn wipe(&mut self) {
         for byte in &mut self.0 {
@@ -112,12 +108,6 @@ pub fn rename(old: &str, new: &str) -> Result<(), String> {
         }
     }
     Ok(())
-}
-
-/// Why the keyring cannot be used (no Secret Service, WSL…); `None` if it
-/// can.
-pub fn unavailable() -> Option<String> {
-    load("xlr8-probe", SecretKind::Password).err()
 }
 
 #[cfg(test)]
