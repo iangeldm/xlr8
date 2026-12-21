@@ -12,7 +12,7 @@ Prompts listos para pegar en `/spec`, en el orden recomendado. `/spec` asigna el
 | 33 | [Remote III](../specs/33-remote-iii-archivos-cambios-proyecto-y-web.md) | v1.9.0 | Alto | Hecha |
 | 34 | [Correcciones y mejoras de interfaz](../specs/34-correcciones-y-mejoras-de-interfaz.md) | v1.10.0 | Medio | Hecha |
 | 35 | [Búsqueda, mosaico y utilidades](../specs/35-busqueda-splits-y-utilidades.md) | v1.11.0 | Medio | Hecha |
-| 36 | [Perfiles SSH](#36--perfiles-ssh) | v1.12.0 | Medio-alto | Pendiente |
+| 36 | [Perfiles SSH](#36--perfiles-ssh) | v1.12.0 | Medio-alto | Hecho |
 | 37 | [Cliente SQL](#37--cliente-sql-opcional) (opcional) | v1.13.0 | Alto | Pendiente |
 
 Todas las specs priorizan rendimiento, bajo consumo y optimización sin perder lo ya construido; cada prompt lo incluye como requisito.

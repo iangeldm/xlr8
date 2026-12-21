@@ -41,6 +41,9 @@ replaced by the default one (a notice says so).
 
 Restored commands are not added to the history or the statistics again.
 
+SSH tabs come back **disconnected**, with their output and their last folder on the
+host; nothing connects until you press **Reconnect** (see [SSH](ssh.md)).
+
 ### When it is saved
 
 2 seconds after the last change (new output, a tab opened, closed or moved, a

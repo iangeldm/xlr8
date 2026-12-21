@@ -348,6 +348,13 @@ deleting it.
 }
 ```
 
+### SSH profiles
+
+A profile with an `ssh` object opens a host with the system's `ssh`; `command` and
+`args` are ignored. See [SSH profiles](ssh.md) for every key. The root `ssh` object
+holds `command` (path of `ssh`, `null` uses `PATH`) and `read_ssh_config` (`false`
+stops importing `~/.ssh/config`).
+
 ### Startup resolution and CLI
 
 At startup xlr8 resolves the profile to launch in this order:

@@ -187,6 +187,13 @@ with the same `name` and `command`:
 
 Any profile with custom `args` also runs without injection automatically.
 
+## On SSH hosts
+
+Tabs of [SSH profiles](ssh.md) use these same bash, zsh and fish scripts, sent inside
+the command `ssh` runs. Three things differ: the nonce is sent over the terminal after
+the bootstrap prints `OSC 633;P;xlr8-boot`, `OSC 7` of any host is accepted, and the
+scripts delete their temporary directory once loaded.
+
 ## Manual integration
 
 If you use a profile with custom `args` or `"integration": "off"` and still want

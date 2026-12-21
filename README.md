@@ -7,7 +7,7 @@
 **accelerate**, shortened. A blazing fast, GPU-accelerated terminal emulator written in Rust.
 
 <p>
-  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.11.0"><img src="https://img.shields.io/badge/release-v1.11.0-3b82f6?style=flat-square" alt="Release v1.11.0"></a>
+  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.12.0"><img src="https://img.shields.io/badge/release-v1.12.0-3b82f6?style=flat-square" alt="Release v1.12.0"></a>
   <a href="https://github.com/iangelmanuel/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangelmanuel/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
@@ -46,6 +46,7 @@
 
 - **Command blocks:** non-invasive shell integration for `pwsh`, Windows PowerShell 5.1, `bash` (including Git Bash), `zsh`, and `fish` without modifying your dotfiles — each command becomes a navigable block with `cwd`, git branch, duration, exit badge, sticky header, and quick actions.
 - **Built-in multiline input editor:** syntax-highlighted input card with undo/redo, selection, and automatic hand-off to running commands and full-screen TUIs.
+- **SSH hosts as profiles:** your saved hosts and `~/.ssh/config` in the profile menu, opened with the system's `ssh`, with blocks, status and remote cwd on the host without touching its dotfiles; optional passwords in the OS keyring, port forwarding and reconnect. [Guide](docs/ssh.md).
 - **Local history & instant completion:** frecency-ranked persistent history (exit code `0` only; leading space stays private), ghost text (`→`/`End`, `Ctrl+→`), single-press `Tab` completion (executables, directories, git branches, `npm`/`pnpm`/`yarn`/`bun` scripts, `make` targets, `cargo` subcommands), and fuzzy `Ctrl+R` search.
 
 ### Workspaces & Built-in Dev Tools
@@ -78,12 +79,12 @@ Download prebuilt binaries and installers from [**GitHub Releases**](https://git
 
 ### Windows (`x86_64`)
 
-- **MSI Installer (recommended):** download `xlr8-v1.11.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
-- **Portable ZIP:** download `xlr8-v1.11.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
+- **MSI Installer (recommended):** download `xlr8-v1.12.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
+- **Portable ZIP:** download `xlr8-v1.12.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
 
 ### macOS (Apple Silicon & Intel — Universal)
 
-1. Download `xlr8-v1.11.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
+1. Download `xlr8-v1.12.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
 2. Because xlr8 is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
    ```bash
    xattr -cr /Applications/xlr8.app
@@ -96,17 +97,17 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./xlr8_1.11.0_amd64.deb
+  sudo apt install ./xlr8_1.12.0_amd64.deb
   ```
 - **AppImage:**
   ```bash
-  chmod +x xlr8-v1.11.0-linux-x86_64.AppImage
-  ./xlr8-v1.11.0-linux-x86_64.AppImage
+  chmod +x xlr8-v1.12.0-linux-x86_64.AppImage
+  ./xlr8-v1.12.0-linux-x86_64.AppImage
   ```
 - **Tarball (`.tar.gz`):**
   ```bash
-  tar -xzf xlr8-v1.11.0-linux-x86_64.tar.gz
-  ./xlr8-v1.11.0-linux-x86_64/xlr8
+  tar -xzf xlr8-v1.12.0-linux-x86_64.tar.gz
+  ./xlr8-v1.12.0-linux-x86_64/xlr8
   ```
 
 ### Build from Source
@@ -233,6 +234,7 @@ Full methodology, historical baselines, and terminal comparisons live in [docs/P
 | [Themes](docs/themes.md)                               | Bundled themes, `theme.json` schema, creating & sharing themes  |
 | [Shortcuts](docs/shortcuts.md)                         | Complete default keymaps and customization rules                |
 | [Shell Integration](docs/shell-integration.md)         | Command blocks and shell hooks (`pwsh`, `bash`, `zsh`, `fish`)  |
+| [SSH](docs/ssh.md)                                     | Host profiles, remote integration, passwords, port forwarding   |
 | [Code Editor & Files](docs/editor.md)                  | Multi-tab editing, diagnostics, linters, formatting, Files CRUD |
 | [Source Control](docs/source-control.md)               | Git panel, hunk staging, commit graph, OpenRouter AI commits    |
 | [API Client](docs/api-client.md)                       | Requests, variables, secrets, captures, history, imports        |

@@ -42,7 +42,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 32 | Panel de proyecto: comandos guardados, tareas, puertos y procesos, `.env` | v1.8.0 | Implementado |
 | 34 | Correcciones y mejoras de interfaz: iconos, un solo gris, alertas y `.env` en Project, transparencia, Remote en el teléfono | v1.10.0 | Implementado |
 | 35 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.11.0 | Implementado |
-| 36 | Perfiles SSH con integración de shell remota | v1.12.0 | Pendiente |
+| 36 | Perfiles SSH con integración de shell remota | v1.12.0 | Hecho |
 | 37 | Cliente SQL para SQLite y PostgreSQL (opcional) | v1.13.0 | Pendiente |
 
 ## Fixes pendientes (patch)
@@ -130,7 +130,6 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | Cerrar el aviso de la fila overlay al recargar sin errores | SPEC 04 lo deja visible sus 5 s; el toast de SPEC 06 lo sustituye. |
 | Integración en WSL, script propio para `nu` e integración en `cmd.exe` vía `PROMPT` | Fuera de SPEC 05; hoy funcionan en modo clásico (`nu` emite sus propias marcas OSC 133/7). |
 | `TERM_PROGRAM` y otras variables de identificación de la terminal | Fuera de SPEC 05. |
-| Integración por `ssh` en hosts remotos | Fuera de SPEC 05; hoy `OSC 7` de hosts remotos se ignora. Planeado en la SPEC 36. |
 | Opciones en `config.json` para ocultar barra superior o barra de estado | Fuera de SPEC 06. |
 | Spec de consumo: medir y bajar la memoria en reposo | ~250 MB de RAM en reposo ya en v1.2.0 sin SPEC 23; medir en qué se va antes de tocar. Incluye los fotogramas de las animaciones en RAM y el tamaño del binario (33,6 MB). Sin perder funciones. |
 | Mipmaps para imágenes muy reducidas | SPEC 23 filtra en lineal sin mipmaps; una foto grande ajustada puede verse dentada. |

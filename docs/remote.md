@@ -75,6 +75,9 @@ Files, Changes, Project and Web need **Full control** and xlr8 1.9.
 
 The **Blocks** button swaps the live screen for the last 50 commands: status, exit code, duration and folder. Open one to read its output (at most 500 lines or 256 KB), then **Copy command**, **Copy output** or **Run again**, which only fills the command field. Blocks need [shell integration](shell-integration.md).
 
+SSH terminals are shown and controlled like any other. Files, changes and project are
+not offered for them: those folders are on another machine.
+
 ## Files
 
 The folder of the terminal's project, or the terminal's folder. Nothing outside it can be read. Code with line numbers, Markdown rendered or as source, images, video, audio and PDF. **Download** brings any file up to 200 MB to the phone. Nothing can be edited. `.env` files show with their values hidden until you tap the eye; this only covers the screen, the file does reach the phone.
