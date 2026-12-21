@@ -131,6 +131,10 @@ libc = "0.2.191"
 # Only needed to verify/regenerate `schemas/*.json` in `cargo test schemas_up_to_date` (SPEC 20).
 schemars = "1.2.3"
 
+# SQLite optimized for size (SPEC 37): about 450 KB less.
+[profile.release.package.libsqlite3-sys]
+opt-level = "s"
+
 [profile.release]
 lto = true
 codegen-units = 1
