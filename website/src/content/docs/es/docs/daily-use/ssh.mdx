@@ -1,0 +1,49 @@
+---
+title: Perfiles SSH
+description: Guarda hosts SSH como perfiles y conserva bloques, estado y carpeta remota en el servidor.
+---
+
+Desde xlr8 1.12 un host SSH es un perfil más. xlr8 usa el `ssh` de tu sistema, así que se aplican `~/.ssh/config`, `known_hosts` y tu agente.
+
+## Añadir un host
+
+**Settings › SSH › New host**, o en `config.json`:
+
+```json
+{
+  "profiles": [
+    {
+      "name": "api-prod",
+      "ssh": {
+        "host": "api.example.com",
+        "user": "deploy",
+        "port": 2222,
+        "remote_cwd": "/srv/api",
+        "forwards": [{ "kind": "local", "listen": "5432", "target": "localhost:5432" }]
+      }
+    }
+  ]
+}
+```
+
+Los hosts de `~/.ssh/config` sin comodines salen como `SSH: <alias>`; **Copy to xlr8** hace uno editable.
+
+## Abrirlo
+
+Menú de perfiles (sección **SSH**), paleta (**New Tab: SSH: …**) o `xlr8 --profile api-prod`.
+
+## En el host
+
+Con un shell de login `bash`, `zsh` o `fish` (y `/bin/sh`, `base64`, `gzip`) tienes bloques, códigos de salida y la carpeta remota. Nada cambia en tus dotfiles y los scripts temporales se borran al cargarse. Git, Files y la pestaña Project ignoran las pestañas SSH.
+
+## Desconexiones
+
+`exit` cierra la pestaña. Cualquier otro final conserva la salida y muestra **Reconnect** (o `Enter`). Si la integración no arranca, reconecta sin ella o usa siempre el modo clásico en ese host.
+
+## Contraseñas
+
+Por defecto `ssh` pregunta en la terminal. **Remember password** las guarda en el llavero del sistema y las escribe solo durante la autenticación, una vez por conexión. Nunca van a `config.json`, a la sesión ni al log.
+
+## Reenvío de puertos
+
+Añade reenvíos `local`, `remote` o `dynamic` al perfil; `⇄ N` en la barra de estado muestra su estado.

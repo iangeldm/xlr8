@@ -154,6 +154,11 @@ export const STARLIGHT_CONFIG: StarlightUserConfig = {
           slug: "docs/daily-use/utilities"
         },
         {
+          label: "SSH Profiles",
+          translations: { es: "Perfiles SSH" },
+          slug: "docs/daily-use/ssh"
+        },
+        {
           label: "Remote (phone)",
           translations: { es: "Remote (teléfono)" },
           slug: "docs/daily-use/remote"

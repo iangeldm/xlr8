@@ -1,0 +1,49 @@
+---
+title: SSH Profiles
+description: Save SSH hosts as profiles and keep blocks, status and the remote folder on the server.
+---
+
+Since xlr8 1.12 an SSH host is a profile like any other. xlr8 runs your system's `ssh`, so `~/.ssh/config`, `known_hosts` and your agent apply.
+
+## Add a host
+
+**Settings › SSH › New host**, or in `config.json`:
+
+```json
+{
+  "profiles": [
+    {
+      "name": "api-prod",
+      "ssh": {
+        "host": "api.example.com",
+        "user": "deploy",
+        "port": 2222,
+        "remote_cwd": "/srv/api",
+        "forwards": [{ "kind": "local", "listen": "5432", "target": "localhost:5432" }]
+      }
+    }
+  ]
+}
+```
+
+Hosts of `~/.ssh/config` without wildcards appear as `SSH: <alias>`; **Copy to xlr8** makes one editable.
+
+## Open it
+
+Profile menu (section **SSH**), palette (**New Tab: SSH: …**) or `xlr8 --profile api-prod`.
+
+## On the host
+
+With a `bash`, `zsh` or `fish` login shell (and `/bin/sh`, `base64`, `gzip`) you get blocks, exit codes and the remote folder. Nothing in your dotfiles changes and the temporary scripts are deleted once loaded. Git, Files and the Project tab ignore SSH tabs.
+
+## Disconnects
+
+`exit` closes the tab. Any other ending keeps the output and shows **Reconnect** (or `Enter`). If the integration cannot start, reconnect without it or always use classic mode for that host.
+
+## Passwords
+
+`ssh` asks in the terminal by default. **Remember password** keeps them in the system keyring and types them only during authentication, once per connection. They never go to `config.json`, the session or the log.
+
+## Port forwarding
+
+Add `local`, `remote` or `dynamic` forwardings to the profile; `⇄ N` in the status bar shows their state.
