@@ -13,7 +13,7 @@ pub mod controls;
 pub mod customize;
 pub mod fields;
 pub mod font_picker;
-mod interact;
+pub mod interact;
 pub mod json_page;
 pub mod keybindings;
 mod pages;
@@ -212,6 +212,8 @@ pub enum SettingsAction {
     Perform(Action),
     /// Close the settings screen.
     Close,
+    /// Paste the clipboard into the text field being edited.
+    PasteField,
     /// The font picker opened: fill `SettingsState::fonts` (once per run).
     NeedFonts,
     /// A theme file operation for `settings-worker`.
@@ -278,7 +280,7 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn redraw() -> Self {
+    pub fn redraw() -> Self {
         Self {
             redraw: true,
             actions: Vec::new(),

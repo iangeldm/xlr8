@@ -226,8 +226,13 @@ impl SettingsState {
             return true;
         }
         // The API key stays a draft until Save (never in the config).
+        // `Enter` or leaving the field saves the key, as «Save» does.
         if id == WidgetId::SettingsField(ai_page::KEY_FIELD) {
-            self.ai.key_draft = edit.text;
+            self.ai.key_draft.clear();
+            if !edit.text.trim().is_empty() {
+                self.ai.key_status = None;
+                out.actions.push(SettingsAction::SaveApiKey(edit.text));
+            }
             out.redraw = true;
             return true;
         }
@@ -827,6 +832,60 @@ impl SettingsState {
     /// Keys for an open dropdown, a text field or a pending confirmation.
     /// `None` when the screen itself should handle the key (navigation,
     /// `Esc` to close).
+    /// Whether the field being edited holds a secret.
+    pub fn edit_is_secret(&self) -> bool {
+        match self.edit.as_ref().map(|(id, _)| *id) {
+            Some(WidgetId::SettingsField(i)) => is_secret_field(i),
+            _ => false,
+        }
+    }
+
+    /// What typing or pasting changed in the field being edited.
+    fn edit_changed(&mut self, out: &mut Outcome) {
+        self.edit_error = false;
+        out.redraw = true;
+        // The keybinding filter applies while typing.
+        if let Some((WidgetId::SettingsField(keybindings::FILTER), edit)) = &self.edit {
+            self.kb_filter = edit.text.clone();
+        }
+        // A theme color applies while typing (when valid).
+        theme_editor::typed(self, out);
+        customize::typed(self, out);
+    }
+
+    /// `v`, `c` or `x` on the field being edited.
+    pub fn edit_clipboard(&mut self, action: &str, out: &mut Outcome) {
+        out.redraw = true;
+        match action {
+            "v" => out.actions.push(SettingsAction::PasteField),
+            "c" | "x" if self.edit_is_secret() => {}
+            "c" => {
+                if let Some((_, edit)) = &self.edit {
+                    out.actions.push(SettingsAction::Copy(edit.text.clone()));
+                }
+            }
+            _ => {
+                if let Some((_, edit)) = &mut self.edit {
+                    let text = std::mem::take(&mut edit.text);
+                    edit.cursor = 0;
+                    edit.all_selected = false;
+                    out.actions.push(SettingsAction::Copy(text));
+                    self.edit_changed(out);
+                }
+            }
+        }
+    }
+
+    /// Clipboard text for the field being edited: its first line.
+    pub fn paste_edit(&mut self, text: &str) -> Outcome {
+        let mut out = Outcome::default();
+        if let Some((_, edit)) = &mut self.edit {
+            edit.insert_str(text.lines().next().unwrap_or_default());
+            self.edit_changed(&mut out);
+        }
+        out
+    }
+
     pub fn key(
         &mut self,
         key: &Key,
@@ -954,20 +1013,25 @@ impl SettingsState {
             }
             return Some(out);
         }
-        if let Some((_, edit)) = &mut self.edit {
+        if self.edit.is_some() {
             let mut out = Outcome::default();
+            // Paste, copy and cut work in every text field; a secret is
+            // never put on the clipboard.
+            if cmd
+                && !mods.alt()
+                && let Key::Character(c) = key
+                && let Some(action) = ["v", "c", "x"]
+                    .into_iter()
+                    .find(|k| c.eq_ignore_ascii_case(k))
+            {
+                self.edit_clipboard(action, &mut out);
+                return Some(out);
+            }
+            let Some((_, edit)) = &mut self.edit else {
+                return Some(out);
+            };
             match edit.handle_key(key, text, mods) {
-                EditOutcome::Changed => {
-                    self.edit_error = false;
-                    out.redraw = true;
-                    // The keybinding filter applies while typing.
-                    if let Some((WidgetId::SettingsField(keybindings::FILTER), edit)) = &self.edit {
-                        self.kb_filter = edit.text.clone();
-                    }
-                    // A theme color applies while typing (when valid).
-                    theme_editor::typed(self, &mut out);
-                    customize::typed(self, &mut out);
-                }
+                EditOutcome::Changed => self.edit_changed(&mut out),
                 EditOutcome::Moved => out.redraw = true,
                 EditOutcome::Submit => {
                     self.commit_edit(&mut out, ctx);
@@ -1075,6 +1139,64 @@ pub fn slider_fraction(state: &SettingsState, field: u16, value: &Value) -> f32 
     controls::slider_fraction(v, min, max)
 }
 
+/// Fields whose text must never be shown or copied.
+fn is_secret_field(id: u16) -> bool {
+    if id == ai_page::KEY_FIELD || id == super::ssh::PASSWORD || id == super::ssh::PASSPHRASE {
+        return true;
+    }
+    #[cfg(feature = "sql")]
+    if id == super::sql::PASSWORD {
+        return true;
+    }
+    false
+}
+
+/// Whether a press on field `id` starts editing its text (and not a switch,
+/// a dropdown or a stepper).
+pub fn is_text_field(id: u16) -> bool {
+    use super::fields::FieldKind;
+    if let Some(field) = FIELDS.get(usize::from(id)) {
+        return matches!(
+            field.kind,
+            FieldKind::Text
+                | FieldKind::OptText
+                | FieldKind::Int { .. }
+                | FieldKind::Float { .. }
+                | FieldKind::OptFloat { .. }
+        );
+    }
+    if ai_page::owns(id) {
+        return true;
+    }
+    if super::ssh::owns(id) {
+        return [
+            super::ssh::NAME,
+            super::ssh::HOST,
+            super::ssh::USER,
+            super::ssh::PORT,
+            super::ssh::KEY,
+            super::ssh::CWD,
+            super::ssh::PASSWORD,
+            super::ssh::PASSPHRASE,
+        ]
+        .contains(&id);
+    }
+    #[cfg(feature = "sql")]
+    if super::sql::owns(id) {
+        return [
+            super::sql::NAME,
+            super::sql::PATH,
+            super::sql::HOST,
+            super::sql::PORT,
+            super::sql::DATABASE,
+            super::sql::USER,
+            super::sql::PASSWORD,
+        ]
+        .contains(&id);
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1089,6 +1211,59 @@ mod tests {
     fn state() -> SettingsState {
         let values = serde_json::to_value(Config::default()).unwrap();
         SettingsState::new(SettingsPage::Appearance, Instant::now(), values)
+    }
+
+    #[test]
+    fn text_fields_paste_copy_and_cut_but_never_copy_a_secret() {
+        let mut s = state();
+        let id = WidgetId::SettingsField(field("font.family"));
+        s.edit = Some((id, LineEdit::new("abc")));
+        s.edit.as_mut().unwrap().1.all_selected = false;
+        s.edit.as_mut().unwrap().1.cursor = 3;
+        let out = s.paste_edit("def\nsecond line");
+        assert!(out.redraw);
+        assert_eq!(s.edit.as_ref().unwrap().1.text, "abcdef");
+        let mut out = Outcome::default();
+        s.edit_clipboard("c", &mut out);
+        assert_eq!(out.actions, [SettingsAction::Copy("abcdef".to_owned())]);
+        let mut out = Outcome::default();
+        s.edit_clipboard("x", &mut out);
+        assert_eq!(s.edit.as_ref().unwrap().1.text, "");
+        assert_eq!(out.actions, [SettingsAction::Copy("abcdef".to_owned())]);
+        let mut out = Outcome::default();
+        s.edit_clipboard("v", &mut out);
+        assert_eq!(out.actions, [SettingsAction::PasteField]);
+
+        // The OpenRouter key: pasting works, copying and cutting do not.
+        s.edit = Some((
+            WidgetId::SettingsField(ai_page::KEY_FIELD),
+            LineEdit::new("sk-or-secret"),
+        ));
+        assert!(s.edit_is_secret());
+        for action in ["c", "x"] {
+            let mut out = Outcome::default();
+            s.edit_clipboard(action, &mut out);
+            assert!(out.actions.is_empty());
+        }
+        assert_eq!(s.edit.as_ref().unwrap().1.text, "sk-or-secret");
+        assert!(is_text_field(ai_page::KEY_FIELD));
+        assert!(!is_text_field(field("api.follow_redirects")));
+    }
+
+    #[test]
+    fn enter_in_the_api_key_field_saves_the_key() {
+        let mut s = state();
+        s.edit = Some((
+            WidgetId::SettingsField(ai_page::KEY_FIELD),
+            LineEdit::new("sk-or-abc"),
+        ));
+        let mut out = Outcome::default();
+        assert!(s.commit_edit(&mut out, &PageContext::default()));
+        assert_eq!(
+            out.actions,
+            [SettingsAction::SaveApiKey("sk-or-abc".into())]
+        );
+        assert!(s.ai.key_draft.is_empty());
     }
 
     fn patches(out: &Outcome) -> Vec<ConfigPatch> {

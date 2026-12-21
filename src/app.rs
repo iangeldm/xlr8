@@ -95,6 +95,7 @@ mod api_ui;
 mod bench_api_ui;
 mod bench_remote_ui;
 mod bench_ssh_ui;
+mod settings_text_ui;
 #[cfg(feature = "sql")]
 mod sql_ui;
 pub use api_ui::PaletteApi;
@@ -1629,6 +1630,10 @@ impl App {
         if event.state != ElementState::Pressed {
             return;
         }
+        if matches!(self.prompt, Prompt::SettingsMenu(_)) {
+            self.settings_menu_key(event);
+            return;
+        }
         let line = (40.0 * self.effective_ui_scale()).round();
         let mods = Mods::from_winit(&self.modifiers);
         let ctx = self.settings_page_context();
@@ -1681,6 +1686,15 @@ impl App {
         pos: [f32; 2],
         event_loop: &ActiveEventLoop,
     ) {
+        if pressed && self.settings_menu_press(pos, button == MouseButton::Left) {
+            return;
+        }
+        if button == MouseButton::Right {
+            if pressed {
+                self.settings_text_menu(pos);
+            }
+            return;
+        }
         if button != MouseButton::Left {
             return;
         }
@@ -1971,6 +1985,10 @@ impl App {
                 SettingsAction::Paste => {
                     self.clipboard
                         .load(ClipboardKind::Clipboard, PasteTarget::SettingsJson);
+                }
+                SettingsAction::PasteField => {
+                    self.clipboard
+                        .load(ClipboardKind::Clipboard, PasteTarget::SettingsField);
                 }
                 SettingsAction::ThemeFile(op) => {
                     let job = match op {
@@ -4245,6 +4263,13 @@ impl App {
             .on_cursor_move([position.x as f32, position.y as f32], now);
         self.on_viewer_hover_move([position.x as f32, position.y as f32], now);
         if let Prompt::ContextMenu(menu) = &mut self.prompt
+            && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
+            && menu.menu.selected != usize::from(idx)
+        {
+            menu.menu.select(usize::from(idx));
+            self.schedule_redraw();
+        }
+        if let Prompt::SettingsMenu(menu) = &mut self.prompt
             && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
             && menu.menu.selected != usize::from(idx)
         {
@@ -7476,6 +7501,8 @@ enum Prompt {
     FloatSearch,
     /// The API tree, its filter or a name in it has the keyboard (SPEC 28).
     ApiTree,
+    /// Cut, copy and paste of a settings text field.
+    SettingsMenu(Box<settings_text_ui::SettingsMenu>),
     /// The SQL tree or its filter has the keyboard (SPEC 37).
     #[cfg(feature = "sql")]
     SqlTree,
@@ -8104,6 +8131,12 @@ impl ApplicationHandler<UserEvent> for App {
             #[cfg(feature = "sql")]
             UserEvent::Sql(event) => self.on_sql_event(*event),
             UserEvent::Paste(PasteTarget::ViewerSearch, text) => self.viewer_search_paste(&text),
+            UserEvent::Paste(PasteTarget::SettingsField, text) => {
+                if let Some(state) = &mut self.settings_ui {
+                    let outcome = state.paste_edit(&text);
+                    self.run_settings_side_effects(outcome);
+                }
+            }
             UserEvent::Paste(PasteTarget::SettingsJson, text) => {
                 if let Some(json) = self.settings_ui.as_mut().and_then(|s| s.json.as_mut()) {
                     json.paste(&text, Instant::now());
@@ -9976,6 +10009,11 @@ impl App {
                 // the windows the native pipeline does not draw (all of them
                 // while one is dragged), the gutters, and the dragged window
                 // over the rest, faded under the pointer.
+                // Under the settings or the Stats view nothing of the mosaic
+                // takes the pointer: no gutter hover, no window headers.
+                let overlay_over_mosaic =
+                    self.settings_ui.is_some() || matches!(self.prompt, Prompt::Stats(_));
+                let hits_before_mosaic = hits.len();
                 {
                     use crate::ui::mosaic::{self, PaneItem};
                     let eff = ui_scale;
@@ -10009,11 +10047,6 @@ impl App {
                         let mut p = Painter::new(
                             renderer,
                             &mut self.text_cache,
-                // Under the settings or the Stats view nothing of the mosaic
-                // takes the pointer: no gutter hover, no window headers.
-                let overlay_over_mosaic =
-                    self.settings_ui.is_some() || matches!(self.prompt, Prompt::Stats(_));
-                let hits_before_mosaic = hits.len();
                             &mut self.ui_draw,
                             &self.settings.theme,
                             ui_scale,
@@ -10422,6 +10455,9 @@ impl App {
                     mosaic::push_gutters(&p, &mut hits, &self.mosaic);
                     self.ui_draw.finish_layer();
                 }
+                if overlay_over_mosaic {
+                    hits.truncate(hits_before_mosaic);
+                }
                 let active_tab = self.tabs.active();
                 let cwd_path = active_tab.and_then(|t| t.cwd.as_deref());
                 let active_profile = if self.bench.is_some() {
@@ -10455,9 +10491,6 @@ impl App {
                 let tab_items: Vec<TabItem<'_>> = self
                     .tabs
                     .tabs()
-                if overlay_over_mosaic {
-                    hits.truncate(hits_before_mosaic);
-                }
                     .iter()
                     .zip(tab_titles.iter())
                     .filter(|(t, _)| !t.is_viewer())
@@ -11501,6 +11534,22 @@ impl App {
                         &mut hits,
                         viewport,
                     );
+                }
+                if let Prompt::SettingsMenu(menu) = &mut self.prompt {
+                    self.ui_draw.finish_layer();
+                    let from = self.ui_draw.mark();
+                    crate::ui::context_menu::render_context_menu(
+                        &mut menu.menu,
+                        &self.ui_state,
+                        &self.settings.theme,
+                        viewport,
+                        ui_scale,
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &mut hits,
+                    );
+                    overlay_drawn = Some((OverlayKind::ContextMenu, from, self.ui_draw.mark()));
                 }
                 #[cfg(feature = "sql")]
                 if let Prompt::SqlMenu(menu) = &mut self.prompt {

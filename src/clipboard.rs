@@ -37,6 +37,8 @@ pub enum PasteTarget {
     UtilityInput,
     /// The config.json page of the settings screen (SPEC 10).
     SettingsJson,
+    /// The text field being edited in the settings screen.
+    SettingsField,
     /// The Source Control commit message box (SPEC 17).
     ScmMessage,
     /// The built-in code editor buffer (SPEC 18).
