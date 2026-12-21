@@ -1141,14 +1141,11 @@ pub fn slider_fraction(state: &SettingsState, field: u16, value: &Value) -> f32 
 
 /// Fields whose text must never be shown or copied.
 fn is_secret_field(id: u16) -> bool {
-    if id == ai_page::KEY_FIELD || id == super::ssh::PASSWORD || id == super::ssh::PASSPHRASE {
-        return true;
-    }
+    let secret =
+        id == ai_page::KEY_FIELD || id == super::ssh::PASSWORD || id == super::ssh::PASSPHRASE;
     #[cfg(feature = "sql")]
-    if id == super::sql::PASSWORD {
-        return true;
-    }
-    false
+    let secret = secret || id == super::sql::PASSWORD;
+    secret
 }
 
 /// Whether a press on field `id` starts editing its text (and not a switch,
