@@ -37,6 +37,11 @@ pub enum UserEvent {
     SshConfigLoaded(crate::ssh::config_file::SshScan),
     /// An SSH tab connected, or its connection changed (SPEC 36).
     SshStateChanged(TabId),
+    /// The new connection of an SSH tab is up, or could not start.
+    SshReconnected {
+        id: TabId,
+        session: Result<Box<TermSession>, String>,
+    },
     /// New PTY bytes were processed into the terminal; request a redraw if active.
     PtyOutput(TabId),
     /// The child process exited; close the tab (or window if it was the last).
@@ -359,6 +364,7 @@ impl fmt::Debug for UserEvent {
         match self {
             UserEvent::Project(event) => f.debug_tuple("Project").field(event).finish(),
             UserEvent::ProjectSearch(_) => f.write_str("ProjectSearch"),
+            Self::SshReconnected { id, .. } => f.debug_tuple("SshReconnected").field(id).finish(),
             Self::SshStateChanged(id) => f.debug_tuple("SshStateChanged").field(id).finish(),
             // Host names stay out of the log.
             Self::SshConfigLoaded(scan) => write!(f, "SshConfigLoaded({} hosts)", scan.hosts.len()),

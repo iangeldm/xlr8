@@ -232,6 +232,8 @@ pub struct Launch {
     pub ports: Option<crate::ports::PortScanner>,
     /// An SSH profile (SPEC 36).
     pub ssh: Option<Box<SshLaunch>>,
+    /// A restored SSH tab: show its saved output and launch nothing.
+    pub disconnected: bool,
 }
 
 impl Launch {
@@ -245,6 +247,7 @@ impl Launch {
             prelude: None,
             ports: None,
             ssh: None,
+            disconnected: false,
         }
     }
 }
@@ -333,7 +336,31 @@ impl TermSession {
         notifier: N,
         settings: &settings::Config,
     ) -> Result<Self, Box<dyn Error>> {
-        let notifier = Notifier::new(notifier);
+        Self::start(
+            tab_id,
+            launch,
+            size,
+            Notifier::new(notifier),
+            settings,
+            None,
+        )
+    }
+
+    /// [`Self::spawn`], or with `shared` a new connection into the grid and
+    /// the blocks of an earlier session (SPEC 36).
+    fn start(
+        tab_id: TabId,
+        launch: Launch,
+        size: TermSize,
+        notifier: Notifier,
+        settings: &settings::Config,
+        shared: Option<SharedParts>,
+    ) -> Result<Self, Box<dyn Error>> {
+        if launch.disconnected {
+            return Ok(Self::disconnected(
+                tab_id, launch, size, notifier, settings,
+            )?);
+        }
         let pair = native_pty_system().openpty(size.pty_size())?;
         allow_ctrl_c_in_children();
         let mut child = pair.slave.spawn_command(launch.command)?;
@@ -344,23 +371,43 @@ impl TermSession {
         let exited = Arc::new(AtomicBool::new(false));
 
         let reader = pair.master.try_clone_reader()?;
-        let writer: SharedWriter = Arc::new(Mutex::new(pair.master.take_writer()?));
-        let term = Arc::new(FairMutex::new(Term::new(
-            term_config(settings),
-            &size,
-            EventProxy {
-                tab_id,
-                writer: Arc::clone(&writer),
-                notifier: notifier.clone(),
-            },
-        )));
+        let new_writer = pair.master.take_writer()?;
         let output_pending = Arc::new(AtomicBool::new(false));
         let log_pending = Arc::new(AtomicBool::new(false));
         let win32_input = Arc::new(AtomicBool::new(false));
         let modify_other_keys = Arc::new(AtomicU8::new(0));
-        let remote_tap = Arc::new(RemoteTap::default());
-        let command_log = Arc::new(Mutex::new(CommandLog::new(launch.cwd)));
-        let counter = Arc::new(Mutex::new(LineCounter::default()));
+        let parts = match shared {
+            Some(parts) => {
+                *lock(&parts.writer) = new_writer;
+                parts.reset(size);
+                parts
+            }
+            None => {
+                let writer: SharedWriter = Arc::new(Mutex::new(new_writer));
+                SharedParts {
+                    term: Arc::new(FairMutex::new(Term::new(
+                        term_config(settings),
+                        &size,
+                        EventProxy {
+                            tab_id,
+                            writer: Arc::clone(&writer),
+                            notifier: notifier.clone(),
+                        },
+                    ))),
+                    writer,
+                    command_log: Arc::new(Mutex::new(CommandLog::new(launch.cwd))),
+                    counter: Arc::new(Mutex::new(LineCounter::default())),
+                    remote_tap: Arc::new(RemoteTap::default()),
+                }
+            }
+        };
+        let SharedParts {
+            term,
+            writer,
+            command_log,
+            counter,
+            remote_tap,
+        } = parts;
         let save = launch.save.map(|sink| {
             let source = Arc::new(OutputSource {
                 term: Arc::clone(&term),
@@ -469,6 +516,92 @@ impl TermSession {
         })
     }
 
+    /// An SSH tab restored without connecting (SPEC 36): its saved output
+    /// and blocks, and no process.
+    fn disconnected(
+        tab_id: TabId,
+        launch: Launch,
+        size: TermSize,
+        notifier: Notifier,
+        settings: &settings::Config,
+    ) -> std::io::Result<Self> {
+        let writer: SharedWriter = Arc::new(Mutex::new(Box::new(std::io::sink())));
+        let mut session = Self::empty(tab_id, size, notifier.clone(), writer, settings);
+        session.exited.store(true, Ordering::Release);
+        session.save = launch.save;
+        session.ssh = launch.ssh.map(|ssh| {
+            let mut ssh = SshSession::new(*ssh);
+            ssh.restored = true;
+            Box::new(ssh)
+        });
+        if let Some(prelude) = launch.prelude {
+            let shared = ReaderShared {
+                tab_id,
+                term: Arc::clone(&session.term),
+                command_log: Arc::clone(&session.command_log),
+                output_pending: Arc::clone(&session.output_pending),
+                log_pending: Arc::clone(&session.log_pending),
+                win32_input: Arc::clone(&session.win32_input),
+                modify_other_keys: Arc::clone(&session.modify_other_keys),
+                remote_tap: Arc::clone(&session.remote_tap),
+                notifier,
+            };
+            let counter = Arc::clone(&session.counter);
+            thread::Builder::new()
+                .name("pty-reader".into())
+                .spawn(move || {
+                    let mut state =
+                        ReadState::new(MarkScanner::new(String::new(), String::new()), counter);
+                    state.restore(&prelude, &shared);
+                    shared
+                        .notifier
+                        .notify(UserEvent::CommandLogChanged(shared.tab_id));
+                    shared.notifier.notify(UserEvent::PtyOutput(shared.tab_id));
+                })?;
+        }
+        Ok(session)
+    }
+
+    /// Connects an SSH tab again (SPEC 36): a new session on the same grid
+    /// and blocks, built on `tab-spawn`. Answers with
+    /// [`UserEvent::SshReconnected`].
+    pub fn reconnect<N: SessionNotifier + 'static>(
+        &self,
+        launch: Launch,
+        notifier: N,
+        settings: settings::Config,
+    ) {
+        let parts = SharedParts {
+            term: Arc::clone(&self.term),
+            writer: Arc::clone(&self.writer),
+            command_log: Arc::clone(&self.command_log),
+            counter: Arc::clone(&self.counter),
+            remote_tap: Arc::clone(&self.remote_tap),
+        };
+        let (tab_id, size) = (self.tab_id, self.size);
+        let spawned = thread::Builder::new()
+            .name("tab-spawn".into())
+            .spawn(move || {
+                let session = Self::start(
+                    tab_id,
+                    launch,
+                    size,
+                    Notifier::new(notifier.clone()),
+                    &settings,
+                    Some(parts),
+                )
+                .map(Box::new)
+                .map_err(|err| err.to_string());
+                notifier.notify(UserEvent::SshReconnected {
+                    id: tab_id,
+                    session,
+                });
+            });
+        if let Err(err) = spawned {
+            log::warn!("tab-spawn thread failed to start: {err}");
+        }
+    }
+
     /// A session without a PTY or a process (v0.17.0): the terminal of a
     /// file or diff window, which never shows its grid. Writes go nowhere.
     pub fn detached<N: SessionNotifier>(
@@ -477,8 +610,18 @@ impl TermSession {
         notifier: N,
         settings: &settings::Config,
     ) -> Self {
-        let notifier = Notifier::new(notifier);
         let writer: SharedWriter = Arc::new(Mutex::new(Box::new(std::io::sink())));
+        Self::empty(tab_id, size, Notifier::new(notifier), writer, settings)
+    }
+
+    /// A grid and an empty command log, with no process.
+    fn empty(
+        tab_id: TabId,
+        size: TermSize,
+        notifier: Notifier,
+        writer: SharedWriter,
+        settings: &settings::Config,
+    ) -> Self {
         let term = Arc::new(FairMutex::new(Term::new(
             term_config(settings),
             &size,
@@ -884,6 +1027,33 @@ impl ChildKiller for NoChild {
 
     fn clone_killer(&self) -> Box<dyn ChildKiller + Send + Sync> {
         Box::new(NoChild)
+    }
+}
+
+/// What a new connection keeps of the session before it (SPEC 36).
+struct SharedParts {
+    term: Arc<FairMutex<Term<EventProxy>>>,
+    writer: SharedWriter,
+    command_log: Arc<Mutex<CommandLog>>,
+    counter: Arc<Mutex<LineCounter>>,
+    remote_tap: Arc<RemoteTap>,
+}
+
+/// Leaves what a full-screen program may have set, and starts a new line.
+const RECONNECT_RESET: &[u8] =
+    b"\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?2004l\x1b[?1l\x1b[?25h\x1b[0m\r\n";
+
+impl SharedParts {
+    fn reset(&self, size: TermSize) {
+        let mut term = self.term.lock();
+        term.resize(size);
+        Processor::<alacritty_terminal::vte::ansi::StdSyncHandler>::new()
+            .advance(&mut *term, RECONNECT_RESET);
+        // The new pseudo console clears the screen: what is in the
+        // scrollback stays.
+        let mut counter = lock(&self.counter);
+        counter.keep_history = true;
+        counter.sync_after_resize(&term);
     }
 }
 

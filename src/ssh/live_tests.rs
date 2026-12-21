@@ -65,6 +65,22 @@ impl Host {
     }
 
     fn connect(&self, remote_cwd: Option<&str>, integrate: bool) -> Tab {
+        let (tx, rx) = channel();
+        let session = TermSession::spawn(
+            TabId(1),
+            self.launch(remote_cwd, integrate),
+            TermSize {
+                cols: 120,
+                rows: 30,
+            },
+            tx,
+            &Config::default(),
+        )
+        .expect("fake ssh starts");
+        Tab { session, rx }
+    }
+
+    fn launch(&self, remote_cwd: Option<&str>, integrate: bool) -> Launch {
         let target = SshTarget {
             host: "api".to_owned(),
             remote_cwd: remote_cwd.map(str::to_owned),
@@ -95,34 +111,19 @@ impl Host {
         };
         cmd.env("SHELL", login);
         cmd.cwd(&self.home.0);
-        // The login shell reads its files from the fake home.
-        cmd.env_remove("ZDOTDIR");
-        cmd.env_remove("XDG_CONFIG_HOME");
-        let (tx, rx) = channel();
-        let session = TermSession::spawn(
-            TabId(1),
-            Launch {
-                nonce: if integrate {
-                    new_nonce()
-                } else {
-                    String::new()
-                },
-                ssh: Some(Box::new(SshLaunch {
-                    profile: "api".to_owned(),
-                    target,
-                    integrate,
-                })),
-                ..Launch::classic(cmd)
+        Launch {
+            nonce: if integrate {
+                new_nonce()
+            } else {
+                String::new()
             },
-            TermSize {
-                cols: 120,
-                rows: 30,
-            },
-            tx,
-            &Config::default(),
-        )
-        .expect("fake ssh starts");
-        Tab { session, rx }
+            ssh: Some(Box::new(SshLaunch {
+                profile: "api".to_owned(),
+                target,
+                integrate,
+            })),
+            ..Launch::classic(cmd)
+        }
     }
 }
 
@@ -271,4 +272,47 @@ fn a_host_without_sh_fails_to_boot() {
     .expect("fake ssh");
     let tab = host.connect(None, true);
     tab.wait("the failure", |tab| tab.state() == SshState::BootFailed);
+}
+
+/// A dropped connection keeps the output; reconnecting runs on the same grid
+/// and blocks.
+#[test]
+fn reconnects_in_the_same_tab() {
+    let Some(host) = Host::new("bash") else {
+        return;
+    };
+    let mut tab = host.connect(None, true);
+    let ready = |tab: &Tab| tab.state() == SshState::Open;
+    tab.wait("the connection", ready);
+    tab.run("echo before-the-drop");
+    // `exit` with ssh's own code: the connection was lost.
+    tab.session.write(b"exit 255\r");
+    tab.wait("the drop", |tab| {
+        tab.state() == SshState::Closed { code: 255 }
+    });
+
+    let (tx, rx) = channel();
+    tab.session
+        .reconnect(host.launch(None, true), tx, Config::default());
+    let deadline = Instant::now() + TIMEOUT;
+    tab.session = loop {
+        match rx.recv_timeout(deadline - Instant::now()) {
+            Ok(UserEvent::SshReconnected { session, .. }) => break *session.expect("connects"),
+            Ok(_) => {}
+            Err(err) => panic!("no new session: {err}"),
+        }
+    };
+    tab.rx = rx;
+    tab.wait("the new connection", ready);
+    tab.run("echo after");
+    let commands: Vec<_> = tab
+        .records()
+        .into_iter()
+        .filter_map(|r| r.command)
+        .collect();
+    assert!(
+        commands.iter().any(|c| c == "echo before-the-drop")
+            && commands.iter().any(|c| c == "echo after"),
+        "{commands:?}"
+    );
 }

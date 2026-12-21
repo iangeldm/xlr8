@@ -121,6 +121,7 @@ mod scm_ui;
 mod search_ui;
 mod session_ui;
 mod shutdown_ui;
+mod ssh_ui;
 mod tabs_ui;
 mod tools_ui;
 mod update_ui;
@@ -1384,6 +1385,7 @@ impl App {
                     integrate: integrated,
                 })
             }),
+            disconnected: false,
         }
     }
 
@@ -2221,6 +2223,8 @@ impl App {
             (log.is_integrated(), log.current().is_some())
         };
         let term_mode = tab.session.mode();
+        // A disconnected SSH tab has no prompt to type at.
+        let integrated = integrated && !ssh_ui::is_down(&tab.session);
         let mode = compute_input_mode(integrated, blocks_enabled, has_running, term_mode);
         tab.input_mode = mode;
         mode
@@ -3117,6 +3121,21 @@ impl App {
         // The app has the focus (a press between the windows): keys go to
         // no terminal.
         if viewer || self.keyboard_to_app() {
+            return;
+        }
+        // Nothing runs behind a disconnected SSH tab: `Enter` reconnects
+        // (SPEC 36).
+        if let Some(id) = self
+            .tabs
+            .active()
+            .filter(|t| ssh_ui::is_down(&t.session))
+            .map(|t| t.id)
+        {
+            if event.state == ElementState::Pressed
+                && event.logical_key == Key::Named(NamedKey::Enter)
+            {
+                self.ssh_reconnect(id, false);
+            }
             return;
         }
         if mode == InputMode::Editor {
@@ -5232,6 +5251,9 @@ impl App {
                         && !was_dragging
                     {
                         match clicked {
+                            WidgetId::SshBar { tab, button } => {
+                                self.ssh_button(TabId(tab), button);
+                            }
                             WidgetId::ToastClose(id) => {
                                 self.toasts.dismiss(id);
                             }
@@ -7881,7 +7903,16 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::PtyExited(_tab_id) if self.bench.is_some() => {
                 log::info!("bench: dump command exited, waiting for the sentinel");
             }
+            UserEvent::PtyExited(tab_id)
+                if self
+                    .tabs
+                    .get(tab_id)
+                    .is_some_and(|t| t.session.ssh().is_some()) =>
+            {
+                self.on_ssh_exit(tab_id, event_loop);
+            }
             UserEvent::PtyExited(tab_id) => self.close_tab(tab_id, event_loop),
+            UserEvent::SshReconnected { id, session } => self.on_ssh_reconnected(id, session),
             UserEvent::BenchDone if self.bench.is_some() => {
                 // `--bench remote` dumps three times before it ends.
                 if !self.bench_remote_dump_done() {
@@ -10267,7 +10298,7 @@ impl App {
                         title: title.as_str(),
                         icon: tab_icon(t),
                         brand: t.brand(),
-                        activity: t.activity,
+                        activity: shown_activity(t),
                         attention: t.attention,
                         active: Some(t.id) == current_session,
                         renaming: renaming.and_then(|(rid, rtxt)| (rid == t.id).then_some(rtxt)),
@@ -10353,7 +10384,7 @@ impl App {
                         git_dirty: t.git_status.as_ref().is_some_and(|g| g.dirty),
                         icon: tab_icon(t),
                         brand: t.brand(),
-                        activity: t.activity,
+                        activity: shown_activity(t),
                         attention: t.attention,
                         active: Some(t.id) == active_id,
                         renaming: renaming.and_then(|(rid, rtxt)| (rid == t.id).then_some(rtxt)),
@@ -10785,6 +10816,45 @@ impl App {
                     };
                     self.scrollbars
                         .draw(&mut p, ScrollTarget::Settings, content, metrics, now);
+                }
+                // The bars of the SSH tabs that are not connected (SPEC 36),
+                // away from the cursor so the last message stays readable.
+                if self.settings_ui.is_none()
+                    && !matches!(self.prompt, Prompt::Stats(_) | Prompt::Welcome(_))
+                {
+                    for pane in &self.mosaic.panes {
+                        let Some(tab) = self.tabs.get(pane.id) else {
+                            continue;
+                        };
+                        let Some(ssh) = tab.session.ssh().filter(|_| tab.view.is_terminal()) else {
+                            continue;
+                        };
+                        let Some(bar) = ssh_ui::bar_for(ssh.state(), &ssh.target.host) else {
+                            continue;
+                        };
+                        let low = {
+                            use alacritty_terminal::grid::Dimensions;
+                            let term = tab.session.term().lock();
+                            term.grid().cursor.point.line.0 as usize * 2 >= term.screen_lines()
+                        };
+                        self.ui_draw.finish_layer();
+                        let mut p = Painter::new(
+                            renderer,
+                            &mut self.text_cache,
+                            &mut self.ui_draw,
+                            &self.settings.theme,
+                            ui_scale,
+                        );
+                        ssh_ui::draw_bar(
+                            &mut p,
+                            &self.ui_state,
+                            &mut hits,
+                            pane.id,
+                            &bar,
+                            pane.content,
+                            low,
+                        );
+                    }
                 }
                 // The handle under the pointer, over the panels it parts and
                 // under every menu and dialog.
@@ -11327,6 +11397,16 @@ impl App {
             }
             _ => {}
         }
+    }
+}
+
+/// The dot of a tab: an SSH one that is still connecting has its own.
+fn shown_activity(tab: &Tab) -> TabActivity {
+    match tab.session.ssh() {
+        Some(ssh) if ssh.state() == crate::ssh::session::SshState::Connecting => {
+            TabActivity::Connecting
+        }
+        _ => tab.activity,
     }
 }
 

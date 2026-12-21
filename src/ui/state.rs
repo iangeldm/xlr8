@@ -35,10 +35,23 @@ pub enum TopbarAction {
     Settings,
 }
 
+/// The buttons of the bar of a disconnected SSH tab (SPEC 36).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SshButton {
+    Reconnect,
+    WithoutIntegration,
+    AlwaysClassic,
+}
+
 /// Stable identifier of an interactive UI region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[allow(dead_code)] // Variants used across topbar, sidebar, overlays, statusbar and toasts.
 pub enum WidgetId {
+    /// A button of the bar of a disconnected SSH tab (SPEC 36).
+    SshBar {
+        tab: u64,
+        button: SshButton,
+    },
     /// A part of the API client (SPEC 28).
     Api(super::api::ApiWidget),
     TopbarAction(TopbarAction),

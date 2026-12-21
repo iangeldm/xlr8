@@ -409,6 +409,7 @@ pub fn render_topbar(
 pub fn activity_color(tokens: &ResolvedUiTokens, activity: TabActivity) -> Option<Rgb> {
     match activity {
         TabActivity::None => None,
+        TabActivity::Connecting => Some(tokens.text_muted),
         TabActivity::Running | TabActivity::Finished { ok: true } => Some(tokens.accent),
         TabActivity::Finished { ok: false } => Some(tokens.error),
     }
@@ -598,7 +599,7 @@ fn render_tab_strip(
 
         let dot_color = if tab.attention {
             Some(t.accent)
-        } else if tab.active {
+        } else if tab.active && tab.activity != TabActivity::Connecting {
             None
         } else {
             activity_color(&t, tab.activity)

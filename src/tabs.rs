@@ -19,6 +19,9 @@ use crate::ui::topbar;
 pub enum TabActivity {
     #[default]
     None,
+    /// An SSH tab waits for its host (SPEC 36): a grey dot, also on the
+    /// active tab. Only for drawing.
+    Connecting,
     /// A command is running (OSC 133;C without D) or output arrived in classic mode.
     Running,
     /// A command finished in the background (OSC 133;D).

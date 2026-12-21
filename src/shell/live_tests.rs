@@ -132,6 +132,7 @@ impl Live {
                 prelude: None,
                 ports: None,
                 ssh: None,
+                disconnected: false,
             },
             TermSize {
                 cols: 120,

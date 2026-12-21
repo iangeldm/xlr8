@@ -1,0 +1,269 @@
+//! SSH tabs in the window (SPEC 36): the bar of a connection that is not
+//! up, and reconnecting.
+
+use winit::event_loop::ActiveEventLoop;
+
+use super::*;
+use crate::config::IntegrationMode;
+use crate::config::patch::ConfigPatch;
+use crate::ssh::session::SshState;
+use crate::ui::layout::{Rect, rgba};
+use crate::ui::state::{HitRegion, SshButton, WidgetId};
+use crate::ui::widgets::{self, Painter};
+
+/// The bar over the window of an SSH tab that is not connected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SshBar {
+    pub text: String,
+    pub buttons: &'static [(SshButton, &'static str)],
+}
+
+const RECONNECT: &[(SshButton, &str)] = &[(SshButton::Reconnect, "Reconnect")];
+const BOOT_FAILED: &[(SshButton, &str)] = &[
+    (
+        SshButton::WithoutIntegration,
+        "Reconnect without integration",
+    ),
+    (
+        SshButton::AlwaysClassic,
+        "Always use classic mode for this host",
+    ),
+];
+
+/// The bar for a tab in `state` connected (or not) to `host`.
+pub(super) fn bar_for(state: SshState, host: &str) -> Option<SshBar> {
+    let (text, buttons) = match state {
+        SshState::Connecting | SshState::Open => return None,
+        SshState::BootFailed => ("Shell integration did not start".to_owned(), BOOT_FAILED),
+        SshState::Closed { code } => (
+            format!("Connection to {host} closed (code {code})"),
+            RECONNECT,
+        ),
+        SshState::Restored => (format!("Disconnected from {host}"), RECONNECT),
+    };
+    Some(SshBar { text, buttons })
+}
+
+/// Whether nothing runs behind the tab: the keyboard belongs to the bar.
+pub(super) fn is_down(session: &TermSession) -> bool {
+    session
+        .ssh()
+        .is_some_and(|ssh| !matches!(ssh.state(), SshState::Connecting | SshState::Open))
+}
+
+/// Draws `bar` in `area`, along its top or bottom edge.
+pub(super) fn draw_bar(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    tab: TabId,
+    bar: &SshBar,
+    area: Rect,
+    at_top: bool,
+) {
+    let height = p
+        .s(crate::ui::design::metric_row_compact_h() + 8.0)
+        .min(area.h);
+    if height <= 1.0 || area.w <= 1.0 {
+        return;
+    }
+    let y = if at_top {
+        area.y
+    } else {
+        area.bottom() - height
+    };
+    let rect = Rect::new(area.x, y, area.w, height);
+    let tokens = *p.tokens();
+    p.rect(rect, rgba(tokens.surface, 1.0), None, 0.0, rect);
+    p.rect(rect, rgba(tokens.warning, 0.14), None, 0.0, rect);
+    let pad = p.s(crate::ui::design::SPACE[3]);
+    let mut right = rect.right() - pad;
+    let button_h = (height - pad).max(1.0);
+    let button_y = rect.y + ((height - button_h) * 0.5).floor();
+    for &(button, label) in bar.buttons.iter().rev() {
+        let shaped = p.styled(label, crate::ui::design::CAPTION, None);
+        let width = (shaped.width + pad * 2.0).ceil();
+        let slot = Rect::new(right - width, button_y, width, button_h);
+        if slot.x < rect.x + pad {
+            break;
+        }
+        let id = WidgetId::SshBar { tab: tab.0, button };
+        widgets::list_row(p, ui, hits, slot, true, Some(id), rect);
+        let fg = p.fg(1.0);
+        p.emit_centered_y(&shaped, slot.x + pad, slot.y, slot.h, fg, rect);
+        right = slot.x - pad;
+    }
+    let width = (right - rect.x - pad).max(0.0);
+    if width > 4.0 {
+        let shaped = p.styled(&bar.text, crate::ui::design::BODY, Some(width));
+        let fg = p.fg(1.0);
+        p.emit_centered_y(&shaped, rect.x + pad, rect.y, rect.h, fg, rect);
+    }
+}
+
+impl App {
+    /// `ssh` ended in tab `id`: a clean `exit` closes it like a local one;
+    /// anything else keeps its output and shows the bar.
+    pub(super) fn on_ssh_exit(&mut self, id: TabId, event_loop: &ActiveEventLoop) {
+        let Some(state) = self
+            .tabs
+            .get(id)
+            .and_then(|tab| tab.session.ssh())
+            .map(|ssh| ssh.state())
+        else {
+            return;
+        };
+        if state == (SshState::Closed { code: 0 }) {
+            self.close_tab(id, event_loop);
+        } else {
+            self.mark_session_dirty();
+            self.schedule_redraw();
+        }
+    }
+
+    pub(super) fn ssh_button(&mut self, id: TabId, button: SshButton) {
+        match button {
+            SshButton::Reconnect => self.ssh_reconnect(id, false),
+            SshButton::WithoutIntegration => self.ssh_reconnect(id, true),
+            SshButton::AlwaysClassic => {
+                self.ssh_always_classic(id);
+                self.ssh_reconnect(id, true);
+            }
+        }
+    }
+
+    /// Connects tab `id` again in its last cwd on the host.
+    pub(super) fn ssh_reconnect(&mut self, id: TabId, classic: bool) {
+        let Some(tab) = self.tabs.get(id) else {
+            return;
+        };
+        if !is_down(&tab.session) {
+            return;
+        }
+        let mut profile = tab.relaunch_profile();
+        // The connection settings as `config.json` has them now.
+        if let Some(current) = self
+            .visible_profiles()
+            .into_iter()
+            .find(|p| p.name.eq_ignore_ascii_case(&profile.name) && p.ssh.is_some())
+        {
+            let cwd = profile.ssh.as_ref().and_then(|t| t.remote_cwd.clone());
+            profile = current;
+            if let Some(target) = &mut profile.ssh
+                && cwd.is_some()
+            {
+                target.remote_cwd = cwd;
+            }
+        }
+        if classic {
+            profile.integration = IntegrationMode::Off;
+        }
+        let start_dir = profile.start_dir(&RealSystem);
+        let launch = self.launch_in(&profile, start_dir);
+        let settings = self.settings.config.clone();
+        let proxy = self.proxy.clone();
+        if let Some(tab) = self.tabs.get_mut(id) {
+            tab.profile = profile;
+            tab.session.reconnect(launch, proxy, settings);
+        }
+    }
+
+    pub(super) fn on_ssh_reconnected(
+        &mut self,
+        id: TabId,
+        session: Result<Box<TermSession>, String>,
+    ) {
+        match session {
+            Ok(mut session) => {
+                let size = self.tabs.get(id).map(|tab| tab.session.size());
+                if let (Some(size), Some(tab)) = (size, self.tabs.get_mut(id)) {
+                    session.resize(size);
+                    tab.session = *session;
+                    self.relayout();
+                }
+            }
+            Err(error) => self.push_toast(ToastKind::Error, format!("Cannot reconnect: {error}")),
+        }
+        self.schedule_redraw();
+    }
+
+    /// «Always use classic mode for this host»: `integration: "off"` in the
+    /// profile; an imported host gets its entry in `config.json`.
+    fn ssh_always_classic(&mut self, id: TabId) {
+        let Some(tab) = self.tabs.get(id) else {
+            return;
+        };
+        let (name, Some(target)) = (tab.profile.name.clone(), tab.profile.ssh.as_deref()) else {
+            return;
+        };
+        let patch = ConfigPatch::SetProfiles(classic_profiles(
+            &self.settings.config.profiles,
+            &name,
+            &target.host,
+        ));
+        self.send_settings_job(crate::ui::settings::worker::SettingsJob::Patch(patch));
+    }
+}
+
+/// `profiles` with `integration: "off"` on `name`, adding its entry when it
+/// only comes from `~/.ssh/config`.
+fn classic_profiles(
+    profiles: &[crate::config::ProfileConfig],
+    name: &str,
+    host: &str,
+) -> Vec<serde_json::Value> {
+    let mut profiles = profiles.to_vec();
+    match profiles
+        .iter_mut()
+        .find(|p| p.name.eq_ignore_ascii_case(name))
+    {
+        Some(profile) => profile.integration = IntegrationMode::Off,
+        None => profiles.push(crate::config::ProfileConfig {
+            name: name.to_owned(),
+            command: None,
+            args: Vec::new(),
+            env: Default::default(),
+            cwd: None,
+            icon: None,
+            integration: IntegrationMode::Off,
+            hidden: false,
+            ssh: Some(crate::config::ssh::SshConfig {
+                host: host.to_owned(),
+                ..Default::default()
+            }),
+        }),
+    }
+    profiles
+        .iter()
+        .map(crate::ui::settings::profiles::profile_value)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bars() {
+        assert_eq!(bar_for(SshState::Open, "api"), None);
+        assert_eq!(bar_for(SshState::Connecting, "api"), None);
+        let closed = bar_for(SshState::Closed { code: 255 }, "api").expect("bar");
+        assert_eq!(closed.text, "Connection to api closed (code 255)");
+        assert_eq!(closed.buttons, RECONNECT);
+        let failed = bar_for(SshState::BootFailed, "api").expect("bar");
+        assert_eq!(failed.buttons.len(), 2);
+    }
+
+    #[test]
+    fn classic_mode_for_an_imported_host_writes_its_entry() {
+        let values = classic_profiles(&[], "SSH: win", "win");
+        assert_eq!(
+            values,
+            [serde_json::json!({
+                "name": "SSH: win",
+                "integration": "off",
+                "ssh": { "host": "win" }
+            })]
+        );
+    }
+}
