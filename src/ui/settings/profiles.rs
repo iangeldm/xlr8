@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use crate::config::IntegrationMode;
 use crate::config::ProfileConfig;
 use crate::config::patch::{ConfigPatch, parse_path};
+use crate::config::ssh::SshConfig;
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState, WidgetId};
@@ -92,6 +93,8 @@ pub struct ProfileForm {
     pub icon: Option<String>,
     pub integration: IntegrationMode,
     pub hidden: bool,
+    /// Kept as is: SSH profiles are edited on the SSH page (SPEC 36).
+    pub ssh: Option<SshConfig>,
 }
 
 impl ProfileForm {
@@ -109,6 +112,7 @@ impl ProfileForm {
             icon: p.icon.clone(),
             integration: p.integration,
             hidden: p.hidden,
+            ssh: p.ssh.clone(),
         }
     }
 
@@ -143,6 +147,7 @@ impl ProfileForm {
             icon: self.icon.clone().filter(|i| !i.is_empty()),
             integration: self.integration,
             hidden: self.hidden,
+            ssh: self.ssh.clone(),
         }
     }
 }
@@ -177,6 +182,14 @@ pub fn profile_value(p: &ProfileConfig) -> Value {
     }
     if p.hidden {
         map.insert("hidden".to_owned(), Value::Bool(true));
+    }
+    if let Some(ssh) = &p.ssh {
+        match serde_json::to_value(ssh) {
+            Ok(value) => {
+                map.insert("ssh".to_owned(), value);
+            }
+            Err(err) => log::warn!("profile {:?}: ssh not written: {err}", p.name),
+        }
     }
     Value::Object(map)
 }
@@ -223,7 +236,8 @@ pub fn rows(detected: &[DetectedProfile], user: &[ProfileConfig]) -> Vec<Profile
             }
         })
         .collect();
-    for p in user {
+    // SSH profiles have their own page.
+    for p in user.iter().filter(|p| p.ssh.is_none()) {
         if !detected.iter().any(|d| same(&d.name, &p.name))
             && !rows.iter().any(|r| same(&r.name, &p.name))
         {
@@ -1113,6 +1127,7 @@ mod tests {
             icon: Some("terminal".into()),
             integration: IntegrationMode::Off,
             hidden: true,
+            ssh: None,
         };
         assert_eq!(
             profile_value(&form.to_config()),

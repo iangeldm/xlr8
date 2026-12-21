@@ -431,6 +431,18 @@
         }
       ]
     },
+    "ssh": {
+      "default": {
+        "command": null,
+        "read_ssh_config": true
+      },
+      "description": "SSH connections (SPEC 36).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/SshGlobal"
+        }
+      ]
+    },
     "keybindings": {
       "default": {},
       "description": "Shortcut overrides: action → combination (`\"ctrl+shift+c\"`), `null` disables it. `windows`, `linux` and `macos` override the general map on their OS.",
@@ -659,6 +671,18 @@
           "type": "boolean",
           "description": "Hide the profile from the list without deleting it.",
           "default": false
+        },
+        "ssh": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SshConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Opens a host with the system's `ssh`; `command` and `args` are then ignored.",
+          "default": null
         }
       },
       "required": [
@@ -673,6 +697,108 @@
         "off"
       ],
       "description": "Shell integration of a profile."
+    },
+    "SshConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "Host name, address or `~/.ssh/config` alias.",
+          "minLength": 1
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "User to log in as (`-l`)."
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Port (`-p`)."
+        },
+        "identity_file": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Private key (`-i`); `~` expands to the home directory."
+        },
+        "remote_cwd": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Directory on the host the shell starts in; `~` is kept as is."
+        },
+        "forwards": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ForwardConfig"
+          },
+          "description": "Ports forwarded while the tab is connected."
+        },
+        "remember_password": {
+          "type": "boolean",
+          "description": "Keep the password (and the key's passphrase) in the system keyring and type it when `ssh` asks."
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "description": "The `ssh` object of a profile: the host it opens with the system's `ssh`."
+    },
+    "ForwardConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/ForwardKind"
+        },
+        "listen": {
+          "type": "string",
+          "description": "`\"8080\"` or `\"127.0.0.1:8080\"`."
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`\"host:port\"`; absent for `dynamic`."
+        }
+      },
+      "required": [
+        "kind",
+        "listen"
+      ],
+      "description": "One port forwarding of an SSH profile."
+    },
+    "ForwardKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "local",
+          "description": "`-L`: a local port reaches a target as seen from the host."
+        },
+        {
+          "type": "string",
+          "const": "remote",
+          "description": "`-R`: a port on the host reaches a target as seen from here."
+        },
+        {
+          "type": "string",
+          "const": "dynamic",
+          "description": "`-D`: a local SOCKS proxy through the host."
+        }
+      ],
+      "description": "Direction of a port forwarding."
     },
     "BehaviorConfig": {
       "type": "object",
@@ -2148,6 +2274,26 @@
         }
       },
       "description": "Remote (SPEC 29). The server always listens on `127.0.0.1`."
+    },
+    "SshGlobal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Path of the `ssh` program; `null` uses `ssh` from `PATH` (and the System32 one on Windows).",
+          "default": null
+        },
+        "read_ssh_config": {
+          "type": "boolean",
+          "description": "`false`: do not read `~/.ssh/config`.",
+          "default": true
+        }
+      },
+      "description": "The root `ssh` section: settings of every SSH connection."
     },
     "KeybindingsConfig": {
       "type": "object",

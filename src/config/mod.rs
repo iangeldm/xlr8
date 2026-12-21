@@ -14,6 +14,7 @@ pub mod init;
 pub mod patch;
 pub mod paths;
 pub mod schema;
+pub mod ssh;
 pub mod theme;
 pub mod transfer;
 pub mod watcher;
@@ -29,6 +30,7 @@ use serde_json::{Map, Value};
 
 pub use self::appearance::AppearanceConfig;
 use self::paths::Paths;
+use self::ssh::{SshConfig, SshGlobal};
 use self::theme::{Theme, Variant};
 use crate::bindings::{Keymap, Platform};
 use crate::lint::{CustomFormatterConfig, CustomLinterConfig, LinterOutputFormat};
@@ -74,6 +76,7 @@ const CONFIG_KEYS: &[&str] = &[
     "api",
     "remote",
     "updates",
+    "ssh",
     "keybindings",
 ];
 
@@ -182,6 +185,8 @@ pub struct Config {
     pub api: ApiConfig,
     /// Terminal access from the phone over Tailscale (SPEC 29).
     pub remote: RemoteConfig,
+    /// SSH connections (SPEC 36).
+    pub ssh: SshGlobal,
     /// Shortcut overrides: action → combination (`"ctrl+shift+c"`), `null`
     /// disables it. `windows`, `linux` and `macos` override the general map on
     /// their OS.
@@ -204,6 +209,7 @@ impl Default for Config {
             theme: DEFAULT_THEME.to_owned(),
             default_profile: None,
             profiles: Vec::new(),
+            ssh: SshGlobal::default(),
             behavior: BehaviorConfig::default(),
             layout: LayoutConfig::default(),
             blocks: BlocksConfig::default(),
@@ -366,6 +372,10 @@ pub struct ProfileConfig {
     /// Hide the profile from the list without deleting it.
     #[serde(default)]
     pub hidden: bool,
+    /// Opens a host with the system's `ssh`; `command` and `args` are then
+    /// ignored.
+    #[serde(default)]
+    pub ssh: Option<SshConfig>,
 }
 
 /// Shell integration of a profile.
@@ -2176,6 +2186,11 @@ pub fn parse_config(
         None => d.profiles.clone(),
     };
 
+    let ssh = match r.section(root, "ssh", "") {
+        Some(obj) => r.ssh_global(obj),
+        None => d.ssh.clone(),
+    };
+
     let keybindings = match r.section(root, "keybindings", "") {
         Some(obj) => r.keybindings(obj),
         None => d.keybindings.clone(),
@@ -2219,6 +2234,7 @@ pub fn parse_config(
         markdown,
         project,
         gpu,
+        ssh,
         keybindings,
     })
 }
@@ -2980,6 +2996,7 @@ impl Reader<'_> {
                 "icon",
                 "integration",
                 "hidden",
+                "ssh",
             ],
         );
         let name = match obj.get("name") {
@@ -3071,6 +3088,16 @@ impl Reader<'_> {
                 ("off", IntegrationMode::Off),
             ],
         );
+        let ssh = match obj.get("ssh") {
+            None | Some(Value::Null) => None,
+            Some(value) => Some(self.profile_ssh(value, path)?),
+        };
+        if ssh.is_some() && (command.is_some() || !args.is_empty()) {
+            self.warn(
+                path.to_owned(),
+                "an SSH profile ignores command and args".to_owned(),
+            );
+        }
         Some(ProfileConfig {
             name,
             command,
@@ -3080,7 +3107,53 @@ impl Reader<'_> {
             icon,
             integration,
             hidden,
+            ssh,
         })
+    }
+
+    /// `profiles[].ssh`. A wrong type, a missing host or a malformed
+    /// forwarding drops the whole profile (warned).
+    fn profile_ssh(&mut self, value: &Value, path: &str) -> Option<SshConfig> {
+        let Value::Object(obj) = value else {
+            return self.drop_profile(path, "ssh", "an object", value);
+        };
+        let path_ssh = join(path, "ssh");
+        self.unknown_keys(
+            obj,
+            &path_ssh,
+            &[
+                "host",
+                "user",
+                "port",
+                "identity_file",
+                "remote_cwd",
+                "forwards",
+                "remember_password",
+            ],
+        );
+        let config: SshConfig = match serde_json::from_value(value.clone()) {
+            Ok(config) => config,
+            Err(err) => {
+                self.warn(path_ssh, format!("{err}; profile ignored"));
+                return None;
+            }
+        };
+        if let Err((key, message)) = config.check() {
+            self.warn(join(&path_ssh, &key), format!("{message}; profile ignored"));
+            return None;
+        }
+        Some(config)
+    }
+
+    fn ssh_global(&mut self, obj: &Map<String, Value>) -> SshGlobal {
+        self.unknown_keys(obj, "ssh", &["command", "read_ssh_config"]);
+        let d = SshGlobal::default();
+        SshGlobal {
+            command: self
+                .opt_string(obj, "command", "ssh", d.command)
+                .filter(|command| !command.trim().is_empty()),
+            read_ssh_config: self.boolean(obj, "read_ssh_config", "ssh", d.read_ssh_config),
+        }
     }
 
     /// Warns that the profile at `path` is dropped for a field of the wrong
@@ -3316,6 +3389,40 @@ mod tests {
 
     fn warned(warnings: &[ConfigWarning], path: &str) -> bool {
         warnings.iter().any(|w| w.path == path)
+    }
+
+    #[test]
+    fn ssh_profiles() {
+        let (cfg, warnings) = parse(
+            r#"{"profiles": [
+                {"name": "api-prod", "ssh": {
+                    "host": "api.example.com", "user": "deploy", "port": 2222,
+                    "identity_file": "~/.ssh/id_ed25519", "remote_cwd": "/srv/api",
+                    "forwards": [{"kind": "local", "listen": "5432", "target": "localhost:5432"}],
+                    "remember_password": false}},
+                {"name": "no-host", "ssh": {"user": "me"}},
+                {"name": "port-zero", "ssh": {"host": "h", "port": 0}},
+                {"name": "bad-forward", "ssh": {"host": "h",
+                    "forwards": [{"kind": "local", "listen": "80"}]}},
+                {"name": "extra", "command": "bash", "ssh": {"host": "h"}}
+            ], "ssh": {"command": "C:/git/ssh.exe", "read_ssh_config": false}}"#,
+        );
+        let names: Vec<_> = cfg.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["api-prod", "extra"]);
+        let ssh = cfg.profiles[0].ssh.as_ref().expect("ssh");
+        assert_eq!(ssh.port, Some(2222));
+        assert_eq!(ssh.forwards.len(), 1);
+        for path in [
+            "profiles[1].ssh",
+            "profiles[2].ssh.port",
+            "profiles[3].ssh.forwards[0]",
+            "profiles[4]",
+        ] {
+            assert!(warned(&warnings, path), "{path}: {warnings:?}");
+        }
+        assert_eq!(cfg.ssh.command.as_deref(), Some("C:/git/ssh.exe"));
+        assert!(!cfg.ssh.read_ssh_config);
+        assert!(parse("{}").0.ssh.read_ssh_config);
     }
 
     #[test]

@@ -457,6 +457,20 @@ pub static FIELDS: &[FieldDesc] = &[
         help: "Shell profiles. One with the name of a detected profile replaces it; `\"hidden\": true` hides it.",
         kind: Composite,
     },
+    FieldDesc {
+        path: "ssh.command",
+        page: Profiles,
+        label: "SSH program",
+        help: "Path of the `ssh` program; `null` uses `ssh` from `PATH` (and the System32 one on Windows).",
+        kind: OptText,
+    },
+    FieldDesc {
+        path: "ssh.read_ssh_config",
+        page: Profiles,
+        label: "Read ~/.ssh/config",
+        help: "`false`: do not read `~/.ssh/config`.",
+        kind: Bool,
+    },
     // Layout
     FieldDesc {
         path: "layout.mode",

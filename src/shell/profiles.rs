@@ -387,6 +387,7 @@ mod tests {
             icon: None,
             integration: IntegrationMode::Auto,
             hidden: false,
+            ssh: None,
         }
     }
 
