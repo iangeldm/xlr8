@@ -535,7 +535,8 @@ pub fn render(
     mb.scroll_row = mb.scroll_row.min(mb.rows.len().saturating_sub(visible));
 
     if mb.editor.is_empty() {
-        let shaped = p.text(placeholder, UiFont::Sans, font_px, 400, Some(text_rect.w));
+        // Small and quiet: a hint, not content.
+        let shaped = p.styled(placeholder, crate::ui::design::CAPTION, Some(text_rect.w));
         p.emit_centered_y(
             &shaped,
             text_rect.x,
