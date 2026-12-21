@@ -32,6 +32,9 @@ pub enum UserEvent {
     Update(crate::update::UpdateEvent),
     /// Remote (SPEC 29): `remote-ts` or a connection thread.
     Remote(Box<crate::app::RemoteEvent>),
+    /// The `ssh-config` thread read `~/.ssh/config` and found `ssh`
+    /// (SPEC 36).
+    SshConfigLoaded(crate::ssh::config_file::SshScan),
     /// New PTY bytes were processed into the terminal; request a redraw if active.
     PtyOutput(TabId),
     /// The child process exited; close the tab (or window if it was the last).
@@ -354,6 +357,8 @@ impl fmt::Debug for UserEvent {
         match self {
             UserEvent::Project(event) => f.debug_tuple("Project").field(event).finish(),
             UserEvent::ProjectSearch(_) => f.write_str("ProjectSearch"),
+            // Host names stay out of the log.
+            Self::SshConfigLoaded(scan) => write!(f, "SshConfigLoaded({} hosts)", scan.hosts.len()),
             Self::PtyOutput(id) => f.debug_tuple("PtyOutput").field(id).finish(),
             // Never its content: it may carry what the phone typed.
             Self::Remote(_) => f.write_str("Remote"),

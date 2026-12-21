@@ -8,6 +8,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use crate::config::ssh::SshGlobal;
+
 /// Levels of `Include` followed.
 const MAX_DEPTH: usize = 8;
 /// Bytes read in total, over every file.
@@ -29,6 +31,17 @@ pub struct SshScan {
     pub hosts: Vec<SshHost>,
     /// The `ssh` program; `None` when there is none.
     pub program: Option<PathBuf>,
+}
+
+/// Finds `ssh` and reads the hosts of `~/.ssh/config` (unless
+/// `ssh.read_ssh_config` is off).
+pub fn scan(global: &SshGlobal, home: Option<&Path>) -> SshScan {
+    let program = find_program(global.command.as_deref(), home);
+    let hosts = home
+        .filter(|_| global.read_ssh_config)
+        .map(read_hosts)
+        .unwrap_or_default();
+    SshScan { hosts, program }
 }
 
 /// The `ssh` program: `command` (`ssh.command`) if given, else `ssh` in

@@ -7789,6 +7789,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             // In `--bench` the dump command may exit while its last bytes
             // are still being read; the sentinel title marks the real end.
+            UserEvent::SshConfigLoaded(_) => {}
             UserEvent::PtyExited(_tab_id) if self.bench.is_some() => {
                 log::info!("bench: dump command exited, waiting for the sentinel");
             }
