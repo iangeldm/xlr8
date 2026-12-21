@@ -43,7 +43,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`. Cada spec
 | 34 | Correcciones y mejoras de interfaz: iconos, un solo gris, alertas y `.env` en Project, transparencia, Remote en el teléfono | v1.10.0 | Implementado |
 | 35 | Búsqueda en todo el proyecto, splits manuales, arrastrar archivos a la terminal, utilidades (JWT, base64, regex…) | v1.11.0 | Implementado |
 | 36 | Perfiles SSH con integración de shell remota | v1.12.0 | Hecho |
-| 37 | Cliente SQL para SQLite y PostgreSQL (opcional) | v1.13.0 | Pendiente |
+| 37 | Cliente SQL para SQLite y PostgreSQL (opcional) | v1.13.0 | Hecha |
 
 ## Fixes pendientes (patch)
 

@@ -20,6 +20,7 @@ python scripts/gen_third_party_licenses.py
 | `assets/brands/` | Official tool/runtime logos collected via [svgl](https://github.com/pheralb/svgl) (trademarks of their respective owners) | MIT (collection) / Brand trademarks | [assets/brands/LICENSE.md](assets/brands/LICENSE.md) |
 | `assets/file-icons/` | File and folder icons from [Symbols](https://github.com/miguelsolorio/vscode-symbols), packed by `scripts/file_icons.py` | MIT | [assets/file-icons/LICENSE.md](assets/file-icons/LICENSE.md) |
 | `assets/logo/` | xlr8 application logo and icons | MIT (part of xlr8) | [LICENSE](LICENSE) |
+| (linked in) | SQLite, compiled from source for the SQL client through `libsqlite3-sys` (the `rusqlite` crate is MIT) | Public domain | [sqlite.org/copyright](https://www.sqlite.org/copyright.html) |
 | (linked in) | `dav1d`, the AV1 decoder behind AVIF images, built from source | BSD-2-Clause | [videolan/dav1d](https://code.videolan.org/videolan/dav1d/-/blob/master/COPYING) |
 
 ### Asset Attribution Summary

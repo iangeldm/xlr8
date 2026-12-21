@@ -410,6 +410,29 @@ can override the first four.
 | `api.history_per_endpoint` | number | `20` | `0`–`200` | Responses kept per endpoint; `0` turns the history off. |
 | `api.use_system_certs` | boolean | `true` | | Trust the system's certificates too. |
 
+## SQL client
+
+Limits of the [SQL client](sql-client.md) (Settings › **SQL**). Connections are
+not here: they live in `sql/connections.json`.
+
+```json
+{
+  "sql": {
+    "max_rows": 10000,
+    "query_timeout_secs": 30,
+    "max_cell_chars": 500,
+    "history_limit": 1000
+  }
+}
+```
+
+| Key | Type | Default | Values | Description |
+| --- | ---- | ------- | ------ | ----------- |
+| `sql.max_rows` | number | `10000` | `100`–`1000000` | Rows loaded per result; export has no limit. |
+| `sql.query_timeout_secs` | number | `30` | `0`–`86400` | Seconds before a query is cancelled; `0`: none. |
+| `sql.max_cell_chars` | number | `500` | `50`–`100000` | Characters painted per cell. |
+| `sql.history_limit` | number | `1000` | `0`–`100000` | Queries kept per connection; `0` turns the history off. |
+
 ## Remote
 
 Access from the phone ([Remote](remote.md), Settings › **Remote**). Left out of

@@ -69,6 +69,10 @@ session/<key>.ansi      the output of each tab (text with color codes)
 At most `session.max_lines_per_tab` lines (5,000 by default) are kept per
 tab: the last ones of the main screen.
 
+The query windows of the [SQL client](sql-client.md) are saved in
+`session.json` too: their connection and their text (up to 256 KB), never
+results or passwords. They connect on their first run.
+
 ### Privacy
 
 The saved output is plain text, **not encrypted**: anything printed in the

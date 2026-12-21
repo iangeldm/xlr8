@@ -183,6 +183,14 @@ The command palette also has `Open Folder in Editor`, `Reveal Current Folder`,
 | `api_send` | `Ctrl+Enter` | `Cmd+Enter` | Only with the focus in an endpoint window; elsewhere the key is not taken. |
 | `toggle_api_panel` | `Ctrl+Shift+A` | `Cmd+Shift+A` | The API tab of the tools panel. |
 
+### SQL client
+
+| Action | Windows / Linux | macOS | Notes |
+| ------ | --------------- | ----- | ----- |
+| `sql_run` | `Ctrl+Enter` | `Cmd+Enter` | Selection or statement at the cursor; only in a query window. |
+| `sql_run_all` | `Ctrl+Shift+Enter` | `Cmd+Shift+Enter` | Only in a query window, where it replaces maximizing. |
+| `toggle_sql_panel` | | | The SQL tab of the tools panel; no default shortcut. |
+
 ## Remote
 
 | Action | Windows / Linux | macOS | Notes |
