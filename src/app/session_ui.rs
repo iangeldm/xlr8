@@ -491,6 +491,24 @@ impl App {
         self.apply_saved_mosaic();
     }
 
+    #[cfg(not(feature = "sql"))]
+    fn sql_snapshot(&self) -> Vec<crate::restore::model::SqlWindowSnapshot> {
+        Vec::new()
+    }
+
+    #[cfg(not(feature = "sql"))]
+    pub(super) fn sql_saved_windows(
+        &mut self,
+        windows: &[crate::restore::model::SqlWindowSnapshot],
+    ) {
+        if !windows.is_empty() {
+            log::info!(
+                "session: built without SQL; {} query windows skipped",
+                windows.len()
+            );
+        }
+    }
+
     /// The metadata to save; `allow_empty` for the final save after the
     /// last tab closed.
     pub(super) fn session_meta(&self, allow_empty: bool) -> Option<SessionMeta> {
@@ -527,6 +545,7 @@ impl App {
             .unwrap_or(0);
         let session = &self.settings.config.session;
         Some(SessionMeta {
+            sql_windows: self.sql_snapshot(),
             window,
             layout: self.layout_snapshot(),
             active_tab,
@@ -644,6 +663,9 @@ fn tab_meta(
     let view = match &tab.view {
         // Endpoint windows are never saved (and viewer tabs are filtered out).
         TabView::Terminal | TabView::Api(_) => None,
+        // Kept in `sql_windows` (SPEC 37).
+        #[cfg(feature = "sql")]
+        TabView::Sql(_) => None,
         // The Git Output window has no file to reopen.
         TabView::File(ed) if ed.is_git_output() => None,
         TabView::File(ed) => ed.active_view().map(|active| {

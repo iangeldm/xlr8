@@ -20,6 +20,8 @@ mod bench_api;
 mod bench_project;
 mod bench_remote;
 mod bench_session;
+#[cfg(feature = "sql")]
+mod bench_sql;
 mod bindings;
 mod blocks;
 mod browser;
@@ -184,6 +186,17 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             std::process::exit(1);
         })
     });
+    // `--bench sql` (SPEC 37): a generated database and its own connections.
+    #[cfg(feature = "sql")]
+    let sql_bench = (bench_kind == Some(BenchKind::Sql)).then(|| {
+        settings.config.ui.show_app_usage = false;
+        bench_sql::prepare().unwrap_or_else(|err| {
+            log::error!("bench: cannot prepare the SQL bench: {err}");
+            std::process::exit(1);
+        })
+    });
+    #[cfg(feature = "sql")]
+    let data_dir = sql_bench.as_ref().map(|b| b.data_dir.clone()).or(data_dir);
     let data_dir = project_bench
         .as_ref()
         .or(workspace_bench.as_ref())
@@ -256,6 +269,11 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     };
     let bench = match workspace_bench {
         Some(data) => bench.map(|run| run.with_workspace(data)),
+        None => bench,
+    };
+    #[cfg(feature = "sql")]
+    let bench = match sql_bench {
+        Some(data) => bench.map(|run| run.with_sql(data)),
         None => bench,
     };
     if let Some(paths) = paths {
@@ -413,6 +431,10 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     Some("perf") => {
                         args.next();
                         BenchKind::Perf
+                    }
+                    Some("sql") if cfg!(feature = "sql") => {
+                        args.next();
+                        BenchKind::Sql
                     }
                     Some("project") => {
                         args.next();

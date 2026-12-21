@@ -33,6 +33,8 @@ pub mod scrollbars;
 pub mod settings;
 pub mod sidebar;
 pub mod split;
+#[cfg(feature = "sql")]
+pub mod sql;
 pub mod state;
 pub mod stats_panel;
 pub mod statusbar;

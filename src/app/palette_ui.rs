@@ -267,13 +267,23 @@ impl App {
     }
 
     /// Everything the Actions mode lists.
+    fn palette_has_sql_window(&self) -> bool {
+        #[cfg(feature = "sql")]
+        return self.sql_active().is_some();
+        #[cfg(not(feature = "sql"))]
+        false
+    }
+
     fn action_entries(&self) -> Vec<PaletteEntry> {
         let platform = Platform::current();
         let mut entries = Vec::new();
 
         // 1. Actions (showing their current formatted shortcut).
         for action in Action::ALL {
-            if matches!(action, Action::OpenPalette | Action::QuickOpen) {
+            if matches!(action, Action::OpenPalette | Action::QuickOpen) || !action.is_available() {
+                continue;
+            }
+            if action.is_sql_window() && !self.palette_has_sql_window() {
                 continue;
             }
             if action == Action::ApiSend && self.api_active().is_none() {
@@ -354,6 +364,24 @@ impl App {
                 detail: None,
                 shortcut: None,
                 icon: Icon::Send,
+            });
+        }
+        #[cfg(feature = "sql")]
+        for (what, title) in [
+            (super::PaletteSql::NewQuery, "SQL: New Query"),
+            (super::PaletteSql::NewConnection, "SQL: New Connection"),
+            (super::PaletteSql::Cancel, "SQL: Cancel"),
+        ] {
+            if what == super::PaletteSql::Cancel && !self.palette_has_sql_window() {
+                continue;
+            }
+            entries.push(PaletteEntry {
+                kind: PaletteKind::Sql(what),
+                category: "Action",
+                title: title.to_owned(),
+                detail: None,
+                shortcut: None,
+                icon: Icon::Server,
             });
         }
         entries.push(PaletteEntry {
@@ -862,6 +890,8 @@ impl App {
                 self.record_recent(QuickOpenFile::clear_recents);
             }
             PaletteKind::Api(what) => self.api_palette(what),
+            #[cfg(feature = "sql")]
+            PaletteKind::Sql(what) => self.sql_palette(what),
             PaletteKind::Utility(kind) => self.open_utility(kind),
             PaletteKind::Tab(id) => {
                 if self.tabs.activate_id(id) {

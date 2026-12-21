@@ -74,6 +74,7 @@ const CONFIG_KEYS: &[&str] = &[
     "gpu",
     "appearance",
     "api",
+    "sql",
     "remote",
     "updates",
     "ssh",
@@ -183,6 +184,8 @@ pub struct Config {
     pub appearance: AppearanceConfig,
     /// API client limits (SPEC 28).
     pub api: ApiConfig,
+    /// SQL client limits (SPEC 37).
+    pub sql: SqlConfig,
     /// Terminal access from the phone over Tailscale (SPEC 29).
     pub remote: RemoteConfig,
     /// SSH connections (SPEC 36).
@@ -229,6 +232,7 @@ impl Default for Config {
             gpu: GpuConfig::default(),
             appearance: AppearanceConfig::default(),
             api: ApiConfig::default(),
+            sql: SqlConfig::default(),
             remote: RemoteConfig::default(),
             keybindings: KeybindingsConfig::default(),
         }
@@ -296,6 +300,36 @@ impl Default for ApiConfig {
             max_redirects: 10,
             history_per_endpoint: 20,
             use_system_certs: true,
+        }
+    }
+}
+
+/// SQL client limits (SPEC 37).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+pub struct SqlConfig {
+    /// Rows of a result kept in memory; export has no limit.
+    #[cfg_attr(test, schemars(range(min = 100, max = 1000000)))]
+    pub max_rows: u32,
+    /// Seconds before a query is cancelled; 0: no limit.
+    #[cfg_attr(test, schemars(range(min = 0, max = 86400)))]
+    pub query_timeout_secs: u32,
+    /// Characters of a cell painted before it is cut.
+    #[cfg_attr(test, schemars(range(min = 50, max = 100000)))]
+    pub max_cell_chars: u32,
+    /// Queries kept per connection; 0 turns the history off.
+    #[cfg_attr(test, schemars(range(min = 0, max = 100000)))]
+    pub history_limit: u32,
+}
+
+impl Default for SqlConfig {
+    fn default() -> Self {
+        Self {
+            max_rows: 10_000,
+            query_timeout_secs: 30,
+            max_cell_chars: 500,
+            history_limit: 1_000,
         }
     }
 }
@@ -2014,6 +2048,36 @@ pub fn parse_config(
         None => d.api,
     };
 
+    let sql = match r.section(root, "sql", "") {
+        Some(obj) => {
+            let p = "sql";
+            r.unknown_keys(
+                obj,
+                p,
+                &[
+                    "max_rows",
+                    "query_timeout_secs",
+                    "max_cell_chars",
+                    "history_limit",
+                ],
+            );
+            let mut number = |key: &str, default: u32, range: (u64, u64)| {
+                r.int(obj, key, p, u64::from(default), range) as u32
+            };
+            SqlConfig {
+                max_rows: number("max_rows", d.sql.max_rows, (100, 1_000_000)),
+                query_timeout_secs: number(
+                    "query_timeout_secs",
+                    d.sql.query_timeout_secs,
+                    (0, 86_400),
+                ),
+                max_cell_chars: number("max_cell_chars", d.sql.max_cell_chars, (50, 100_000)),
+                history_limit: number("history_limit", d.sql.history_limit, (0, 100_000)),
+            }
+        }
+        None => d.sql,
+    };
+
     let diff = match r.section(root, "diff", "") {
         Some(obj) => {
             let p = "diff";
@@ -2216,6 +2280,7 @@ pub fn parse_config(
         profiles,
         appearance,
         api,
+        sql,
         remote,
         behavior,
         layout,

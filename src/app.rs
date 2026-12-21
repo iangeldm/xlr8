@@ -95,10 +95,16 @@ mod api_ui;
 mod bench_api_ui;
 mod bench_remote_ui;
 mod bench_ssh_ui;
+#[cfg(feature = "sql")]
+mod sql_ui;
 pub use api_ui::PaletteApi;
+#[cfg(feature = "sql")]
+pub use sql_ui::PaletteSql;
 mod bench_files;
 mod bench_perf;
 mod bench_project_ui;
+#[cfg(feature = "sql")]
+mod bench_sql_ui;
 mod bench_workspace_ui;
 mod browser_ui;
 mod detach_ui;
@@ -145,6 +151,9 @@ const DEFAULT_REFRESH_MILLIHERTZ: u32 = 60_000;
 pub struct App {
     /// The API client (SPEC 28): `None` until its tab or a window opens.
     api: Option<Box<crate::api::ApiState>>,
+    /// The SQL client (SPEC 37): nothing until something of it opens.
+    #[cfg(feature = "sql")]
+    sql: sql_ui::SqlUi,
     /// Where the client's menus open: the last press.
     api_menu_anchor: [f32; 2],
     /// The environments dialog under its auth menu.
@@ -653,6 +662,9 @@ pub struct BenchRun {
     project: Option<bench_project_ui::ProjectRun>,
     /// `--bench workspace` (SPEC 35).
     workspace: Option<bench_workspace_ui::WorkspaceRun>,
+    /// `--bench sql` (SPEC 37).
+    #[cfg(feature = "sql")]
+    sql: Option<bench_sql_ui::SqlRun>,
     /// `--bench ssh` (SPEC 36).
     ssh: Option<bench_ssh_ui::SshRun>,
     /// `--bench remote` (SPEC 29).
@@ -673,6 +685,8 @@ impl BenchRun {
             api: None,
             project: None,
             workspace: None,
+            #[cfg(feature = "sql")]
+            sql: None,
             ssh: (kind == BenchKind::Ssh).then(bench_ssh_ui::SshRun::new),
         }
     }
@@ -683,10 +697,27 @@ impl BenchRun {
         self
     }
 
+    /// `--bench sql` (SPEC 37): the generated database.
+    #[cfg(feature = "sql")]
+    pub fn with_sql(mut self, data: crate::bench_sql::SqlBench) -> Self {
+        self.sql = Some(bench_sql_ui::SqlRun::new(data));
+        self
+    }
+
     /// `--bench workspace` (SPEC 35): the generated project.
     pub fn with_workspace(mut self, data: crate::bench_project::ProjectBench) -> Self {
         self.workspace = Some(bench_workspace_ui::WorkspaceRun::new(data));
         self
+    }
+
+    /// The frames of a viewer window are timed by hand: no terminal grid
+    /// starts them.
+    fn times_viewer_frames(&self) -> bool {
+        #[cfg(feature = "sql")]
+        if self.sql.is_some() {
+            return true;
+        }
+        self.api.is_some()
     }
 
     /// `--bench session`: the synthetic session it restores.
@@ -962,6 +993,8 @@ impl App {
             mermaid_worker: None,
             media_details: false,
             api: None,
+            #[cfg(feature = "sql")]
+            sql: sql_ui::SqlUi::default(),
             api_menu_anchor: [0.0; 2],
             api_dialog_behind: None,
             api_pending_action: None,
@@ -1960,6 +1993,8 @@ impl App {
                     }
                 }
                 SettingsAction::Ssh(command) => self.ssh_command(command),
+                #[cfg(feature = "sql")]
+                SettingsAction::Sql(command) => self.sql_command(command),
                 SettingsAction::Dialog(kind) => self.open_file_dialog(kind),
                 SettingsAction::ExportSnippets => self.export_snippets_dialog(),
                 SettingsAction::ImportSnippets { default_language } => {
@@ -2659,6 +2694,8 @@ impl App {
             api: run.api.as_ref().map(|a| a.report.clone()),
             project: run.project.as_ref().map(|p| p.report.clone()),
             workspace: run.workspace.as_ref().map(|p| p.report.clone()),
+            #[cfg(feature = "sql")]
+            sql: run.sql.as_ref().map(|p| p.report.clone()),
             ssh: run.ssh.as_ref().map(|s| s.report.clone()),
             remote: run.remote.as_ref().map(|r| r.report.clone()),
         };
@@ -3057,6 +3094,11 @@ impl App {
             self.files_confirm_key(event);
             return;
         }
+        #[cfg(feature = "sql")]
+        if matches!(self.prompt, Prompt::SqlConfirm(_)) {
+            self.sql_confirm_key(event);
+            return;
+        }
         if matches!(self.prompt, Prompt::ApiConfirm(_)) {
             self.api_confirm_key(event);
             return;
@@ -3203,6 +3245,8 @@ impl App {
             | Prompt::Welcome(_)
             | Prompt::BranchPicker(_)
             | Prompt::ApiDialog(_) => true,
+            #[cfg(feature = "sql")]
+            Prompt::SqlPassword(_) => true,
             _ => self
                 .settings_ui
                 .as_ref()
@@ -4157,6 +4201,10 @@ impl App {
         if self.api_drag([position.x as f32, position.y as f32]) {
             return;
         }
+        #[cfg(feature = "sql")]
+        if self.sql_drag([position.x as f32, position.y as f32]) {
+            return;
+        }
         if self.editor_problems_resize_move(position.y as f32) {
             return;
         }
@@ -4197,6 +4245,14 @@ impl App {
             .on_cursor_move([position.x as f32, position.y as f32], now);
         self.on_viewer_hover_move([position.x as f32, position.y as f32], now);
         if let Prompt::ContextMenu(menu) = &mut self.prompt
+            && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
+            && menu.menu.selected != usize::from(idx)
+        {
+            menu.menu.select(usize::from(idx));
+            self.schedule_redraw();
+        }
+        #[cfg(feature = "sql")]
+        if let Prompt::SqlMenu(menu) = &mut self.prompt
             && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
             && menu.menu.selected != usize::from(idx)
         {
@@ -4578,6 +4634,10 @@ impl App {
                     self.api_confirm_button(button);
                 }
             }
+            return;
+        }
+        #[cfg(feature = "sql")]
+        if self.sql_mouse(pressed, button, pos) {
             return;
         }
         if pressed && matches!(self.prompt, Prompt::ApiMenu(_)) {
@@ -5163,9 +5223,13 @@ impl App {
                             self.editor_problems_resize_start(pos[1]);
                         }
                         Some(WidgetId::Api(widget)) => self.api_press(widget, pos),
+                        #[cfg(feature = "sql")]
+                        Some(WidgetId::Sql(widget)) => self.sql_press(widget, pos),
                         Some(WidgetId::Project(hit)) => self.project_drag_start(hit),
                         Some(WidgetId::ViewerText | WidgetId::ViewerImage) => {
                             self.api_focus_editor(pos);
+                            #[cfg(feature = "sql")]
+                            self.sql_focus_editor(pos);
                             self.viewer_press(pos);
                         }
                         Some(WidgetId::InputEditor) => {
@@ -5211,6 +5275,8 @@ impl App {
                 }
             } else {
                 self.api_release_drag();
+                #[cfg(feature = "sql")]
+                self.sql_release_drag();
                 if self.mosaic_drag_end() {
                     self.ui_state.pressed = None;
                     self.schedule_redraw();
@@ -5821,6 +5887,16 @@ impl App {
                 return;
             }
         }
+        #[cfg(feature = "sql")]
+        {
+            let rows = match delta {
+                MouseScrollDelta::LineDelta(_, y) => -(y * 3.0).round() as i32,
+                MouseScrollDelta::PixelDelta(p) => -(p.y / 20.0).round() as i32,
+            };
+            if rows != 0 && self.sql_wheel(rows, px, py) {
+                return;
+            }
+        }
         if self.viewer_wheel(delta, px, py) {
             return;
         }
@@ -6150,6 +6226,21 @@ impl App {
             if let Some(action) = self.api_pending_action.take() {
                 self.perform(action, event_loop);
             }
+            return;
+        }
+        #[cfg(feature = "sql")]
+        if matches!(self.prompt, Prompt::SqlTree) {
+            self.sql_tree_key(event);
+            return;
+        }
+        #[cfg(feature = "sql")]
+        if matches!(self.prompt, Prompt::SqlMenu(_)) {
+            self.sql_menu_key(event);
+            return;
+        }
+        #[cfg(feature = "sql")]
+        if matches!(self.prompt, Prompt::SqlPassword(_)) {
+            self.sql_password_key(event);
             return;
         }
         if matches!(self.prompt, Prompt::ApiMenu(_)) {
@@ -6995,6 +7086,11 @@ impl App {
                 }
                 None => false,
             },
+            Action::SqlRun | Action::SqlRunAll | Action::ToggleSqlPanel => {
+                #[cfg(feature = "sql")]
+                self.sql_perform(action);
+                cfg!(feature = "sql")
+            }
             Action::ToggleApiPanel => {
                 if self.tools_visible() && self.tools_tab == crate::ui::sidebar::ToolsTab::Api {
                     self.close_panel(SidebarSection::Files);
@@ -7400,6 +7496,16 @@ enum Prompt {
     FloatSearch,
     /// The API tree, its filter or a name in it has the keyboard (SPEC 28).
     ApiTree,
+    /// The SQL tree or its filter has the keyboard (SPEC 37).
+    #[cfg(feature = "sql")]
+    SqlTree,
+    #[cfg(feature = "sql")]
+    SqlMenu(Box<sql_ui::SqlMenu>),
+    /// Delete, unlock writes or close with a transaction open.
+    #[cfg(feature = "sql")]
+    SqlConfirm(Box<crate::ui::confirm_dialog::ConfirmDialog<sql_ui::SqlConfirm>>),
+    #[cfg(feature = "sql")]
+    SqlPassword(Box<crate::ui::sql::dialog::PasswordDialog>),
     /// A menu of the API client.
     ApiMenu(Box<api_ui::ApiMenu>),
     /// An API client question (delete, send again).
@@ -7601,6 +7707,7 @@ impl ApplicationHandler<UserEvent> for App {
             Some(file) if !file.tabs.is_empty() => {
                 let active = file.active_tab.min(file.tabs.len() - 1);
                 self.saved_mosaic.clone_from(&file.layout.mosaic);
+                self.sql_saved_windows(&file.sql_windows);
                 let plan = self.restore_plan(&file, &mut notices);
                 // The groups in their saved order (the active tab starts
                 // first, wherever its group was).
@@ -8012,6 +8119,10 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Paste(PasteTarget::ScmMessage, text) => self.scm_message_paste(&text),
             UserEvent::Paste(PasteTarget::CodeEditor, text) => self.editor_paste(&text),
             UserEvent::Paste(PasteTarget::ApiField, text) => self.api_paste(&text),
+            #[cfg(feature = "sql")]
+            UserEvent::Paste(PasteTarget::SqlField, text) => self.sql_paste(&text),
+            #[cfg(feature = "sql")]
+            UserEvent::Sql(event) => self.on_sql_event(*event),
             UserEvent::Paste(PasteTarget::ViewerSearch, text) => self.viewer_search_paste(&text),
             UserEvent::Paste(PasteTarget::SettingsJson, text) => {
                 if let Some(json) = self.settings_ui.as_mut().and_then(|s| s.json.as_mut()) {
@@ -8471,6 +8582,8 @@ impl ApplicationHandler<UserEvent> for App {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.sync_project();
         self.sync_api_env();
+        #[cfg(feature = "sql")]
+        self.sql_restore_pending();
         for id in std::mem::take(&mut self.pending_force_closes) {
             self.close_tab(id, event_loop);
         }
@@ -8495,11 +8608,21 @@ impl ApplicationHandler<UserEvent> for App {
         self.bench_api_tick(now, event_loop);
         self.bench_project_tick(now, event_loop);
         self.bench_workspace_tick(now, event_loop);
+        #[cfg(feature = "sql")]
+        self.bench_sql_tick(now, event_loop);
         self.bench_ssh_tick(now, event_loop);
         let bench_ssh_at = self
             .bench
             .as_ref()
             .and_then(|r| r.ssh.as_ref())
+            .and_then(|p| p.deadline);
+        #[cfg(not(feature = "sql"))]
+        let bench_sql_at: Option<Instant> = None;
+        #[cfg(feature = "sql")]
+        let bench_sql_at = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.sql.as_ref())
             .and_then(|p| p.deadline);
         let bench_workspace_at = self
             .bench
@@ -8627,6 +8750,10 @@ impl ApplicationHandler<UserEvent> for App {
         let editor_timers_at = self.editor_timers_tick(now);
         let autoscroll_at = self.viewer_autoscroll_tick(now);
         let api_at = self.api_tick(now);
+        #[cfg(feature = "sql")]
+        let sql_at = self.sql_tick(now);
+        #[cfg(not(feature = "sql"))]
+        let sql_at: Option<Instant> = None;
         // The copy check mark goes back with one wakeup, no frames between.
         let copy_at = self.copied_feedback.map(|(_, at)| at + COPY_FEEDBACK);
         let session_at = self.flush_session_meta(now);
@@ -8680,6 +8807,7 @@ impl ApplicationHandler<UserEvent> for App {
             bench_api_at,
             bench_project_at,
             bench_workspace_at,
+            bench_sql_at,
             bench_ssh_at,
             gutter_resize_at,
             remote_at,
@@ -8691,6 +8819,7 @@ impl ApplicationHandler<UserEvent> for App {
             autoscroll_at,
             alerts_at,
             api_at,
+            sql_at,
             files_drag_at,
             background_at,
             shutdown_at,
@@ -8916,7 +9045,10 @@ impl App {
                 self.last_frame = Some(Instant::now());
                 self.redraw_at = None;
                 let now = Instant::now();
-                if self.bench.as_ref().is_some_and(|b| b.api.is_some())
+                if self
+                    .bench
+                    .as_ref()
+                    .is_some_and(BenchRun::times_viewer_frames)
                     && let Some(renderer) = &mut self.renderer
                 {
                     renderer.mark_frame_start();
@@ -10489,6 +10621,8 @@ impl App {
                     Action::OpenChanges,
                     Action::ToggleProjectPanel,
                     Action::ToggleApiPanel,
+                    #[cfg(feature = "sql")]
+                    Action::ToggleSqlPanel,
                     Action::OpenBrowser,
                 ]
                 .map(|a| {
@@ -10611,14 +10745,10 @@ impl App {
                                 merged: self.dock.merged,
                                 tools: (section == SidebarSection::Files).then_some(self.tools_tab),
                                 detached: self.solo == Some(detach_ui::DetachKind::Tools),
-                                tools_tips: [
-                                    tools_tips[0].as_str(),
-                                    tools_tips[1].as_str(),
-                                    tools_tips[2].as_str(),
-                                    tools_tips[3].as_str(),
-                                    tools_tips[4].as_str(),
-                                ],
+                                tools_tips: std::array::from_fn(|i| tools_tips[i].as_str()),
                                 api_focused: matches!(self.prompt, Prompt::ApiTree),
+                                #[cfg(feature = "sql")]
+                                sql_focused: matches!(self.prompt, Prompt::SqlTree),
                                 servers_count: tools_servers,
                                 alerts_count,
                                 sessions_tip: &self.nav_tooltips.sessions,
@@ -10795,8 +10925,10 @@ impl App {
                                 merged: false,
                                 tools: None,
                                 detached: false,
-                                tools_tips: ["", "", "", "", ""],
+                                tools_tips: [""; sidebar::TOOLS_TABS],
                                 api_focused: false,
+                                #[cfg(feature = "sql")]
+                                sql_focused: false,
                                 servers_count: 0,
                                 alerts_count: 0,
                                 sessions_tip: "",
@@ -11345,6 +11477,59 @@ impl App {
                         viewport,
                         dialog,
                     );
+                }
+                #[cfg(feature = "sql")]
+                if let Prompt::SqlConfirm(dialog) = &self.prompt {
+                    self.ui_draw.finish_layer();
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    crate::ui::confirm_dialog::render(
+                        &mut p,
+                        &self.ui_state,
+                        &mut hits,
+                        viewport,
+                        dialog,
+                    );
+                }
+                #[cfg(feature = "sql")]
+                if let Prompt::SqlPassword(dialog) = &self.prompt {
+                    self.ui_draw.finish_layer();
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    crate::ui::sql::dialog::draw(
+                        &mut p,
+                        dialog,
+                        &self.ui_state,
+                        &mut hits,
+                        viewport,
+                    );
+                }
+                #[cfg(feature = "sql")]
+                if let Prompt::SqlMenu(menu) = &mut self.prompt {
+                    self.ui_draw.finish_layer();
+                    let from = self.ui_draw.mark();
+                    crate::ui::context_menu::render_context_menu(
+                        &mut menu.menu,
+                        &self.ui_state,
+                        &self.settings.theme,
+                        viewport,
+                        ui_scale,
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &mut hits,
+                    );
+                    overlay_drawn = Some((OverlayKind::ContextMenu, from, self.ui_draw.mark()));
                 }
                 let api_dialog = match &mut self.prompt {
                     Prompt::ApiDialog(d) => Some(d),

@@ -90,6 +90,12 @@ impl App {
     }
 
     pub(super) fn open_file(&mut self, path: PathBuf) {
+        // A database opens in the SQL client (SPEC 37).
+        #[cfg(feature = "sql")]
+        if super::sql_ui::is_sqlite_file(&path) {
+            self.sql_open_file(path);
+            return;
+        }
         self.record_recent_file(&path);
         self.warm_highlight_worker();
         // In a window of its own, next to the terminal (v0.17.0).
@@ -358,6 +364,8 @@ impl App {
                 .into_iter()
                 .chain(w.response.highlight.reset())
                 .collect(),
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => w.editor.highlight.reset().into_iter().collect(),
             TabView::Terminal => Vec::new(),
         };
         let md_images: Vec<crate::media::ImageId> = match &view {
@@ -448,6 +456,8 @@ impl App {
                 TabView::File(ed) => ed.tabs.iter_mut().map(|v| &mut v.highlight).collect(),
                 TabView::Diff(v) => vec![&mut v.hl_old, &mut v.hl_new],
                 TabView::Api(w) => vec![&mut w.body.highlight, &mut w.response.highlight],
+                #[cfg(feature = "sql")]
+                TabView::Sql(w) => vec![&mut w.editor.highlight],
                 TabView::Terminal => Vec::new(),
             })
             .find(|c| c.doc == Some(doc));
@@ -529,6 +539,8 @@ impl App {
                 }
                 TabView::Diff(v) if !v.texts => push_parent(&v.path),
                 TabView::Diff(_) | TabView::Api(_) | TabView::Terminal => {}
+                #[cfg(feature = "sql")]
+                TabView::Sql(_) => {}
             }
         }
         dirs
@@ -1268,6 +1280,11 @@ impl App {
         } else {
             mods.ctrl()
         };
+        // A query window too (SPEC 37).
+        #[cfg(feature = "sql")]
+        if let Some(handled) = self.sql_window_key(event) {
+            return handled;
+        }
         // An endpoint window takes its own keys first (SPEC 28).
         if let Some(handled) = self.api_window_key(event) {
             return handled;
@@ -1757,6 +1774,17 @@ impl App {
                         .then(|| v.line_str(line as usize).to_owned()),
                 )
             }
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => {
+                let Some(v) = w.editor() else {
+                    return;
+                };
+                (
+                    v.row_of(line as usize) as f32,
+                    ((line as usize) < v.line_count())
+                        .then(|| v.line_str(line as usize).to_owned()),
+                )
+            }
             TabView::Terminal => return,
         };
         let visible = layout.visible_lines().max(1.0);
@@ -1772,6 +1800,8 @@ impl App {
                 TabView::File(ed) => ed.active_view().map_or(0.0, |v| v.scroll_x),
                 TabView::Diff(v) => v.scroll_x,
                 TabView::Api(w) => w.editor().map_or(0.0, |v| v.scroll_x),
+                #[cfg(feature = "sql")]
+                TabView::Sql(w) => w.editor().map_or(0.0, |v| v.scroll_x),
                 TabView::Terminal => 0.0,
             };
             if a < current || b > current + w {
@@ -2789,6 +2819,8 @@ impl App {
             }
             self.ensure_editor_cursor_visible();
             self.api_body_edited();
+            #[cfg(feature = "sql")]
+            self.sql_edited();
             self.schedule_redraw();
             return;
         }

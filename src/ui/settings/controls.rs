@@ -193,7 +193,7 @@ pub enum EditOutcome {
 }
 
 /// Text being edited in a one-line field.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LineEdit {
     pub text: String,
     /// Byte offset of the cursor, on a char boundary.

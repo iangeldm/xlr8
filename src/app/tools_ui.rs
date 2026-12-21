@@ -44,7 +44,7 @@ impl App {
         // The panel in a window of its own (v0.19.0): the browser brings it
         // back to the main window; any other tab shows there.
         let detached = self.solo.is_none() && self.tools_detached();
-        if detached && matches!(tab, ToolsTab::Browser | ToolsTab::Api | ToolsTab::Project) {
+        if detached && !matches!(tab, ToolsTab::Files | ToolsTab::Changes) {
             self.request_detach(DetachKind::Tools);
         }
         self.tools_tab = tab;
@@ -86,7 +86,7 @@ impl App {
         self.mark_session_dirty();
         self.schedule_redraw();
         if detached
-            && !matches!(tab, ToolsTab::Browser | ToolsTab::Api | ToolsTab::Project)
+            && matches!(tab, ToolsTab::Files | ToolsTab::Changes)
             && let Some(index) = self.detached_of(DetachKind::Tools)
         {
             // Its keyboard focus is in that window.

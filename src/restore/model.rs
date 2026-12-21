@@ -51,6 +51,28 @@ pub struct SessionFile {
     /// In visual order.
     #[serde(default)]
     pub tabs: Vec<TabSnapshot>,
+    /// The query windows of the SQL client (SPEC 37). Kept apart from
+    /// `tabs` so an older xlr8, which ignores unknown fields, still reads the
+    /// rest; kept without the feature too, so the format is one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sql_windows: Vec<SqlWindowSnapshot>,
+}
+
+/// One query window: its connection and its text, never its results.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SqlWindowSnapshot {
+    /// Name of its group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Saved connection id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    /// Temporary SQLite file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<PathBuf>,
+    /// At most 256 KB.
+    #[serde(default)]
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -468,6 +490,7 @@ mod tests {
 
     fn sample() -> SessionFile {
         SessionFile {
+            sql_windows: Vec::new(),
             version: SESSION_VERSION,
             saved_at: at(1_796_457_600),
             clean_shutdown: true,

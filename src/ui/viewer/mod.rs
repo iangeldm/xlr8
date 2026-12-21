@@ -18,6 +18,8 @@ pub mod pdf_text;
 pub mod problems;
 
 use crate::ui::api::window::ApiWindow;
+#[cfg(feature = "sql")]
+use crate::ui::sql::window::SqlWindow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -70,6 +72,9 @@ pub enum TabView {
     Diff(Box<DiffView>),
     /// An API endpoint window (SPEC 28).
     Api(Box<ApiWindow>),
+    /// A query window (SPEC 37).
+    #[cfg(feature = "sql")]
+    Sql(Box<SqlWindow>),
 }
 
 impl TabView {
@@ -100,6 +105,8 @@ impl TabView {
         match self {
             TabView::File(editor) => editor.active_view(),
             TabView::Api(window) => window.editor(),
+            #[cfg(feature = "sql")]
+            TabView::Sql(window) => (!window.grid_focus).then_some(&window.editor),
             _ => None,
         }
     }
@@ -108,6 +115,8 @@ impl TabView {
         match self {
             TabView::File(editor) => editor.active_view_mut(),
             TabView::Api(window) => window.editor_mut(),
+            #[cfg(feature = "sql")]
+            TabView::Sql(window) => (!window.grid_focus).then_some(&mut window.editor),
             _ => None,
         }
     }
@@ -132,6 +141,8 @@ impl TabView {
         match self {
             TabView::File(editor) => editor.tabs.iter_mut().collect(),
             TabView::Api(window) => vec![&mut window.body, &mut window.response],
+            #[cfg(feature = "sql")]
+            TabView::Sql(window) => vec![&mut window.editor],
             TabView::Terminal | TabView::Diff(_) => Vec::new(),
         }
     }
@@ -142,6 +153,8 @@ impl TabView {
             TabView::File(ed) => ed.active_view().map(|v| v.path.as_path()),
             TabView::Diff(v) => Some(&v.path),
             TabView::Terminal | TabView::Api(_) => None,
+            #[cfg(feature = "sql")]
+            TabView::Sql(_) => None,
         }
     }
 
@@ -151,6 +164,8 @@ impl TabView {
             TabView::File(ed) => ed.active_view().map_or(0.0, |v| v.scroll_line),
             TabView::Diff(v) => v.scroll_row,
             TabView::Api(w) => w.editor().map_or(0.0, |v| v.scroll_line),
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => w.editor().map_or(0.0, |v| v.scroll_line),
             TabView::Terminal => 0.0,
         }
     }
@@ -160,6 +175,8 @@ impl TabView {
             TabView::File(ed) => ed.active_view().map_or(0.0, FileView::max_scroll_line),
             TabView::Diff(v) => v.max_scroll(),
             TabView::Api(w) => w.editor().map_or(0.0, FileView::max_scroll_line),
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => w.editor().map_or(0.0, FileView::max_scroll_line),
             TabView::Terminal => 0.0,
         }
     }
@@ -179,6 +196,12 @@ impl TabView {
                     view.scroll_line = target;
                 }
             }
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => {
+                if let Some(view) = w.editor_mut() {
+                    view.scroll_line = target;
+                }
+            }
             TabView::Terminal => {}
         }
         target
@@ -191,6 +214,8 @@ impl TabView {
                 .map_or_else(ViewerLayout::default, |v| v.layout),
             TabView::Diff(v) => v.layout,
             TabView::Api(w) => w.editor().map(|v| v.layout).unwrap_or_default(),
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => w.editor().map(|v| v.layout).unwrap_or_default(),
             TabView::Terminal => ViewerLayout::default(),
         }
     }
@@ -209,6 +234,12 @@ impl TabView {
                     view.scroll_x = (view.scroll_x + dx).clamp(0.0, view.max_scroll_x());
                 }
             }
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => {
+                if let Some(view) = w.editor_mut() {
+                    view.scroll_x = (view.scroll_x + dx).clamp(0.0, view.max_scroll_x());
+                }
+            }
             TabView::Terminal => {}
         }
     }
@@ -219,6 +250,8 @@ impl TabView {
             TabView::File(ed) => ed.active_view_mut().map(|v| &mut v.search),
             TabView::Diff(v) => Some(&mut v.search),
             TabView::Api(w) => w.editor_mut().map(|v| &mut v.search),
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => w.editor_mut().map(|v| &mut v.search),
             TabView::Terminal => None,
         }
     }
@@ -239,6 +272,16 @@ impl TabView {
             }),
             TabView::Diff(v) => v.search_text.clone(),
             TabView::Api(w) => w.editor().and_then(|v| {
+                if let Some(buf) = &v.buffer {
+                    Some(buf.to_arc_text_and_line_starts())
+                } else {
+                    v.doc
+                        .as_ref()
+                        .map(|d| (d.text.clone(), d.line_starts.clone()))
+                }
+            }),
+            #[cfg(feature = "sql")]
+            TabView::Sql(w) => w.editor().and_then(|v| {
                 if let Some(buf) = &v.buffer {
                     Some(buf.to_arc_text_and_line_starts())
                 } else {
@@ -1800,6 +1843,30 @@ pub fn render_viewer(
     };
     match view {
         TabView::Terminal => {}
+        #[cfg(feature = "sql")]
+        TabView::Sql(window) => {
+            let info = HeaderInfo {
+                path: std::path::Path::new(""),
+                title: window.title(),
+                search: None,
+                goto: None,
+                toggle: None,
+                diff: None,
+                in_memory: true,
+                read_only: false,
+                media: false,
+                searchable: false,
+                preview: None,
+                details: None,
+            };
+            render_header(&mut p, &info, params, ui, hits, header);
+            drop(info);
+            let data = crate::ui::sql::window::Draw {
+                max_chars: window.max_cell_chars,
+                now: Instant::now(),
+            };
+            crate::ui::sql::window::draw(&mut p, window, params, &data, ui, hits, body);
+        }
         TabView::Api(window) => {
             let info = HeaderInfo {
                 path: std::path::Path::new(""),

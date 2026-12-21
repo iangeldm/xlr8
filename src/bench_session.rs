@@ -129,6 +129,7 @@ pub fn prepare(profile: &str) -> io::Result<BenchSession> {
         });
     }
     let file = SessionFile {
+        sql_windows: Vec::new(),
         version: SESSION_VERSION,
         saved_at: SystemTime::now(),
         clean_shutdown: true,

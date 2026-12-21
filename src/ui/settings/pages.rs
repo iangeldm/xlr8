@@ -69,6 +69,10 @@ pub fn render_page(
     if state.page == SettingsPage::Keybindings {
         y += keybindings::render(p, ui, hits, state, area.x, y, area.w, clip);
     }
+    #[cfg(feature = "sql")]
+    if state.page == SettingsPage::Sql {
+        y += super::sql::render(p, ui, hits, state, area.x, y, area.w, clip);
+    }
     if state.page == SettingsPage::Ssh {
         y += super::ssh::render(p, ui, hits, state, area.x, y, area.w, clip);
     }

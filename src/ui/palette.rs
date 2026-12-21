@@ -57,6 +57,8 @@ pub enum PaletteKind {
     Create(String),
     /// A command of the API client that is not a shortcut (SPEC 28).
     Api(crate::app::PaletteApi),
+    #[cfg(feature = "sql")]
+    Sql(crate::app::PaletteSql),
     Tab(TabId),
     Profile(String),
     Theme(String),

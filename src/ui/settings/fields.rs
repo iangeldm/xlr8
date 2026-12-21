@@ -36,6 +36,9 @@ pub enum SettingsPage {
     SourceControl,
     /// API client limits (SPEC 28).
     Api,
+    #[cfg(feature = "sql")]
+    /// SQL client limits and connections (SPEC 37).
+    Sql,
     /// Terminal access from the phone (SPEC 29).
     Remote,
     Keybindings,
@@ -46,7 +49,7 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Pages in the order of the category column.
-    pub const ALL: [SettingsPage; 17] = [
+    pub const ALL: [SettingsPage; 17 + cfg!(feature = "sql") as usize] = [
         SettingsPage::Appearance,
         SettingsPage::Themes,
         SettingsPage::Customize,
@@ -59,6 +62,8 @@ impl SettingsPage {
         SettingsPage::Session,
         SettingsPage::SourceControl,
         SettingsPage::Api,
+        #[cfg(feature = "sql")]
+        SettingsPage::Sql,
         SettingsPage::Remote,
         SettingsPage::Keybindings,
         SettingsPage::History,
@@ -80,6 +85,8 @@ impl SettingsPage {
             SettingsPage::Session => "Session",
             SettingsPage::SourceControl => "Source Control",
             SettingsPage::Api => "API",
+            #[cfg(feature = "sql")]
+            SettingsPage::Sql => "SQL",
             SettingsPage::Remote => "Remote",
             SettingsPage::Keybindings => "Keybindings",
             SettingsPage::History => "History",
@@ -1027,6 +1034,39 @@ pub static FIELDS: &[FieldDesc] = &[
         help: "Trust the operating system's certificates too.",
         kind: Bool,
     },
+    // SQL (SPEC 37)
+    #[cfg(feature = "sql")]
+    FieldDesc {
+        path: "sql.max_rows",
+        page: Sql,
+        label: "Row limit",
+        help: "Rows of a result kept in memory; export has no limit.",
+        kind: int((100, 1_000_000), 1000),
+    },
+    #[cfg(feature = "sql")]
+    FieldDesc {
+        path: "sql.query_timeout_secs",
+        page: Sql,
+        label: "Query time limit (s)",
+        help: "Seconds before a query is cancelled; 0: no limit.",
+        kind: int((0, 86_400), 5),
+    },
+    #[cfg(feature = "sql")]
+    FieldDesc {
+        path: "sql.max_cell_chars",
+        page: Sql,
+        label: "Cell length",
+        help: "Characters of a cell painted before it is cut.",
+        kind: int((50, 100_000), 50),
+    },
+    #[cfg(feature = "sql")]
+    FieldDesc {
+        path: "sql.history_limit",
+        page: Sql,
+        label: "History per connection",
+        help: "Queries kept per connection; 0 turns the history off.",
+        kind: int((0, 100_000), 100),
+    },
     // Remote (SPEC 29). `enabled` asks for confirmation: its own control.
     FieldDesc {
         path: "remote.enabled",
@@ -1194,6 +1234,10 @@ mod tests {
     fn every_config_leaf_has_exactly_one_field() {
         let leaves = schema_leaves();
         for path in leaves.keys() {
+            // Without the feature the `sql` keys are accepted and ignored.
+            if !cfg!(feature = "sql") && path.starts_with("sql.") {
+                continue;
+            }
             let n = FIELDS.iter().filter(|f| f.path == path).count();
             assert_eq!(n, 1, "config key `{path}` needs exactly one FieldDesc");
         }

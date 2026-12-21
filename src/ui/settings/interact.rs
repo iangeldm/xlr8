@@ -126,6 +126,17 @@ fn set_local(root: &mut Value, path: &[String], value: Value) {
     }
 }
 
+/// Whether a control belongs to the SQL page (never, without the feature).
+fn sql_owns(id: u16) -> bool {
+    #[cfg(feature = "sql")]
+    return super::sql::owns(id);
+    #[cfg(not(feature = "sql"))]
+    {
+        let _ = id;
+        false
+    }
+}
+
 impl SettingsState {
     /// Patches the local values (so the control shows its new state at
     /// once) and queues the patch for `settings-worker`.
@@ -159,6 +170,9 @@ impl SettingsState {
             theme_editor::pick(self, value, out);
         } else if super::ssh::owns(owner) {
             super::ssh::pick(self, owner, &value, out);
+        } else if sql_owns(owner) {
+            #[cfg(feature = "sql")]
+            super::sql::pick(self, owner, &value, out);
         } else if profiles::owns(owner) {
             profiles::pick(self, owner, value, ctx, out);
         } else {
@@ -216,6 +230,16 @@ impl SettingsState {
             self.ai.key_draft = edit.text;
             out.redraw = true;
             return true;
+        }
+        #[cfg(feature = "sql")]
+        if let WidgetId::SettingsField(i) = id
+            && super::sql::owns(i)
+        {
+            let ok = super::sql::commit(self, i, edit, out);
+            if ok {
+                self.edit_error = false;
+            }
+            return ok;
         }
         if let WidgetId::SettingsField(i) = id
             && super::ssh::owns(i)
@@ -447,9 +471,17 @@ impl SettingsState {
             WidgetId::SettingsButton(SettingsButton::Ssh(op)) => {
                 super::ssh::press_button(self, op, &mut out);
             }
+            #[cfg(feature = "sql")]
+            WidgetId::SettingsButton(SettingsButton::Sql(op)) => {
+                super::sql::press_button(self, op, &mut out);
+            }
             WidgetId::SettingsButton(button) => self.press_button(button, &mut out),
             WidgetId::SettingsField(i) if super::ssh::owns(i) => {
                 super::ssh::press(self, i, rect, &mut out);
+            }
+            #[cfg(feature = "sql")]
+            WidgetId::SettingsField(i) if super::sql::owns(i) => {
+                super::sql::press(self, i, rect, &mut out);
             }
             WidgetId::SettingsField(i) if ai_page::owns(i) => {
                 let draft = self.ai.key_draft.clone();
@@ -609,6 +641,8 @@ impl SettingsState {
             }
             // Handled by `remote::press_button`.
             SettingsButton::Remote(_) | SettingsButton::Ssh(_) => {}
+            #[cfg(feature = "sql")]
+            SettingsButton::Sql(_) => {}
         }
     }
 

@@ -332,6 +332,8 @@ impl App {
                 self.open_diff(root, file.path, file.old_path, DiffMode::All, Some(line));
             }
             TabView::Api(_) | TabView::Terminal => {}
+            #[cfg(feature = "sql")]
+            TabView::Sql(_) => {}
         }
     }
 

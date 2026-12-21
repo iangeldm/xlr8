@@ -262,6 +262,11 @@ impl App {
             self.confirm_close_editor_pane(id);
             return;
         }
+        // An open transaction is rolled back only if the user says so.
+        #[cfg(feature = "sql")]
+        if self.sql_confirm_close(id) {
+            return;
+        }
         let busy = self
             .tabs
             .get(id)

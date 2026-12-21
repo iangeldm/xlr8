@@ -118,24 +118,24 @@ impl Engine for Sqlite {
         let mut rows = statement.raw_query();
         // Reused between rows: the text of the numbers.
         let mut numbers = vec![String::new(); count];
+        // Text that is not UTF-8, which SQLite allows: shown with `U+FFFD`.
+        let mut repaired = vec![String::new(); count];
         while let Some(row) = rows.next().map_err(error)? {
-            let mut texts: Vec<Option<std::borrow::Cow<'_, str>>> = Vec::new();
-            for (i, number) in numbers.iter_mut().enumerate() {
+            for (i, (number, fixed)) in numbers.iter_mut().zip(&mut repaired).enumerate() {
                 number.clear();
+                fixed.clear();
+                use std::fmt::Write as _;
                 match row.get_ref(i).map_err(error)? {
                     ValueRef::Integer(n) => {
-                        use std::fmt::Write as _;
                         let _ = write!(number, "{n}");
                     }
                     ValueRef::Real(n) => {
-                        use std::fmt::Write as _;
                         let _ = write!(number, "{n:?}");
                     }
-                    ValueRef::Text(t) => texts.push(Some(String::from_utf8_lossy(t))),
-                    ValueRef::Null | ValueRef::Blob(_) => {}
-                }
-                if texts.len() <= i {
-                    texts.push(None);
+                    ValueRef::Text(t) if std::str::from_utf8(t).is_err() => {
+                        fixed.push_str(&String::from_utf8_lossy(t));
+                    }
+                    _ => {}
                 }
             }
             let mut cells = Vec::with_capacity(count);
@@ -143,7 +143,7 @@ impl Engine for Sqlite {
                 cells.push(match row.get_ref(i).map_err(error)? {
                     ValueRef::Null => Cell::Null,
                     ValueRef::Integer(_) | ValueRef::Real(_) => Cell::Number(&numbers[i]),
-                    ValueRef::Text(_) => Cell::Text(texts[i].as_deref().unwrap_or_default()),
+                    ValueRef::Text(t) => Cell::Text(std::str::from_utf8(t).unwrap_or(&repaired[i])),
                     ValueRef::Blob(bytes) => Cell::Blob(bytes),
                 });
             }

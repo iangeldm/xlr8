@@ -176,17 +176,19 @@ impl Detached {
 /// window (the palette, Settings, the top bar's menus…).
 fn prompt_allowed(kind: DetachKind, prompt: &Prompt) -> bool {
     match kind {
-        DetachKind::Tab(_) => matches!(
-            prompt,
-            Prompt::None
-                | Prompt::Search
-                | Prompt::PasteConfirm(_)
-                | Prompt::HistorySearch(_)
-                | Prompt::ContextMenu(_)
-                | Prompt::ApiMenu(_)
-                | Prompt::ApiConfirm(_)
-                | Prompt::ApiDialog(_)
-        ),
+        DetachKind::Tab(_) => {
+            matches!(
+                prompt,
+                Prompt::None
+                    | Prompt::Search
+                    | Prompt::PasteConfirm(_)
+                    | Prompt::HistorySearch(_)
+                    | Prompt::ContextMenu(_)
+                    | Prompt::ApiMenu(_)
+                    | Prompt::ApiConfirm(_)
+                    | Prompt::ApiDialog(_)
+            ) || sql_prompt(prompt)
+        }
         DetachKind::Tools => matches!(
             prompt,
             Prompt::None
@@ -789,7 +791,9 @@ impl App {
         let Some(tab) = self.tabs.get(id) else {
             return;
         };
-        let title = if let crate::ui::viewer::TabView::Api(window) = &tab.view {
+        let title = if let Some(title) = sql_title(&tab.view) {
+            title
+        } else if let crate::ui::viewer::TabView::Api(window) = &tab.view {
             window.title()
         } else if tab.is_viewer() {
             tab.view
@@ -914,5 +918,23 @@ impl App {
         let x = (point.x - f64::from(origin.x)) as f32;
         let y = (point.y - f64::from(origin.y)) as f32;
         zone.contains(x, y)
+    }
+}
+
+/// The menu and dialogs of a query window (SPEC 37).
+fn sql_prompt(prompt: &Prompt) -> bool {
+    match prompt {
+        #[cfg(feature = "sql")]
+        Prompt::SqlMenu(_) | Prompt::SqlConfirm(_) | Prompt::SqlPassword(_) => true,
+        _ => false,
+    }
+}
+
+/// A query window's title, as its header shows it (SPEC 37).
+fn sql_title(view: &crate::ui::viewer::TabView) -> Option<String> {
+    match view {
+        #[cfg(feature = "sql")]
+        crate::ui::viewer::TabView::Sql(window) => Some(window.title()),
+        _ => None,
     }
 }

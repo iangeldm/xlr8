@@ -712,6 +712,11 @@ impl App {
                     let title = window.ep.name.clone();
                     push(0, title, WindowKind::Api, None, true, window.dirty);
                 }
+                #[cfg(feature = "sql")]
+                TabView::Sql(window) => {
+                    let title = window.name();
+                    push(0, title, WindowKind::Sql, None, true, window.dirty());
+                }
                 TabView::Terminal => {}
             }
         }

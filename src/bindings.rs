@@ -160,9 +160,27 @@ pub enum Action {
     SplitDown,
     /// The group's automatic tiling, with equal sizes.
     ResetLayout,
+    /// SQL (SPEC 37): the selection or the statement at the cursor; only in
+    /// a query window.
+    SqlRun,
+    /// Every statement of the query window.
+    SqlRunAll,
+    /// The SQL tab of the tools panel; no default combination.
+    ToggleSqlPanel,
 }
 
 impl Action {
+    /// Taken only by a focused query window, so they can share a combination
+    /// with a global action.
+    pub fn is_sql_window(self) -> bool {
+        matches!(self, Action::SqlRun | Action::SqlRunAll)
+    }
+
+    /// Whether this build has what the action drives.
+    pub fn is_available(self) -> bool {
+        cfg!(feature = "sql") || !(self.is_sql_window() || self == Action::ToggleSqlPanel)
+    }
+
     /// Whether it opens and closes a side panel or one of its tabs.
     pub fn is_panel(self) -> bool {
         matches!(
@@ -173,12 +191,13 @@ impl Action {
                 | Action::OpenChanges
                 | Action::ToggleProjectPanel
                 | Action::ToggleApiPanel
+                | Action::ToggleSqlPanel
                 | Action::OpenBrowser
         )
     }
 
     /// Total number of actions.
-    pub const COUNT: usize = 85;
+    pub const COUNT: usize = 88;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -267,6 +286,9 @@ impl Action {
         Action::SplitRight,
         Action::SplitDown,
         Action::ResetLayout,
+        Action::SqlRun,
+        Action::SqlRunAll,
+        Action::ToggleSqlPanel,
     ];
 
     /// Name in `config.json`.
@@ -357,6 +379,9 @@ impl Action {
             Action::SplitRight => "split_right",
             Action::SplitDown => "split_down",
             Action::ResetLayout => "reset_layout",
+            Action::SqlRun => "sql_run",
+            Action::SqlRunAll => "sql_run_all",
+            Action::ToggleSqlPanel => "toggle_sql_panel",
         }
     }
 
@@ -443,6 +468,9 @@ impl Action {
             Action::ToggleMaximizePane => "Maximize / Restore Window",
             Action::ApiSend => "API: Send",
             Action::ToggleApiPanel => "API: Open Panel",
+            Action::SqlRun => "SQL: Run",
+            Action::SqlRunAll => "SQL: Run All",
+            Action::ToggleSqlPanel => "SQL: Open Panel",
             Action::RemoteStop => "Stop Remote",
             Action::ToggleProjectPanel => "Project: Open Panel",
             Action::FindInProject => "Find in Project",
@@ -562,6 +590,8 @@ impl ModMask {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Keymap {
     map: HashMap<(KeyId, ModMask), Action>,
+    /// The query window's own ([`Action::is_sql_window`]).
+    sql: HashMap<(KeyId, ModMask), Action>,
 }
 
 /// A key and its exact modifiers.
@@ -634,9 +664,18 @@ impl Keymap {
     /// conflict the earlier action keeps the combination.
     fn build(combos: &[Option<Combo>; Action::COUNT], warnings: &mut Vec<ConfigWarning>) -> Self {
         let mut map = HashMap::with_capacity(combos.len());
+        let mut sql = HashMap::new();
         for (action, combo) in Action::ALL.into_iter().zip(combos) {
             let Some(combo) = *combo else {
                 continue;
+            };
+            if !action.is_available() {
+                continue;
+            }
+            let map = if action.is_sql_window() {
+                &mut sql
+            } else {
+                &mut map
             };
             if let Some(first) = map.get(&combo) {
                 let first: &Action = first;
@@ -652,7 +691,14 @@ impl Keymap {
             }
             map.insert(combo, action);
         }
-        Self { map }
+        Self { map, sql }
+    }
+
+    /// The query window's action bound to `key`, if any.
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
+    pub fn lookup_sql(&self, key: &Key, mods: Mods) -> Option<Action> {
+        let key = KeyId::from_key(key)?;
+        self.sql.get(&(key, ModMask::from_mods(mods))).copied()
     }
 
     /// The action bound to `key` (the key without modifiers) with exactly
@@ -671,6 +717,7 @@ impl Keymap {
     pub fn combo_of(&self, action: Action) -> Option<Combo> {
         self.map
             .iter()
+            .chain(&self.sql)
             .find(|&(_, &a)| a == action)
             .map(|(&combo, _)| combo)
     }
@@ -680,7 +727,7 @@ impl Keymap {
     /// on Windows/Linux or `⌘T` on macOS).
     #[allow(dead_code)]
     pub fn combo_label(&self, action: Action, platform: Platform) -> Option<String> {
-        let (&combo, _) = self.map.iter().find(|&(_, &a)| a == action)?;
+        let combo = self.combo_of(action)?;
         Some(format_combo_label(combo, platform))
     }
 }
@@ -865,6 +912,11 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
             Platform::Macos => Some((ch('d'), ModMask::CMD.with(ModMask::SHIFT))),
             Platform::Windows | Platform::Linux => Some((ch('s'), ctrl.with(ModMask::ALT))),
         },
+        None,
+        // SPEC 37: sql_run, sql_run_all (only taken by a query window) and
+        // toggle_sql_panel, without a combination.
+        Some((named(NamedKey::Enter), primary_single)),
+        Some((named(NamedKey::Enter), secondary)),
         None,
     ]
 }
@@ -1400,14 +1452,18 @@ mod tests {
             // diagnostics/formatting/completion actions (SPEC 19); nor
             // editor_fold_all and editor_unfold_all (SPEC 22); nor the two
             // viewer_* actions (SPEC 23); nor remote_stop (SPEC 29); nor
-            // editor_word_wrap (v1.10.0); nor reset_layout (SPEC 35).
-            let unbound = 33;
+            // editor_word_wrap (v1.10.0); nor reset_layout (SPEC 35); nor
+            // toggle_sql_panel (SPEC 37). sql_run and sql_run_all are the
+            // query window's own map.
+            let unbound = 36;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,
                 Platform::Windows | Platform::Linux => Action::COUNT - unbound,
             };
             assert_eq!(map.map.len(), expected, "{platform:?}");
+            let own = if cfg!(feature = "sql") { 2 } else { 0 };
+            assert_eq!(map.sql.len(), own, "{platform:?}");
         }
     }
 

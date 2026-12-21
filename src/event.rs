@@ -24,6 +24,9 @@ pub struct TabId(pub u64);
 pub enum UserEvent {
     /// The API client's threads (SPEC 28).
     Api(Box<crate::api::ApiEvent>),
+    /// The `sql-*` threads answered (SPEC 37).
+    #[cfg(feature = "sql")]
+    Sql(Box<crate::sql::SqlEvent>),
     /// The `project-io` thread answered (SPEC 32).
     Project(Box<crate::project::ProjectEvent>),
     /// The `search-io` thread answered (SPEC 35).
@@ -376,6 +379,9 @@ impl fmt::Debug for UserEvent {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             UserEvent::Project(event) => f.debug_tuple("Project").field(event).finish(),
+            // Never its content: it may carry the user's data.
+            #[cfg(feature = "sql")]
+            Self::Sql(_) => f.write_str("Sql"),
             UserEvent::ProjectSearch(_) => f.write_str("ProjectSearch"),
             Self::SshReconnected { id, .. } => f.debug_tuple("SshReconnected").field(id).finish(),
             Self::SshPasswordRejected(id) => {

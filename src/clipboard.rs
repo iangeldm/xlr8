@@ -45,6 +45,9 @@ pub enum PasteTarget {
     ViewerSearch,
     /// A field of the API client (SPEC 28).
     ApiField,
+    /// The SQL client (SPEC 37): the password, the filter or an editor.
+    #[cfg(feature = "sql")]
+    SqlField,
     /// `paste_or_literal` (Ctrl+V): the PTY, or `^V` when the clipboard
     /// has no text (an empty [`UserEvent::Paste`]).
     PtyOrLiteral,

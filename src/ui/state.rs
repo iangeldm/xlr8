@@ -59,6 +59,8 @@ pub enum WidgetId {
     },
     /// A part of the API client (SPEC 28).
     Api(super::api::ApiWidget),
+    #[cfg(feature = "sql")]
+    Sql(super::sql::SqlWidget),
     TopbarAction(TopbarAction),
     /// `Get started` of the welcome screen (SPEC 12).
     WelcomeStart,

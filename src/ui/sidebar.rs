@@ -94,14 +94,19 @@ pub enum ToolsTab {
     Api,
     /// Saved commands, tasks, ports and environment (SPEC 32).
     Project,
+    /// SQL connections and their schemas (SPEC 37).
+    #[cfg(feature = "sql")]
+    Sql,
 }
 
 impl ToolsTab {
-    pub const ALL: [ToolsTab; 5] = [
+    pub const ALL: [ToolsTab; TOOLS_TABS] = [
         ToolsTab::Files,
         ToolsTab::Changes,
         ToolsTab::Project,
         ToolsTab::Api,
+        #[cfg(feature = "sql")]
+        ToolsTab::Sql,
         ToolsTab::Browser,
     ];
 
@@ -111,6 +116,8 @@ impl ToolsTab {
             ToolsTab::Files => "Files",
             ToolsTab::Browser => "Browser",
             ToolsTab::Api => "API",
+            #[cfg(feature = "sql")]
+            ToolsTab::Sql => "SQL",
             ToolsTab::Project => "Project",
         }
     }
@@ -121,6 +128,8 @@ impl ToolsTab {
             ToolsTab::Files => Icon::Files,
             ToolsTab::Browser => Icon::Globe,
             ToolsTab::Api => Icon::Send,
+            #[cfg(feature = "sql")]
+            ToolsTab::Sql => Icon::Server,
             ToolsTab::Project => Icon::FolderCog,
         }
     }
@@ -131,9 +140,14 @@ impl ToolsTab {
             ToolsTab::Changes => Some(SidebarSection::Changes),
             ToolsTab::Files => Some(SidebarSection::Files),
             ToolsTab::Browser | ToolsTab::Api | ToolsTab::Project => None,
+            #[cfg(feature = "sql")]
+            ToolsTab::Sql => None,
         }
     }
 }
+
+/// Tabs of the tools panel.
+pub const TOOLS_TABS: usize = 5 + cfg!(feature = "sql") as usize;
 
 /// Persistent UI state of the sidebar (filter, vertical scroll, hit rects).
 #[derive(Debug, Default)]
@@ -148,6 +162,9 @@ pub struct SidebarState {
     /// The Project tab (SPEC 32).
     pub project: super::project::ProjectPanel,
     pub api: super::api::tree::ApiPanel,
+    /// The SQL tab (SPEC 37).
+    #[cfg(feature = "sql")]
+    pub sql: super::sql::panel::SqlPanel,
     /// Text of the search field while Changes is the active section.
     pub changes_filter: String,
     /// Text of the search field in Sessions: sessions whose title, cwd or
@@ -295,6 +312,9 @@ pub enum WindowKind {
     File,
     Diff,
     Api,
+    /// A query window (SPEC 37).
+    #[cfg(feature = "sql")]
+    Sql,
     Output,
 }
 
@@ -333,6 +353,9 @@ const WINDOW_ROW_H: f32 = 24.0;
 pub struct SidebarParams<'a> {
     /// The API tree has the keyboard (SPEC 28).
     pub api_focused: bool,
+    /// The SQL tree has the keyboard (SPEC 37).
+    #[cfg(feature = "sql")]
+    pub sql_focused: bool,
     pub tabs: &'a [SidebarTabItem<'a>],
     /// The files, diffs and endpoints open from the sessions.
     pub windows: &'a [WindowRow],
@@ -379,7 +402,7 @@ pub struct SidebarParams<'a> {
     /// button brings it back, no move or detach button.
     pub detached: bool,
     /// Shortcut labels of the tools tabs, for their tooltips.
-    pub tools_tips: [&'a str; 5],
+    pub tools_tips: [&'a str; TOOLS_TABS],
     /// Listening local servers: the badge of the Browser tab.
     pub servers_count: usize,
     /// Alerts of the project: the red number on the Project tab.
@@ -546,6 +569,32 @@ pub fn render_panel(
                 hits,
                 area.intersect(clip),
                 params.api_focused,
+            );
+            hits.push(HitRegion {
+                id: resize_id,
+                rect: handle_rect.intersect(params.clip),
+                cursor: CursorIcon::ColResize,
+                tooltip: None,
+                enabled: true,
+            });
+            return;
+        }
+        #[cfg(feature = "sql")]
+        if active == ToolsTab::Sql {
+            let top = header.bottom() + p.s(SPACE[3]);
+            let area = Rect::new(
+                content.x,
+                top,
+                content.w,
+                (content.bottom() - top - p.s(SPACE[2])).max(0.0),
+            );
+            super::sql::panel::draw(
+                p,
+                &mut state.sql,
+                ui_state,
+                hits,
+                area.intersect(clip),
+                params.sql_focused,
             );
             hits.push(HitRegion {
                 id: resize_id,
@@ -823,6 +872,8 @@ fn render_tools_tabs(
             ToolsTab::Browser => params.servers_count,
             ToolsTab::Project => params.alerts_count,
             ToolsTab::Files | ToolsTab::Api => 0,
+            #[cfg(feature = "sql")]
+            ToolsTab::Sql => 0,
         };
         if tab == ToolsTab::Project && count > 0 {
             alerts_badge(p, rect, count, clip);
@@ -1614,6 +1665,8 @@ fn render_window_row(
         }
         WindowKind::Diff => p.icon(Icon::GitCompare, slot, icon_px, muted, clip),
         WindowKind::Api => p.icon(Icon::Send, slot, icon_px, muted, clip),
+        #[cfg(feature = "sql")]
+        WindowKind::Sql => p.icon(Icon::Server, slot, icon_px, muted, clip),
         WindowKind::Output => p.icon(Icon::FileText, slot, icon_px, muted, clip),
     }
     let mut right = body.right() - pad;

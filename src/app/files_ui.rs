@@ -77,6 +77,9 @@ pub(super) enum FileMenuAction {
     /// A file of the Environment section's selector.
     EnvFile(usize),
     Open,
+    /// A SQLite database in a query window (SPEC 37).
+    #[cfg(feature = "sql")]
+    OpenSql,
     OpenDiff,
     NewFile,
     NewFolder,
@@ -1053,7 +1056,14 @@ impl App {
         };
         let mut items = Vec::new();
         if !is_dir {
-            items.push(MenuItem::new("Open", Some(Icon::Eye), FileMenuAction::Open));
+            let open = MenuItem::new("Open", Some(Icon::Eye), FileMenuAction::Open);
+            #[cfg(feature = "sql")]
+            let open = if super::sql_ui::is_sqlite_file(&path) {
+                MenuItem::new("Open in SQL", Some(Icon::Server), FileMenuAction::OpenSql)
+            } else {
+                open
+            };
+            items.push(open);
             if crate::browser::live_preview::is_html_path(&path) {
                 items.push(MenuItem::new(
                     "Live Preview",
@@ -1309,6 +1319,8 @@ impl App {
         };
         match action {
             FileMenuAction::Open => self.open_file(menu.path),
+            #[cfg(feature = "sql")]
+            FileMenuAction::OpenSql => self.sql_open_file(menu.path),
             FileMenuAction::OpenDiff => {
                 if let Some((index, staged)) = menu.change {
                     self.open_change(index, staged);

@@ -417,6 +417,20 @@
         }
       ]
     },
+    "sql": {
+      "default": {
+        "max_rows": 10000,
+        "query_timeout_secs": 30,
+        "max_cell_chars": 500,
+        "history_limit": 1000
+      },
+      "description": "SQL client limits (SPEC 37).",
+      "allOf": [
+        {
+          "$ref": "#/definitions/SqlConfig"
+        }
+      ]
+    },
     "remote": {
       "default": {
         "enabled": false,
@@ -2241,6 +2255,44 @@
         }
       },
       "description": "API client limits (SPEC 28). Each endpoint can override the first four."
+    },
+    "SqlConfig": {
+      "type": "object",
+      "properties": {
+        "max_rows": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 100,
+          "description": "Rows of a result kept in memory; export has no limit.",
+          "maximum": 1000000,
+          "default": 10000
+        },
+        "query_timeout_secs": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Seconds before a query is cancelled; 0: no limit.",
+          "maximum": 86400,
+          "default": 30
+        },
+        "max_cell_chars": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 50,
+          "description": "Characters of a cell painted before it is cut.",
+          "maximum": 100000,
+          "default": 500
+        },
+        "history_limit": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "Queries kept per connection; 0 turns the history off.",
+          "maximum": 100000,
+          "default": 1000
+        }
+      },
+      "description": "SQL client limits (SPEC 37)."
     },
     "RemoteConfig": {
       "type": "object",

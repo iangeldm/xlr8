@@ -20,6 +20,8 @@ mod pages;
 pub mod profiles;
 pub mod remote;
 mod search;
+#[cfg(feature = "sql")]
+pub mod sql;
 pub mod ssh;
 pub mod theme_editor;
 pub mod themes;
@@ -82,6 +84,8 @@ pub enum SettingsButton {
     NewProfile,
     /// A button of the SSH page (SPEC 36).
     Ssh(ssh::SshOp),
+    #[cfg(feature = "sql")]
+    Sql(sql::SqlOp),
     /// Operation on a row of the profile list.
     Profile(u16, profiles::ProfileOp),
     /// Operation on a row of the keybinding list.
@@ -150,6 +154,9 @@ pub enum ConfirmTarget {
     DeleteProfile(u16),
     /// The host selected on the SSH page.
     DeleteSshHost,
+    /// The connection in the SQL page's form.
+    #[cfg(feature = "sql")]
+    DeleteSqlConnection,
     /// Card of the theme gallery.
     DeleteTheme(u16),
     ResetAll,
@@ -165,6 +172,10 @@ impl ConfirmTarget {
             ConfirmTarget::ResetStats => WidgetId::SettingsButton(SettingsButton::ResetStats),
             ConfirmTarget::ClearSession => {
                 WidgetId::SettingsButton(SettingsButton::ClearSavedSession)
+            }
+            #[cfg(feature = "sql")]
+            ConfirmTarget::DeleteSqlConnection => {
+                WidgetId::SettingsButton(SettingsButton::Sql(sql::SqlOp::Delete))
             }
             ConfirmTarget::DeleteSshHost => {
                 WidgetId::SettingsButton(SettingsButton::Ssh(ssh::SshOp::Delete))
@@ -212,6 +223,9 @@ pub enum SettingsAction {
     ResetPanels,
     /// Something the SSH page needs done off the UI thread (SPEC 36).
     Ssh(ssh::SshCommand),
+    /// Something the SQL page needs done off the UI thread (SPEC 37).
+    #[cfg(feature = "sql")]
+    Sql(sql::SqlCommand),
     /// Open a native file dialog.
     Dialog(transfer::DialogKind),
     /// Export user snippets to a JSON file (SPEC 26).
@@ -310,6 +324,9 @@ pub struct SettingsState {
     pub remote: remote::RemotePage,
     /// The SSH page (SPEC 36): empty unless it is shown.
     pub ssh: ssh::SshPage,
+    /// The SQL page (SPEC 37): empty unless it is shown.
+    #[cfg(feature = "sql")]
+    pub sql: sql::SqlPage,
     pub search: String,
     /// Page scroll in physical pixels.
     pub scroll: f32,
@@ -390,6 +407,8 @@ impl SettingsState {
             page,
             remote: remote::RemotePage::default(),
             ssh: ssh::SshPage::default(),
+            #[cfg(feature = "sql")]
+            sql: sql::SqlPage::default(),
             search: String::new(),
             scroll: 0.0,
             max_scroll: 0.0,
@@ -447,6 +466,10 @@ impl SettingsState {
         }
         if page != SettingsPage::Ssh {
             self.ssh = ssh::SshPage::default();
+        }
+        #[cfg(feature = "sql")]
+        if page != SettingsPage::Sql {
+            self.sql = sql::SqlPage::default();
         }
         if self.page == page && self.scroll == 0.0 {
             return false;

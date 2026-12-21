@@ -61,6 +61,8 @@ fn shifted(abs: AbsLine) -> AbsLine {
 /// changed; the store ignores an unchanged one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionMeta {
+    /// The SQL client's query windows (SPEC 37).
+    pub sql_windows: Vec<model::SqlWindowSnapshot>,
     pub window: WindowSnapshot,
     pub layout: LayoutSnapshot,
     /// Index in `tabs`.
@@ -513,6 +515,7 @@ impl Store {
             layout: meta.layout.clone(),
             active_tab: meta.active_tab.min(meta.tabs.len().saturating_sub(1)),
             tabs,
+            sql_windows: meta.sql_windows.clone(),
         };
         let path = self.config.session_file.clone();
         if let Err(err) = self.writer.write(&path, &model::to_json(&file)) {
@@ -1037,6 +1040,7 @@ mod tests {
 
     fn meta(tabs: Vec<TabMeta>, max_lines: usize) -> SessionMeta {
         SessionMeta {
+            sql_windows: Vec::new(),
             window: WindowSnapshot::default(),
             layout: LayoutSnapshot::default(),
             active_tab: 0,
