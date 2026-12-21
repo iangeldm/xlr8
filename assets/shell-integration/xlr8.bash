@@ -282,3 +282,14 @@ __xlr8_exit() {
 if __xlr8_capture builtin trap -p EXIT && [ -z "$__xlr8_out" ]; then
     trap '__xlr8_exit' EXIT
 fi
+
+# On an SSH host (SPEC 36) the scripts live in a temporary directory, removed
+# once loaded; the capture file goes with it, so builtins are read through a
+# command substitution there.
+if [ -n "${XLR8_REMOTE_DIR-}" ]; then
+    builtin command rm -rf -- "$XLR8_REMOTE_DIR"
+    unset XLR8_REMOTE_DIR
+    __xlr8_capture() {
+        __xlr8_out=$("$@" 2>/dev/null)
+    }
+fi

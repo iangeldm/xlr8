@@ -7,6 +7,7 @@
 // Removed once every step of SPEC 36 is wired.
 #![allow(dead_code)]
 
+pub mod bootstrap;
 pub mod command;
 pub mod config_file;
 

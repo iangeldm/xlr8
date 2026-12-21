@@ -87,3 +87,9 @@ if not set -q __xlr8_loaded
         printf '\e]133;B\a'
     end
 end
+
+# On an SSH host (SPEC 36) this file lives in a temporary directory.
+if set -q XLR8_REMOTE_DIR
+    command rm -rf -- $XLR8_REMOTE_DIR
+    set -e XLR8_REMOTE_DIR
+end

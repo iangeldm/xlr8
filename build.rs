@@ -3,8 +3,9 @@
 
 use std::io::Write;
 
+use base64::Engine as _;
 use flate2::Compression;
-use flate2::write::DeflateEncoder;
+use flate2::write::{DeflateEncoder, GzEncoder};
 use syntect::parsing::SyntaxDefinition;
 
 /// xlr8's own grammars: what `two-face` does not ship.
@@ -32,9 +33,49 @@ fn dump_syntaxes() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// A shell script gzipped and in base64, for the remote command of an SSH
+/// tab (SPEC 36). Comments, blank lines and indentation are dropped: the
+/// command line has a limit.
+fn pack_script(path: &str) -> Result<String, Box<dyn std::error::Error>> {
+    println!("cargo:rerun-if-changed={path}");
+    let text = std::fs::read_to_string(path)?;
+    let mut code = String::new();
+    for line in text.lines().map(str::trim_start) {
+        if !line.is_empty() && !line.starts_with('#') {
+            code.push_str(line);
+            code.push('\n');
+        }
+    }
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::best());
+    encoder.write_all(code.as_bytes())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(encoder.finish()?))
+}
+
+/// `OUT_DIR/ssh_scripts.rs`: the bash, zsh and fish scripts, packed.
+fn pack_ssh_scripts() -> Result<(), Box<dyn std::error::Error>> {
+    const DIR: &str = "assets/shell-integration";
+    let mut source = format!(
+        "pub const BASH: &str = \"{}\";\npub const FISH: &str = \"{}\";\n",
+        pack_script(&format!("{DIR}/xlr8.bash"))?,
+        pack_script(&format!("{DIR}/xlr8.fish"))?,
+    );
+    source.push_str("pub const ZSH: [(&str, &str); 4] = [\n");
+    for name in [".zshenv", ".zprofile", ".zshrc", ".zlogin"] {
+        let data = pack_script(&format!("{DIR}/zsh/{name}"))?;
+        source.push_str(&format!("    (\"{name}\", \"{data}\"),\n"));
+    }
+    source.push_str("];\n");
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?).join("ssh_scripts.rs");
+    std::fs::write(out, source)?;
+    Ok(())
+}
+
 fn main() {
     if let Err(err) = dump_syntaxes() {
         panic!("cannot build the syntax set: {err}");
+    }
+    if let Err(err) = pack_ssh_scripts() {
+        panic!("cannot pack the SSH integration scripts: {err}");
     }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=Cargo.toml");

@@ -100,6 +100,8 @@ mermaid-svg = "0.8"
 windows-sys = { version = "0.52", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
+# The integration scripts of SSH hosts (SPEC 36); already a dependency.
+base64 = "0.22"
 # build.rs links xlr8's grammars into two-face's set, compresses with flate2
 # and dumps it, so the first highlighted file does not pay for it (SPEC 22/25).
 flate2 = "1"
