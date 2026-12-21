@@ -22,6 +22,13 @@ A SQL client for SQLite and PostgreSQL that costs nothing until opened ([SPEC 37
 - **Settings › SQL**, `config.json` → `sql`, `sql_run`, `sql_run_all`, `toggle_sql_panel` and `xlr8 --bench sql`.
 - The `sql` Cargo feature, on by default. PostgreSQL uses our own protocol; the only new dependency is SQLite.
 
+### Fixed
+
+- Settings and Stats stay open until their close button, `Esc` or their top bar button: a press on a panel, a session or the top bar, or a change of window, no longer closes them.
+- The separators and headers of the windows no longer react to the pointer under Settings or Stats.
+- Every text field of Settings takes `Ctrl+V`, `Ctrl+C`, `Ctrl+X` and a right-click menu; secrets can be pasted but not copied. `Enter` in the OpenRouter key field saves it.
+- The commit message hint of Source Control is a small caption.
+
 ## [1.12.0] - 2026-12-20
 
 SSH hosts as profiles, with blocks and the remote folder on the host and nothing changed in its dotfiles ([SPEC 36](specs/36-perfiles-ssh-e-integracion-remota.md), [SSH](docs/ssh.md)).
