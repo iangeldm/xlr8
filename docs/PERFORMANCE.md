@@ -1142,3 +1142,21 @@ empty folders), with other programs open. Medians; the range is in brackets.
 
 The throughput bench takes over three minutes a run here, so it ran three times
 instead of six.
+
+### Intermediate (after the connection core, plan step 9)
+
+Release builds of `v1.11.0` and of the branch after step 8, `--bench perf` ×3
+alternated (medians).
+
+| Metric | `v1.11.0` | step 8 |
+| ------ | --------- | ------ |
+| binary size | `43,597,824` B | `43,770,400` B (+`172,576`) |
+| `first_frame_ms` | `1,436` | `1,632` |
+| `idle_rss_bytes` | `253.2` MB | `251.9` MB |
+| `idle_private_bytes` | `250.2` MB | `248.3` MB |
+| `idle_threads` | `28` | `28` |
+| `idle_cpu_pct` | `1.56` | `1.87` |
+| `idle_redraws` | `0` | `0` |
+
+Three runs do not separate the start-up difference from noise (the branch's three
+were `1,627`, `1,632` and `2,829` ms): the final comparison repeats it.
