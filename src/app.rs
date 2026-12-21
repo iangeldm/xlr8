@@ -2093,7 +2093,7 @@ impl App {
         self.hover_link = None;
         self.completion = None;
         self.pending_tab = None;
-        if !matches!(self.prompt, Prompt::None) {
+        if !matches!(self.prompt, Prompt::None | Prompt::Stats(_)) {
             if matches!(self.prompt, Prompt::RenameTab { .. }) {
                 self.commit_rename_tab();
             } else {
@@ -4549,28 +4549,14 @@ impl App {
                 return;
             }
         }
-        // Settings take the terminals' place (v0.19.0): a press elsewhere
-        // (a panel, a session, the top bar) closes them and goes on as
-        // usual; their own top bar button toggles them on release.
-        // The title bar and the window's borders keep working: moving or
-        // resizing the window does not close them.
-        if let Some(state) = &self.settings_ui
-            && !state.area.contains(pos[0], pos[1])
-            && self.chrome_hit(pos) == ChromeHit::None
-        {
-            if pressed {
-                let hit = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id);
-                let own_button = matches!(
-                    hit,
-                    Some(WidgetId::TopbarAction(
-                        TopbarAction::Settings | TopbarAction::Remote
-                    ))
-                );
-                if !own_button && !self.close_settings() {
-                    return;
-                }
-            }
-        } else if self.settings_ui.is_some() {
+        // Settings take the terminals' place (v0.19.0) and stay until their
+        // close button, `Esc` or their top bar button: a press on a panel, a
+        // session or the top bar does its own thing and leaves them open.
+        // The title bar and the window's borders keep working too.
+        let outside_settings = self.settings_ui.as_ref().is_some_and(|state| {
+            !state.area.contains(pos[0], pos[1]) && self.chrome_hit(pos) == ChromeHit::None
+        });
+        if self.settings_ui.is_some() && !outside_settings {
             // Resize borders stay live along the screen's edges.
             if button == MouseButton::Left && self.custom_chrome() {
                 let hit = self.chrome_hit(pos);
@@ -4879,8 +4865,8 @@ impl App {
         }
         // The Stats view (v0.16.0) takes the terminal's place: a press in it
         // is its own; a press elsewhere (a panel, a session, the top bar)
-        // closes it and goes on as usual. Its own top bar button toggles
-        // it on release.
+        // goes on as usual and leaves it open until its close button, `Esc`
+        // or its top bar button.
         if pressed && let Prompt::Stats(state) = &self.prompt {
             let hit = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id);
             if state.modal_rect.contains(pos[0], pos[1]) {
@@ -4895,12 +4881,6 @@ impl App {
                 }
                 self.schedule_redraw();
                 return;
-            }
-            if hit != Some(WidgetId::TopbarAction(TopbarAction::Stats))
-                && self.chrome_hit(pos) == ChromeHit::None
-            {
-                self.prompt = Prompt::None;
-                self.schedule_redraw();
             }
         }
         if pressed && let Prompt::HistorySearch(state) = &self.prompt {
@@ -10029,6 +10009,11 @@ impl App {
                         let mut p = Painter::new(
                             renderer,
                             &mut self.text_cache,
+                // Under the settings or the Stats view nothing of the mosaic
+                // takes the pointer: no gutter hover, no window headers.
+                let overlay_over_mosaic =
+                    self.settings_ui.is_some() || matches!(self.prompt, Prompt::Stats(_));
+                let hits_before_mosaic = hits.len();
                             &mut self.ui_draw,
                             &self.settings.theme,
                             ui_scale,
@@ -10470,6 +10455,9 @@ impl App {
                 let tab_items: Vec<TabItem<'_>> = self
                     .tabs
                     .tabs()
+                if overlay_over_mosaic {
+                    hits.truncate(hits_before_mosaic);
+                }
                     .iter()
                     .zip(tab_titles.iter())
                     .filter(|(t, _)| !t.is_viewer())
