@@ -302,6 +302,11 @@ pub struct SettingsState {
     /// Page scroll in physical pixels.
     pub scroll: f32,
     pub max_scroll: f32,
+    /// Scroll of the category column, which does not fit a small window.
+    pub nav_scroll: f32,
+    /// The category column of the last frame.
+    pub nav_rect: Rect,
+    pub nav_max_scroll: f32,
     pub focus: Option<WidgetId>,
     /// The focus came from the keyboard: it shows a focus ring (a click
     /// focuses without one, SPEC 12).
@@ -378,6 +383,9 @@ impl SettingsState {
             focus: None,
             focus_visible: false,
             content_rect: Rect::default(),
+            nav_scroll: 0.0,
+            nav_rect: Rect::default(),
+            nav_max_scroll: 0.0,
             area: Rect::default(),
             opened_at: Some(now),
             values,
@@ -439,6 +447,16 @@ impl SettingsState {
         let i = all.iter().position(|&p| p == self.page).unwrap_or(0) as isize;
         let n = all.len() as isize;
         self.go_to(all[(i + delta).rem_euclid(n) as usize])
+    }
+
+    /// Scrolls the category column by `delta` pixels; returns whether it moved.
+    pub fn scroll_nav_by(&mut self, delta: f32) -> bool {
+        let next = (self.nav_scroll + delta).clamp(0.0, self.nav_max_scroll);
+        if (next - self.nav_scroll).abs() < 0.5 {
+            return false;
+        }
+        self.nav_scroll = next;
+        true
     }
 
     /// Scrolls the page by `delta` pixels; returns whether it moved. An
@@ -597,7 +615,13 @@ pub fn render_settings(
     );
     let row_h = p.s(metric_row_h());
     let inset = p.s(SPACE[3]);
-    let mut y = column.y + p.s(SPACE[4]);
+    // The column scrolls when the window is too short for every page.
+    let step = row_h + p.s(SPACE[1]);
+    let list_h = SettingsPage::ALL.len() as f32 * step + p.s(SPACE[4]) * 2.0;
+    state.nav_rect = column;
+    state.nav_max_scroll = (list_h - column.h).max(0.0);
+    state.nav_scroll = state.nav_scroll.clamp(0.0, state.nav_max_scroll);
+    let mut y = column.y + p.s(SPACE[4]) - state.nav_scroll;
     for page in SettingsPage::ALL {
         let row = Rect::new(column.x + inset, y, column.w - inset * 2.0, row_h);
         let id = WidgetId::SettingsPage(page);

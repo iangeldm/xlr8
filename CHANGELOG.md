@@ -25,6 +25,11 @@ Work on a project without leaving xlr8: search and replace in its files, splits 
 - **`Ctrl+Alt+F`, `Ctrl+Alt+D` and `Ctrl+Alt+S` no longer reach the terminal's programs** (Emacs and other TUIs). Set `find_in_project`, `split_right` or `split_down` to `null` to give them back. A `Ctrl+Alt` combination that types a character (`AltGr`) is text, not a shortcut.
 - Each group keeps its own column and row sizes; they are saved with the session.
 
+### Fixed
+
+- Settings and Stats: in a short window the category column is cut off and can now be scrolled with the wheel.
+- Settings and Stats no longer close when you drag the window by its title bar or resize it from its borders.
+
 ## [1.10.0] - 2026-12-20
 
 A cleaner interface with one language of icons, colors and menus, and a safer Project panel ([SPEC 34](specs/34-correcciones-y-mejoras-de-interfaz.md)).

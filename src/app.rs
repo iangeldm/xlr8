@@ -4409,8 +4409,11 @@ impl App {
         // Settings take the terminals' place (v0.19.0): a press elsewhere
         // (a panel, a session, the top bar) closes them and goes on as
         // usual; their own top bar button toggles them on release.
+        // The title bar and the window's borders keep working: moving or
+        // resizing the window does not close them.
         if let Some(state) = &self.settings_ui
             && !state.area.contains(pos[0], pos[1])
+            && self.chrome_hit(pos) == ChromeHit::None
         {
             if pressed {
                 let hit = self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id);
@@ -4747,7 +4750,9 @@ impl App {
                 self.schedule_redraw();
                 return;
             }
-            if hit != Some(WidgetId::TopbarAction(TopbarAction::Stats)) {
+            if hit != Some(WidgetId::TopbarAction(TopbarAction::Stats))
+                && self.chrome_hit(pos) == ChromeHit::None
+            {
                 self.prompt = Prompt::None;
                 self.schedule_redraw();
             }
@@ -5614,6 +5619,12 @@ impl App {
                 MouseScrollDelta::LineDelta(_, y) => -y * line,
                 MouseScrollDelta::PixelDelta(p) => -p.y as f32,
             };
+            if state.nav_rect.contains(px, py) {
+                if state.scroll_nav_by(dy) {
+                    self.schedule_redraw();
+                }
+                return;
+            }
             if state.content_rect.contains(px, py) && state.scroll_by(dy) {
                 self.schedule_redraw();
             }
@@ -5624,7 +5635,12 @@ impl App {
                 MouseScrollDelta::LineDelta(_, y) => -y * line,
                 MouseScrollDelta::PixelDelta(p) => -p.y as f32,
             };
-            if state.scroll_by(dy) {
+            let moved = if state.nav_rect.contains(px, py) {
+                state.scroll_nav_by(dy)
+            } else {
+                state.scroll_by(dy)
+            };
+            if moved {
                 self.schedule_redraw();
             }
             return;

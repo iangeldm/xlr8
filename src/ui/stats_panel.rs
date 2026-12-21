@@ -123,9 +123,23 @@ pub struct StatsPanelState {
     pub modal_rect: Rect,
     /// The scrolling page (its scrollbar).
     pub body_rect: Rect,
+    /// The navigation column scrolls in a window too short for it.
+    pub nav_scroll: f32,
+    pub nav_rect: Rect,
+    pub nav_max_scroll: f32,
 }
 
 impl StatsPanelState {
+    /// Scrolls the navigation column by `delta` pixels.
+    pub fn scroll_nav_by(&mut self, delta: f32) -> bool {
+        let next = (self.nav_scroll + delta).clamp(0.0, self.nav_max_scroll);
+        if (next - self.nav_scroll).abs() < 0.5 {
+            return false;
+        }
+        self.nav_scroll = next;
+        true
+    }
+
     /// Scrolls the page by `delta` pixels; returns whether it moved.
     pub fn scroll_by(&mut self, delta: f32) -> bool {
         let next = (self.scroll + delta).clamp(0.0, self.max_scroll);
@@ -284,9 +298,16 @@ pub fn render_stats_panel(
         muted,
         nav,
     );
-    let mut y = nav.y + pad + heading.height + sub.height + p.s(SPACE[5]);
+    let top = nav.y + pad + heading.height + sub.height + p.s(SPACE[5]);
     let row_h = p.s(metric_row_h());
     let inset = p.s(SPACE[3]);
+    let step = row_h + p.s(SPACE[1]);
+    // Room for the rows between the heading and «Esc to close».
+    let room = (nav.bottom() - top - pad * 2.0 - p.s(SPACE[5])).max(0.0);
+    state.nav_rect = nav;
+    state.nav_max_scroll = (StatsPage::ALL.len() as f32 * step - room).max(0.0);
+    state.nav_scroll = state.nav_scroll.clamp(0.0, state.nav_max_scroll);
+    let mut y = top - state.nav_scroll;
     for page in StatsPage::ALL {
         let row = Rect::new(nav.x + inset, y, (nav.w - inset * 2.0).max(0.0), row_h);
         let id = WidgetId::StatsNav(page.index());
