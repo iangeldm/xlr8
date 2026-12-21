@@ -123,9 +123,29 @@ jobs:
             *) shells="pwsh,bash,zsh,fish" ;;
           esac
           echo "XLR8_REQUIRE_SHELLS=$shells" >> "$GITHUB_ENV"
+      # A real PostgreSQL for the SQL client's tests (SPEC 37): TLS with the
+      # image's own certificate, and `md5` in pg_hba so both MD5 and SCRAM
+      # roles can log in.
+      - name: Start PostgreSQL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          docker run -d --name pg -p 5432:5432 \
+            -e POSTGRES_PASSWORD=xlr8 -e POSTGRES_HOST_AUTH_METHOD=md5 \
+            postgres:16 -c ssl=on \
+            -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem \
+            -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
+          for _ in $(seq 60); do
+            docker exec pg pg_isready -h localhost -U postgres && break
+            sleep 1
+          done
+          echo "XLR8_TEST_PG=postgres://postgres:xlr8@localhost:5432/postgres" >> "$GITHUB_ENV"
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets -- -D warnings
       # No release build here: it took ~7 of ~12 minutes per job, and the
       # Release workflow builds every target in release mode
       # (`gh workflow run release.yml` for a dry run).
       - run: cargo test
+      # Without the default features nothing of the SQL client (SPEC 37) nor
+      # the other optional parts is in the binary.
+      - run: cargo clippy --all-targets --no-default-features -- -D warnings
+      - run: cargo test --no-default-features
