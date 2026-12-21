@@ -33,6 +33,11 @@ pub enum Mark {
     CommandEnd(Option<i32>),
     /// `OSC 7`: the cwd, from a local host.
     Cwd(PathBuf),
+    /// `OSC 633;P;xlr8-boot`: the bootstrap of an SSH tab waits for the
+    /// nonce (SPEC 36). Only from a remote scanner.
+    Boot,
+    /// `OSC 7` of an SSH tab: the path as the host wrote it.
+    RemoteCwd { host: String, path: String },
     /// `OSC 9;<message>` or `OSC 777;notify;<title>;<body>`: a desktop
     /// notification (SPEC 14). Text without control characters, at most
     /// [`MAX_NOTIFY_CHARS`] characters each.
@@ -81,6 +86,8 @@ enum State {
 pub struct MarkScanner {
     nonce: String,
     local_host: String,
+    /// The session of an SSH profile: `OSC 7` of any host.
+    remote: bool,
     /// Payload bytes of a mark left open by previous reads.
     partial: Vec<u8>,
     /// The open mark's payload passed [`MAX_MARK_BYTES`]: it is dropped.
@@ -97,12 +104,19 @@ impl MarkScanner {
         Self {
             nonce,
             local_host,
+            remote: false,
             partial: Vec::new(),
             overflow: false,
             state: State::Ground,
             prefix: [0; PREFIX_MAX],
             prefix_len: 0,
         }
+    }
+
+    /// The scanner of an SSH session (SPEC 36).
+    pub fn remote(mut self) -> Self {
+        self.remote = true;
+        self
     }
 
     /// Returns the offset of the byte after the terminator of the next
@@ -264,6 +278,9 @@ impl MarkScanner {
 
     /// `E;<escaped text>;<nonce>`; other 633 commands are ignored.
     fn decode_633(&self, payload: &[u8]) -> Option<Mark> {
+        if self.remote && payload == crate::ssh::bootstrap::BOOT_PAYLOAD {
+            return Some(Mark::Boot);
+        }
         let rest = payload.strip_prefix(b"E;")?;
         let Some(split) = rest.iter().rposition(|&b| b == b';') else {
             log::debug!("OSC 633;E without nonce ignored");
@@ -286,6 +303,13 @@ impl MarkScanner {
             .map(|_| &url[7..])?;
         let slash = rest.find('/')?;
         let (host, path) = rest.split_at(slash);
+        if self.remote {
+            let path = String::from_utf8(percent_decode(path.as_bytes())?).ok()?;
+            return Some(Mark::RemoteCwd {
+                host: host.to_owned(),
+                path,
+            });
+        }
         if !(host.is_empty()
             || host.eq_ignore_ascii_case("localhost")
             || host.eq_ignore_ascii_case(&self.local_host))
@@ -493,6 +517,22 @@ pub(crate) mod tests {
             title: title.map(str::to_owned),
             body: body.to_owned(),
         }
+    }
+
+    #[test]
+    fn remote_scanners_take_the_boot_marker_and_any_host() {
+        let text = b"\x1b]633;P;xlr8-boot\x07\x1b]7;file://api/srv/a%20b\x07";
+        assert!(scan_one(text).is_empty(), "a local session ignores both");
+        assert_eq!(
+            scan(&mut scanner().remote(), &[text]),
+            [
+                Mark::Boot,
+                Mark::RemoteCwd {
+                    host: "api".to_owned(),
+                    path: "/srv/a b".to_owned()
+                }
+            ]
+        );
     }
 
     #[test]

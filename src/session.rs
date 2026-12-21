@@ -46,6 +46,7 @@ use crate::shell::marks::{Mark, MarkScanner, local_hostname};
 use crate::shell::profiles::Profile;
 use crate::shell::record::{AbsLine, CommandLog};
 use crate::shell::tracker::{LineCounter, LineTracker};
+use crate::ssh::session::{RemoteCwd, Seen, SshLaunch, SshReader, SshSession};
 
 /// Bytes written per writer lock by [`TermSession::write_in_background`].
 const PASTE_CHUNK_BYTES: usize = 4 * 1024;
@@ -229,6 +230,8 @@ pub struct Launch {
     pub prelude: Option<Prelude>,
     /// Local server URLs in the output (SPEC 14, `browser.detect_ports`).
     pub ports: Option<crate::ports::PortScanner>,
+    /// An SSH profile (SPEC 36).
+    pub ssh: Option<Box<SshLaunch>>,
 }
 
 impl Launch {
@@ -241,6 +244,7 @@ impl Launch {
             save: None,
             prelude: None,
             ports: None,
+            ssh: None,
         }
     }
 }
@@ -290,6 +294,8 @@ pub struct TermSession {
     /// Saved session (SPEC 14): told about resizes (the reflow invalidates
     /// the converted lines).
     save: Option<OutputSink>,
+    /// Only in SSH sessions (SPEC 36).
+    ssh: Option<Box<SshSession>>,
 }
 
 /// Terminal options from `config.json`: default cursor style (DECSCUSR still
@@ -364,6 +370,8 @@ impl TermSession {
         });
         let resize_sink = save.as_ref().map(|s| s.sink.clone());
 
+        let ssh = launch.ssh.map(|ssh| Box::new(SshSession::new(*ssh)));
+
         {
             let shared = ReaderShared {
                 tab_id,
@@ -376,7 +384,15 @@ impl TermSession {
                 remote_tap: Arc::clone(&remote_tap),
                 notifier: notifier.clone(),
             };
-            let scanner = MarkScanner::new(launch.nonce, local_hostname());
+            let mut scanner = MarkScanner::new(launch.nonce.clone(), local_hostname());
+            if ssh.is_some() {
+                scanner = scanner.remote();
+            }
+            let ssh_reader = ssh.as_ref().map(|ssh| SshReader {
+                shared: Arc::clone(&ssh.shared),
+                nonce: launch.nonce,
+                writer: Arc::clone(&writer),
+            });
             let prelude = launch.prelude;
             let ports = launch.ports;
             let reader_counter = Arc::clone(&counter);
@@ -391,18 +407,29 @@ impl TermSession {
                         save,
                         prelude.as_ref(),
                         ports,
+                        ssh_reader,
                     )
                 })?;
         }
         {
             let command_log = Arc::clone(&command_log);
             let exited = Arc::clone(&exited);
+            let ssh = ssh.as_ref().map(|ssh| Arc::clone(&ssh.shared));
             thread::Builder::new()
                 .name("pty-waiter".into())
                 .spawn(move || {
-                    match child.wait() {
-                        Ok(status) => log::debug!("shell exited: {status:?}"),
-                        Err(err) => log::warn!("waiting for shell failed: {err}"),
+                    let code = match child.wait() {
+                        Ok(status) => {
+                            log::debug!("shell exited: {status:?}");
+                            status.exit_code()
+                        }
+                        Err(err) => {
+                            log::warn!("waiting for shell failed: {err}");
+                            1
+                        }
+                    };
+                    if let Some(ssh) = &ssh {
+                        ssh.exited(code);
                     }
                     exited.store(true, Ordering::Release);
                     lock(&command_log).shell_exited();
@@ -438,6 +465,7 @@ impl TermSession {
             resize_count: 0,
             tab_id,
             save: resize_sink,
+            ssh,
         })
     }
 
@@ -482,6 +510,7 @@ impl TermSession {
             resize_count: 0,
             tab_id,
             save: None,
+            ssh: None,
         }
     }
 
@@ -648,12 +677,21 @@ impl TermSession {
     /// Sends input bytes (keyboard) to the shell.
     pub fn write(&self, bytes: &[u8]) {
         self.local_input.store(true, Ordering::Relaxed);
+        self.typed();
         write_all(&self.writer, bytes);
+    }
+
+    /// Ends an SSH tab's authentication phase.
+    fn typed(&self) {
+        if let Some(ssh) = &self.ssh {
+            ssh.shared.typed.store(true, Ordering::Release);
+        }
     }
 
     /// Input that is not the PC's user typing: the phone's keys (SPEC 29)
     /// and focus reports.
     pub fn write_remote(&self, bytes: &[u8]) {
+        self.typed();
         write_all(&self.writer, bytes);
     }
 
@@ -712,7 +750,31 @@ impl TermSession {
 
     /// The shell's cwd: the last OSC 7, or the one it was launched in.
     pub fn cwd(&self) -> Option<PathBuf> {
+        // An SSH tab's paths are on the host: nothing local may use them.
+        if self.ssh.is_some() {
+            return None;
+        }
         lock(&self.command_log).cwd().map(PathBuf::from)
+    }
+
+    /// The SSH connection of the session, if it is one.
+    #[allow(dead_code)]
+    pub fn ssh(&self) -> Option<&SshSession> {
+        self.ssh.as_deref()
+    }
+
+    /// The cwd on the host, from its last `OSC 7`.
+    #[allow(dead_code)]
+    pub fn remote_cwd(&self) -> Option<RemoteCwd> {
+        let ssh = self.ssh.as_ref()?;
+        let path = lock(&self.command_log)
+            .cwd()?
+            .to_string_lossy()
+            .into_owned();
+        Some(RemoteCwd {
+            host: ssh.shared.cwd_host(),
+            path,
+        })
     }
 
     /// Marks the last `CommandLogChanged` as handled so the reader sends
@@ -898,6 +960,8 @@ struct ReadState {
     marks: Vec<(Mark, AbsLine)>,
     /// `OSC 9` / `OSC 777` notifications of the current read (SPEC 14).
     notifications: Vec<(Option<String>, String)>,
+    /// What an SSH session's reader takes from the current read.
+    seen: Seen,
     /// History size of the primary screen at the last read.
     history_size: usize,
     /// `(lines_to_history, history_size)` last copied to the command log.
@@ -913,6 +977,7 @@ impl ReadState {
             counter,
             marks: Vec::new(),
             notifications: Vec::new(),
+            seen: Seen::default(),
             history_size: 0,
             synced: (0, 0),
             kitty_mode: TermMode::empty(),
@@ -988,10 +1053,22 @@ impl ReadState {
         self.synced = history;
         let mut changed = false;
         for (mark, at) in self.marks.drain(..) {
-            if let Mark::Notify { title, body } = mark {
-                self.notifications.push((title, body));
-                continue;
-            }
+            let mark = match mark {
+                Mark::Notify { title, body } => {
+                    self.notifications.push((title, body));
+                    continue;
+                }
+                Mark::Boot => {
+                    self.seen.boot = true;
+                    continue;
+                }
+                Mark::RemoteCwd { host, path } => {
+                    self.seen.cwd_host = Some(host);
+                    Mark::Cwd(PathBuf::from(path))
+                }
+                mark => mark,
+            };
+            self.seen.mark = true;
             changed |= log.apply(mark, at, (SystemTime::now(), Instant::now()));
         }
         changed
@@ -1000,6 +1077,7 @@ impl ReadState {
 
 /// Reader thread body. Feeds PTY bytes to the VT processor and wakes the
 /// event loop, coalescing wakeups until the previous one is acknowledged.
+#[allow(clippy::too_many_arguments)]
 fn read_loop(
     mut reader: Box<dyn Read + Send>,
     shared: &ReaderShared,
@@ -1008,6 +1086,7 @@ fn read_loop(
     mut save: Option<SaveReporter>,
     prelude: Option<&Prelude>,
     mut ports: Option<crate::ports::PortScanner>,
+    mut ssh: Option<SshReader>,
 ) {
     let mut state = ReadState::new(scanner, counter);
     if let Some(prelude) = prelude {
@@ -1052,6 +1131,13 @@ fn read_loop(
             shared.modify_other_keys.store(level, Ordering::Release);
         }
         let log_changed = state.process(&buf[..n], shared);
+        if let Some(ssh) = &mut ssh
+            && ssh.after(std::mem::take(&mut state.seen))
+        {
+            shared
+                .notifier
+                .notify(UserEvent::SshStateChanged(shared.tab_id));
+        }
         for (title, body) in state.notifications.drain(..) {
             shared.notifier.notify(UserEvent::Notify {
                 tab: shared.tab_id,
@@ -1082,7 +1168,10 @@ fn read_loop(
     }
     log::debug!("PTY reader reached EOF");
     lock(&shared.command_log).shell_exited();
-    shared.notifier.notify(UserEvent::PtyExited(shared.tab_id));
+    // An SSH tab needs the exit code: only the waiter reports it.
+    if ssh.is_none() {
+        shared.notifier.notify(UserEvent::PtyExited(shared.tab_id));
+    }
 }
 
 /// `CSI ?9001h`: ConPTY asks for keys as win32 `INPUT_RECORD` sequences.
@@ -1610,6 +1699,7 @@ mod tests {
             &shared,
             scanner,
             Arc::new(Mutex::new(LineCounter::default())),
+            None,
             None,
             None,
             None,

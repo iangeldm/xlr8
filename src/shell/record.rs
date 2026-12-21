@@ -312,6 +312,8 @@ impl CommandLog {
             }
             // Notifications go to the app, not to the log (SPEC 14).
             Mark::Notify { .. } => false,
+            // The reader takes them (SPEC 36).
+            Mark::Boot | Mark::RemoteCwd { .. } => false,
         }
     }
 

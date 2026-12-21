@@ -78,9 +78,15 @@ pub fn build_command(
 ) -> (CommandBuilder, bool) {
     let mut cmd = profile.command_builder(start_dir);
     if let Some(target) = &profile.ssh {
-        let remote = crate::ssh::command::classic_command(target.remote_cwd.as_deref());
+        let dir = target.remote_cwd.as_deref();
+        let integrated = profile.integrates();
+        let remote = if integrated {
+            Some(crate::ssh::bootstrap::command(dir, blocks_enabled))
+        } else {
+            crate::ssh::command::classic_command(dir)
+        };
         cmd.args(crate::ssh::command::args(target, remote.as_deref()));
-        return (cmd, false);
+        return (cmd, integrated);
     }
     if !profile.integrates() || is_wsl_bash(profile) {
         return (cmd, false);

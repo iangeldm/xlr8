@@ -10,6 +10,9 @@
 pub mod bootstrap;
 pub mod command;
 pub mod config_file;
+#[cfg(test)]
+mod live_tests;
+pub mod session;
 
 use std::path::{Path, PathBuf};
 

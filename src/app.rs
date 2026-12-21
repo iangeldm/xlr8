@@ -1377,6 +1377,13 @@ impl App {
                 .map(crate::restore::store::SessionStore::sink),
             prelude: None,
             ports: None,
+            ssh: profile.ssh.as_ref().map(|target| {
+                Box::new(crate::ssh::session::SshLaunch {
+                    profile: profile.name.clone(),
+                    target: (**target).clone(),
+                    integrate: integrated,
+                })
+            }),
         }
     }
 
@@ -7847,6 +7854,7 @@ impl ApplicationHandler<UserEvent> for App {
             // In `--bench` the dump command may exit while its last bytes
             // are still being read; the sentinel title marks the real end.
             UserEvent::SshConfigLoaded(scan) => self.on_ssh_config(scan),
+            UserEvent::SshStateChanged(_) => self.schedule_redraw(),
             UserEvent::PtyExited(_tab_id) if self.bench.is_some() => {
                 log::info!("bench: dump command exited, waiting for the sentinel");
             }
