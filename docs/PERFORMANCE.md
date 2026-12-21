@@ -1224,3 +1224,60 @@ empty folders). Medians; the range is in brackets.
 | `--bench` throughput: `frame_p99_ms` | `2.1` (2.1–2.1) |
 | `--bench typing` ×3: editor `key_to_present` mean / p99 | `1.71` / `3.34` ms |
 | `--bench typing`: classic `key_to_present` mean / p99 | `3.48` / `12.11` ms |
+
+### After (`v1.13.0`)
+
+Release builds, alternated, `--bench perf` ×6, `--bench typing` ×3 and `--bench`
+throughput ×3 (medians), the same machine and profile as the baseline. The
+`v1.13.0` binary of this table is the one before the last change of the
+release, which only removed an allocation per exported row.
+
+| Metric | `v1.12.0` | `v1.13.0` | Limit |
+| ------ | --------- | --------- | ----- |
+| binary size | `44,078,080` B | `45,739,520` B (+`1,661,440`) | +1,572,864, **not met** |
+| binary size, `--no-default-features` | `41,277,440` B | `41,300,992` B (+`23,552`) | +4,096, **not met** |
+| `first_frame_ms` | `1,262` | `1,289` (+2.1 %) | +3 % |
+| `idle_rss_bytes` | `244.2` MB | `245.4` MB (+0.5 %) | +1 % |
+| `idle_private_bytes` | `255.1` MB | `256.9` MB (+0.7 %) | +1 % |
+| `idle_threads` | `28` | `28` | same |
+| `idle_cpu_pct` | `1.56` (1.25–1.56) | `1.72` (1.25–2.81) | +0.1, **inconclusive** |
+| `idle_redraws` | `0` | `0` | no rise |
+| editor `key_to_present` p99 | `2.76` ms | `2.79` ms (+0.9 %) | +3 % |
+| classic `key_to_present` p99 | `17.14` ms | `17.14` ms | +3 % |
+| `mb_per_s` | `0.778` | `0.774` (−0.5 %) | −2 % |
+
+The size of SQLite is the cause of the binary: compiled at `-O3` with every
+default feature it is 1.74 MB of object code; with `opt-level = "s"` and
+without FTS3, RTREE, STAT4, DBSTAT, loadable extensions, API armor and
+deprecated interfaces it is 0.94 MB. FTS5 and JSON are kept so databases that
+use them can be queried; leaving FTS5 out would bring the binary under the
+limit. The `--no-default-features` growth is the `sql` keys of `config.json`,
+the session format and the shortcut names, which exist without the feature.
+
+`idle_cpu_pct` moves in steps of 0.3 points (the CPU clock's tick), so the
+difference is half a tick. It needs repeating on a quiet machine.
+
+### `--bench sql` (`v1.13.0`, three runs, medians)
+
+Windows, SQLite part (`XLR8_BENCH_PG` was not set: PostgreSQL skipped).
+
+| Metric | Result | Limit |
+| ------ | ------ | ----- |
+| `sql_panel_open_ms`, 50 connections | `14.7` ms | 16 ms |
+| `sql_tree_expand_ms`, 200 tables | `4.7` ms | 50 ms |
+| `sql_first_rows_ms` / `sql_load_10k_ms` | `36.4` ms | 100 / 300 ms |
+| `sql_frame_p99_ms` scrolling 10,000 rows | `2.1` ms | < 8 ms |
+| `sql_result_bytes`, 10,000 × 10 | `2.64` MB | 4 MB |
+| redraws in 10 s with the results in view | `0` | 0 |
+| `sql_export_csv_rows_per_s`, 1,000,000 rows | **`299,684`** (291,761–305,290) | 300,000 |
+| `sql_export_peak_rss_delta` | `2.8` MB | 8 MB |
+| `sql_threads_after_close` | `0` | 0 |
+| RSS growth, 2nd to 10th open, run and close | `−0.2` MB | 0.25 MB |
+| `sql_rss_after_close_bytes`, 10 s after closing | **`+8.0` MB** (−14.3 to +9.0) | +3 MB |
+
+The export rate is at the limit. A last change (one allocation less per row)
+was measured only while the machine was busy with a game, which gave `160,000`
+rows/s and a panel opening in `42` ms, so those runs say nothing; it has to be
+measured again on a quiet machine. The memory after closing is not met: the
+allocator keeps part of what the results used, as in SPEC 28, 29, 32, 35 and
+36; the second to tenth cycle does not grow.

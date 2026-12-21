@@ -1,6 +1,6 @@
 # SPEC 37 — Cliente SQL para SQLite y PostgreSQL
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 07 (paleta y atajos), SPEC 10 (centro de configuración), SPEC 13 (explorador Files), SPEC 14 (`session.json`), SPEC 16 (mosaico y panel de herramientas), SPEC 17 (`keyring`), SPEC 18 (editor de código), SPEC 20 (`--bench perf`), SPEC 22 (resaltado con `two-face`), SPEC 27 (maximizado por sesión), SPEC 28 (patrón del cliente de APIs y `rustls-native-certs`)
 > **Fecha:** 2026-12-21
 > **Versión:** v1.13.0
@@ -381,62 +381,62 @@ PostgreSQL no añade crates: `ring`, `rustls`, `webpki-roots`, `rustls-native-ce
 
 Máquina de referencia, Windows, binario release. Medianas de ejecuciones alternadas frente a la línea base del paso 1.
 
-- [ ] Con la feature `sql`, el binario crece ≤ 1 572 864 B (1,5 MB). `Cargo.lock` solo gana `rusqlite`, `libsqlite3-sys` y sus dependencias documentadas en el paso 2.
-- [ ] Con `--no-default-features`, el binario crece ≤ 4 096 B frente a la línea base con las mismas flags.
-- [ ] `first_frame_ms` ≤ +3 % (6 ejecuciones alternadas).
-- [ ] `idle_rss_bytes` e `idle_private_bytes` ≤ +1 %.
-- [ ] `idle_threads` igual que antes.
-- [ ] `idle_redraws` = 0 y no sube respecto a la línea base.
-- [ ] `idle_cpu_pct` ≤ +0,1 puntos.
-- [ ] `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` ≤ +3 %, en una pestaña local.
-- [ ] `mb_per_s` ≥ −2 % en una pestaña local.
-- [ ] Al arrancar sin abrir nada de SQL, xlr8 no lee `sql/connections.json` ni nada bajo `sql/` (comprobado con Process Monitor o `strace`), y no hay hilos `sql-*` (test).
-- [ ] Cumple todos los límites de `--bench sql` de la tabla del **Modelo de datos**.
-- [ ] Una ventana SQL con 10 000 filas cargadas, quieta durante 10 s, hace 0 redibujados.
-- [ ] Entre el segundo y el décimo ciclo de abrir una ventana, ejecutar `SELECT * FROM big` y cerrarla, el RSS crece ≤ 256 KB.
+- [ ] Con la feature `sql`, el binario crece ≤ 1 572 864 B (1,5 MB). `Cargo.lock` solo gana `rusqlite`, `libsqlite3-sys` y sus dependencias documentadas en el paso 2. — _**No cumplido:** +1 660 416 B (con SQLite ya recortado). Quitar FTS5 bajaría del límite; decide el usuario._
+- [ ] Con `--no-default-features`, el binario crece ≤ 4 096 B frente a la línea base con las mismas flags. — _**No cumplido:** +23 552 B (claves de `config.json`, formato de sesión y nombres de atajos, que existen sin la feature)._
+- [x] `first_frame_ms` ≤ +3 % (6 ejecuciones alternadas).
+- [x] `idle_rss_bytes` e `idle_private_bytes` ≤ +1 %.
+- [x] `idle_threads` igual que antes.
+- [x] `idle_redraws` = 0 y no sube respecto a la línea base.
+- [ ] `idle_cpu_pct` ≤ +0,1 puntos. — _**No concluyente:** 1,56 → 1,72 (rango 1,25–2,81); un tick del reloj de CPU son 0,3 puntos._
+- [x] `key_to_present_editor_ms_p99` y `key_to_present_classic_ms_p99` ≤ +3 %, en una pestaña local.
+- [x] `mb_per_s` ≥ −2 % en una pestaña local.
+- [ ] Al arrancar sin abrir nada de SQL, xlr8 no lee `sql/connections.json` ni nada bajo `sql/` (comprobado con Process Monitor o `strace`), y no hay hilos `sql-*` (test). — _Por código y `idle_threads` igual; sin comprobar con Process Monitor._
+- [ ] Cumple todos los límites de `--bench sql` de la tabla del **Modelo de datos**. — _**No cumplido:** `sql_rss_after_close_bytes` +8,0 MB (límite +3 MB). Ver `docs/PERFORMANCE.md`._
+- [x] Una ventana SQL con 10 000 filas cargadas, quieta durante 10 s, hace 0 redibujados.
+- [x] Entre el segundo y el décimo ciclo de abrir una ventana, ejecutar `SELECT * FROM big` y cerrarla, el RSS crece ≤ 256 KB.
 
 ### Conexiones y árbol
 
-- [ ] Una conexión SQLite y una PostgreSQL creadas en Settings aparecen en el panel, sobreviven a reiniciar xlr8 y **Test Connection** da «Connected» con la versión del servidor.
-- [ ] Con **Remember password**, la contraseña no aparece en `connections.json`, `config.json`, `session.json`, el historial ni el log, y conectar no la pide. Borrar la conexión borra su entrada del keyring.
-- [ ] Sin **Remember password**, la contraseña se pide al conectar y no se guarda en disco.
-- [ ] Expandir una base PostgreSQL muestra los esquemas del usuario, y `pg_catalog`/`information_schema` bajo **System**. Las columnas muestran tipo, `NOT NULL` y clave primaria.
-- [ ] Doble clic en una tabla abre una ventana con `SELECT * FROM <tabla> LIMIT 100;` sin ejecutarlo; el identificador va citado si lo necesita.
-- [ ] Doble clic en un `.sqlite` de Files abre una ventana contra él sin guardar la conexión; **Save connection** la guarda.
-- [ ] Conectar a PostgreSQL con `trust`, MD5 y SCRAM-SHA-256 funciona; con contraseña en claro y `sslmode: disable` se rechaza con el mensaje del punto 38. (tests con `XLR8_TEST_PG` y servidor falso)
-- [ ] `verify-full` contra un certificado con otro nombre falla; `require` contra el mismo conecta.
+- [ ] Una conexión SQLite y una PostgreSQL creadas en Settings aparecen en el panel, sobreviven a reiniciar xlr8 y **Test Connection** da «Connected» con la versión del servidor. — _Pendiente de prueba manual con un servidor real._
+- [ ] Con **Remember password**, la contraseña no aparece en `connections.json`, `config.json`, `session.json`, el historial ni el log, y conectar no la pide. Borrar la conexión borra su entrada del keyring. — _Pendiente de prueba manual (llavero + servidor real)._
+- [ ] Sin **Remember password**, la contraseña se pide al conectar y no se guarda en disco. — _Por código; pendiente de prueba manual._
+- [ ] Expandir una base PostgreSQL muestra los esquemas del usuario, y `pg_catalog`/`information_schema` bajo **System**. Las columnas muestran tipo, `NOT NULL` y clave primaria. — _Test contra servidor real en CI (corre al hacer push)._
+- [x] Doble clic en una tabla abre una ventana con `SELECT * FROM <tabla> LIMIT 100;` sin ejecutarlo; el identificador va citado si lo necesita.
+- [ ] Doble clic en un `.sqlite` de Files abre una ventana contra él sin guardar la conexión; **Save connection** la guarda. — _Pendiente de prueba manual._
+- [ ] Conectar a PostgreSQL con `trust`, MD5 y SCRAM-SHA-256 funciona; con contraseña en claro y `sslmode: disable` se rechaza con el mensaje del punto 38. (tests con `XLR8_TEST_PG` y servidor falso) — _Servidor falso en tests; MD5 y SCRAM contra PostgreSQL 16 en CI (corre al hacer push)._
+- [ ] `verify-full` contra un certificado con otro nombre falla; `require` contra el mismo conecta. — _Test en CI (corre al hacer push)._
 
 ### Ejecución y resultados
 
-- [ ] `ctrl+enter` con el cursor en la segunda de tres sentencias ejecuta solo esa; con una selección, solo la selección; `ctrl+shift+enter` ejecuta las tres y muestra el resultado de la última con filas.
-- [ ] `SELECT pg_sleep(60)` se detiene con **Cancel** en ≤ 1 s, y con `query_timeout_secs: 2` se corta solo a los 2 s con su mensaje.
-- [ ] Una consulta de 1 000 000 filas muestra 10 000 y «more available», sin que el RSS suba más de lo que marca `sql_result_bytes`.
-- [ ] `NULL` se ve distinto de la cadena `'NULL'`; un `bytea` o `BLOB` sale como `<blob N bytes>`; una celda de 10 000 caracteres se corta al pintar.
-- [ ] Un error de sintaxis en PostgreSQL muestra `SQLSTATE` y marca la posición en el editor.
-- [ ] Exportar a CSV `big` (1 000 000 filas) produce un archivo que `sqlite3 -csv` reimporta con el mismo número de filas y celdas iguales; exportar a JSON produce JSON válido con `null` y números sin comillas.
-- [ ] La UI sigue respondiendo (frames < 16 ms) durante una consulta y durante una exportación.
-- [ ] Cortar la red con una ventana abierta muestra «Connection lost · Reconnect» al siguiente uso, sin colgar la UI.
+- [ ] `ctrl+enter` con el cursor en la segunda de tres sentencias ejecuta solo esa; con una selección, solo la selección; `ctrl+shift+enter` ejecuta las tres y muestra el resultado de la última con filas. — _Cubierto por tests; pendiente de prueba manual._
+- [ ] `SELECT pg_sleep(60)` se detiene con **Cancel** en ≤ 1 s, y con `query_timeout_secs: 2` se corta solo a los 2 s con su mensaje. — _Cancelación con servidor falso y en CI; timeout pendiente de prueba manual._
+- [ ] Una consulta de 1 000 000 filas muestra 10 000 y «more available», sin que el RSS suba más de lo que marca `sql_result_bytes`. — _Con SQLite cumplido (`--bench sql`); PostgreSQL en CI._
+- [x] `NULL` se ve distinto de la cadena `'NULL'`; un `bytea` o `BLOB` sale como `<blob N bytes>`; una celda de 10 000 caracteres se corta al pintar.
+- [ ] Un error de sintaxis en PostgreSQL muestra `SQLSTATE` y marca la posición en el editor. — _Cubierto por tests; marca en el editor pendiente de prueba manual._
+- [ ] Exportar a CSV `big` (1 000 000 filas) produce un archivo que `sqlite3 -csv` reimporta con el mismo número de filas y celdas iguales; exportar a JSON produce JSON válido con `null` y números sin comillas. — _1 000 000 filas exportadas y escape cubierto por tests; sin reimportar con `sqlite3`._
+- [ ] La UI sigue respondiendo (frames < 16 ms) durante una consulta y durante una exportación. — _Frames p99 4 ms en `--bench sql`, que incluye la exportación._
+- [ ] Cortar la red con una ventana abierta muestra «Connection lost · Reconnect» al siguiente uso, sin colgar la UI. — _Pendiente de prueba manual._
 
 ### Producción
 
-- [ ] En una conexión de producción, `INSERT`, `UPDATE`, `DELETE`, `CREATE` y una función que escribe fallan con el error del motor, en SQLite y en PostgreSQL.
-- [ ] **Unlock writes** pide confirmación, permite escribir en esa ventana y en ninguna otra, y una ventana nueva o restaurada vuelve a solo lectura.
-- [ ] La insignia **PROD** se ve en el panel, en el título y en la barra; con escrituras activas, **PROD · WRITES ON**.
-- [ ] Cerrar una ventana con un `BEGIN` sin cerrar pide confirmación y hace `ROLLBACK`.
+- [ ] En una conexión de producción, `INSERT`, `UPDATE`, `DELETE`, `CREATE` y una función que escribe fallan con el error del motor, en SQLite y en PostgreSQL. — _SQLite en tests; PostgreSQL en CI._
+- [ ] **Unlock writes** pide confirmación, permite escribir en esa ventana y en ninguna otra, y una ventana nueva o restaurada vuelve a solo lectura. — _Pendiente de prueba manual._
+- [ ] La insignia **PROD** se ve en el panel, en el título y en la barra; con escrituras activas, **PROD · WRITES ON**. — _Panel, título y barra vistos en pantalla; **WRITES ON** pendiente de prueba manual._
+- [ ] Cerrar una ventana con un `BEGIN` sin cerrar pide confirmación y hace `ROLLBACK`. — _Pendiente de prueba manual._
 
 ### Historial, sesión y Settings
 
-- [ ] Cada ejecución entra en el historial de su conexión con duración y filas; el desplegable filtra y reinserta; `ALTER ROLE x PASSWORD 'y'` no se guarda.
-- [ ] El historial no pasa de `history_limit` + 10 % líneas.
-- [ ] Tras cerrar y abrir xlr8, cada ventana SQL vuelve con su conexión y su texto, sin conectar hasta **Run**. Una ventana de una conexión borrada muestra «Connection not found».
-- [ ] Un `session.json` de v1.12.0 se abre sin avisos, y el modelo de v1.12.0 lee uno de v1.13.0 sin perder las demás pestañas. (tests)
-- [ ] Cambiar `max_rows`, `query_timeout_secs` y `max_cell_chars` en Settings se aplica sin reiniciar.
+- [ ] Cada ejecución entra en el historial de su conexión con duración y filas; el desplegable filtra y reinserta; `ALTER ROLE x PASSWORD 'y'` no se guarda. — _Historial y exclusión de `PASSWORD` en tests; desplegable pendiente de prueba manual._
+- [x] El historial no pasa de `history_limit` + 10 % líneas.
+- [ ] Tras cerrar y abrir xlr8, cada ventana SQL vuelve con su conexión y su texto, sin conectar hasta **Run**. Una ventana de una conexión borrada muestra «Connection not found». — _Pendiente de prueba manual._
+- [x] Un `session.json` de v1.12.0 se abre sin avisos, y el modelo de v1.12.0 lee uno de v1.13.0 sin perder las demás pestañas. (tests)
+- [ ] Cambiar `max_rows`, `query_timeout_secs` y `max_cell_chars` en Settings se aplica sin reiniciar. — _Por código; pendiente de prueba manual._
 
 ### Cierre
 
-- [ ] Con la feature desactivada no hay rastro de SQL en la UI, y todo lo demás funciona.
-- [ ] Las pestañas, el editor, el cliente de APIs, Files, SSH y todas las funciones anteriores siguen funcionando.
-- [ ] CI pasa en Windows, Ubuntu y macOS, con y sin la feature, incluidos los tests contra PostgreSQL en Ubuntu.
+- [x] Con la feature desactivada no hay rastro de SQL en la UI, y todo lo demás funciona.
+- [ ] Las pestañas, el editor, el cliente de APIs, Files, SSH y todas las funciones anteriores siguen funcionando. — _Tests existentes en verde; pendiente de uso manual._
+- [ ] CI pasa en Windows, Ubuntu y macOS, con y sin la feature, incluidos los tests contra PostgreSQL en Ubuntu. — _Pendiente del push._
 
 ---
 
@@ -472,6 +472,24 @@ Máquina de referencia, Windows, binario release. Medianas de ejecuciones altern
 - **Sí:** `COPY`, `LISTEN` y el resto de flujos no soportados fallan con un mensaje claro en vez de colgar.
 - **Sí:** la ventana SQL guarda hasta 256 KB de texto en `session.json`. **No:** guardar resultados.
 - **Sí:** reutilizar `SecretBytes` de SPEC 36 y el patrón de escritura atómica de `src/persist.rs`.
+
+---
+
+## Desviaciones de la implementación
+
+Pendientes de aprobación del usuario:
+
+- **Límites no cumplidos:** tamaño del binario con y sin la feature y RSS tras cerrar (ver criterios).
+- **SQLite recortado:** `LIBSQLITE3_FLAGS` sin FTS3, RTREE, STAT4, DBSTAT ni extensiones cargables, y `opt-level = "s"`. FTS5 y JSON se mantienen.
+- **`rusqlite` con `column_decltype`** (sin crates nuevos): el tipo de cada columna lo necesita.
+- **`session.json`:** las ventanas van en un campo `sql_windows` de la sesión, no en `ViewSnapshot`. Las ventanas de visor no se guardan y un xlr8 antiguo habría apartado el archivo entero ante una variante desconocida.
+- **Exportar** usa siempre una conexión de solo lectura, también fuera de producción: reejecutar no puede escribir dos veces.
+- **PostgreSQL, tope de filas:** solo se cancela una lectura simple fuera de una transacción; en el resto se leen y descartan las filas, para no deshacer escrituras.
+- **`Ctrl+Shift+Enter`** en una ventana SQL es **Run all** (no maximiza).
+- **Caché de texto formado:** la compartida de la app (2048 entradas), no una de 512 por ventana.
+- **Módulos extra:** `src/sql/engine.rs` y `src/sql/mark.rs`.
+- **Commits:** los pasos 2 a 8 van uno por uno; la interfaz (9–11, 13 y 15–19) se escribió junta y va en un solo commit.
+- **Sin probar** contra un proveedor gestionado (Neon, Supabase, RDS), como pedía la tabla de riesgos.
 
 ---
 
