@@ -36,7 +36,7 @@ pub mod split;
 #[cfg(feature = "sql")]
 pub mod sql;
 pub mod state;
-pub mod stats_panel;
+pub mod stats;
 pub mod statusbar;
 pub mod text;
 pub mod toast;

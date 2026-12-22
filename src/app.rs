@@ -135,7 +135,7 @@ mod tools_ui;
 mod update_ui;
 mod utility_ui;
 mod viewer_ui;
-use crate::ui::stats_panel::{StatsData, StatsPage, StatsPanelState, render_stats_panel};
+use crate::ui::stats::{StatsData, StatsPage, StatsPanelState, render_stats_panel};
 use crate::ui::statusbar;
 use crate::ui::text::TextCache;
 use crate::ui::toast::{ToastKind, ToastManager, render_toasts};
@@ -4879,6 +4879,11 @@ impl App {
                             state.select(StatsPage::from_index(i));
                         }
                     }
+                    Some(WidgetId::StatsTab(i)) => {
+                        if let Prompt::Stats(state) = &mut self.prompt {
+                            state.select_tab(i);
+                        }
+                    }
                     Some(WidgetId::StatsClose) => self.prompt = Prompt::None,
                     _ => {}
                 }
@@ -6438,17 +6443,14 @@ impl App {
             Key::Named(NamedKey::PageUp) => state.scroll_by(-page),
             Key::Named(NamedKey::Home) => state.scroll_by(-state.max_scroll),
             Key::Named(NamedKey::End) => state.scroll_by(state.max_scroll),
-            // Tab and Shift+Tab move between the pages.
+            // Tab and Shift+Tab move between the sections, ← and → between
+            // the tabs of AI.
             Key::Named(NamedKey::Tab) => {
-                let n = StatsPage::ALL.len();
-                let i = StatsPage::ALL
-                    .iter()
-                    .position(|&p| p == state.page)
-                    .unwrap_or(0);
-                let next = if shift { (i + n - 1) % n } else { (i + 1) % n };
-                state.select(StatsPage::ALL[next]);
+                state.step_page(if shift { -1 } else { 1 });
                 true
             }
+            Key::Named(NamedKey::ArrowLeft) => state.step_tab(-1),
+            Key::Named(NamedKey::ArrowRight) => state.step_tab(1),
             _ => false,
         };
         if moved {

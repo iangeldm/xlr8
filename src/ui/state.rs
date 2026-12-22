@@ -156,10 +156,10 @@ pub enum WidgetId {
     HistorySearchItem(usize),
     /// The statistics modal (SPEC 09).
     StatsPanel,
-    /// A tab of the Stats screen: `false` General, `true` AI (SPEC 12).
-    StatsTab(bool),
     /// A page of the Stats view's navigation (v0.16.0).
     StatsNav(u8),
+    /// A tab of the AI section.
+    StatsTab(u8),
     /// A value of the Stats view with details on hover (its tooltip).
     StatsItem(u32),
     /// «Close» of the Stats view.

@@ -486,3 +486,97 @@ Seis ejecuciones alternadas frente a la v1.13.1, en la misma máquina y por medi
 - Edición en los diffs y ayudas de código (SPEC 40).
 
 Cada una, si llega, va en su propia spec.
+
+---
+
+## Registro de la implementación
+
+### Causas
+
+Las cinco causas con test fallan en el commit del paso 1, con el código de la v1.13.1, y pasan después de sus correcciones:
+
+| Test | Sin corregir |
+| --- | --- |
+| `smooth::tests::wheel_up_stays_after_the_animation_and_new_output` | la vista vuelve a la línea 182 en lugar de quedarse en la 173 |
+| `smooth::tests::blocks_keep_the_top_line_with_a_full_history` | la línea superior pasa de la 1731 a la 1732 |
+| `smooth::tests::output_during_the_animation_keeps_its_destination` | se ve la línea 279 en lugar de la 179 |
+| `editor::render::tests::the_caret_stays_inside_a_long_line` | el cursor queda fuera del borde |
+| `editor::tests::the_wheel_scrolls_a_long_input` | la rueda se deshace en el frame siguiente |
+
+**Corrección a la tabla de causas:** en la vista clásica hay una causa más. Al llegar output, `PtyOutput` también descartaba la animación en curso, así que la rueda se quedaba a medio camino. En bloques, la vista volvía abajo de golpe por lo mismo.
+
+### Logos con icono genérico
+
+- **Notepad++, Kate y gedit (GNOME Text Editor):** su dibujo está bajo GPL o LGPL, que no encaja dentro del binario MIT de xlr8.
+- **Notepad y los editores propios (`custom`):** no hay logo oficial, como prevé el punto 62.
+
+El logo de SQLite es la pluma sin el nombre, tomada de devicon: el logo de svgl lleva el texto y no se lee a 16 px. El origen de cada archivo está en `assets/brands/LICENSE.md`.
+
+### Stats: dónde está cada dato de la v1.13.1
+
+**Overview**
+
+| Antes | Ahora |
+| --- | --- |
+| Commands run: total | Overview › Commands run, cifra |
+| Commands run: días activos | Overview › Commands run, nota |
+| Commands run: ayuda «N succeeded · N failed · N interrupted» | Overview › Commands run, ayuda; y visible en Success rate |
+| Success rate: porcentaje | Overview › Success rate, centro del anillo |
+| Success rate: «N failed» | Overview › Success rate, leyenda |
+| Success rate: ayuda | Overview › Success rate, ayuda |
+| Average duration: media | Overview › Average duration, cifra |
+| Average duration: «… in total» | Overview › Average duration, nota |
+| Average duration: ayuda | Overview › Average duration, ayuda |
+| Focused time: total | Overview › Focused time, cifra |
+| Focused time: «… a day» | Overview › Focused time, nota |
+| Focused time: ayuda | Overview › Focused time, ayuda |
+| Activity: total y días, mapa de un año, ayuda de cada día, leyenda | Overview › Activity, igual |
+| Focused time, last 14 days: total | Overview › Focused time, texto sobre las barras |
+| Focused time, last 14 days: barra y ayuda de cada día (tiempo y comandos) | Overview › Focused time, barras |
+
+**Commands**
+
+| Antes | Ahora |
+| --- | --- |
+| Most used programs: logo, nombre, veces, barra y ayuda (veces, éxito, media y total) | Commands › Most used programs, igual |
+| Most used directories: carpeta, veces, barra y ayuda | Commands › Most used directories, igual |
+| Slowest commands: comando, duración, carpeta, fecha, logo y ayuda | Commands › Slowest commands, igual |
+
+**AI usage**
+
+| Antes | Ahora |
+| --- | --- |
+| Tokens: total y ayuda con el desglose | AI › resumen, Tokens |
+| Tokens: «N output» | AI › Models, Output; y en la ayuda de Tokens |
+| Estimated cost: total, «at list prices» y ayuda | AI › resumen, Estimated cost |
+| Active time: total, mensajes y ayuda | AI › resumen, Active time |
+| Tasks: total y ayuda | AI › resumen, Tasks |
+| Tasks: «… per task» | AI › Tasks, Cost per task |
+| Activity: mapa de calor de tokens | AI › Usage, Activity |
+| By agent: tokens, coste, tiempo y tareas, con su ayuda | AI › Usage, By agent |
+| By hour of the day: barras y ayuda | AI › Usage, By hour of the day |
+| Tokens, last 14 days: barras y ayuda (tokens, coste y tareas) | AI › Usage, Tokens, last 14 days |
+
+**Models**
+
+| Antes | Ahora |
+| --- | --- |
+| Models: número y ayuda | AI › Models, Models |
+| Cache read: tokens, «N% of tokens» y ayuda | AI › Models, Cache read: el porcentaje en el anillo y los tokens al lado |
+| Output: tokens y ayuda | AI › Models, Output |
+| By model: logo, nombre, tokens, coste, barra y ayuda | AI › Models, By model |
+
+**Tasks**
+
+| Antes | Ahora |
+| --- | --- |
+| Tasks: total y ayuda «Prompts sent to the agents, all time.» | AI › resumen, Tasks |
+| Tasks: «N today · N this week» | AI › Tasks, Tasks this week: la semana en la cifra y hoy en la nota |
+| Tokens per task y ayuda | AI › Tasks, Tokens per task |
+| Cost per task, «estimated» y ayuda | AI › Tasks, Cost per task |
+| Time per task y ayuda | AI › Tasks, Time per task |
+| Tasks per day: mapa de calor y ayuda | AI › Tasks, Tasks per day |
+| By agent: tareas, tokens y coste por tarea, con su ayuda | AI › Tasks, By agent |
+| Tasks, last 14 days: barras, «hover a day for its cost» y ayuda | AI › Tasks, Tasks, last 14 days |
+
+**Descripciones de las páginas:** las de Overview, Commands y AI usage siguen bajo el título de su sección. Las de Models y Tasks están bajo las pestañas de AI.
