@@ -617,6 +617,7 @@ struct NavTooltips {
     tools: String,
     stats: String,
     settings: String,
+    scroll_bottom: String,
 }
 
 impl NavTooltips {
@@ -631,6 +632,7 @@ impl NavTooltips {
             tools: label(Action::TogglePanel, "Tools"),
             stats: label(Action::OpenStats, "Stats"),
             settings: label(Action::OpenSettings, "Settings"),
+            scroll_bottom: label(Action::ScrollBottom, "Scroll to bottom"),
         }
     }
 }
@@ -5507,6 +5509,9 @@ impl App {
                                     session.write(&[0x03]);
                                 }
                             }
+                            WidgetId::ScrollToBottom => {
+                                self.perform(Action::ScrollBottom, event_loop);
+                            }
                             WidgetId::BlockHeader(id) => {
                                 if let Some(tab) = self.tabs.active_mut() {
                                     tab.blocks.select(Some(BlockId(id)));
@@ -9693,6 +9698,15 @@ impl App {
                                 metrics,
                                 now,
                             );
+                            if tab.blocks.is_scrolled_up(block_area.h) {
+                                crate::ui::widgets::scroll_to_bottom_button(
+                                    &mut p,
+                                    &self.ui_state,
+                                    &mut hits,
+                                    block_area,
+                                    &self.nav_tooltips.scroll_bottom,
+                                );
+                            }
                         }
 
                         self.ui_draw.finish_layer();
@@ -9959,6 +9973,15 @@ impl App {
                     );
                     self.scrollbars
                         .draw(&mut p, ScrollTarget::Grid, area, metrics, now);
+                    if display > 0 && !alt_screen {
+                        crate::ui::widgets::scroll_to_bottom_button(
+                            &mut p,
+                            &self.ui_state,
+                            &mut hits,
+                            area,
+                            &self.nav_tooltips.scroll_bottom,
+                        );
+                    }
                 }
                 // The mosaic (v0.17.0): each window's card, the content of
                 // the windows the native pipeline does not draw (all of them

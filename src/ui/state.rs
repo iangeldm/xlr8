@@ -148,6 +148,9 @@ pub enum WidgetId {
     BlockToggleCollapse(u64),
     InputEditor,
     DirectCancel,
+    /// The floating button that goes back to the end of the terminal
+    /// (SPEC 39).
+    ScrollToBottom,
     /// Visible row of the `Tab` completion popup (SPEC 09).
     CompletionItem(usize),
     /// Visible row of the `Ctrl+R` history search (SPEC 09).

@@ -625,6 +625,49 @@ pub fn icon_button(
     push_hit(hits, id, rect, CursorIcon::Pointer);
 }
 
+/// Where [`scroll_to_bottom_button`] goes in `area`: its bottom-right corner,
+/// clear of the scrollbar. `None` when it does not fit.
+fn scroll_to_bottom_rect(area: Rect, scale: f32) -> Option<Rect> {
+    let s = |v: f32| (v * scale).round();
+    let size = s(metric_control_h());
+    let margin = s(SPACE[3]);
+    let right = area.right() - s(design::SCROLLBAR_HIT_W) - margin;
+    let rect = Rect::new(right - size, area.bottom() - margin - size, size, size);
+    (rect.x >= area.x + margin && rect.y >= area.y + margin).then_some(rect)
+}
+
+/// The round button that goes back to the end of a terminal (SPEC 39), over
+/// its content at the bottom-right corner of `area`.
+pub fn scroll_to_bottom_button(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    area: Rect,
+    tooltip: &str,
+) {
+    let Some(rect) = scroll_to_bottom_rect(area, p.scale) else {
+        return;
+    };
+    let id = WidgetId::ScrollToBottom;
+    p.out.finish_layer();
+    let style = p.design.elevation(design::Elevation::Floating);
+    let radius = (rect.h * 0.5).floor();
+    p.surface(rect, &style, radius, area);
+    if let Some(tint) = Interaction::of(ui, id).tint(p.tokens()) {
+        p.rect(rect, tint, None, radius, area);
+    }
+    let color = state_color(p, ui.hovered == Some(id), true);
+    let size = p.s(ICON_MD);
+    p.icon(Icon::ArrowDown, rect, size, color, area);
+    hits.push(HitRegion {
+        id,
+        rect,
+        cursor: CursorIcon::Pointer,
+        tooltip: Some(tooltip.to_owned()),
+        enabled: true,
+    });
+}
+
 /// Color of the icon or label of a hoverable control (v0.16.0): `accent`
 /// while hovered, so the control in use reads at a glance; the foreground
 /// when `active`; `text_muted` at rest.
@@ -1552,5 +1595,18 @@ mod tests {
         assert_eq!(press.overlay(), StateAlpha::PRESSED);
         assert_eq!(text_on(Rgb(0x10, 0x20, 0x40)), Rgb(0xff, 0xff, 0xff));
         assert_eq!(text_on(Rgb(0xf0, 0xe0, 0x90)), Rgb(0, 0, 0));
+    }
+
+    #[test]
+    fn scroll_to_bottom_button_stays_in_its_corner_and_off_the_scrollbar() {
+        for scale in [1.0, 1.5, 2.0] {
+            let area = Rect::new(50.0, 40.0, 600.0, 400.0);
+            let r = scroll_to_bottom_rect(area, scale).expect("it fits");
+            assert_eq!(r.w, r.h);
+            assert!(r.right() <= area.right() - design::SCROLLBAR_HIT_W * scale);
+            assert!(r.bottom() < area.bottom());
+        }
+        let small = Rect::new(0.0, 0.0, 30.0, 30.0);
+        assert_eq!(scroll_to_bottom_rect(small, 1.0), None);
     }
 }
