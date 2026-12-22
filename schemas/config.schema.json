@@ -172,7 +172,8 @@
     "editor": {
       "default": {
         "submit_on_enter": true,
-        "max_height_lines": 8
+        "max_height_lines": 8,
+        "auto_close_quotes": true
       },
       "description": "Built-in multiline input editor preferences.",
       "allOf": [
@@ -1114,6 +1115,11 @@
           "description": "Maximum visible lines before the editor scrolls internally (clamped to 2..=32).",
           "maximum": 32,
           "default": 8
+        },
+        "auto_close_quotes": {
+          "type": "boolean",
+          "description": "`\"` and `'` close themselves in the input editor, and wrap the selection.",
+          "default": true
         }
       },
       "description": "Built-in multiline input editor preferences."

@@ -9,6 +9,7 @@
 
 pub mod highlight;
 pub mod json;
+mod quotes;
 pub mod render;
 
 use std::ops::Range;
@@ -16,6 +17,8 @@ use std::path::PathBuf;
 
 use crate::shell::profiles::ShellKind;
 use crate::ui::layout::Rect;
+
+pub use quotes::QuoteOptions;
 
 /// Maximum number of undo snapshots retained per editor instance.
 const MAX_UNDO_HISTORY: usize = 200;
@@ -367,6 +370,13 @@ impl InputEditor {
             self.undo_stack.push(snap);
         }
         self.redo_stack.clear();
+    }
+
+    /// After an edit: the walk over the history and the column of `↑`/`↓`
+    /// end.
+    fn edited(&mut self) {
+        self.preferred_col = None;
+        self.history_cursor = None;
     }
 
     fn delete_selection_inner(&mut self) -> bool {

@@ -39,7 +39,7 @@ use crate::editor::highlight::CommandIndex;
 use crate::editor::render::{
     EditorRenderContext, compute_editor_height_px, hit_test_line_col, render_editor,
 };
-use crate::editor::{CompletionItem, CompletionProvider, EditorSnapshot};
+use crate::editor::{CompletionItem, CompletionProvider, EditorSnapshot, QuoteOptions};
 use crate::editor::{format_for_pty, guard_after_resize, session_history, should_submit};
 use crate::event::{TabId, UserEvent};
 use crate::git::GitWorker;
@@ -3523,6 +3523,11 @@ impl App {
         }
 
         let submit_on_enter = self.settings.config.editor.submit_on_enter;
+        let auto_close_quotes = self.settings.config.editor.auto_close_quotes;
+        let quotes = |tab: &Tab| QuoteOptions {
+            enabled: auto_close_quotes,
+            shell: tab.profile.kind(),
+        };
         match &event.logical_key {
             Key::Named(NamedKey::Enter) => {
                 if should_submit(submit_on_enter, mods.shift()) {
@@ -3537,7 +3542,7 @@ impl App {
                     let changed = if word_mod {
                         tab.editor.delete_word_backward()
                     } else {
-                        tab.editor.backspace()
+                        tab.editor.backspace_with(quotes(tab))
                     };
                     if changed {
                         self.schedule_redraw();
@@ -3549,7 +3554,7 @@ impl App {
                     let changed = if word_mod {
                         tab.editor.delete_word_forward()
                     } else {
-                        tab.editor.delete_forward()
+                        tab.editor.delete_forward_with(quotes(tab))
                     };
                     if changed {
                         self.schedule_redraw();
@@ -3688,7 +3693,7 @@ impl App {
                     && !mods.super_key()
                     && let Some(tab) = self.tabs.active_mut()
                 {
-                    tab.editor.insert_str(text);
+                    tab.editor.type_text(text, quotes(tab));
                     if text.contains('/') || text.contains('\\') || text.contains(' ') {
                         let snapshot = Self::editor_snapshot(tab);
                         self.suggest.prefetch_path(&snapshot);

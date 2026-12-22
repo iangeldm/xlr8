@@ -454,6 +454,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "editor.auto_close_quotes",
+        page: Terminal,
+        label: "Close quotes automatically",
+        help: "`\"` and `'` close themselves in the input editor, and wrap the selection.",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "editor.max_height_lines",
         page: Terminal,
         label: "Editor max height (lines)",

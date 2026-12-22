@@ -745,6 +745,8 @@ pub struct EditorConfig {
     /// Maximum visible lines before the editor scrolls internally (clamped to 2..=32).
     #[cfg_attr(test, schemars(range(min = 2, max = 32)))]
     pub max_height_lines: usize,
+    /// `"` and `'` close themselves in the input editor, and wrap the selection.
+    pub auto_close_quotes: bool,
 }
 
 impl Default for EditorConfig {
@@ -752,6 +754,7 @@ impl Default for EditorConfig {
         Self {
             submit_on_enter: true,
             max_height_lines: 8,
+            auto_close_quotes: true,
         }
     }
 }
@@ -1797,7 +1800,11 @@ pub fn parse_config(
     let editor = match r.section(root, "editor", "") {
         Some(obj) => {
             let p = "editor";
-            r.unknown_keys(obj, p, &["submit_on_enter", "max_height_lines"]);
+            r.unknown_keys(
+                obj,
+                p,
+                &["submit_on_enter", "max_height_lines", "auto_close_quotes"],
+            );
             EditorConfig {
                 submit_on_enter: r.boolean(obj, "submit_on_enter", p, d.editor.submit_on_enter),
                 max_height_lines: r.int(
@@ -1807,6 +1814,12 @@ pub fn parse_config(
                     d.editor.max_height_lines as u64,
                     EDITOR_MAX_HEIGHT_RANGE,
                 ) as usize,
+                auto_close_quotes: r.boolean(
+                    obj,
+                    "auto_close_quotes",
+                    p,
+                    d.editor.auto_close_quotes,
+                ),
             }
         }
         None => d.editor.clone(),
@@ -4186,14 +4199,16 @@ mod tests {
         assert!(d.blocks.enabled);
         assert!(d.editor.submit_on_enter);
         assert_eq!(d.editor.max_height_lines, 8);
+        assert!(d.editor.auto_close_quotes);
 
         let (cfg, warnings) = parse(
-            r#"{"blocks": {"enabled": false}, "editor": {"submit_on_enter": false, "max_height_lines": 16}}"#,
+            r#"{"blocks": {"enabled": false}, "editor": {"submit_on_enter": false, "max_height_lines": 16, "auto_close_quotes": false}}"#,
         );
         assert!(warnings.is_empty(), "{warnings:?}");
         assert!(!cfg.blocks.enabled);
         assert!(!cfg.editor.submit_on_enter);
         assert_eq!(cfg.editor.max_height_lines, 16);
+        assert!(!cfg.editor.auto_close_quotes);
     }
 
     #[test]
@@ -4207,7 +4222,7 @@ mod tests {
         assert!(warned(&warnings, "editor.max_height_lines"));
 
         let (cfg, warnings) = parse(
-            r#"{"blocks": {"enabled": "yes", "extra": 1}, "editor": {"submit_on_enter": 0, "max_height_lines": "tall", "extra": true}}"#,
+            r#"{"blocks": {"enabled": "yes", "extra": 1}, "editor": {"submit_on_enter": 0, "max_height_lines": "tall", "auto_close_quotes": "no", "extra": true}}"#,
         );
         assert_eq!(cfg.blocks, BlocksConfig::default());
         assert_eq!(cfg.editor, EditorConfig::default());
@@ -4216,6 +4231,7 @@ mod tests {
             "blocks.extra",
             "editor.submit_on_enter",
             "editor.max_height_lines",
+            "editor.auto_close_quotes",
             "editor.extra",
         ] {
             assert!(warned(&warnings, path), "{path}: {warnings:?}");
