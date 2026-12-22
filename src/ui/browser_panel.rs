@@ -35,6 +35,8 @@ pub enum BrowserPart {
     /// Float when docked, dock when floating.
     Detach,
     Close,
+    /// Unload the page: the start page shows, the panel stays (SPEC 39).
+    ClosePage,
     /// The docked panel's left edge.
     Resize,
     /// A local server chip (strip or start page).
@@ -238,6 +240,19 @@ pub fn render_browser(
         rx -= gap;
         r
     };
+    let r = right(btn);
+    tool(
+        p,
+        ui,
+        hits,
+        r,
+        Icon::Power,
+        BrowserPart::ClosePage,
+        "Close page",
+        has_page,
+        false,
+        clip_c,
+    );
     if !floating && !params.embedded {
         let r = right(btn);
         tool(

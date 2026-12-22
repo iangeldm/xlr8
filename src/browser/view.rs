@@ -32,21 +32,28 @@ pub enum BrowserEvent {
 }
 
 #[cfg_attr(not(feature = "browser"), allow(dead_code))]
-fn send(proxy: &EventLoopProxy<UserEvent>, event: BrowserEvent) {
-    let _ = proxy.send_event(UserEvent::Browser(event));
+/// Where a webview's events go, with its number: those of a view already
+/// destroyed are told apart (`BrowserPanel::is_current`).
+#[derive(Clone)]
+pub struct Events {
+    pub proxy: EventLoopProxy<UserEvent>,
+    pub view: u64,
+}
+
+#[cfg_attr(not(feature = "browser"), allow(dead_code))]
+fn send(to: &Events, event: BrowserEvent) {
+    let _ = to.proxy.send_event(UserEvent::Browser(to.view, event));
 }
 
 #[cfg(feature = "browser")]
 mod imp {
-    use super::{BrowserEvent, send};
+    use super::{BrowserEvent, Events, send};
     use std::path::Path;
 
-    use winit::event_loop::EventLoopProxy;
     use winit::window::Window;
     use wry::dpi::{PhysicalPosition, PhysicalSize};
     use wry::{NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder};
 
-    use crate::event::UserEvent;
     use crate::ui::layout::Rect;
 
     pub struct WebPane {
@@ -71,17 +78,17 @@ mod imp {
             bounds: Rect,
             background: (u8, u8, u8),
             data_dir: Option<&Path>,
-            proxy: EventLoopProxy<UserEvent>,
+            events: Events,
         ) -> Result<Self, String> {
             #[cfg(target_os = "linux")]
             super::linux::init(window)?;
             let mut context = WebContext::new(data_dir.map(Path::to_path_buf));
             let (p_load, p_title, p_ipc, p_nav, p_new) = (
-                proxy.clone(),
-                proxy.clone(),
-                proxy.clone(),
-                proxy.clone(),
-                proxy,
+                events.clone(),
+                events.clone(),
+                events.clone(),
+                events.clone(),
+                events,
             );
             let view = WebViewBuilder::new_with_web_context(&mut context)
                 .with_url(url)
@@ -221,10 +228,9 @@ mod imp {
 mod imp {
     use std::path::Path;
 
-    use winit::event_loop::EventLoopProxy;
     use winit::window::Window;
 
-    use crate::event::UserEvent;
+    use super::Events;
     use crate::ui::layout::Rect;
 
     /// Stand-in without the `browser` feature: never created.
@@ -238,7 +244,7 @@ mod imp {
             _bounds: Rect,
             _background: (u8, u8, u8),
             _data_dir: Option<&Path>,
-            _proxy: EventLoopProxy<UserEvent>,
+            _events: Events,
         ) -> Result<Self, String> {
             Err("this build of xlr8 has no built-in browser".to_owned())
         }
@@ -269,9 +275,9 @@ pub fn create(
     bounds: Rect,
     background: (u8, u8, u8),
     data_dir: Option<&Path>,
-    proxy: EventLoopProxy<UserEvent>,
+    events: Events,
 ) -> Result<WebPane, String> {
-    WebPane::create(window, url, bounds, background, data_dir, proxy)
+    WebPane::create(window, url, bounds, background, data_dir, events)
 }
 
 /// Runs GTK's pending events (Linux): WebKitGTK needs its loop to run next

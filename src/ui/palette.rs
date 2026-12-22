@@ -140,12 +140,14 @@ pub enum BrowserCommand {
     CopyUrl,
     OpenExternal,
     ClearData,
+    /// Unloads the page and shows the start page (SPEC 39).
+    ClosePage,
     /// Files and Changes leave the sidebar (or go back to it).
     FloatExplorer,
 }
 
 impl BrowserCommand {
-    pub const ALL: [BrowserCommand; 11] = [
+    pub const ALL: [BrowserCommand; 12] = [
         BrowserCommand::ToggleFloat,
         BrowserCommand::Reload,
         BrowserCommand::DevTools,
@@ -156,6 +158,7 @@ impl BrowserCommand {
         BrowserCommand::CopyUrl,
         BrowserCommand::OpenExternal,
         BrowserCommand::ClearData,
+        BrowserCommand::ClosePage,
         BrowserCommand::FloatExplorer,
     ];
 
@@ -171,6 +174,7 @@ impl BrowserCommand {
             BrowserCommand::CopyUrl => "Browser: Copy URL",
             BrowserCommand::OpenExternal => "Browser: Open Page in System Browser",
             BrowserCommand::ClearData => "Browser: Clear Data and Reload",
+            BrowserCommand::ClosePage => "Browser: Close Page",
             BrowserCommand::FloatExplorer => "Files: Float / Dock Files and Source Control",
         }
     }
@@ -187,6 +191,7 @@ impl BrowserCommand {
             BrowserCommand::CopyUrl => Icon::Copy,
             BrowserCommand::OpenExternal => Icon::ExternalLink,
             BrowserCommand::ClearData => Icon::Trash,
+            BrowserCommand::ClosePage => Icon::Power,
             BrowserCommand::FloatExplorer => Icon::ListTree,
         }
     }

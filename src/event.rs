@@ -85,7 +85,7 @@ pub enum UserEvent {
     BrowserOpenFailed(String),
     /// The built-in browser's webview reported something (SPEC 14).
     #[cfg_attr(not(feature = "browser"), allow(dead_code))]
-    Browser(crate::browser::view::BrowserEvent),
+    Browser(u64, crate::browser::view::BrowserEvent),
     /// The `session-store` thread finished the final save (SPEC 14).
     SessionSaved,
     /// The `session-store` thread deleted the saved session (SPEC 14).
@@ -446,7 +446,9 @@ impl fmt::Debug for UserEvent {
                 .field("title", title)
                 .finish_non_exhaustive(),
             Self::BrowserOpenFailed(msg) => f.debug_tuple("BrowserOpenFailed").field(msg).finish(),
-            Self::Browser(event) => f.debug_tuple("Browser").field(event).finish(),
+            Self::Browser(view, event) => {
+                f.debug_tuple("Browser").field(view).field(event).finish()
+            }
             Self::PortDetected { tab, port, .. } => f
                 .debug_struct("PortDetected")
                 .field("tab", tab)

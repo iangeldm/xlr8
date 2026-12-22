@@ -98,6 +98,26 @@ impl App {
         self.sync_dock();
     }
 
+    /// **Close page**: the webview and Live Preview go and the start page
+    /// shows, with the panel still open (SPEC 39).
+    pub(super) fn browser_close_page(&mut self) {
+        if self.browser.page.url.is_empty() {
+            return;
+        }
+        self.live_preview = None;
+        if let Some(web) = self.web.take() {
+            web.focus_parent();
+        }
+        self.browser.close_page();
+        self.browser_pump_at = None;
+        if matches!(self.prompt, Prompt::BrowserUrl) {
+            self.prompt = Prompt::None;
+        }
+        self.session_meta_dirty = true;
+        self.sync_watch();
+        self.schedule_redraw();
+    }
+
     /// Starts (or retargets) the local HTTP server on `path`'s folder and opens
     /// it in the integrated browser panel (or system browser fallback).
     pub(super) fn open_html_live_preview(&mut self, path: &std::path::Path) {
@@ -323,6 +343,7 @@ impl App {
             }
             BrowserPart::Detach => self.toggle_browser_float(),
             BrowserPart::Close => self.close_browser_panel(),
+            BrowserPart::ClosePage => self.browser_close_page(),
             BrowserPart::Server(port) => {
                 if let Some(url) = self
                     .browser_servers()
@@ -566,13 +587,17 @@ impl App {
             };
             let bg = self.settings.theme.background;
             let data_dir = self.data_dir.as_ref().map(|d| d.join("webview"));
+            let events = view::Events {
+                proxy: self.proxy.clone(),
+                view: self.browser.new_view(),
+            };
             match view::create(
                 &window,
                 &self.browser.page.url,
                 page,
                 (bg.0, bg.1, bg.2),
                 data_dir.as_deref(),
-                self.proxy.clone(),
+                events,
             ) {
                 Ok(web) => {
                     log::info!("browser: webview created");
@@ -670,6 +695,7 @@ impl App {
                 }
             }
             C::ClearData => self.browser_clear_data(),
+            C::ClosePage => self.browser_close_page(),
             C::FloatExplorer => {}
         }
         self.schedule_redraw();

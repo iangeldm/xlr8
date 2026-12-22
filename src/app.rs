@@ -8542,7 +8542,11 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::ProjectSearch(event) => self.on_search_event(*event),
             UserEvent::SessionSaved => self.on_session_saved(event_loop),
             UserEvent::BrowserOpenFailed(message) => self.push_toast(ToastKind::Error, message),
-            UserEvent::Browser(event) => self.on_browser_event(event),
+            UserEvent::Browser(view, event) => {
+                if self.browser.is_current(view) {
+                    self.on_browser_event(event);
+                }
+            }
             UserEvent::Notify { tab, title, body } => self.on_osc_notify(tab, title, body),
             UserEvent::PortDetected { tab, url, port } => self.on_port_detected(tab, url, port),
             UserEvent::PortProbed {

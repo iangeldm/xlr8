@@ -240,6 +240,9 @@ pub struct BrowserPanel {
     /// Why the native view cannot be created (no WebView2, Wayland…):
     /// pages go to the system browser.
     pub unavailable: Option<String>,
+    /// Which native view its events must come from: it changes when one is
+    /// created or destroyed.
+    view: u64,
 }
 
 impl Default for BrowserPanel {
@@ -256,6 +259,7 @@ impl Default for BrowserPanel {
             console: ConsoleCounts::default(),
             reload_pending: None,
             unavailable: None,
+            view: 0,
         }
     }
 }
@@ -264,6 +268,28 @@ impl BrowserPanel {
     /// The port of the shown page when it is a local server.
     pub fn local_port(&self) -> Option<u16> {
         local_port(&self.page.url)
+    }
+
+    /// A native view is about to be created: the number its events carry.
+    pub fn new_view(&mut self) -> u64 {
+        self.view += 1;
+        self.view
+    }
+
+    /// Whether an event of `view` still counts: those of a view already
+    /// destroyed arrive late.
+    pub fn is_current(&self, view: u64) -> bool {
+        self.view == view
+    }
+
+    /// Back to the start page (SPEC 39). The viewport, the zoom and the
+    /// site data stay.
+    pub fn close_page(&mut self) {
+        self.view += 1;
+        self.page = Page::default();
+        self.console = ConsoleCounts::default();
+        self.reload_pending = None;
+        self.field = None;
     }
 
     pub fn zoom_by(&mut self, delta: f64) {
@@ -659,5 +685,33 @@ mod tests {
         assert!((b.zoom - 1.1).abs() < 1e-9);
         b.zoom_by(-10.0);
         assert_eq!(b.zoom, ZOOM_RANGE.0);
+    }
+
+    #[test]
+    fn a_closed_page_leaves_nothing_and_its_late_events_do_not_count() {
+        let mut panel = BrowserPanel {
+            open: true,
+            device: Device::Mobile,
+            zoom: 1.5,
+            reload_pending: Some(3000),
+            ..BrowserPanel::default()
+        };
+        let first = panel.new_view();
+        assert!(panel.is_current(first));
+        panel.page.url = "http://localhost:3000".to_owned();
+        panel.page.title = "App".to_owned();
+        panel.page.loading = true;
+        panel.console.push(true, "boom");
+
+        panel.close_page();
+        assert!(!panel.is_current(first), "its events are late");
+        assert_eq!(panel.page, Page::default());
+        assert!(panel.console.is_empty());
+        assert_eq!(panel.reload_pending, None);
+        assert!(panel.open);
+        assert_eq!((panel.device, panel.zoom), (Device::Mobile, 1.5));
+
+        let second = panel.new_view();
+        assert!(panel.is_current(second) && !panel.is_current(first));
     }
 }

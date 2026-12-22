@@ -107,6 +107,14 @@ pub enum Icon {
     BarChart,
     /// SSH hosts (SPEC 36).
     Server,
+    /// Close the browser's page.
+    Power,
+    /// The SQL panel and its tree (SPEC 39).
+    Database,
+    Schema,
+    Table,
+    Columns,
+    Key,
 }
 
 impl Icon {
@@ -191,6 +199,12 @@ impl Icon {
             Self::Stop => '\u{E167}',             // square
             Self::Ellipsis => '\u{E0B6}',         // ellipsis
             Self::BarChart => '\u{E068}',         // chart-no-axes-column
+            Self::Power => '\u{E140}',            // power
+            Self::Database => '\u{E0AD}',         // database
+            Self::Schema => '\u{E529}',           // layers
+            Self::Table => '\u{E17D}',            // table
+            Self::Columns => '\u{E099}',          // columns-3
+            Self::Key => '\u{E4A3}',              // key-round
         }
     }
 
