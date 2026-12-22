@@ -2523,12 +2523,14 @@ impl App {
                 let worker = SuggestWorker::spawn(move |event| {
                     let event = match event {
                         WorkerEvent::CacheUpdated(path) => UserEvent::SuggestCacheUpdated { path },
+                        WorkerEvent::CommandChecked(_) => UserEvent::CommandPathChecked,
                         WorkerEvent::ProjectRoot { cwd, root } => {
                             UserEvent::ProjectRootResolved { cwd, root }
                         }
                     };
                     let _ = proxy.send_event(event);
                 });
+                self.command_index.connect_paths(&worker);
                 self.suggest.set_worker(worker);
                 if let Some(cwd) = self.tabs.active().and_then(|t| t.cwd.clone()) {
                     self.suggest.preload(&cwd);
@@ -8500,6 +8502,8 @@ impl ApplicationHandler<UserEvent> for App {
                     self.on_index_progress(generation, paths, done, truncated);
                 }
             }
+            // The editor repaints its command with the answer.
+            UserEvent::CommandPathChecked => self.schedule_redraw(),
             // Listings arrived: resolve a pending Tab press or refilter an open popup.
             UserEvent::SuggestCacheUpdated { path } => {
                 if self.pending_tab.is_some() {
@@ -9755,6 +9759,7 @@ impl App {
                             scale: ui_scale,
                             theme: &self.settings.theme,
                             command_index: &self.command_index,
+                            finished_command: tab.last_finished_cmd_id,
                             completion_provider: &self.suggest,
                             project: tab.project_root.as_deref(),
                             ghost_enabled: mode == InputMode::Editor && self.completion.is_none(),
@@ -10271,6 +10276,7 @@ impl App {
                                     scale: ui_scale,
                                     theme: &self.settings.theme,
                                     command_index: &self.command_index,
+                                    finished_command: tab.last_finished_cmd_id,
                                     completion_provider: &self.suggest,
                                     project: tab.project_root.as_deref(),
                                     ghost_enabled: false,

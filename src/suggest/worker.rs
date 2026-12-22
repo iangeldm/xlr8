@@ -6,6 +6,7 @@
 //!   and `[alias]` keys of `.cargo/config.toml` (in `cwd` or its ancestors up
 //!   to the project root).
 //! - Project roots: the first ancestor of a `cwd` with `.git`.
+//! - Explicit command paths of the editor: whether they can run.
 //!
 //! Results go to a shared [`SuggestCache`] that the UI thread only reads
 //! with `try_read` (never blocks), followed by `UserEvent::SuggestCacheUpdated`
@@ -17,6 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, RwLock};
 use std::time::SystemTime;
+
+use crate::editor::highlight::can_run;
 
 /// Entries kept per directory listing (`node_modules`, network drives…).
 pub const MAX_DIR_ENTRIES: usize = 2000;
@@ -54,6 +57,8 @@ pub struct ProjectFiles {
 pub struct CacheData {
     pub dirs: HashMap<PathBuf, DirListing>,
     pub project_files: HashMap<PathBuf, ProjectFiles>,
+    /// Explicit command paths (`./x`), resolved: whether they can run.
+    pub commands: HashMap<PathBuf, bool>,
 }
 
 /// Read-mostly cache filled by the worker.
@@ -64,6 +69,8 @@ pub type SuggestCache = Arc<RwLock<CacheData>>;
 pub enum WorkerEvent {
     /// `dirs` or `project_files` of `path` changed in the cache.
     CacheUpdated(PathBuf),
+    /// Whether this command path can run changed in `commands`.
+    CommandChecked(PathBuf),
     ProjectRoot {
         cwd: PathBuf,
         root: Option<PathBuf>,
@@ -84,6 +91,7 @@ enum JobKind {
     Preload(PathBuf),
     ListDir(PathBuf),
     ProjectFiles(PathBuf),
+    CheckCommand(PathBuf),
 }
 
 #[derive(Debug)]
@@ -133,6 +141,17 @@ impl SuggestWorker {
         });
     }
 
+    /// Sends command paths to check; the answers land in `commands`.
+    pub fn command_checker(&self) -> impl Fn(PathBuf) + Send + Sync + 'static {
+        let tx = self.tx.clone();
+        move |path| {
+            let _ = tx.send(Job {
+                kind: JobKind::CheckCommand(path),
+                priority: Priority::High,
+            });
+        }
+    }
+
     pub fn project_files(&self, cwd: PathBuf) {
         let _ = self.tx.send(Job {
             kind: JobKind::ProjectFiles(cwd),
@@ -170,6 +189,9 @@ impl<E: FnMut(WorkerEvent)> Worker<E> {
                 // stale directories.
                 if matches!(job.kind, JobKind::ListDir(_)) {
                     high.retain(|k| !matches!(k, JobKind::ListDir(_)));
+                } else if matches!(job.kind, JobKind::CheckCommand(_)) {
+                    // The newest request for a path replaces the pending one.
+                    high.retain(|k| *k != job.kind);
                 }
                 high.push(job.kind);
             }
@@ -184,7 +206,9 @@ impl<E: FnMut(WorkerEvent)> Worker<E> {
             while !high.is_empty() || !low.is_empty() {
                 while !high.is_empty() {
                     let kind = high.remove(0);
-                    if done.insert(kind.clone()) {
+                    // A command check is asked again after a change: always
+                    // run it.
+                    if matches!(kind, JobKind::CheckCommand(_)) || done.insert(kind.clone()) {
                         self.handle(kind);
                     }
                     // Drain any newer jobs that arrived while working.
@@ -219,7 +243,20 @@ impl<E: FnMut(WorkerEvent)> Worker<E> {
             }
             JobKind::ListDir(dir) => self.refresh_dir(&dir),
             JobKind::ProjectFiles(cwd) => self.refresh_project_files(&cwd),
+            JobKind::CheckCommand(path) => self.check_command(path),
         }
+    }
+
+    fn check_command(&mut self, path: PathBuf) {
+        let runs = can_run(&path);
+        if self.cached(|c| c.commands.get(&path) == Some(&runs)) {
+            return;
+        }
+        self.store(|c| {
+            c.commands.insert(path.clone(), runs);
+            trim(&mut c.commands, &path);
+        });
+        (self.emit)(WorkerEvent::CommandChecked(path));
     }
 
     fn root_of(&mut self, cwd: &Path) -> Option<PathBuf> {

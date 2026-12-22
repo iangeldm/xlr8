@@ -116,6 +116,8 @@ pub struct InputEditor {
     scroll_line: usize,
     cursor_rect: Rect,
     preferred_col: Option<usize>,
+    /// Explicit command paths already asked about.
+    pub(crate) path_checks: highlight::PathChecks,
 }
 
 impl Default for InputEditor {
@@ -138,6 +140,7 @@ impl InputEditor {
             scroll_line: 0,
             cursor_rect: Rect::default(),
             preferred_col: None,
+            path_checks: highlight::PathChecks::default(),
         }
     }
 

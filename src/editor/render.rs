@@ -70,6 +70,9 @@ pub struct EditorRenderContext<'a> {
     pub scale: f32,
     pub theme: &'a Theme,
     pub command_index: &'a CommandIndex,
+    /// Last finished command of the tab: explicit paths are checked again
+    /// after it.
+    pub finished_command: Option<u64>,
     pub completion_provider: &'a dyn CompletionProvider,
     /// Git root of the tab (project bonus of the ghost text).
     pub project: Option<&'a Path>,
@@ -309,6 +312,13 @@ pub fn render_editor(
     let visible_lines = total_lines.clamp(1, max_vis);
     let scroll_line = editor.scroll_line();
 
+    editor.path_checks.update(
+        &editor.text,
+        ctx.cwd,
+        ctx.finished_command,
+        ctx.shell,
+        ctx.command_index,
+    );
     let spans = highlight_command(editor.text(), ctx.command_index, ctx.shell, ctx.cwd);
     let ghost_text = if ctx.ghost_enabled {
         let snapshot = editor.snapshot(

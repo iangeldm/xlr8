@@ -7,13 +7,29 @@
 //!   first token per pipeline/command segment (`CommandValid` / `CommandInvalid`),
 //!   flags (`-f`, `--flag`), single/double-quoted strings, and shell operators
 //!   (`|`, `&&`, `||`, `;`, `>`, `<`).
+//! - Explicit command paths (`./x`) are checked on the `suggest-worker`
+//!   thread: [`PathChecks`] asks when something changed, the highlighter only
+//!   reads the answers.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::shell::profiles::ShellKind;
+use crate::suggest::worker::{SuggestCache, SuggestWorker};
+
+/// Where explicit command paths are checked and their answers read.
+struct PathChecker {
+    cache: SuggestCache,
+    send: Box<dyn Fn(PathBuf) + Send + Sync>,
+}
+
+impl std::fmt::Debug for PathChecker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PathChecker")
+    }
+}
 
 /// Lexical token category for input editor highlighting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +61,8 @@ pub struct CommandIndex {
     sorted: Arc<RwLock<Vec<String>>>,
     ready: Arc<AtomicBool>,
     started: Arc<AtomicBool>,
+    /// Shared by every clone; empty until the worker starts.
+    paths: Arc<OnceLock<PathChecker>>,
 }
 
 #[allow(dead_code)]
@@ -92,6 +110,7 @@ impl CommandIndex {
             executables: Arc::new(RwLock::new(set)),
             ready: Arc::new(AtomicBool::new(true)),
             started: Arc::new(AtomicBool::new(true)),
+            paths: Arc::default(),
         }
     }
 
@@ -103,7 +122,31 @@ impl CommandIndex {
             sorted: Arc::new(RwLock::new(Vec::new())),
             ready: Arc::new(AtomicBool::new(false)),
             started: Arc::new(AtomicBool::new(false)),
+            paths: Arc::default(),
         }
+    }
+
+    /// Checks explicit command paths on `worker` from now on.
+    pub fn connect_paths(&self, worker: &SuggestWorker) {
+        self.connect_path_checker(Arc::clone(worker.cache()), worker.command_checker());
+    }
+
+    fn connect_path_checker(
+        &self,
+        cache: SuggestCache,
+        send: impl Fn(PathBuf) + Send + Sync + 'static,
+    ) {
+        let _ = self.paths.set(PathChecker {
+            cache,
+            send: Box::new(send),
+        });
+    }
+
+    /// The last answer about `path`; `None` before the first one or while
+    /// the cache is being written. Never blocks.
+    fn checked_path(&self, path: &Path) -> Option<bool> {
+        let cache = self.paths.get()?.cache.try_read().ok()?;
+        cache.commands.get(path).copied()
     }
 
     /// Indexed executables starting with `prefix` (case-insensitive on
@@ -135,14 +178,14 @@ impl CommandIndex {
     /// Checks whether `token` is a known command (builtin, explicit path, or
     /// indexed `PATH` executable).
     ///
-    /// Returns `None` if the index is not ready yet or the lock is contended,
-    /// so the UI thread never blocks.
+    /// Returns `None` if the index is not ready yet, an explicit path was not
+    /// checked yet, or the lock is contended, so the UI thread never blocks.
     pub fn lookup(&self, token: &str, shell: ShellKind, cwd: Option<&Path>) -> Option<bool> {
         if token.is_empty() {
             return None;
         }
-        if is_explicit_path(token) {
-            return Some(check_explicit_path(token, cwd));
+        if let Some(path) = explicit_command_path(token, cwd) {
+            return self.checked_path(&path);
         }
         if is_shell_builtin(token, shell) {
             return Some(true);
@@ -255,6 +298,79 @@ pub fn lex(text: &str) -> Vec<LexToken> {
     tokens
 }
 
+/// Byte ranges of the words in command position.
+fn command_words(text: &str) -> impl Iterator<Item = LexToken> {
+    let mut expect_command = true;
+    lex(text).into_iter().filter(move |token| match token.kind {
+        LexKind::Newline => {
+            expect_command = true;
+            false
+        }
+        LexKind::Quoted => {
+            expect_command = false;
+            false
+        }
+        LexKind::Operator { starts_command } => {
+            expect_command |= starts_command;
+            false
+        }
+        // `FOO=bar cmd` keeps command position for `cmd`.
+        LexKind::Word => {
+            let command = expect_command && !is_env_assignment(&text[token.start..token.end]);
+            if command {
+                expect_command = false;
+            }
+            command
+        }
+    })
+}
+
+/// What the editor's explicit command paths were last checked for.
+#[derive(Debug, Clone, Default)]
+pub struct PathChecks {
+    text: String,
+    cwd: Option<PathBuf>,
+    /// Last finished command of the tab.
+    finished: Option<u64>,
+}
+
+impl PathChecks {
+    /// Asks the worker about the explicit paths in command position when the
+    /// text, the folder or the last finished command changed; otherwise it
+    /// only compares.
+    pub fn update(
+        &mut self,
+        text: &str,
+        cwd: Option<&Path>,
+        finished: Option<u64>,
+        shell: ShellKind,
+        index: &CommandIndex,
+    ) {
+        let Some(checker) = index.paths.get() else {
+            return;
+        };
+        if self.text == text && self.cwd.as_deref() == cwd && self.finished == finished {
+            return;
+        }
+        text.clone_into(&mut self.text);
+        self.cwd = cwd.map(Path::to_path_buf);
+        self.finished = finished;
+        let mut sent: Vec<PathBuf> = Vec::new();
+        for token in command_words(text) {
+            let word = &text[token.start..token.end];
+            if is_shell_builtin(word, shell) {
+                continue;
+            }
+            if let Some(path) = explicit_command_path(word, cwd)
+                && !sent.contains(&path)
+            {
+                sent.push(path.clone());
+                (checker.send)(path);
+            }
+        }
+    }
+}
+
 /// Tokenizes `text` into sorted, non-overlapping [`HighlightSpan`]s.
 /// Whitespace between tokens is omitted (rendered as plain text).
 #[allow(dead_code)]
@@ -265,37 +381,22 @@ pub fn highlight_command(
     cwd: Option<&Path>,
 ) -> Vec<HighlightSpan> {
     let mut spans = Vec::new();
-    let mut expect_command = true;
+    let mut commands = command_words(text).peekable();
     for token in lex(text) {
         let kind = match token.kind {
-            LexKind::Newline => {
-                expect_command = true;
-                continue;
-            }
-            LexKind::Quoted => {
-                expect_command = false;
-                TokenKind::StringLiteral
-            }
-            LexKind::Operator { starts_command } => {
-                if starts_command {
-                    expect_command = true;
-                }
-                TokenKind::Operator
-            }
+            LexKind::Newline => continue,
+            LexKind::Quoted => TokenKind::StringLiteral,
+            LexKind::Operator { .. } => TokenKind::Operator,
             LexKind::Word => {
                 let word = &text[token.start..token.end];
-                if expect_command {
-                    if is_env_assignment(word) {
-                        // `FOO=bar cmd` keeps command position for `cmd`.
-                        TokenKind::Plain
-                    } else {
-                        expect_command = false;
-                        match index.lookup(word, shell, cwd) {
-                            Some(true) => TokenKind::CommandValid,
-                            Some(false) => TokenKind::CommandInvalid,
-                            None => TokenKind::Plain,
-                        }
+                if commands.next_if(|c| c.start == token.start).is_some() {
+                    match index.lookup(word, shell, cwd) {
+                        Some(true) => TokenKind::CommandValid,
+                        Some(false) => TokenKind::CommandInvalid,
+                        None => TokenKind::Plain,
                     }
+                } else if is_env_assignment(word) {
+                    TokenKind::Plain
                 } else if word.starts_with('-') && word.len() > 1 {
                     TokenKind::Flag
                 } else {
@@ -364,21 +465,25 @@ fn is_explicit_path(token: &str) -> bool {
             && matches!(token.as_bytes()[2], b'\\' | b'/'))
 }
 
-fn check_explicit_path(token: &str, cwd: Option<&Path>) -> bool {
-    let path = if let Some(rest) = token.strip_prefix("~/") {
-        dirs::home_dir().map(|h| h.join(rest))
-    } else {
-        let p = PathBuf::from(token);
-        if p.is_absolute() {
-            Some(p)
-        } else {
-            cwd.map(|base| base.join(&p)).or(Some(p))
-        }
-    };
-    let Some(path) = path else {
-        return false;
-    };
-    path.is_file() || has_pathext_match(&path)
+/// The file an explicit command path (`./x`, `~/x`, `C:\x`) names from `cwd`;
+/// `None` for any other word. Reads no disk.
+fn explicit_command_path(token: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+    if !is_explicit_path(token) {
+        return None;
+    }
+    if let Some(rest) = token.strip_prefix("~/") {
+        return dirs::home_dir().map(|home| home.join(rest));
+    }
+    let path = PathBuf::from(token);
+    match cwd {
+        Some(base) if !path.is_absolute() => Some(base.join(path)),
+        _ => Some(path),
+    }
+}
+
+/// Whether `path` can be run. Reads the disk: never on the UI thread.
+pub(crate) fn can_run(path: &Path) -> bool {
+    path.is_file() || has_pathext_match(path)
 }
 
 /// Windows: `path` plus one of the `PATHEXT` extensions is a file.
@@ -751,6 +856,11 @@ const FISH_BUILTINS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::persist::temp_dir;
+    use crate::suggest::worker::WorkerEvent;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::{Receiver, channel};
+    use std::time::Duration;
 
     fn kinds<'a>(
         text: &'a str,
@@ -862,21 +972,129 @@ mod tests {
         );
     }
 
+    /// A worker connected to `index`, and its events.
+    fn path_worker(index: &CommandIndex) -> (SuggestWorker, Receiver<WorkerEvent>) {
+        let (tx, rx) = channel();
+        let worker = SuggestWorker::spawn(move |event| {
+            let _ = tx.send(event);
+        });
+        index.connect_paths(&worker);
+        (worker, rx)
+    }
+
+    fn first_kind(text: &str, index: &CommandIndex, cwd: &Path) -> TokenKind {
+        highlight_command(text, index, ShellKind::Bash, Some(cwd))[0].kind
+    }
+
+    /// Waits for the worker to report `path`; only keeps a broken test from
+    /// hanging.
+    fn checked(events: &Receiver<WorkerEvent>, path: &Path) {
+        loop {
+            match events.recv_timeout(Duration::from_secs(30)) {
+                Ok(WorkerEvent::CommandChecked(p)) if p == path => return,
+                Ok(_) => {}
+                Err(err) => panic!("{} not checked: {err}", path.display()),
+            }
+        }
+    }
+
     #[test]
-    fn explicit_path_checks_filesystem() {
-        let dir = std::env::temp_dir().join(format!("xlr8-hl-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let script = dir.join("run.sh");
-        std::fs::write(&script, "#!/bin/sh\n").expect("write script");
+    fn explicit_paths_are_plain_until_the_worker_answers() {
+        let dir = temp_dir("hl-pending");
+        std::fs::write(dir.join("run.sh"), "#!/bin/sh\n").expect("write script");
+        let index = CommandIndex::from_entries(Vec::<String>::new());
+        let (_worker, events) = path_worker(&index);
+        let text = "./run.sh --flag && ./missing.sh";
+        assert_eq!(first_kind(text, &index, &dir), TokenKind::Plain);
 
-        let idx = CommandIndex::from_entries(Vec::<String>::new());
-        let ok = highlight_command("./run.sh --flag", &idx, ShellKind::Bash, Some(&dir));
-        assert_eq!(ok[0].kind, TokenKind::CommandValid);
-        assert_eq!(ok[1].kind, TokenKind::Flag);
+        let mut checks = PathChecks::default();
+        checks.update(text, Some(&dir), None, ShellKind::Bash, &index);
+        checked(&events, &dir.join("./run.sh"));
+        checked(&events, &dir.join("./missing.sh"));
+        let spans = highlight_command(text, &index, ShellKind::Bash, Some(&dir));
+        let kinds: Vec<_> = spans.iter().map(|s| s.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                TokenKind::CommandValid,
+                TokenKind::Flag,
+                TokenKind::Operator,
+                TokenKind::CommandInvalid
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
-        let missing = highlight_command("./missing.sh", &idx, ShellKind::Bash, Some(&dir));
-        assert_eq!(missing[0].kind, TokenKind::CommandInvalid);
+    #[test]
+    fn a_file_created_later_becomes_valid_after_a_command_or_an_edit() {
+        let dir = temp_dir("hl-later");
+        let index = CommandIndex::from_entries(Vec::<String>::new());
+        let (_worker, events) = path_worker(&index);
+        for (name, finished, text_after) in
+            [("a.sh", Some(1), "./a.sh"), ("b.sh", None, "./b.sh -v")]
+        {
+            let text = format!("./{name}");
+            let path = dir.join(&text);
+            let mut checks = PathChecks::default();
+            checks.update(&text, Some(&dir), None, ShellKind::Bash, &index);
+            checked(&events, &path);
+            assert_eq!(first_kind(&text, &index, &dir), TokenKind::CommandInvalid);
 
+            std::fs::write(dir.join(name), "").expect("create");
+            checks.update(text_after, Some(&dir), finished, ShellKind::Bash, &index);
+            checked(&events, &path);
+            assert_eq!(first_kind(&text, &index, &dir), TokenKind::CommandValid);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn drawing_an_unchanged_editor_checks_nothing() {
+        let index = CommandIndex::from_entries(Vec::<String>::new());
+        let sent = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&sent);
+        index.connect_path_checker(Arc::default(), move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+        });
+        let mut checks = PathChecks::default();
+        let cwd = Path::new("/work");
+        let text = "./a ../b | ./a; ls ./not-a-command";
+        for _ in 0..100 {
+            checks.update(text, Some(cwd), Some(3), ShellKind::Bash, &index);
+        }
+        // `./a` once, `../b` is an argument of it, not a command.
+        assert_eq!(sent.load(Ordering::SeqCst), 1);
+        checks.update(
+            text,
+            Some(Path::new("/other")),
+            Some(3),
+            ShellKind::Bash,
+            &index,
+        );
+        assert_eq!(sent.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn explicit_paths_resolve_against_home_and_cwd() {
+        let cwd = Path::new("/work");
+        assert_eq!(
+            explicit_command_path("./x", Some(cwd)),
+            Some(cwd.join("./x"))
+        );
+        assert_eq!(
+            explicit_command_path("~/bin/x", Some(cwd)),
+            dirs::home_dir().map(|home| home.join("bin/x"))
+        );
+        assert_eq!(explicit_command_path("git", Some(cwd)), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_pathext_extension_can_be_left_out() {
+        let dir = temp_dir("hl-pathext");
+        std::fs::write(dir.join("tool.cmd"), "").expect("write");
+        assert!(can_run(&dir.join("tool")));
+        assert!(!can_run(&dir.join("other")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

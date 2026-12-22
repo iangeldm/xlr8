@@ -152,6 +152,9 @@ pub enum UserEvent {
     /// The `suggest-worker` refreshed the listing or project files of
     /// `path` in the shared suggestion cache.
     SuggestCacheUpdated { path: PathBuf },
+    /// The `suggest-worker` learnt whether a command path of the editor can
+    /// run.
+    CommandPathChecked,
     /// The `suggest-worker` found the git root containing `cwd` (`None`
     /// outside a repo).
     ProjectRootResolved { cwd: PathBuf, root: Option<PathBuf> },
@@ -522,6 +525,7 @@ impl fmt::Debug for UserEvent {
                 .field("executed", &stats.totals.executed)
                 .field("warnings", warnings)
                 .finish(),
+            Self::CommandPathChecked => f.write_str("CommandPathChecked"),
             Self::SuggestCacheUpdated { path } => f
                 .debug_struct("SuggestCacheUpdated")
                 .field("path", path)
