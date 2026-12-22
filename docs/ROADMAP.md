@@ -6,7 +6,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`.
 
 | Spec | Tema | Versión | Tipo | Estado |
 | ---- | ---- | ------- | ---- | ------ |
-| 38 | [Fixes pendientes](#38--fixes-pendientes) | v1.13.1 | Patch | En curso |
+| 38 | [Fixes pendientes](#38--fixes-pendientes) | v1.13.1 | Patch | Implementado |
 | 39 | [Mejoras de interfaz y de funciones](#39--mejoras-de-interfaz-y-de-funciones) | v1.14.0 | Minor | Pendiente (lista abierta) |
 | 40 | [Edición en los diffs](#40--edición-en-los-diffs) | v1.15.0 | Minor | Pendiente |
 | 41 | [Revisión de código](#41--revisión-de-código) | v1.15.1 | Patch | Pendiente |
@@ -20,11 +20,7 @@ Con la 44 se da por terminado el proyecto. Después, solo correcciones, actualiz
 
 ## 38 · Fixes pendientes
 
-Hecho en la [SPEC 38](../specs/38-fixes-pendientes.md): tests intermitentes, estado git al agotar el tiempo, resaltado sin disco en el hilo de UI, cierre seguro en macOS y la lista de pruebas manuales. Queda:
-
-| Pendiente | Notas |
-| --------- | ----- |
-| Bloque para una línea que es solo un subshell en bash 3.2 (macOS) | Ejecutar `.github/workflows/diag-bash32.yml` (necesita el push), corregir `assets/shell-integration/xlr8.bash` según la salida, quitar el caso especial de `bash_integration`, medir `shell_integration_overhead` y borrar el workflow. |
+Hecho en la [SPEC 38](../specs/38-fixes-pendientes.md). Solo quedan las pruebas a mano.
 
 ### Pendiente de prueba en Linux y macOS
 

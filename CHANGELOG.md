@@ -15,11 +15,13 @@ Fixes ([SPEC 38](specs/38-fixes-pendientes.md)). The Linux and macOS changes are
 
 - The status bar no longer loses the branch or the change counts when `git` takes more than 2 s: the last known state stays and the next refresh asks again.
 - The input editor no longer reads the disk on the UI thread to highlight a command path such as `./run.sh`, so a slow or sleeping drive cannot freeze it.
+- macOS: a line that is only a subshell, such as `(exit 7)`, now gets its block in the system's bash 3.2.
 - macOS: `Cmd+Q`, Quit from the Dock, logging out and shutting down now close safely, like the window's close button (not yet tried on a Mac).
 - Seven tests that failed at times on a loaded machine now wait for what they need instead of fixed delays.
 
 ### Added
 
+- Screenshots of session restore, the closing strip, the browser and Settings › Session in [`docs/sessions.md`](docs/sessions.md).
 - [`docs/manual-tests.md`](docs/manual-tests.md): what to check by hand on Linux and macOS.
 
 ## [1.13.0] - 2026-12-21

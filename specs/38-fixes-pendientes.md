@@ -1,6 +1,6 @@
 # SPEC 38 — Fixes pendientes
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 05 (integración de shells), SPEC 06 (estado git), SPEC 08 (editor de entrada), SPEC 09 (`suggest-worker`), SPEC 14 (cierre seguro, navegador integrado, capturas)
 > **Fecha:** 2026-12-21
 > **Versión:** v1.13.1
@@ -230,17 +230,24 @@ Una primera tanda (5 ejecuciones, cortada) mostró dos causas más, ya corregida
 
 Sin empeoramiento (mediana −3,6 %); la dispersión entre ejecuciones es mayor que la diferencia.
 
-### Pendiente para cerrar
-
-- **Bash 3.2:** diagnosticado (abajo); falta confirmarlo en CI y borrar el workflow.
-
 ### Pasos 9 y 10: bash 3.2
 
-Diagnóstico en `macos-latest` (3.2.57): dentro de `PROMPT_COMMAND`, `HISTCMD` vale 1 en todos los prompts, así que el respaldo nunca veía una línea nueva. `history 1` sí avanza (1 `true`, 2 `(exit 7)`, sin cambio en una línea vacía). Arreglo: en bash anterior a la versión 4 se compara ese número. La rama se probó en Windows forzándola en Git Bash.
+Diagnóstico en `macos-latest` (3.2.57): dentro de `PROMPT_COMMAND`, `HISTCMD` vale 1 en todos los prompts, así que el respaldo nunca veía una línea nueva. `history 1` sí avanza (1 `true`, 2 `(exit 7)`, sin cambio en una línea vacía). Arreglo: en bash anterior a la versión 4 se compara ese número. La rama se probó en Windows forzándola en Git Bash. En `macos-latest`, `(exit 7)` emite `E` y `D;7`, y la línea vacía no emite nada. `shell_integration_overhead` en ese runner: bash +0,69 ms, zsh +0,11 ms por prompt. La medida se hizo sin `pwsh`, cuyo test agota el tiempo en macOS (ajeno a esta spec). El workflow de diagnóstico se borró.
 
 ### Paso 12: capturas
 
 Las tomó Claude a petición del usuario (desviación del punto 29), con un perfil aislado y un proyecto de ejemplo. Son 8 de las 12: el navegador y Files ya no flotan desde la v0.17.0, así que `browser-floating-*` y `files-floating-*` no existen. Los recuadros flotantes se quitan de `docs/sessions.md`. La franja de cierre se tomó con `session.close_timeout_ms` en 10 000.
+
+---
+
+### CI (2026-12-22)
+
+`CI` en verde en Windows, Ubuntu y macOS, con y sin las features por defecto. La primera ejecución falló en Ubuntu por una carrera del test `a_cached_request_after_a_failure_queries_again`, corregida.
+
+### Desviaciones al cerrar
+
+- 8 capturas en vez de 12 (ver paso 12).
+- Las pruebas manuales en Linux y macOS siguen pendientes, anotadas en `docs/ROADMAP.md`.
 
 ---
 
@@ -249,36 +256,36 @@ Las tomó Claude a petición del usuario (desviación del punto 29), con un perf
 ### Tests intermitentes
 
 - [x] **[Windows]** 20 ejecuciones seguidas de `cargo test` completo, en paralelo y con la CPU ocupada, sin ningún fallo de los siete tests de la sección A.
-- [ ] **[CI]** `cargo test` pasa en los tres sistemas, con y sin las features por defecto.
+- [x] **[CI]** `cargo test` pasa en los tres sistemas, con y sin las features por defecto.
 - [x] **[Windows]** Los siete tests no contienen `sleep` de duración fija como sustituto de una condición, `#[ignore]` ni reintentos del test entero.
 - [x] **[Windows]** La spec recoge la causa confirmada de cada test y los fallos contados antes y después.
 
 ### Estado git
 
-- [ ] **[CI]** Con `Failed` tras un estado bueno, el worker no emite nada, la caché conserva el estado y la siguiente petición vuelve a consultar. (test)
-- [ ] **[CI]** Con `diff: None`, cambian la rama y `dirty` y se conservan las cifras anteriores. (test)
-- [ ] **[CI]** Una carpeta que deja de ser repo pierde su estado en la barra. (test)
+- [x] **[CI]** Con `Failed` tras un estado bueno, el worker no emite nada, la caché conserva el estado y la siguiente petición vuelve a consultar. (test)
+- [x] **[CI]** Con `diff: None`, cambian la rama y `dirty` y se conservan las cifras anteriores. (test)
+- [x] **[CI]** Una carpeta que deja de ser repo pierde su estado en la barra. (test)
 - [x] **[Windows]** `CMD_TIMEOUT` sigue en 2 s.
 
 ### Resaltado
 
 - [x] **[Windows]** Ninguna ruta de `highlight_command` ni de `CommandIndex::lookup` llama a `is_file`, `metadata` ni a otra función de disco.
-- [ ] **[CI]** `./run.sh` se ve como texto normal hasta la respuesta, después como válido, y `./missing.sh` como inválido. (test)
-- [ ] **[CI]** Un archivo creado después de marcarse como inválido pasa a válido al terminar el comando siguiente o al editar el texto. (test)
+- [x] **[CI]** `./run.sh` se ve como texto normal hasta la respuesta, después como válido, y `./missing.sh` como inválido. (test)
+- [x] **[CI]** Un archivo creado después de marcarse como inválido pasa a válido al terminar el comando siguiente o al editar el texto. (test)
 - [x] **[Windows]** Con el texto quieto, dibujar el editor 100 veces no envía ningún trabajo al worker. (test)
 - [x] **[Windows]** `key_to_present_editor_ms_p99` de `--bench perf` ≤ +3 % frente a la v1.13.0 (6 ejecuciones alternadas).
 
 ### Bash 3.2
 
-- [ ] **[CI]** `bash_integration` pasa en `macos-latest` con `(exit 7)`: un registro con ese texto, código 7 y estado `Failed`.
-- [ ] **[CI]** Una línea vacía no crea registro en bash 3.2. (mismo test)
-- [ ] **[CI]** La integración sigue añadiendo menos de 5 ms por prompt en bash en `macos-latest`, medido con `shell_integration_overhead` en el workflow de diagnóstico antes de borrarlo.
-- [ ] **[Windows]** `.github/workflows/diag-bash32.yml` no existe en el commit del release.
+- [x] **[CI]** `bash_integration` pasa en `macos-latest` con `(exit 7)`: un registro con ese texto, código 7 y estado `Failed`.
+- [x] **[CI]** Una línea vacía no crea registro en bash 3.2. (mismo test)
+- [x] **[CI]** La integración sigue añadiendo menos de 5 ms por prompt en bash en `macos-latest`, medido con `shell_integration_overhead` en el workflow de diagnóstico antes de borrarlo.
+- [x] **[Windows]** `.github/workflows/diag-bash32.yml` no existe en el commit del release.
 - [ ] **[Manual macOS]** En xlr8, `(exit 7)` en el bash del sistema crea un bloque fallido con código 7.
 
 ### Cmd+Q
 
-- [ ] **[CI]** El módulo compila sin avisos en macOS, y el método instalado devuelve `NSTerminateCancel` y envía `QuitRequested`. (test)
+- [x] **[CI]** El módulo compila sin avisos en macOS, y el método instalado devuelve `NSTerminateCancel` y envía `QuitRequested`. (test)
 - [ ] **[Manual macOS]** Cmd+Q con un `ping` en marcha muestra «Stopping 1 process…», lo para, guarda la sesión y cierra.
 - [ ] **[Manual macOS]** Cmd+Q con un archivo sin guardar pregunta antes de cerrar.
 - [ ] **[Manual macOS]** Mantener pulsado Cmd+Q cuenta como una sola pulsación; una segunda pulsación cierra al momento.
