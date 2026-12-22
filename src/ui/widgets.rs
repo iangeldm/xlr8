@@ -1209,9 +1209,11 @@ fn spinner_epoch() -> Instant {
     *EPOCH.get_or_init(Instant::now)
 }
 
-/// Where a side panel's empty state starts, as a share of the panel's bottom
-/// edge: every tab ends at the same one, so their icons line up.
-const PANEL_EMPTY_TOP: f32 = 0.30;
+/// Top of a block `h` high centered in `area`; one that does not fit starts
+/// at the top.
+fn centered_top(area: Rect, h: f32) -> f32 {
+    area.y + ((area.h - h) * 0.5).floor().max(0.0)
+}
 
 /// `text` in lines of at most `max_w`, broken between words.
 fn wrapped(p: &mut Painter, text: &str, style: TypeStyle, max_w: f32) -> Vec<ShapedText> {
@@ -1236,9 +1238,10 @@ fn wrapped(p: &mut Painter, text: &str, style: TypeStyle, max_w: f32) -> Vec<Sha
     lines
 }
 
-/// The empty state of a side panel (Files, Source Control, API, Browser):
-/// a plain icon, a title, a hint and, when there is something to do, buttons
-/// stacked across the panel. `area` is the panel's body. Returns the bottom.
+/// The empty state of a side panel (Files, Search, Source Control, SQL, API,
+/// Project, Browser): a plain icon, a title, a hint and, when there is
+/// something to do, buttons stacked across the panel, all of it centered in
+/// `area`: what is left of the panel under its header and controls.
 #[allow(clippy::too_many_arguments)]
 pub fn panel_empty(
     p: &mut Painter,
@@ -1249,6 +1252,28 @@ pub fn panel_empty(
     title: &str,
     hint: &str,
     buttons: &[(&str, ButtonKind, WidgetId)],
+) {
+    let h = p.s(metric_control_h());
+    let small = p.s(SPACE[2]);
+    let n = buttons.len() as f32;
+    let y = panel_empty_above(p, area, icon, title, hint, n * (h + small) - small);
+    let pad = p.s(SPACE[3]);
+    let w = (area.w - pad * 2.0).max(0.0);
+    for (i, &(label, kind, id)) in buttons.iter().enumerate() {
+        let rect = Rect::new(area.x + pad, y + i as f32 * (h + small), w, h);
+        button_in_rect(p, ui, hits, rect, label, kind, id, None, area);
+    }
+}
+
+/// The icon and texts of [`panel_empty`] over something `below` high that the
+/// caller draws (none: 0 or less), centered with it. Returns where that goes.
+pub fn panel_empty_above(
+    p: &mut Painter,
+    area: Rect,
+    icon: Icon,
+    title: &str,
+    hint: &str,
+    below: f32,
 ) -> f32 {
     let t = *p.tokens();
     let pad = p.s(SPACE[3]);
@@ -1256,34 +1281,33 @@ pub fn panel_empty(
     let icon_px = p.s(ICON_LG);
     let gap = p.s(SPACE[4]);
     let small = p.s(SPACE[2]);
-    let mut y = (area.bottom() * PANEL_EMPTY_TOP).floor().max(area.y + gap);
-    p.icon(
-        icon,
-        Rect::new(inner.x, y, inner.w, icon_px),
-        icon_px,
-        rgba(t.text_muted, 1.0),
-        area,
-    );
+    let title = wrapped(p, title, TITLE, inner.w);
+    let hint = wrapped(p, hint, BODY, inner.w);
+    let height = |lines: &[ShapedText]| lines.iter().map(|l| l.height).sum::<f32>();
+    let mut total = icon_px + gap + height(&title);
+    if !hint.is_empty() {
+        total += small + height(&hint);
+    }
+    if below > 0.0 {
+        total += small + gap + below;
+    }
+    let mut y = centered_top(area, total);
+    let muted = rgba(t.text_muted, 1.0);
+    let slot = Rect::new(inner.x, y, inner.w, icon_px);
+    p.icon(icon, slot, icon_px, muted, area);
     y += icon_px + gap;
-    for (text, style, color) in [
-        (title, TITLE, p.fg(1.0)),
-        (hint, BODY, rgba(t.text_muted, 1.0)),
-    ] {
-        for line in wrapped(p, text, style, inner.w) {
+    for (lines, color) in [(title, p.fg(1.0)), (hint, muted)] {
+        if lines.is_empty() {
+            continue;
+        }
+        for line in lines {
             let x = inner.x + ((inner.w - line.width) * 0.5).floor();
             p.emit(&line, x, y, color, area);
             y += line.height;
         }
         y += small;
     }
-    y += gap;
-    let h = p.s(metric_control_h());
-    for &(label, kind, id) in buttons {
-        let rect = Rect::new(inner.x, y, inner.w, h);
-        button_in_rect(p, ui, hits, rect, label, kind, id, None, area);
-        y += h + small;
-    }
-    y
+    y + gap
 }
 
 pub fn empty_state(p: &mut Painter, rect: Rect, icon: Icon, title: &str, hint: &str) -> f32 {
@@ -1608,5 +1632,17 @@ mod tests {
         }
         let small = Rect::new(0.0, 0.0, 30.0, 30.0);
         assert_eq!(scroll_to_bottom_rect(small, 1.0), None);
+    }
+
+    #[test]
+    fn an_empty_state_has_the_same_room_above_and_below() {
+        let area = Rect::new(10.0, 90.0, 300.0, 501.0);
+        for h in [40.0, 133.0, 500.0] {
+            let top = centered_top(area, h);
+            let (above, below) = (top - area.y, area.bottom() - top - h);
+            assert!((above - below).abs() <= 1.0, "{h}: {above} {below}");
+        }
+        // It does not fit: from the top.
+        assert_eq!(centered_top(area, 900.0), area.y);
     }
 }

@@ -1409,12 +1409,15 @@ fn render_hits(
     let truncated = state.index.as_ref().is_some_and(|i| i.truncated);
     let indexing = state.index.as_ref().is_some_and(|i| !i.done);
     if state.hits.is_empty() && !indexing && !truncated {
-        widgets::empty_state(
+        widgets::panel_empty(
             p,
+            ui_state,
+            hits,
             list,
             Icon::FolderSearch,
             "No match",
-            "No file path contains these characters in order",
+            "No file path contains these characters in order.",
+            &[],
         );
         return;
     }

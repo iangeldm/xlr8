@@ -240,6 +240,20 @@ pub fn draw(
     let pad = p.s(SPACE[3]);
     panel.list = area;
     panel.row_h = h;
+    // Every project has its sections: none means there is no folder.
+    if panel.sections.is_empty() {
+        widgets::panel_empty(
+            p,
+            ui,
+            hits,
+            area,
+            Icon::Folder,
+            "No project folder",
+            "Commands, tasks and ports show here once the terminal is in a folder.",
+            &[],
+        );
+        return;
+    }
     let lines = panel.lines();
     let visible = panel.visible().max(1);
     panel.first = panel.first.min(lines.len().saturating_sub(visible));

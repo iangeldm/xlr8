@@ -557,12 +557,13 @@ fn render_start(
     };
     let row_h = p.s(metric_control_h() + SPACE[2]);
     let fg = p.fg(1.0);
-    // The other side panels end a little above their edge: line up with them.
-    let area = Rect::new(body.x, body.y, body.w, body.h - p.s(SPACE[2]));
-    let mut y = crate::ui::widgets::panel_empty(p, ui, hits, area, Icon::Globe, &title, &hint, &[]);
+    let step = row_h + p.s(SPACE[2]);
+    let servers = &params.servers[..params.servers.len().min(6)];
+    let below = servers.len() as f32 * step - p.s(SPACE[2]);
+    let mut y = widgets::panel_empty_above(p, body, Icon::Globe, &title, &hint, below);
     let w = (body.w - p.s(SPACE[3]) * 2.0).max(0.0);
     let x = body.x + p.s(SPACE[3]);
-    for s in params.servers.iter().take(6) {
+    for s in servers {
         let r = Rect::new(x, y, w, row_h);
         let wid = id(BrowserPart::Server(s.port));
         p.rect(
@@ -598,6 +599,6 @@ fn render_start(
             CursorIcon::Pointer,
             None,
         );
-        y += row_h + p.s(SPACE[2]);
+        y += step;
     }
 }

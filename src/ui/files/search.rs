@@ -455,7 +455,18 @@ pub(crate) fn render(
                 }
                 active.join(", ")
             });
-            widgets::empty_state(p, list, Icon::Search, "No results", &hint);
+            widgets::panel_empty(p, ui, hits, list, Icon::Search, "No results", &hint, &[]);
+        } else if search.status == SearchStatus::Idle && search.error.is_none() {
+            widgets::panel_empty(
+                p,
+                ui,
+                hits,
+                list,
+                Icon::FolderSearch,
+                "Search in this project",
+                "Type a text above and press Enter.",
+                &[],
+            );
         }
         return;
     }
