@@ -103,6 +103,8 @@ pub(super) enum FileMenuAction {
     OpenWithSystem,
     /// The folder itself in the OS file manager (status line, v0.17.0).
     OpenFolder,
+    /// The disabled item shown while the editors are looked for.
+    DetectingEditors,
     /// «Open with»: the editor at this index of [`FileMenu::editors`].
     OpenWith(u8),
     /// The menu of a side panel's header (v1.10.0).
@@ -1195,9 +1197,9 @@ impl App {
         ids
     }
 
-    /// A click on the status line's folder: that folder in the OS file
-    /// manager.
-    pub(super) fn open_cwd_folder(&mut self) {
+    /// The menu of the status line's folder: the file manager and each
+    /// installed editor that opens folders.
+    pub(super) fn open_cwd_menu(&mut self, anchor: Rect) {
         let Some(cwd) = self.active_tab().and_then(|t| t.cwd.clone()) else {
             self.push_toast(
                 ToastKind::Warning,
@@ -1205,42 +1207,8 @@ impl App {
             );
             return;
         };
-        let proxy = self.proxy.clone();
-        crate::files::reveal::open_folder(cwd, move |message| {
-            let _ = proxy.send_event(UserEvent::Toast {
-                kind: ToastKind::Warning,
-                message,
-            });
-        });
-    }
-
-    /// The status line's «Open with» menu: the folder in the file manager
-    /// and in each installed editor that opens folders.
-    pub(super) fn open_cwd_menu(&mut self, anchor: Rect) {
-        let Some(cwd) = self.active_tab().and_then(|t| t.cwd.clone()) else {
-            self.open_cwd_folder();
-            return;
-        };
-        let mut items = vec![
-            MenuItem::new(
-                "Open in file manager",
-                Some(Icon::FolderOpen),
-                FileMenuAction::OpenFolder,
-            ),
-            MenuItem::new("Copy path", Some(Icon::Copy), FileMenuAction::CopyPath),
-        ];
-        let editors = self.open_with_items(true, &mut items);
-        if editors.is_empty() {
-            let name = self.editor_name();
-            items.push(
-                MenuItem::new(
-                    format!("Open folder in {name}"),
-                    Some(Icon::ExternalLink),
-                    FileMenuAction::OpenInEditor,
-                )
-                .group(),
-            );
-        }
+        self.detect_editors(false);
+        let (items, editors) = self.cwd_menu_items();
         let relative = cwd.display().to_string();
         self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
@@ -1254,6 +1222,58 @@ impl App {
             tab: None,
             link: None,
         });
+    }
+
+    /// The items of [`Self::open_cwd_menu`] and the ids of its editors.
+    fn cwd_menu_items(&self) -> (Vec<MenuItem<FileMenuAction>>, Vec<String>) {
+        let mut items = vec![
+            MenuItem::new(
+                "Open in file manager",
+                Some(Icon::FolderOpen),
+                FileMenuAction::OpenFolder,
+            ),
+            MenuItem::new("Copy path", Some(Icon::Copy), FileMenuAction::CopyPath),
+        ];
+        if self.editors.is_none() && self.editors_scanning {
+            items.push(
+                MenuItem::new("Detecting editors…", None, FileMenuAction::DetectingEditors)
+                    .enabled(false)
+                    .group(),
+            );
+            return (items, Vec::new());
+        }
+        let editors = self.open_with_items(true, &mut items);
+        if editors.is_empty() {
+            let name = self.editor_name();
+            items.push(
+                MenuItem::new(
+                    format!("Open folder in {name}"),
+                    Some(Icon::ExternalLink),
+                    FileMenuAction::OpenInEditor,
+                )
+                .group(),
+            );
+        }
+        (items, editors)
+    }
+
+    /// Adds the editors just found to a folder menu that waits for them,
+    /// keeping its place and selection.
+    fn complete_cwd_menu(&mut self) {
+        let waits = |menu: &FileMenu| {
+            menu.menu
+                .items
+                .iter()
+                .any(|i| matches!(i.action, FileMenuAction::DetectingEditors))
+        };
+        if !matches!(&self.prompt, Prompt::ContextMenu(menu) if waits(menu)) {
+            return;
+        }
+        let (items, editors) = self.cwd_menu_items();
+        if let Prompt::ContextMenu(menu) = &mut self.prompt {
+            menu.menu.items = items;
+            menu.editors = editors;
+        }
     }
 
     /// `(index, staged)` in the current changes of the file at `path`.
@@ -1438,6 +1458,7 @@ impl App {
                 };
                 self.open_in_editor(target);
             }
+            FileMenuAction::DetectingEditors => {}
             FileMenuAction::OpenFolder => {
                 let proxy = self.proxy.clone();
                 crate::files::reveal::open_folder(menu.path, move |message| {
@@ -1500,6 +1521,7 @@ impl App {
     pub(super) fn on_editors_detected(&mut self, editors: Vec<DetectedEditor>) {
         self.editors = Some(editors);
         self.editors_scanning = false;
+        self.complete_cwd_menu();
         if let Some(request) = self.pending_editor_open.take() {
             self.open_in_editor(request);
         }

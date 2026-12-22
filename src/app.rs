@@ -5374,9 +5374,8 @@ impl App {
                                 self.spawn_in_group(profile, group);
                             }
                             WidgetId::NewGroup => self.open_new_group(),
-                            WidgetId::StatusCwd => self.open_cwd_folder(),
                             WidgetId::StatusForwards => self.open_forwards(),
-                            WidgetId::StatusOpenWith => {
+                            WidgetId::StatusCwd => {
                                 let anchor = self
                                     .ui_state
                                     .hit_test(pos[0], pos[1])

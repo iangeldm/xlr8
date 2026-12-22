@@ -447,59 +447,24 @@ pub fn render_statusbar(
                         (CAPTION.size * crate::ui::design::shape().text_scale() * scale * 0.62)
                             .max(1.0);
                     let approx_chars = ((rem_w / char_w).floor() as usize).max(12);
-                    // Room for the «Open with» chevron after the path.
+                    // Room for the menu's chevron after the path.
                     let chevron_w = icon_px + gap * 2.0;
                     let text_w = (rem_w - chevron_w).max(0.0);
                     let abbrev = abbreviate_cwd(cwd_path, home, approx_chars);
                     let shaped = p.styled(&abbrev, mono, Some(text_w));
                     let path_w = shaped.width.min(text_w).ceil();
-                    // The folder and the path open the folder in the file manager.
-                    let path_hit =
-                        Rect::new(x - icon_px - gap, bar.y, path_w + icon_px + gap, bar.h);
                     let clip = Rect::new(x, bar.y, text_w, bar.h);
                     p.emit_centered_y(&shaped, x, inner.y, inner.h, path_color, clip);
-                    hits.push(HitRegion {
-                        id: WidgetId::StatusCwd,
-                        rect: path_hit,
-                        cursor: CursorIcon::Pointer,
-                        tooltip: Some(format!(
-                            "Open in file manager — {}",
-                            cwd_path.to_string_lossy()
-                        )),
-                        enabled: true,
-                    });
-                    // «Open with»: the installed editors.
+                    // The same button: the menu that opens the folder.
                     let chevron =
                         Rect::new(x + path_w + gap * 0.5, inner.y, icon_px + gap, inner.h);
-                    let hover_menu = ui_state_hovered(hovered, WidgetId::StatusOpenWith);
-                    let color = if hover_menu {
-                        rgba(t.accent, 1.0)
-                    } else {
-                        muted
-                    };
-                    if hover_menu {
-                        let h = (icon_px + gap).min(inner.h);
-                        let tint = p.hover_fill(1.0);
-                        let r = p.s(super::design::radius_sm());
-                        p.rect(
-                            Rect::new(
-                                chevron.x,
-                                inner.y + ((inner.h - h) * 0.5).floor(),
-                                chevron.w,
-                                h,
-                            ),
-                            tint,
-                            None,
-                            r,
-                            bar,
-                        );
-                    }
-                    p.icon(Icon::ChevronDown, chevron, icon_px, color, bar);
+                    p.icon(Icon::ChevronDown, chevron, icon_px, path_color, bar);
+                    let left = x - icon_px - gap;
                     hits.push(HitRegion {
-                        id: WidgetId::StatusOpenWith,
-                        rect: Rect::new(chevron.x, bar.y, chevron.w, bar.h),
+                        id: WidgetId::StatusCwd,
+                        rect: Rect::new(left, bar.y, chevron.right() - left, bar.h),
                         cursor: CursorIcon::Pointer,
-                        tooltip: Some("Open with…".to_owned()),
+                        tooltip: Some(format!("Open folder… — {}", cwd_path.display())),
                         enabled: true,
                     });
                 }

@@ -107,9 +107,8 @@ pub enum WidgetId {
     SessionsTab,
     /// A tab of the tools panel's header (v0.17.0).
     ToolsTab(super::sidebar::ToolsTab),
+    /// The status line's folder: the menu that opens it.
     StatusCwd,
-    /// «Open with» next to the status line's folder (v0.17.0).
-    StatusOpenWith,
     StatusGit,
     /// App resource usage (CPU, GPU, RAM) in the status line.
     StatusUsage,
