@@ -713,6 +713,9 @@ fn pty_ctrl_c_interrupts_the_command() {
     }
 }
 
+/// How long the first Ctrl+C gets before the second one.
+const SECOND_CTRL_C: Duration = Duration::from_secs(5);
+
 /// The safe close's Ctrl+C (SPEC 14) stops a continuous `ping`.
 #[test]
 fn close_interrupt_stops_ping() {
@@ -727,13 +730,17 @@ fn close_interrupt_stops_ping() {
         live.type_line(command);
         // Its first reply: ping is running and handles Ctrl+C.
         live.wait_output("ttl=");
-        // Like the close: a second Ctrl+C when the first one did not stop it.
+        // Like the close: one more Ctrl+C, only one, when the first did not
+        // stop it. Repeating it would also interrupt the prompt that reports
+        // the end.
         live.session.interrupt();
-        let second = Instant::now() + Duration::from_secs(1);
+        let second = Instant::now() + SECOND_CTRL_C;
+        let sent = std::cell::Cell::new(false);
         live.wait("ping to stop", COMMAND_TIMEOUT, |live| {
             let stopped = live.with_log(|log| log.current().is_none());
-            if !stopped && Instant::now() >= second {
+            if !stopped && !sent.get() && Instant::now() >= second {
                 live.session.interrupt();
+                sent.set(true);
             }
             stopped
         });
@@ -897,6 +904,11 @@ fn pty_close_leaves_no_orphans() {
         live.wait("the child to start", COMMAND_TIMEOUT, |_| {
             read_pid(&child_pid).is_some()
         });
+        // A process closed while it is still attaching to the console never
+        // gets the close event: wait for `ping`'s first reply.
+        if cfg!(windows) {
+            live.wait_output("ttl=");
+        }
         let shell = Process::open(read_pid(&shell_pid).expect("shell pid"));
         let child = Process::open(read_pid(&child_pid).expect("child pid"));
         (shell, child)
