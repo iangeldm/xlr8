@@ -18,7 +18,8 @@ pub struct EditorSpec {
     /// `"vscode"`; JetBrains entries get `jetbrains:<script>`.
     pub id: &'static str,
     pub name: &'static str,
-    /// Executable names looked up in `PATH` (and in the usual folders).
+    /// Executable names looked up in `PATH` and in the usual folders, the
+    /// preferred one first.
     pub path_names: &'static [&'static str],
     /// Arguments to open a file at a line, with `{path}` and `{line}`.
     pub line_args: &'static [&'static str],
@@ -28,6 +29,9 @@ pub struct EditorSpec {
     /// open files.
     pub folders: bool,
 }
+
+/// Executable of Antigravity since it is called «Antigravity IDE».
+const ANTIGRAVITY_IDE: &str = "antigravity-ide";
 
 /// Every known editor, in `"auto"` order.
 pub const SPECS: &[EditorSpec] = &[
@@ -89,7 +93,7 @@ pub const SPECS: &[EditorSpec] = &[
     EditorSpec {
         id: "antigravity",
         name: "Antigravity",
-        path_names: &["antigravity"],
+        path_names: &[ANTIGRAVITY_IDE, "antigravity"],
         line_args: &["-g", "{path}:{line}"],
         terminal: false,
         folders: true,
@@ -251,19 +255,26 @@ pub fn detect_with(
             }
             continue;
         }
-        let in_path = spec
+        let mut usual = typical_files(spec.id, env, home);
+        usual.retain(|f| is_executable(f));
+        // Each name in `PATH` and then in its usual folder, before the next.
+        let program = spec
             .path_names
             .iter()
-            .find_map(|name| find_in(path_dirs.iter(), name, &exts));
-        let program = in_path.or_else(|| {
-            typical_files(spec.id, env, home)
-                .into_iter()
-                .find(|f| is_executable(f))
-        });
+            .find_map(|name| {
+                find_in(path_dirs.iter(), name, &exts)
+                    .or_else(|| usual.iter().find(|f| is_named(f, name)).cloned())
+            })
+            .or_else(|| usual.first().cloned());
         if let Some(program) = program {
+            let name = if is_named(&program, ANTIGRAVITY_IDE) {
+                "Antigravity IDE"
+            } else {
+                spec.name
+            };
             found.push(DetectedEditor {
                 id: spec.id.to_owned(),
-                name: spec.name.to_owned(),
+                name: name.to_owned(),
                 program,
                 terminal: spec.terminal,
                 folders: spec.folders,
@@ -271,6 +282,13 @@ pub fn detect_with(
         }
     }
     found
+}
+
+/// Whether the executable is called `name`, whatever its extension.
+fn is_named(program: &Path, name: &str) -> bool {
+    program
+        .file_stem()
+        .is_some_and(|s| s.eq_ignore_ascii_case(name))
 }
 
 /// Executable suffixes tried after a bare name: `PATHEXT` on Windows
@@ -355,7 +373,13 @@ fn typical_files(
             "sublime" => out.push(program_files.map(|d| d.join(r"Sublime Text\subl.exe"))),
             "windsurf" => out.push(local.map(|d| d.join(r"Programs\Windsurf\bin\windsurf.cmd"))),
             "antigravity" => {
-                out.push(local.map(|d| d.join(r"Programs\Antigravity\bin\antigravity.cmd")))
+                let programs = local.map(|d| d.join("Programs"));
+                out.push(
+                    programs
+                        .as_ref()
+                        .map(|d| d.join(r"Antigravity IDE\bin\antigravity-ide.cmd")),
+                );
+                out.push(programs.map(|d| d.join(r"Antigravity\bin\antigravity.cmd")));
             }
             "notepadpp" => out.push(program_files.map(|d| d.join(r"Notepad++\notepad++.exe"))),
             "notepad" => out.push(var("SystemRoot").map(|d| d.join(r"System32\notepad.exe"))),
@@ -377,9 +401,14 @@ fn typical_files(
             "windsurf" => out.push(app(
                 "/Applications/Windsurf.app/Contents/Resources/app/bin/windsurf",
             )),
-            "antigravity" => out.push(app(
-                "/Applications/Antigravity.app/Contents/Resources/app/bin/antigravity",
-            )),
+            "antigravity" => {
+                out.push(app(
+                    "/Applications/Antigravity IDE.app/Contents/Resources/app/bin/antigravity-ide",
+                ));
+                out.push(app(
+                    "/Applications/Antigravity.app/Contents/Resources/app/bin/antigravity",
+                ));
+            }
             _ => {}
         }
     } else {
@@ -447,6 +476,24 @@ pub fn command_for_custom(
     };
     let template: Vec<&str> = template.iter().map(String::as_str).collect();
     (custom.program.clone(), fill(&template, target))
+}
+
+/// The process that starts an editor in `work_dir`, without a console.
+pub fn process(program: &Path, args: &[OsString], work_dir: &Path) -> std::process::Command {
+    use std::process::Stdio;
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(args)
+        .current_dir(work_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
 }
 
 /// Replaces `{path}` and `{line}` in each argument. An argument that is
@@ -628,6 +675,95 @@ mod tests {
                 .iter()
                 .find(|e| e.id == "nvim")
                 .is_some_and(|e| e.terminal)
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A new folder of its own in the temporary one.
+    fn temp_root(name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let root = std::env::temp_dir().join(format!("xlr8-{name}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn antigravity_ide_is_found_first_and_keeps_the_id() {
+        let root = temp_root("antigravity");
+        let make = |rel: &str| {
+            let file = root.join(rel);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "").unwrap();
+            file
+        };
+        let env = |name: &str| match name {
+            "PATH" => Some(root.join("bin").into_os_string()),
+            "LOCALAPPDATA" => Some(root.clone().into_os_string()),
+            _ => None,
+        };
+        let found = || -> Vec<(String, String, PathBuf)> {
+            detect_with(&env, None)
+                .into_iter()
+                .map(|e| (e.id, e.name, e.program))
+                .collect()
+        };
+        let entry = |name: &str, program: &Path| {
+            vec![(
+                "antigravity".to_owned(),
+                name.to_owned(),
+                program.to_path_buf(),
+            )]
+        };
+        let ide = make(r"Programs\Antigravity IDE\bin\antigravity-ide.cmd");
+        assert_eq!(found(), entry("Antigravity IDE", &ide));
+        // The old name, in `PATH`, does not go before the new one.
+        let old = make(r"bin\antigravity.cmd");
+        assert_eq!(found(), entry("Antigravity IDE", &ide));
+        std::fs::remove_file(&ide).unwrap();
+        assert_eq!(found(), entry("Antigravity", &old));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_editor_in_a_folder_with_spaces_gets_its_arguments() {
+        let root = temp_root("spaces");
+        let bin = root.join("Antigravity IDE").join("bin");
+        let work = root.join("my project");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        let program = bin.join("antigravity-ide.cmd");
+        std::fs::write(
+            &program,
+            "@echo off\r\n(echo.%~1&echo.%~2)>\"%~dp0out.txt\"\r\n",
+        )
+        .unwrap();
+        let editor = DetectedEditor {
+            program,
+            ..editor("antigravity")
+        };
+        let file = work.join("a file.rs");
+        let run = |target: OpenTarget<'_>| -> Vec<String> {
+            let (program, args) = command_for(&editor, target);
+            let status = process(&program, &args, &target.work_dir())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            std::fs::read_to_string(bin.join("out.txt"))
+                .unwrap()
+                .lines()
+                .map(|l| l.trim().to_owned())
+                .collect()
+        };
+        let path = |p: &Path| p.to_string_lossy().into_owned();
+        assert_eq!(run(OpenTarget::Folder(&work))[0], path(&work));
+        assert_eq!(run(OpenTarget::File(&file))[0], path(&file));
+        assert_eq!(
+            run(OpenTarget::FileAt(&file, 12)),
+            ["-g".to_owned(), format!("{}:12", path(&file))]
         );
         let _ = std::fs::remove_dir_all(&root);
     }

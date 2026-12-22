@@ -733,7 +733,10 @@ pub fn render_field(
                 ui,
                 hits,
                 rect,
-                &dropdown_label(field.kind, &value),
+                &match (field.kind, state.editor_label.as_ref()) {
+                    (FieldKind::Editor, Some(name)) => name.clone(),
+                    _ => dropdown_label(field.kind, &value),
+                },
                 open,
                 id,
                 clip,

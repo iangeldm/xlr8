@@ -362,6 +362,8 @@ pub struct SettingsState {
     pub edit_error: bool,
     /// Open dropdown and the JSON value of each option.
     pub dropdown: Option<(DropdownState, Vec<Value>)>,
+    /// Name of the chosen external editor, as it was detected.
+    pub editor_label: Option<String>,
     pub drag: Option<SliderDrag>,
     /// Slider tracks of the last frame, for clicks and drags.
     pub tracks: Vec<(u16, Rect)>,
@@ -428,6 +430,7 @@ impl SettingsState {
             edit: None,
             edit_error: false,
             dropdown: None,
+            editor_label: None,
             drag: None,
             tracks: Vec::new(),
             confirm: None,
@@ -701,6 +704,12 @@ pub fn render_settings(
     p.emit(&heading, x0, start_y, fg, content);
     let page_y = start_y + heading.height + p.s(SPACE[5]);
     state.tracks.clear();
+    let chosen = interact::value_at(&state.values, "external_editor.preferred").as_str();
+    state.editor_label = ctx
+        .editors
+        .iter()
+        .find(|e| Some(e.id.as_str()) == chosen)
+        .map(|e| e.name.clone());
     let page_h = if searching {
         search::render(&mut p, ui_state, hits, state, x0, page_y, inner_w, content)
     } else {

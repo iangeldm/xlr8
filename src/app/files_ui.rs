@@ -1674,19 +1674,7 @@ impl App {
         let spawned = std::thread::Builder::new()
             .name("open-editor".into())
             .spawn(move || {
-                let mut cmd = std::process::Command::new(&program);
-                cmd.args(&args)
-                    .current_dir(&work_dir)
-                    .stdin(std::process::Stdio::null())
-                    .stdout(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null());
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                    cmd.creation_flags(CREATE_NO_WINDOW);
-                }
-                match cmd.spawn() {
+                match editors::process(&program, &args, &work_dir).spawn() {
                     // Reaped here so it never lingers as a zombie.
                     Ok(mut child) => drop(child.wait()),
                     Err(err) => {
