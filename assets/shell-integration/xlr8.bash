@@ -59,7 +59,7 @@ unset XLR8_BLOCKS
 __xlr8_tmp="${BASH_SOURCE[0]%/*}/bash-cmd-$$"
 __xlr8_at_prompt=0    # 1 between the prompt and the first command
 __xlr8_running=0      # 1 after C, until D
-__xlr8_histcmd=""     # HISTCMD at the last prompt
+__xlr8_histcmd=""     # HISTCMD at the last prompt (set once a prompt was seen)
 __xlr8_last_hist=""   # history number of the last command text sent
 __xlr8_pwd=""         # $PWD of the cached __xlr8_url
 __xlr8_url=""
@@ -210,6 +210,27 @@ __xlr8_debug() {
     fi
 }
 
+# Whether a line reached the history since the last prompt (only asked when
+# no command ran). bash 4+: HISTCMD moved. bash 3.2 (macOS) reports HISTCMD=1
+# inside PROMPT_COMMAND, so the number of `history 1` is compared there.
+__xlr8_history_moved() {
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+        [ "${HISTCMD-}" != "$__xlr8_histcmd" ]
+        return
+    fi
+    __xlr8_history_number
+    [ -n "$__xlr8_num" ] && [ "$__xlr8_num" != "$__xlr8_last_hist" ]
+}
+
+# The number of the last history entry, in __xlr8_num ("" without one).
+__xlr8_history_number() {
+    local line
+    __xlr8_num=""
+    HISTTIMEFORMAT='' __xlr8_capture builtin history 1 || return 0
+    line="${__xlr8_out#"${__xlr8_out%%[![:space:]]*}"}"
+    __xlr8_num="${line%%[!0-9]*}"
+}
+
 # First in PROMPT_COMMAND: D for the command that ended, then OSC 7. They
 # go out inside PS1 (__xlr8_prefix), in the same write as the prompt: every
 # extra write costs on ConPTY.
@@ -220,11 +241,16 @@ __xlr8_precmd() {
     if [ "$__xlr8_running" = 1 ]; then
         printf -v __xlr8_prefix '\033]133;D;%s\007' "$status"
         __xlr8_running=0
-    elif [ -n "$__xlr8_histcmd" ] && [ "${HISTCMD-}" != "$__xlr8_histcmd" ]; then
+    elif [ -n "$__xlr8_histcmd" ] && __xlr8_history_moved; then
         # A line reached the history without a DEBUG trap (`( … )` runs in
         # a subshell): its marks, late.
         __xlr8_start_marks ""
         printf -v __xlr8_prefix '\033]133;D;%s\007' "$status"
+    fi
+    # bash 3.2: what the history file already held is not a new line.
+    if [ -z "$__xlr8_histcmd" ] && [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+        __xlr8_history_number
+        __xlr8_last_hist=$__xlr8_num
     fi
     __xlr8_histcmd=${HISTCMD-}
     __xlr8_cwd

@@ -449,14 +449,9 @@ pub(crate) fn check_posix(profile: &Profile, exit7: &str) {
 #[test]
 fn bash_integration() {
     if let Some(profile) = bash() {
-        // macOS's bash 3.2 records no block for a line that is only a
-        // subshell (known issue, docs/ROADMAP.md).
-        let exit7 = if cfg!(target_os = "macos") {
-            "sh -c 'exit 7'"
-        } else {
-            "(exit 7)"
-        };
-        check_posix(&profile, exit7);
+        // A line that is only a subshell fires no DEBUG trap: the history
+        // fallback records it (SPEC 38 for macOS's bash 3.2).
+        check_posix(&profile, "(exit 7)");
         check_bash_dotfiles(&profile);
     }
 }

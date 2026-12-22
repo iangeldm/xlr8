@@ -67,8 +67,9 @@ is unset), the script wraps your original prompt without replacing it.
   with `HISTCONTROL=ignorespace`, a duplicate, or history disabled).
 - A line that is only a subshell (`(exit 7)`) fires no `DEBUG` trap: it gets its
   block from the history at the next prompt. When it does not reach the history
-  (a leading space with `ignorespace`, history off) it gets none. Known issue:
-  macOS's bash 3.2 records no block for such a line yet.
+  (a leading space with `ignorespace`, history off) it gets none. macOS's bash
+  3.2 reports `HISTCMD=1` at every prompt, so there the number of `history 1`
+  is compared instead.
 - No processes are forked on the prompt path: builtin output (`history 1`, `pwd -W`)
   is captured through a small per-shell file next to the script (removed on shell
   exit; on Git Bash it stays open on file descriptors 37 and 38 to avoid per-open
