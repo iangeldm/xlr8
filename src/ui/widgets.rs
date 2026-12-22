@@ -357,6 +357,18 @@ impl<'a> Painter<'a> {
         }
     }
 
+    /// A ring filling `rect` (square), `share` of the way round.
+    pub fn progress_ring(&mut self, rect: Rect, share: f32, color: [f32; 4], clip: Rect) {
+        self.renderer.emit_ring(
+            share,
+            [rect.x, rect.y],
+            rect.w,
+            color,
+            clip.clip_array(),
+            self.out,
+        );
+    }
+
     /// The xlr8 logo, `size` px square, centered in `slot`.
     pub fn logo(&mut self, slot: Rect, size: f32, alpha: f32, clip: Rect) {
         let size = size.round();

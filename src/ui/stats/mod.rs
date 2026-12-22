@@ -9,6 +9,8 @@ mod commands;
 mod modules;
 mod overview;
 
+pub use modules::{RING_MAX, RING_STEPS, ring_mask};
+
 use std::path::Path;
 use std::time::Duration;
 

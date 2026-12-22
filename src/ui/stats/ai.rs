@@ -16,6 +16,11 @@ use crate::ui::widgets;
 use super::modules::*;
 use super::{AiTab, Ctx, StatsData, format_active};
 
+pub(super) const SUMMARY: [u8; 4] = [3, 3, 3, 3];
+pub(super) const USAGE: [u8; 4] = [12, 6, 6, 12];
+pub(super) const MODELS: [u8; 4] = [3, 5, 4, 12];
+pub(super) const TASKS: [u8; 7] = [3, 3, 3, 3, 12, 6, 6];
+
 /// The logo of an agent named as the stats name it (`Claude Code`).
 fn tool_brand(tool: &str) -> Option<Brand> {
     crate::ui::brands::detect(
@@ -72,43 +77,39 @@ pub(super) fn ai(
     w: f32,
 ) -> f32 {
     let total = ai.total();
-    let mut y = y;
-    y = tiles(
-        ctx,
-        &[
-            Tile {
-                label: "Tokens",
-                value: format_tokens(total.tokens()),
-                note: format!("{} output", format_tokens(total.output)),
-                detail: usage_detail(&total),
-            },
-            Tile {
-                label: "Estimated cost",
-                value: format_cost(total.cost_usd()),
-                note: "at list prices".to_owned(),
-                detail: "From each model's list price per million tokens; OpenCode records its own cost.".to_owned(),
-            },
-            Tile {
-                label: "Active time",
-                value: format_active(total.active_secs),
-                note: plural(total.messages, "message", "messages"),
-                detail: "Time between an agent's messages, pauses over 5 minutes left out."
-                    .to_owned(),
-            },
-            Tile {
-                label: "Tasks",
-                value: total.tasks.to_string(),
-                note: total
-                    .cost_per_task()
-                    .map_or_else(String::new, |c| format!("{} per task", format_cost(c))),
-                detail: "Prompts sent to the agents.".to_owned(),
-            },
-        ],
-        x0,
-        y,
-        w,
-    );
-    y = tabs(ctx, tab, x0, y, w);
+    let all_time = || "all time".to_owned();
+    let summary = vec![
+        Module::figure(
+            ctx,
+            "Tokens",
+            format_tokens(total.tokens()),
+            all_time(),
+            usage_detail(&total),
+        ),
+        Module::figure(
+            ctx,
+            "Estimated cost",
+            format_cost(total.cost_usd()),
+            "at list prices".to_owned(),
+            "From each model's list price per million tokens; OpenCode records its own cost.",
+        ),
+        Module::figure(
+            ctx,
+            "Active time",
+            format_active(total.active_secs),
+            plural(total.messages, "message", "messages"),
+            "Time between an agent's messages, pauses over 5 minutes left out.",
+        ),
+        Module::figure(
+            ctx,
+            "Tasks",
+            total.tasks.to_string(),
+            all_time(),
+            "Prompts sent to the agents, all time.",
+        ),
+    ];
+    let y = mosaic(ctx, &SUMMARY, summary, x0, y, w);
+    let y = tabs(ctx, tab, x0, y, w);
     match tab {
         AiTab::Usage => usage_tab(ctx, ai, data, x0, y, w),
         AiTab::Models => models_tab(ctx, ai, x0, y, w),
@@ -156,52 +157,49 @@ fn tabs(ctx: &mut Ctx, open: AiTab, x0: f32, y: f32, w: f32) -> f32 {
     y + text.height + ctx.p.s(SPACE[4])
 }
 
+/// The days of the last two weeks as a module.
+fn days_module<'m>(ctx: &Ctx, title: &'static str, days: Vec<(String, u64, String)>) -> Module<'m> {
+    let accent = bar_fill(ctx, None);
+    Module::new(title, columns_height(ctx), move |ctx, area| {
+        columns(ctx, &days, 1, accent, area);
+    })
+}
+
 fn usage_tab(ctx: &mut Ctx, ai: &AiStats, data: &StatsData<'_>, x0: f32, y: f32, w: f32) -> f32 {
-    let mut y = heatmap(
+    let activity = heatmap(
         ctx,
         "Activity",
         |day| ai.day_total(day).tokens(),
         |n| format!("{} tokens", format_tokens(n)),
         data.now_secs,
         data.offset,
-        x0,
-        y,
         w,
     );
-    y = section(ctx, "By agent", "tokens · cost · time · tasks", x0, y);
-    let list = agents(ai);
-    let max = list
+    let agents = agents(ai);
+    let max = agents.iter().map(|(_, u)| u.tokens()).max();
+    let max = max.unwrap_or(1).max(1);
+    let agents = agents
         .iter()
-        .map(|(_, u)| u.tokens())
-        .max()
-        .unwrap_or(1)
-        .max(1);
-    for (tool, usage) in &list {
-        let brand = tool_brand(tool);
-        let value = format!(
-            "{} · {} · {} · {}",
-            format_tokens(usage.tokens()),
-            format_cost(usage.cost_usd()),
-            format_active(usage.active_secs),
-            plural(usage.tasks, "task", "tasks")
-        );
-        let color = bar_fill(ctx, brand);
-        y = bar_row(
-            ctx,
-            brand.map_or(Lead::Icon(Icon::Terminal), Lead::Brand),
-            tool,
-            false,
-            usage.tokens() as f32 / max as f32,
-            color,
-            &value,
-            format!("{tool}: {}", usage_detail(usage)),
-            x0,
-            y,
-            w,
-        );
-    }
-    y += ctx.p.s(SPACE[5]);
-    y = section(ctx, "By hour of the day", "tokens, all time", x0, y);
+        .map(|(tool, usage)| {
+            let brand = tool_brand(tool);
+            Row {
+                lead: brand.map_or(Lead::Icon(Icon::Terminal), Lead::Brand),
+                label: tool.clone(),
+                mono: false,
+                share: usage.tokens() as f32 / max as f32,
+                color: bar_fill(ctx, brand),
+                value: format!(
+                    "{} · {} · {} · {}",
+                    format_tokens(usage.tokens()),
+                    format_cost(usage.cost_usd()),
+                    format_active(usage.active_secs),
+                    plural(usage.tasks, "task", "tasks")
+                ),
+                tip: format!("{tool}: {}", usage_detail(usage)),
+            }
+        })
+        .collect();
+    let agents = list(ctx, "By agent", agents).note("tokens · cost · time · tasks");
     let hours: Vec<(String, u64, String)> = ai
         .hours
         .iter()
@@ -215,7 +213,12 @@ fn usage_tab(ctx: &mut Ctx, ai: &AiStats, data: &StatsData<'_>, x0: f32, y: f32,
         })
         .collect();
     let accent = bar_fill(ctx, None);
-    y = columns(ctx, &hours, 3, accent, x0, y, w);
+    let hours = Module::new(
+        "By hour of the day",
+        columns_height(ctx),
+        move |ctx, area| columns(ctx, &hours, 3, accent, area),
+    )
+    .note("tokens, all time");
     let days = last_days_of(data.now_secs, data.offset, |day| {
         let u = ai.day_total(day);
         (
@@ -228,8 +231,9 @@ fn usage_tab(ctx: &mut Ctx, ai: &AiStats, data: &StatsData<'_>, x0: f32, y: f32,
             ),
         )
     });
-    y = section(ctx, "Tokens, last 14 days", "", x0, y);
-    columns(ctx, &days, 1, accent, x0, y, w)
+    let days = days_module(ctx, "Tokens, last 14 days", days);
+    let modules = vec![activity, agents, hours, days];
+    mosaic(ctx, &USAGE, modules, x0, y, w)
 }
 
 fn models_tab(ctx: &mut Ctx, ai: &AiStats, x0: f32, y: f32, w: f32) -> f32 {
@@ -239,70 +243,65 @@ fn models_tab(ctx: &mut Ctx, ai: &AiStats, x0: f32, y: f32, w: f32) -> f32 {
         .filter(|(_, u)| u.tokens() > 0)
         .collect();
     let total = ai.total();
-    let mut y = tiles(
+    let count = Module::figure(
         ctx,
-        &[
-            Tile {
-                label: "Models",
-                value: models.len().to_string(),
-                note: String::new(),
-                detail: "Models with tokens, all time.".to_owned(),
-            },
-            Tile {
-                label: "Cache read",
-                value: format_tokens(total.cache_read),
-                note: if total.tokens() > 0 {
-                    format!(
-                        "{:.0}% of tokens",
-                        total.cache_read as f64 * 100.0 / total.tokens() as f64
-                    )
-                } else {
-                    String::new()
-                },
-                detail: "Tokens served from the prompt cache, the cheapest kind.".to_owned(),
-            },
-            Tile {
-                label: "Output",
-                value: format_tokens(total.output),
-                note: String::new(),
-                detail: "Tokens the models wrote.".to_owned(),
-            },
-        ],
-        x0,
-        y,
-        w,
+        "Models",
+        models.len().to_string(),
+        String::new(),
+        "Models with tokens, all time.",
     );
-    y = section(ctx, "By model", "tokens · estimated cost", x0, y);
+    let accent = bar_fill(ctx, None);
+    let ring_h = ctx.p.s(SPACE[7] * 3.0);
+    let cache = Module::new("Cache read", ring_h, move |ctx, area| {
+        let share = if total.tokens() > 0 {
+            total.cache_read as f64 / total.tokens() as f64
+        } else {
+            0.0
+        };
+        let label = format!("{:.0}%", share * 100.0);
+        let rest = ring(ctx, area, share as f32, &label, accent);
+        let h = figure_height(ctx, false);
+        let y = rest.y + ((rest.h - h) * 0.5).floor();
+        let rest = Rect::new(rest.x, y, rest.w, h);
+        let value = format_tokens(total.cache_read);
+        figure(ctx, rest, &value, &format!("{label} of tokens"), false);
+    })
+    .detail("Tokens served from the prompt cache, the cheapest kind.");
+    let output = Module::figure(
+        ctx,
+        "Output",
+        format_tokens(total.output),
+        String::new(),
+        "Tokens the models wrote.",
+    );
     let max = models.first().map_or(1, |(_, u)| u.tokens()).max(1);
-    for (model, usage) in &models {
-        let name = model.strip_prefix("local:").unwrap_or(model);
-        let brand = provider_brand(model);
-        let value = format!(
-            "{} · {}",
-            format_tokens(usage.tokens()),
-            format_cost(usage.cost_usd())
-        );
-        let tip = format!(
-            "{name} ({}): {}",
-            ai_usage::provider_of(model),
-            usage_detail(usage)
-        );
-        let color = bar_fill(ctx, brand);
-        y = bar_row(
-            ctx,
-            brand.map_or(Lead::Icon(Icon::FileCog), Lead::Brand),
-            name,
-            true,
-            usage.tokens() as f32 / max as f32,
-            color,
-            &value,
-            tip,
-            x0,
-            y,
-            w,
-        );
-    }
-    y
+    let models = models
+        .iter()
+        .map(|(model, usage)| {
+            let name = model.strip_prefix("local:").unwrap_or(model);
+            let brand = provider_brand(model);
+            Row {
+                lead: brand.map_or(Lead::Icon(Icon::FileCog), Lead::Brand),
+                label: name.to_owned(),
+                mono: true,
+                share: usage.tokens() as f32 / max as f32,
+                color: bar_fill(ctx, brand),
+                value: format!(
+                    "{} · {}",
+                    format_tokens(usage.tokens()),
+                    format_cost(usage.cost_usd())
+                ),
+                tip: format!(
+                    "{name} ({}): {}",
+                    ai_usage::provider_of(model),
+                    usage_detail(usage)
+                ),
+            }
+        })
+        .collect();
+    let models = list(ctx, "By model", models).note("tokens · estimated cost");
+    let modules = vec![count, cache, output, models];
+    mosaic(ctx, &MODELS, modules, x0, y, w)
 }
 
 fn tasks_tab(ctx: &mut Ctx, ai: &AiStats, data: &StatsData<'_>, x0: f32, y: f32, w: f32) -> f32 {
@@ -316,87 +315,70 @@ fn tasks_tab(ctx: &mut Ctx, ai: &AiStats, data: &StatsData<'_>, x0: f32, y: f32,
             ))
         })
         .sum();
-    let mut y = tiles(
+    let none = || "—".to_owned();
+    let recent = Module::figure(
         ctx,
-        &[
-            Tile {
-                label: "Tasks",
-                value: total.tasks.to_string(),
-                note: format!("{} today · {week} this week", ai.day_tasks(&today)),
-                detail: "Prompts sent to the agents, all time.".to_owned(),
-            },
-            Tile {
-                label: "Tokens per task",
-                value: total
-                    .tokens_per_task()
-                    .map_or_else(|| "—".to_owned(), format_tokens),
-                note: String::new(),
-                detail: "All tokens divided by the tasks.".to_owned(),
-            },
-            Tile {
-                label: "Cost per task",
-                value: total
-                    .cost_per_task()
-                    .map_or_else(|| "—".to_owned(), format_cost),
-                note: "estimated".to_owned(),
-                detail: "Estimated cost divided by the tasks.".to_owned(),
-            },
-            Tile {
-                label: "Time per task",
-                value: total
-                    .active_secs
-                    .checked_div(total.tasks)
-                    .map_or_else(|| "—".to_owned(), format_active),
-                note: String::new(),
-                detail: "The agents' active time divided by the tasks.".to_owned(),
-            },
-        ],
-        x0,
-        y,
-        w,
+        "Tasks this week",
+        week.to_string(),
+        format!("{} today", ai.day_tasks(&today)),
+        "Prompts sent to the agents in the last 7 days.",
     );
-    y = heatmap(
+    let tokens = Module::figure(
+        ctx,
+        "Tokens per task",
+        total.tokens_per_task().map_or_else(none, format_tokens),
+        String::new(),
+        "All tokens divided by the tasks.",
+    );
+    let cost = Module::figure(
+        ctx,
+        "Cost per task",
+        total.cost_per_task().map_or_else(none, format_cost),
+        "estimated".to_owned(),
+        "Estimated cost divided by the tasks.",
+    );
+    let time = total.active_secs.checked_div(total.tasks);
+    let time = Module::figure(
+        ctx,
+        "Time per task",
+        time.map_or_else(none, format_active),
+        String::new(),
+        "The agents' active time divided by the tasks.",
+    );
+    let per_day = heatmap(
         ctx,
         "Tasks per day",
         |day| ai.day_tasks(day),
         |n| plural(n, "task", "tasks"),
         data.now_secs,
         data.offset,
-        x0,
-        y,
         w,
     );
-    y = section(ctx, "By agent", "tasks · tokens and cost per task", x0, y);
-    let mut list = agents(ai);
-    list.sort_by(|a, b| b.1.tasks.cmp(&a.1.tasks).then(a.0.cmp(&b.0)));
-    let max = list.first().map_or(1, |(_, u)| u.tasks).max(1);
-    for (tool, usage) in &list {
-        let brand = tool_brand(tool);
-        let value = match (usage.tokens_per_task(), usage.cost_per_task()) {
-            (Some(t), Some(c)) => format!(
-                "{} · {} · {}",
-                plural(usage.tasks, "task", "tasks"),
-                format_tokens(t),
-                format_cost(c)
-            ),
-            _ => plural(usage.tasks, "task", "tasks"),
-        };
-        let color = bar_fill(ctx, brand);
-        y = bar_row(
-            ctx,
-            brand.map_or(Lead::Icon(Icon::Terminal), Lead::Brand),
-            tool,
-            false,
-            usage.tasks as f32 / max as f32,
-            color,
-            &value,
-            format!("{tool}: {}", usage_detail(usage)),
-            x0,
-            y,
-            w,
-        );
-    }
-    y += ctx.p.s(SPACE[5]);
+    let mut agents = agents(ai);
+    agents.sort_by(|a, b| b.1.tasks.cmp(&a.1.tasks).then(a.0.cmp(&b.0)));
+    let max = agents.first().map_or(1, |(_, u)| u.tasks).max(1);
+    let agents = agents
+        .iter()
+        .map(|(tool, usage)| {
+            let brand = tool_brand(tool);
+            let tasks = plural(usage.tasks, "task", "tasks");
+            Row {
+                lead: brand.map_or(Lead::Icon(Icon::Terminal), Lead::Brand),
+                label: tool.clone(),
+                mono: false,
+                share: usage.tasks as f32 / max as f32,
+                color: bar_fill(ctx, brand),
+                value: match (usage.tokens_per_task(), usage.cost_per_task()) {
+                    (Some(t), Some(c)) => {
+                        format!("{tasks} · {} · {}", format_tokens(t), format_cost(c))
+                    }
+                    _ => tasks,
+                },
+                tip: format!("{tool}: {}", usage_detail(usage)),
+            }
+        })
+        .collect();
+    let agents = list(ctx, "By agent", agents).note("tasks · tokens and cost per task");
     let days = last_days_of(data.now_secs, data.offset, |day| {
         let n = ai.day_tasks(day);
         let u = ai.day_total(day);
@@ -415,13 +397,7 @@ fn tasks_tab(ctx: &mut Ctx, ai: &AiStats, data: &StatsData<'_>, x0: f32, y: f32,
             ),
         )
     });
-    y = section(
-        ctx,
-        "Tasks, last 14 days",
-        "hover a day for its cost",
-        x0,
-        y,
-    );
-    let accent = bar_fill(ctx, None);
-    columns(ctx, &days, 1, accent, x0, y, w)
+    let days = days_module(ctx, "Tasks, last 14 days", days).note("hover a day for its cost");
+    let modules = vec![recent, tokens, cost, time, per_day, agents, days];
+    mosaic(ctx, &TASKS, modules, x0, y, w)
 }

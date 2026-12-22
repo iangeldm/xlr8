@@ -432,13 +432,19 @@ pub const THEME_CARD_H: f32 = 204.0;
 pub const THEME_PREVIEW_H: f32 = 112.0;
 /// Stats view: navigation column, widest page, chart height.
 pub const STATS_NAV_W: f32 = 220.0;
-pub const STATS_CONTENT_MAX_W: f32 = 920.0;
+pub const STATS_CONTENT_MAX_W: f32 = 1120.0;
 pub const STATS_CHART_H: f32 = 112.0;
-/// One day of the Stats heatmap.
+/// Narrowest content the Stats modules share rows in.
+pub const STATS_GRID_MIN_W: f32 = 720.0;
+/// One day of the Stats heatmap: it grows up to the second one with room.
 pub const HEATMAP_CELL: f32 = 10.0;
-pub const STATS_TILE_VALUE_LINE: f32 = 24.0;
-/// The big number of a summary tile and its line height.
-pub const STATS_TILE_VALUE: f32 = 20.0;
+pub const HEATMAP_CELL_MAX: f32 = 16.0;
+/// The number of a Stats module and the main one of a section, with their
+/// line heights.
+pub const STATS_FIGURE: f32 = 26.0;
+pub const STATS_FIGURE_LINE: f32 = 32.0;
+pub const STATS_FIGURE_BIG: f32 = 44.0;
+pub const STATS_FIGURE_BIG_LINE: f32 = 52.0;
 /// Toast width.
 pub const TOAST_W: f32 = 360.0;
 /// Left margin kept on macOS for the system traffic lights.

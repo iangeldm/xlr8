@@ -145,6 +145,8 @@ const BRAND_SHAPE_BASE: u32 = 0x10000;
 /// First atlas shape slot of the colored file and folder icons (SPEC 18):
 /// icon index, variant and color layer in the bits below.
 const FILE_ICON_SHAPE_BASE: u32 = 0x40000;
+/// First atlas shape slot of the Stats rings: the share in the bits below.
+const RING_SHAPE_BASE: u32 = 0x80000;
 
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
@@ -553,6 +555,56 @@ impl Renderer {
                 clip,
             });
         }
+    }
+
+    /// Draws a ring of `px` (square) with its top-left at `pos`, `share` of
+    /// the way round from the top. Each share is rasterized once per size
+    /// into the atlas.
+    pub fn emit_ring(
+        &mut self,
+        share: f32,
+        pos: [f32; 2],
+        px: f32,
+        color: [f32; 4],
+        clip: [f32; 4],
+        out: &mut UiDrawList,
+    ) {
+        use crate::ui::stats::{RING_MAX, RING_STEPS, ring_mask};
+        let size = px.round().clamp(1.0, f32::from(RING_MAX)) as u16;
+        let step = (share.clamp(0.0, 1.0) * RING_STEPS as f32).round() as u32;
+        if step == 0 {
+            return;
+        }
+        let key = (RING_SHAPE_BASE | step, size);
+        let entry = match self.atlas.get_shape(key) {
+            Some(entry) => entry,
+            None => {
+                let mask = ring_mask(size, step as f32 / RING_STEPS as f32);
+                let bitmap = atlas::GlyphBitmap {
+                    width: u32::from(size),
+                    height: u32::from(size),
+                    left: 0,
+                    top: 0,
+                    alpha: &mask,
+                };
+                let entry = self
+                    .atlas
+                    .insert_shape(&self.device, &self.queue, key, &bitmap);
+                self.sync_atlas_events();
+                let Some(entry) = entry else { return };
+                entry
+            }
+        };
+        let side = [f32::from(entry.size[0]), f32::from(entry.size[1])];
+        let uv = [f32::from(entry.uv[0]), f32::from(entry.uv[1])];
+        out.push_glyph(UiGlyphInstance {
+            pos: [pos[0].round(), pos[1].round()],
+            size: side,
+            uv_min: uv,
+            uv_max: [uv[0] + side[0], uv[1] + side[1]],
+            color,
+            clip,
+        });
     }
 
     /// Draws the xlr8 logo at `px` (square) with its top-left at `pos`, at
