@@ -16,7 +16,7 @@ use std::time::SystemTime;
 
 use self::worker::{SuggestCache, SuggestWorker};
 use crate::editor::highlight::CommandIndex;
-use crate::editor::{CompletionItem, CompletionProvider, EditorSnapshot};
+use crate::editor::{CompletionItem, CompletionProvider, EditorSnapshot, closing_quote_ahead};
 use crate::history::{History, unix_secs};
 
 /// Completion provider backed by the persistent history, the `PATH` index
@@ -116,7 +116,8 @@ impl SuggestionEngine {
     /// history entry that starts with `text` (case-sensitive, project bonus),
     /// never the entry equal to `text` and never a multiline one. Only for
     /// non-empty, single-line text with the cursor at the end and no
-    /// selection.
+    /// selection. The closing quote of a string may follow the cursor: the
+    /// suggestion is for the text before it and replaces it (SPEC 39).
     pub fn ghost_for(
         &self,
         text: &str,
@@ -125,12 +126,19 @@ impl SuggestionEngine {
         project: Option<&Path>,
         now: u64,
     ) -> Option<String> {
-        if text.is_empty() || text.contains('\n') || cursor != text.len() || has_selection {
+        if text.is_empty() || text.contains('\n') || has_selection {
             return None;
         }
-        let entry = self.history.best_prefix(text, project, now)?;
-        Some(entry.command[text.len()..].to_owned())
+        if cursor != text.len() {
+            closing_quote_ahead(text, cursor)?;
+        }
+        let (typed, closing) = text.split_at(cursor);
+        let entry = self.history.best_prefix(typed, project, now)?;
+        let rest = &entry.command[typed.len()..];
+        // The command is already whole.
+        (closing.is_empty() || rest != closing).then(|| rest.to_owned())
     }
+
     /// Like [`CompletionProvider::completions`], also reporting whether any
     /// missing directory listing or project file was requested from
     /// `suggest-worker` (so `App` can remember a `PendingTab` and resolve it
@@ -359,5 +367,35 @@ mod tests {
         // Walked from the end: ls, cargo tset, git push, cargo test.
         assert_eq!(list, ["cargo test", "git push", "cargo tset", "ls"]);
         assert!(navigation_history(&[], []).is_empty());
+    }
+
+    #[test]
+    fn ghost_inside_a_string_replaces_its_closing_quote() {
+        use crate::editor::{InputEditor, QuoteOptions};
+        let e = engine(&[("git commit -m \"fix\"", 1)]);
+        let quotes = QuoteOptions {
+            enabled: true,
+            shell: ShellKind::Bash,
+        };
+        let mut ed = InputEditor::new();
+        ed.insert_str("git commit -m ");
+        ed.type_text("\"", quotes);
+        assert_eq!(ed.text(), "git commit -m \"\"");
+        let ghost =
+            |ed: &InputEditor| e.ghost_for(ed.text(), ed.cursor(), ed.has_selection(), None, NOW);
+        let g = ghost(&ed).expect("ghost");
+        assert_eq!(g, "fix\"");
+        ed.accept_ghost(&g, &g);
+        assert_eq!(ed.text(), "git commit -m \"fix\"");
+        assert_eq!(ed.cursor(), ed.text().len());
+        assert_eq!(ghost(&ed), None);
+        // Already whole, with the cursor before the quote.
+        ed.move_left(false);
+        assert_eq!(ghost(&ed), None);
+        // Text after the string: no suggestion.
+        assert_eq!(
+            e.ghost_for("git commit -m \"\" x", 15, false, None, NOW),
+            None
+        );
     }
 }

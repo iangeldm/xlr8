@@ -138,6 +138,38 @@ impl InputEditor {
         self.edited();
         true
     }
+
+    /// Cursor right before the closing quote of an open string, with nothing
+    /// else after it: a suggestion for the text before it may replace it.
+    pub fn closing_quote_ahead(&self) -> Option<char> {
+        closing_quote_ahead(&self.text, self.cursor)
+    }
+
+    /// Accepts `accept`, a part or all of the suggestion `ghost`. The quote
+    /// after the cursor goes when the suggestion brings its own.
+    pub fn accept_ghost(&mut self, accept: &str, ghost: &str) {
+        match self.closing_quote_ahead() {
+            Some(q) if accept.len() == ghost.len() || accept.contains(q) => {
+                self.replace_range(self.cursor..self.text.len(), accept);
+            }
+            _ => self.insert_str(accept),
+        }
+    }
+}
+
+/// See [`InputEditor::closing_quote_ahead`]. The shell does not matter: one
+/// quote after the cursor and an odd number of them before.
+pub fn closing_quote_ahead(text: &str, cursor: usize) -> Option<char> {
+    let q = match text.get(cursor..)? {
+        "\"" => '"',
+        "'" => '\'',
+        _ => return None,
+    };
+    let opts = QuoteOptions {
+        enabled: true,
+        shell: ShellKind::Other,
+    };
+    (scan(&text[..cursor], opts, &[]).open == Some(q)).then_some(q)
 }
 
 /// Whether a quote typed between `before` and `after`, outside a string,
@@ -342,5 +374,22 @@ mod tests {
         ed.move_end(true);
         ed.type_text("\"", off);
         assert_eq!(ed.text(), "\"");
+    }
+
+    #[test]
+    fn a_suggestion_replaces_the_closing_quote() {
+        let mut ed = at("git commit -m \"|\"");
+        assert_eq!(ed.closing_quote_ahead(), Some('"'));
+        ed.accept_ghost("fix it\"", "fix it\"");
+        assert_eq!(marked(&ed), "git commit -m \"fix it\"|");
+        // By words: the quote stays until the suggestion brings it.
+        let mut ed = at("git commit -m \"|\"");
+        ed.accept_ghost("fix", "fix it\"");
+        assert_eq!(marked(&ed), "git commit -m \"fix|\"");
+        ed.accept_ghost(" it\"", " it\" --amend");
+        assert_eq!(marked(&ed), "git commit -m \"fix it\"|");
+        // More text after the quote, or one that opens a string.
+        assert_eq!(at("a \"|\" b").closing_quote_ahead(), None);
+        assert_eq!(at("a |\"").closing_quote_ahead(), None);
     }
 }

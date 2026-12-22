@@ -441,10 +441,15 @@ pub fn render_editor(
         } else {
             None
         };
+        // A suggestion before the closing quote takes its place.
+        let shown_end = match line_ghost {
+            Some(ghost) if !ghost.is_empty() => cursor_byte,
+            _ => line_end,
+        };
         let segments = build_line_segments(
             editor.text(),
             line_start,
-            line_end,
+            shown_end,
             &spans,
             cursor_byte,
             line_ghost,

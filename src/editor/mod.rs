@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use crate::shell::profiles::ShellKind;
 use crate::ui::layout::Rect;
 
-pub use quotes::QuoteOptions;
+pub use quotes::{QuoteOptions, closing_quote_ahead};
 
 /// Maximum number of undo snapshots retained per editor instance.
 const MAX_UNDO_HISTORY: usize = 200;

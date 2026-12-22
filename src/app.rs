@@ -3583,7 +3583,7 @@ impl App {
                         &ghost
                     };
                     if let Some(tab) = self.tabs.active_mut() {
-                        tab.editor.insert_str(accept);
+                        tab.editor.accept_ghost(accept, &ghost);
                         self.schedule_redraw();
                     }
                     return;
@@ -3661,7 +3661,7 @@ impl App {
                     && let Some(ghost) = self.active_ghost()
                 {
                     if let Some(tab) = self.tabs.active_mut() {
-                        tab.editor.insert_str(&ghost);
+                        tab.editor.accept_ghost(&ghost, &ghost);
                         self.schedule_redraw();
                     }
                     return;
