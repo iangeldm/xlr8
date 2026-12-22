@@ -1,0 +1,104 @@
+# Manual tests
+
+What CI cannot check: it compiles and runs the tests on Linux and macOS, but
+nobody sees a window there. Run these on a real machine and record the result
+in the table of each section. A test that was not run stays empty, and its
+item stays in [ROADMAP.md](ROADMAP.md).
+
+Build from the commit under test with `cargo build --release` and run
+`target/release/xlr8`.
+
+## 1. Windows of their own
+
+Linux (once under X11 and once under Wayland) and macOS.
+
+1. Open two terminals. In one, run a command that keeps printing (for example
+   `ping 127.0.0.1`).
+2. Press the picture-in-picture button in that terminal's header («Open in a
+   new window»).
+   - **Expected:** a window of its own with the terminal, still printing; the
+     main window's terminals take its space.
+3. Press the button in the new window's header («Return to the main window»).
+   - **Expected:** the window closes and the terminal is back in the mosaic.
+4. Detach it again and close that window with the system's close button.
+   - **Expected:** it docks back; the command keeps running.
+5. Detach it again and drag its title bar over the middle of the main window.
+   - **Expected (X11, macOS):** while it moves, «Drop here to dock» shows on
+     the main window; letting go over it docks the terminal.
+   - **Expected (Wayland):** no drop zone ever shows, and moving the window
+     does nothing else. The button and the close button still dock it.
+6. Repeat steps 2 to 5 with a file window (open a file from Files).
+7. Repeat steps 2 to 5 with the tools panel (the button in the header of Files
+   or Source Control).
+8. Type, search (`Ctrl+Shift+F`, `Cmd+F` on macOS) and open a context menu in
+   a detached window.
+   - **Expected:** all work there, not in the main window.
+
+| System | Version | Session (X11/Wayland) | Date | Result |
+| --- | --- | --- | --- | --- |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
+
+## 2. Built-in browser
+
+Linux under X11 (needs `libwebkit2gtk-4.1`) and macOS. Start a local server
+first, for example `python3 -m http.server 8000`, in an xlr8 terminal.
+
+1. Press the Browser button of the top bar.
+   - **Expected:** the panel opens docked on the right with the server's page.
+2. Navigate to a folder link, then use back, forward and reload.
+3. Drag the panel's left edge.
+   - **Expected:** the page follows the panel's size; the terminal keeps at
+     least 320 px.
+4. Press the float button, move the panel by its header and resize it by an
+   edge and a corner.
+   - **Expected:** the page stays inside the panel.
+5. Press the dock button.
+6. Open the command palette over the page, then close it.
+   - **Expected:** the page hides while the palette covers it and comes back.
+7. Hide the panel with the Browser button, show it again, then press «Close
+   browser».
+8. With the page open and idle for one minute, watch xlr8 and its web process
+   in the system's monitor.
+   - **Expected:** CPU close to 0 %.
+
+Linux under Wayland:
+
+9. Press the Browser button.
+   - **Expected:** one notice that the built-in browser needs X11, and the
+     system browser opens the server. Pressing it again opens the system
+     browser without repeating the notice.
+
+| System | Version | Session (X11/Wayland) | Date | Result |
+| --- | --- | --- | --- | --- |
+|  |  |  |  |  |
+|  |  |  |  |  |
+|  |  |  |  |  |
+
+## 3. Quitting on macOS
+
+`Cmd+Q`, the Dock and logging out must close like the window's red button.
+
+1. Run `ping 127.0.0.1` and press `Cmd+Q`. If xlr8 asks to confirm, accept.
+   - **Expected:** the strip «Stopping 1 process…», the process stops, xlr8
+     closes. Opened again, the session comes back.
+2. Edit a file in xlr8 without saving and press `Cmd+Q`.
+   - **Expected:** xlr8 asks before closing.
+3. Run `sh -c 'trap "" INT; sleep 60'` (it ignores `Ctrl+C`) and hold `Cmd+Q`
+   for three seconds.
+   - **Expected:** one close only: the strip stays, the process is not killed
+     at once.
+4. Press `Cmd+Q` again while the strip shows.
+   - **Expected:** xlr8 closes at once.
+5. With `ping 127.0.0.1` running, choose Quit from xlr8's Dock menu.
+   - **Expected:** the same safe close as step 1.
+6. With `ping 127.0.0.1` running, log out from the Apple menu.
+   - **Expected:** macOS interrupts the logout while xlr8 closes safely.
+     Logging out again works.
+7. In the system bash (`/bin/bash`, set as a profile), run `(exit 7)`.
+   - **Expected:** a failed block with exit code 7.
+
+| macOS version | Date | Steps 1–7 | Notes |
+| --- | --- | --- | --- |
+|  |  |  |  |
