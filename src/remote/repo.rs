@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use super::files;
 use super::protocol::{ChangeItem, CommitItem, DIFF_BYTES, GRAPH_COMMITS, GraphItem, ServerMsg};
-use crate::git::{ChangeKind, ChangesOutcome, query_changes, query_git_status};
+use crate::git::{ChangeKind, ChangesOutcome, StatusOutcome, query_changes, query_status};
 use crate::scm::exec::GitCmd;
 use crate::scm::graph::{EdgeKind, GraphScope, LaneState, RefBadge, commit_files, load_page};
 
@@ -74,7 +74,10 @@ pub fn changes(folder: &Path, seq: u64) -> Result<ServerMsg, Refused> {
         .collect();
     Ok(ServerMsg::Changes {
         seq,
-        branch: query_git_status(folder).map_or_else(String::new, |s| s.branch),
+        branch: match query_status(folder) {
+            StatusOutcome::Status { status, .. } => status.branch,
+            StatusOutcome::NotRepo | StatusOutcome::Failed => String::new(),
+        },
         files,
     })
 }

@@ -7,7 +7,7 @@
 //! `git diff --numstat -z`, 5 s timeout). Every command goes through the
 //! common runner of SPEC 17 (`scm::exec`) and is logged in Git Output.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -50,6 +50,19 @@ pub struct GitStatus {
     pub added: u32,
     /// Lines deleted in the working tree + index vs HEAD.
     pub deleted: u32,
+}
+
+/// What a status query found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StatusOutcome {
+    /// `diff` is `None` when `git diff` failed or timed out.
+    Status {
+        status: GitStatus,
+        diff: Option<(u32, u32)>,
+    },
+    NotRepo,
+    /// `git status` could not run or timed out: keep the last state.
+    Failed,
 }
 
 struct GitRequest {
@@ -125,7 +138,7 @@ pub struct GitWorker {
 impl GitWorker {
     /// Spawns the `git-worker` thread that delivers results via `proxy`.
     pub fn spawn(proxy: EventLoopProxy<UserEvent>) -> Self {
-        Self::spawn_with_refs(DEBOUNCE, query_git_status, query_git_refs, move |ev| {
+        Self::spawn_with_refs(DEBOUNCE, query_status, query_git_refs, move |ev| {
             let _ = proxy.send_event(ev);
         })
     }
@@ -133,7 +146,7 @@ impl GitWorker {
     #[cfg(test)]
     fn spawn_with<Q, E>(debounce: Duration, query: Q, emit: E) -> Self
     where
-        Q: FnMut(&Path) -> Option<GitStatus> + Send + 'static,
+        Q: FnMut(&Path) -> StatusOutcome + Send + 'static,
         E: FnMut(UserEvent) + Send + 'static,
     {
         Self::spawn_with_refs(debounce, query, |_: &Path| None, emit)
@@ -141,7 +154,7 @@ impl GitWorker {
 
     fn spawn_with_refs<Q, R, E>(debounce: Duration, query: Q, refs: R, emit: E) -> Self
     where
-        Q: FnMut(&Path) -> Option<GitStatus> + Send + 'static,
+        Q: FnMut(&Path) -> StatusOutcome + Send + 'static,
         R: FnMut(&Path) -> Option<Vec<String>> + Send + 'static,
         E: FnMut(UserEvent) + Send + 'static,
     {
@@ -150,7 +163,7 @@ impl GitWorker {
 
     fn spawn_full<Q, R, C, E>(debounce: Duration, query: Q, refs: R, changes: C, emit: E) -> Self
     where
-        Q: FnMut(&Path) -> Option<GitStatus> + Send + 'static,
+        Q: FnMut(&Path) -> StatusOutcome + Send + 'static,
         R: FnMut(&Path) -> Option<Vec<String>> + Send + 'static,
         C: FnMut(&Path) -> ChangesOutcome + Send + 'static,
         E: FnMut(UserEvent) + Send + 'static,
@@ -269,28 +282,32 @@ fn worker_loop<Q, R, C, E>(
     mut query_changes: C,
     mut emit: E,
 ) where
-    Q: FnMut(&Path) -> Option<GitStatus>,
+    Q: FnMut(&Path) -> StatusOutcome,
     R: FnMut(&Path) -> Option<Vec<String>>,
     C: FnMut(&Path) -> ChangesOutcome,
     E: FnMut(UserEvent),
 {
-    let mut cache: HashMap<PathBuf, Option<GitStatus>> = HashMap::new();
+    let mut cache = StatusCache::default();
     let mut queue = Queue::default();
 
     while let Ok(msg) = rx.recv() {
         match msg {
-            Msg::Status(first) => {
+            Msg::Status(mut first) => {
                 // Fast path: non-forced request that already hits the cache
                 // emits immediately without waiting for the debounce window.
                 if !first.force_refresh
-                    && let Some(cached) = cache.get(&first.cwd)
+                    && let Some(cached) = cache.entries.get(&first.cwd)
                 {
                     emit(UserEvent::GitStatusUpdated {
                         generation: first.generation,
-                        cwd: first.cwd,
+                        cwd: first.cwd.clone(),
                         status: cached.clone(),
                     });
-                    continue;
+                    if !cache.stale.contains(&first.cwd) {
+                        continue;
+                    }
+                    // The last query failed: check again after the cached one.
+                    first.force_refresh = true;
                 }
                 queue.push(Msg::Status(first));
 
@@ -377,15 +394,52 @@ fn worker_loop<Q, R, C, E>(
     }
 }
 
+/// The last known status of each folder.
+#[derive(Default)]
+struct StatusCache {
+    entries: HashMap<PathBuf, Option<GitStatus>>,
+    /// Folders whose last query failed: their entry is checked again.
+    stale: HashSet<PathBuf>,
+}
+
+impl StatusCache {
+    /// Takes in a query of `cwd` and returns what to report; `None` keeps
+    /// the last state.
+    fn update(&mut self, cwd: &Path, outcome: StatusOutcome) -> Option<Option<GitStatus>> {
+        let fresh = match outcome {
+            StatusOutcome::Failed => {
+                log::debug!(
+                    "git status of {} failed; keeping the last state",
+                    cwd.display()
+                );
+                self.stale.insert(cwd.to_path_buf());
+                return None;
+            }
+            StatusOutcome::NotRepo => None,
+            StatusOutcome::Status { mut status, diff } => {
+                let last = self.entries.get(cwd).and_then(Option::as_ref);
+                let (added, deleted) =
+                    diff.unwrap_or_else(|| last.map_or((0, 0), |s| (s.added, s.deleted)));
+                status.added = added;
+                status.deleted = deleted;
+                Some(status)
+            }
+        };
+        self.stale.remove(cwd);
+        self.entries.insert(cwd.to_path_buf(), fresh.clone());
+        Some(fresh)
+    }
+}
+
 /// Runs every queued status request (from the cache unless forced).
 fn run_statuses<Q, E>(
     rx: &mpsc::Receiver<Msg>,
     queue: &mut Queue,
-    cache: &mut HashMap<PathBuf, Option<GitStatus>>,
+    cache: &mut StatusCache,
     query: &mut Q,
     emit: &mut E,
 ) where
-    Q: FnMut(&Path) -> Option<GitStatus>,
+    Q: FnMut(&Path) -> StatusOutcome,
     E: FnMut(UserEvent),
 {
     while let Some(cwd) = queue.order.pop_front() {
@@ -397,14 +451,15 @@ fn run_statuses<Q, E>(
         let Some(entry) = queue.pending.remove(&cwd) else {
             continue;
         };
-        let status = if !entry.force_refresh
-            && let Some(cached) = cache.get(&cwd)
-        {
-            cached.clone()
-        } else {
-            let fresh = query(&cwd);
-            cache.insert(cwd.clone(), fresh.clone());
-            fresh
+        let cached = (!entry.force_refresh && !cache.stale.contains(&cwd))
+            .then(|| cache.entries.get(&cwd).cloned())
+            .flatten();
+        let status = match cached {
+            Some(status) => status,
+            None => match cache.update(&cwd, query(&cwd)) {
+                Some(status) => status,
+                None => continue,
+            },
         };
         emit(UserEvent::GitStatusUpdated {
             generation: entry.generation,
@@ -447,31 +502,46 @@ fn parse_refs(out: &str) -> Vec<String> {
     refs
 }
 
-/// Queries git status and working-tree diff stats for `cwd`. Returns `None`
-/// outside a repository, if `git` is not installed, or if the status command
-/// times out.
-pub fn query_git_status(cwd: &Path) -> Option<GitStatus> {
-    let status_out = run_git(cwd, &["status", "--porcelain=v2", "--branch"], CMD_TIMEOUT)?;
-    let parsed = parse_porcelain_v2(&status_out)?;
+/// Queries git status and working-tree diff stats for `cwd`.
+pub fn query_status(cwd: &Path) -> StatusOutcome {
+    query_status_within(cwd, CMD_TIMEOUT)
+}
+
+/// [`query_status`] with its own time limit per command (tests check data,
+/// not speed).
+fn query_status_within(cwd: &Path, timeout: Duration) -> StatusOutcome {
+    let status_out = match run_git_outcome(cwd, &["status", "--porcelain=v2", "--branch"], timeout)
+    {
+        GitRun::Ok(out) => String::from_utf8_lossy(&out).into_owned(),
+        GitRun::Exited => return StatusOutcome::NotRepo,
+        // A folder that is gone cannot hold a repository.
+        GitRun::Failed if !cwd.is_dir() => return StatusOutcome::NotRepo,
+        GitRun::Failed => return StatusOutcome::Failed,
+    };
+    let Some(parsed) = parse_porcelain_v2(&status_out) else {
+        return StatusOutcome::Failed;
+    };
 
     let diff_args: &[&str] = if parsed.initial_commit {
         &["diff", "--cached", "--numstat"]
     } else {
         &["diff", "--numstat", "HEAD"]
     };
-    let (added, deleted) = run_git(cwd, diff_args, CMD_TIMEOUT)
-        .map(|out| parse_numstat(&out))
-        .unwrap_or((0, 0));
+    let diff = run_git(cwd, diff_args, timeout).map(|out| parse_numstat(&out));
+    let (added, deleted) = diff.unwrap_or_default();
 
-    Some(GitStatus {
-        branch: parsed.branch,
-        detached: parsed.detached,
-        ahead: parsed.ahead,
-        behind: parsed.behind,
-        dirty: parsed.dirty,
-        added,
-        deleted,
-    })
+    StatusOutcome::Status {
+        status: GitStatus {
+            branch: parsed.branch,
+            detached: parsed.detached,
+            ahead: parsed.ahead,
+            behind: parsed.behind,
+            dirty: parsed.dirty,
+            added,
+            deleted,
+        },
+        diff,
+    }
 }
 
 fn run_git(cwd: &Path, args: &[&str], timeout: Duration) -> Option<String> {
@@ -801,7 +871,12 @@ fn parse_stashes(out: &str) -> Vec<StashInfo> {
 /// `git diff --numstat -z` with and without `--cached` for the line counts,
 /// and a line count of each untracked text file under 5 MB.
 pub fn query_changes(root: &Path) -> ChangesOutcome {
-    let toplevel = match run_git_outcome(root, &["rev-parse", "--show-toplevel"], CHANGES_TIMEOUT) {
+    query_changes_within(root, CHANGES_TIMEOUT)
+}
+
+/// [`query_changes`] with its own time limit per command (tests).
+fn query_changes_within(root: &Path, timeout: Duration) -> ChangesOutcome {
+    let toplevel = match run_git_outcome(root, &["rev-parse", "--show-toplevel"], timeout) {
         GitRun::Ok(out) => PathBuf::from(String::from_utf8_lossy(&out).trim()),
         GitRun::Exited => return ChangesOutcome::NotRepo,
         GitRun::Failed => return ChangesOutcome::Failed,
@@ -810,7 +885,7 @@ pub fn query_changes(root: &Path) -> ChangesOutcome {
         // A bare repository or `.git` itself: nothing to show.
         return ChangesOutcome::NotRepo;
     }
-    let run = |args: &[&str]| match run_git_outcome(&toplevel, args, CHANGES_TIMEOUT) {
+    let run = |args: &[&str]| match run_git_outcome(&toplevel, args, timeout) {
         GitRun::Ok(out) => Some(out),
         GitRun::Exited | GitRun::Failed => None,
     };
@@ -1050,6 +1125,136 @@ mod tests {
     use std::process::{Command, Stdio};
     use std::sync::atomic::AtomicUsize;
 
+    fn found(branch: &str, dirty: bool, diff: Option<(u32, u32)>) -> StatusOutcome {
+        let (added, deleted) = diff.unwrap_or_default();
+        StatusOutcome::Status {
+            status: GitStatus {
+                branch: branch.to_owned(),
+                detached: false,
+                ahead: 0,
+                behind: 0,
+                dirty,
+                added,
+                deleted,
+            },
+            diff,
+        }
+    }
+
+    /// Forces one query per outcome and returns what the worker reported
+    /// for each (`None`: nothing), plus how many queries ran.
+    fn reports(outcomes: Vec<StatusOutcome>) -> (Vec<Option<Option<GitStatus>>>, usize) {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&calls);
+        let (ev_tx, ev_rx) = mpsc::channel();
+        let count = outcomes.len();
+        let mut outcomes = VecDeque::from(outcomes);
+        let worker = GitWorker::spawn_with(
+            Duration::ZERO,
+            move |_| {
+                counted.fetch_add(1, Ordering::AcqRel);
+                outcomes.pop_front().unwrap_or(StatusOutcome::NotRepo)
+            },
+            move |ev| {
+                let _ = ev_tx.send(ev);
+            },
+        );
+        let mut got = Vec::new();
+        for i in 0..count {
+            worker.request(PathBuf::from("/r"), true);
+            // A branch listing is answered after the status queue drained.
+            worker.request_refs(PathBuf::from(format!("/{i}")));
+            let mut reported = None;
+            loop {
+                match ev_rx.recv_timeout(Duration::from_secs(30)).expect("event") {
+                    UserEvent::GitStatusUpdated { status, .. } => reported = Some(status),
+                    UserEvent::GitRefsUpdated { .. } => break,
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            got.push(reported);
+        }
+        (got, calls.load(Ordering::Acquire))
+    }
+
+    fn summary(report: &Option<Option<GitStatus>>) -> Option<(String, bool, u32, u32)> {
+        let status = report.clone().flatten()?;
+        Some((status.branch, status.dirty, status.added, status.deleted))
+    }
+
+    #[test]
+    fn a_failed_query_keeps_the_last_state_and_queries_again() {
+        let (got, calls) = reports(vec![
+            found("main", true, Some((3, 1))),
+            StatusOutcome::Failed,
+            found("dev", false, None),
+        ]);
+        assert_eq!(got[1], None, "nothing is reported for a failed query");
+        assert_eq!(calls, 3);
+        // The counts of before the failure survived it.
+        assert_eq!(summary(&got[2]), Some(("dev".to_owned(), false, 3, 1)));
+    }
+
+    #[test]
+    fn a_failed_query_without_a_previous_state_reports_nothing() {
+        let (got, _) = reports(vec![StatusOutcome::Failed, found("main", false, None)]);
+        assert_eq!(got[0], None);
+        assert_eq!(summary(&got[1]), Some(("main".to_owned(), false, 0, 0)));
+    }
+
+    #[test]
+    fn a_failed_diff_updates_the_rest_and_keeps_the_counts() {
+        let (got, _) = reports(vec![
+            found("main", false, Some((5, 2))),
+            found("topic", true, None),
+        ]);
+        assert_eq!(summary(&got[1]), Some(("topic".to_owned(), true, 5, 2)));
+    }
+
+    #[test]
+    fn a_folder_that_stops_being_a_repo_loses_its_state() {
+        let (got, _) = reports(vec![
+            found("main", false, Some((1, 1))),
+            StatusOutcome::NotRepo,
+            found("main", false, None),
+        ]);
+        assert_eq!(got[1], Some(None));
+        assert_eq!(summary(&got[2]), Some(("main".to_owned(), false, 0, 0)));
+    }
+
+    #[test]
+    fn a_cached_request_after_a_failure_queries_again() {
+        let (ev_tx, ev_rx) = mpsc::channel();
+        let mut outcomes = VecDeque::from([
+            found("main", false, Some((0, 0))),
+            StatusOutcome::Failed,
+            found("dev", false, Some((0, 0))),
+        ]);
+        let worker = GitWorker::spawn_with(
+            Duration::ZERO,
+            move |_| outcomes.pop_front().unwrap_or(StatusOutcome::Failed),
+            move |ev| {
+                let _ = ev_tx.send(ev);
+            },
+        );
+        let event = || ev_rx.recv_timeout(Duration::from_secs(30)).expect("event");
+        let branch = || match event() {
+            UserEvent::GitStatusUpdated { status, .. } => status.expect("status").branch,
+            other => panic!("unexpected {other:?}"),
+        };
+        let repo = PathBuf::from("/r");
+        worker.request(repo.clone(), true);
+        assert_eq!(branch(), "main");
+        // The failing query: the branch listing answers once it is done.
+        worker.request(repo.clone(), true);
+        worker.request_refs(PathBuf::from("/done"));
+        assert!(matches!(event(), UserEvent::GitRefsUpdated { .. }));
+        // Served from the cache, then queried again.
+        worker.request(repo, false);
+        assert_eq!(branch(), "main");
+        assert_eq!(branch(), "dev");
+    }
+
     #[test]
     fn worker_deduplicates_bursts_and_caches_per_cwd() {
         let calls = Arc::new(AtomicUsize::new(0));
@@ -1059,15 +1264,7 @@ mod tests {
             Duration::from_millis(20),
             move |cwd| {
                 let n = calls_q.fetch_add(1, Ordering::AcqRel) + 1;
-                Some(GitStatus {
-                    branch: format!("{}-{n}", cwd.display()),
-                    detached: false,
-                    ahead: 0,
-                    behind: 0,
-                    dirty: false,
-                    added: 0,
-                    deleted: 0,
-                })
+                found(&format!("{}-{n}", cwd.display()), false, Some((0, 0)))
             },
             move |ev| {
                 let _ = ev_tx.send(ev);
@@ -1161,6 +1358,20 @@ mod tests {
         assert_eq!(parse_numstat(sample), (15, 4));
     }
 
+    /// Only keeps a hung `git` from hanging the tests: they check data.
+    const LIVE_TIMEOUT: Duration = Duration::from_secs(60);
+
+    /// The status of `repo`, with its diff counts.
+    fn status(repo: &Path) -> Option<GitStatus> {
+        match query_status_within(repo, LIVE_TIMEOUT) {
+            StatusOutcome::Status {
+                status,
+                diff: Some(_),
+            } => Some(status),
+            _ => None,
+        }
+    }
+
     #[test]
     fn live_git_repo_tracks_commits_edits_untracked_and_branches() {
         let git_ok = Command::new("git")
@@ -1201,45 +1412,48 @@ mod tests {
         };
 
         // Outside a repo → None.
-        assert_eq!(query_git_status(&outside), None);
+        assert_eq!(
+            query_status_within(&outside, LIVE_TIMEOUT),
+            StatusOutcome::NotRepo
+        );
 
         // Fresh repo without commits.
         run(&["init", "-b", "main"]);
         std::fs::write(repo.join("a.txt"), "one\ntwo\n").unwrap();
-        let st = query_git_status(&repo).expect("initial repo status");
+        let st = status(&repo).expect("initial repo status");
         assert_eq!(st.branch, "main");
         assert!(st.dirty);
 
         // Initial commit → clean.
         run(&["add", "a.txt"]);
         run(&["commit", "-m", "init"]);
-        let st = query_git_status(&repo).expect("clean status");
+        let st = status(&repo).expect("clean status");
         assert_eq!(st.branch, "main");
         assert!(!st.dirty);
         assert_eq!((st.added, st.deleted), (0, 0));
 
         // Modify file → dirty + (+2, -1).
         std::fs::write(repo.join("a.txt"), "one\nTWO\nthree\n").unwrap();
-        let st = query_git_status(&repo).expect("modified status");
+        let st = status(&repo).expect("modified status");
         assert!(st.dirty);
         assert_eq!((st.added, st.deleted), (2, 1));
 
         // Commit changes → clean again.
         run(&["add", "a.txt"]);
         run(&["commit", "-m", "edit"]);
-        let st = query_git_status(&repo).expect("after commit");
+        let st = status(&repo).expect("after commit");
         assert!(!st.dirty);
         assert_eq!((st.added, st.deleted), (0, 0));
 
         // Untracked file → dirty, diff 0/0.
         std::fs::write(repo.join("new.txt"), "hello\n").unwrap();
-        let st = query_git_status(&repo).expect("untracked status");
+        let st = status(&repo).expect("untracked status");
         assert!(st.dirty);
         assert_eq!((st.added, st.deleted), (0, 0));
 
         // Branch switch.
         run(&["checkout", "-b", "feature/ui"]);
-        let st = query_git_status(&repo).expect("branch switched");
+        let st = status(&repo).expect("branch switched");
         assert_eq!(st.branch, "feature/ui");
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1259,7 +1473,7 @@ mod tests {
         let (ev_tx, ev_rx) = mpsc::channel();
         let worker = GitWorker::spawn_with_refs(
             Duration::from_millis(5),
-            |_| None,
+            |_| StatusOutcome::NotRepo,
             |root: &Path| Some(vec![format!("{}-main", root.display())]),
             move |ev| {
                 let _ = ev_tx.send(ev);
@@ -1356,7 +1570,10 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         };
         let write = |name: &str, text: &str| std::fs::write(repo.join(name), text).unwrap();
 
-        assert_eq!(query_changes(&outside), ChangesOutcome::NotRepo);
+        assert_eq!(
+            query_changes_within(&outside, LIVE_TIMEOUT),
+            ChangesOutcome::NotRepo
+        );
 
         // A repo without commits: everything is untracked.
         assert!(git(&["init", "-b", "main"]));
@@ -1366,7 +1583,7 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         write("r.txt", "r\n");
         write("s.txt", "s\n");
         write("c.txt", "base\n");
-        let ChangesOutcome::Changes(initial) = query_changes(&repo) else {
+        let ChangesOutcome::Changes(initial) = query_changes_within(&repo, LIVE_TIMEOUT) else {
             panic!("changes expected");
         };
         assert!(
@@ -1398,7 +1615,9 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
         write("u.txt", "x\ny\nz");
 
         // Asked from a subfolder, paths stay relative to the repo root.
-        let ChangesOutcome::Changes(changes) = query_changes(&repo.join("sub")) else {
+        let ChangesOutcome::Changes(changes) =
+            query_changes_within(&repo.join("sub"), LIVE_TIMEOUT)
+        else {
             panic!("changes expected");
         };
         assert!(
@@ -1445,7 +1664,7 @@ u UU N... 100644 100644 100644 100644 ggg hhh iii conflict.rs\0\
             (&["diff", "--numstat"][..], false),
             (&["diff", "--numstat", "--cached"][..], true),
         ] {
-            let out = run_git(&repo, args, CMD_TIMEOUT).unwrap_or_default();
+            let out = run_git(&repo, args, LIVE_TIMEOUT).unwrap_or_default();
             for line in out.lines() {
                 let mut parts = line.split('\t');
                 let (Some(a), Some(d), Some(path)) = (parts.next(), parts.next(), parts.next())
