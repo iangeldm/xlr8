@@ -64,8 +64,12 @@ password over TLS only. GSSAPI, SSPI and client certificates are not.
 Expanding a connection connects and lists one level; each level is read when
 opened, and freed when closed. PostgreSQL shows schemas (`pg_catalog` and
 `information_schema` under **System**), then **Tables** and **Views**, then
-columns with their type, `NOT NULL` and primary key. SQLite shows tables,
-views and columns.
+columns with their type, `not null` and a key icon for the primary key. SQLite
+shows tables, views and columns.
+
+Each connection shows the logo of its engine and a dot with its state, that of
+the tree and its windows together: green connected, yellow connecting, red
+error, gray not connected.
 
 A double click on a table opens a window with
 `SELECT * FROM <table> LIMIT 100;`, not run. The row menu copies the quoted

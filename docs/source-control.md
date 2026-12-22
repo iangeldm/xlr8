@@ -23,7 +23,7 @@ From top to bottom:
 - **Merge / rebase banner** while one is in progress: `Merging <branch>` or
   `Rebasing (3/7)` with **Continue** (disabled while conflicts remain) and
   **Abort**.
-- **Message box:** a multiline editor in the interface font, three lines high
+- **Message box:** a multiline editor in the interface font, in the size of its hint, three lines high
   and growing to ten before it scrolls. Long lines wrap at the box's width
   (no horizontal scroll); `↑`/`↓` move by visual row. `Ctrl+Enter` /
   `Cmd+Enter` commits, `Ctrl+Z` undoes. The `✦` button writes the message

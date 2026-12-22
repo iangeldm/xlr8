@@ -182,18 +182,27 @@ All in `src/ui/widgets.rs`:
 - **Buttons**: primary (`accent`, text in `on_accent`), secondary (`fill`), ghost,
   danger (`DANGER`, `#c9312b`), and the square icon button.
 - **Destructive menu item**: white text and icon on a red strip, in every menu
-  (`MenuItem::danger`). An icon button that destroys turns red under the pointer.
+  (`MenuItem::danger`). One that can be undone from the system, like **Move to
+  Trash**, is red text and icon with no fill (`MenuItem::caution`). An icon button that destroys turns red under the pointer.
 - **Chip**: a pill on `chip_background` with an optional icon and a `CAPTION` label in
   `chip_text` (cwd, last command status) or `chip_branch` (branch).
 - **Badge**: an icon and an optional label in its tone's color over a 14 % tint of it
   (check; cross and `2`).
 - **Heatmap**: a year of daily values as weeks × weekdays, empty days in `border`, the
-  rest in four steps of `accent` (Stats).
+  rest in four steps of `accent` (Stats). A day grows from 10 to 16 px to fill its module.
+- **Stats module** (`src/ui/stats/modules.rs`): a level 1 card with a title, a note, its
+  content and a tooltip; the border turns `accent` under the pointer. They tile on a grid of
+  12 columns, one per row under 720 px, and the modules of a row share its height.
+- **Ring**: a share of a circle over a full one in `border`, rasterized into the glyph atlas
+  in 200 steps: no shader of its own. **Meter**: a horizontal bar of the same idea.
+- **Editor logo**: the official one, trimmed by `scripts/brands.py` to one optical box, with
+  its variant for light or dark backgrounds. Without a logo we may ship, `Icon::FileCode`.
 - **Keycap** / **keycaps**: one key, or a whole `Ctrl+Shift+P` shortcut.
 - **Switch**, **text field** (with the edit caret and select-all) and **focus ring**.
 - **List row**: `accent_soft` when selected, the hover/press overlay otherwise.
 - **Tooltip**: level 2, `CAPTION`, fading in.
-- **Empty state**: a 32 px icon, a title and a hint; no images.
+- **Empty state**: a 32 px icon, a title and a hint, centered in the area under the header;
+  no images.
 - **Scrollbar**: one for the grid, the blocks, the palette, the popups, the settings and
   the statistics (`src/ui/scrollbars.rs`): always 4 px, in a band of 8 px that takes the
   pointer; the thumb drags, a press on the track moves one page, and it hides 1 s after

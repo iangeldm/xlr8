@@ -1,13 +1,13 @@
 # Roadmap
 
-Specs pendientes de xlr8 después de v1.13.0. El prompt de cada una para `/spec` está en [`SPEC-PLAN.md`](SPEC-PLAN.md). Lo ya publicado está en [`CHANGELOG.md`](../CHANGELOG.md) y en [`specs/`](../specs/); las ideas descartadas de este archivo siguen en el historial de git.
+Specs pendientes de xlr8 después de v1.14.0. El prompt de cada una para `/spec` está en [`SPEC-PLAN.md`](SPEC-PLAN.md). Lo ya publicado está en [`CHANGELOG.md`](../CHANGELOG.md) y en [`specs/`](../specs/); las ideas descartadas de este archivo siguen en el historial de git.
 
 Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`.
 
 | Spec | Tema | Versión | Tipo | Estado |
 | ---- | ---- | ------- | ---- | ------ |
 | 38 | [Fixes pendientes](#38--fixes-pendientes) | v1.13.1 | Patch | Implementado |
-| 39 | [Mejoras de interfaz y de funciones](#39--mejoras-de-interfaz-y-de-funciones) | v1.14.0 | Minor | Pendiente (lista abierta) |
+| 39 | [Mejoras de interfaz y de funciones](#39--mejoras-de-interfaz-y-de-funciones) | v1.14.0 | Minor | Implementado |
 | 40 | [Edición en los diffs](#40--edición-en-los-diffs) | v1.15.0 | Minor | Pendiente |
 | 41 | [Revisión de código](#41--revisión-de-código) | v1.15.1 | Patch | Pendiente |
 | 42 | [Extensiones](#42--extensiones) | v1.16.0 | Minor | Pendiente |
@@ -39,19 +39,7 @@ Pasos en [`manual-tests.md`](manual-tests.md).
 
 ## 39 · Mejoras de interfaz y de funciones
 
-Lista abierta: aquí se añade lo que aparezca antes de crear la spec.
-
-| Punto | Notas |
-| ----- | ----- |
-| OpenRouter: error 404 con algunos modelos | «anthropic/claude-haiku-5.5:batch cannot be used with the chat/completions endpoint». La lista de modelos ofrece las variantes `:batch`, que ese endpoint no admite: `parse_models` (`src/ai/models.rs`) no las filtra. Quitarlas también de la caché ya guardada y avisar si el modelo configurado es una de ellas. |
-| Iconos de SQL demasiado grandes | Igualarlos al resto de paneles. |
-| El scroll de la terminal vuelve solo a donde estaba | Al subir, a veces salta de vuelta, como con un imán. Encontrar la causa antes de corregir. |
-| Files: Tree y Search | Mejorar el cambio entre los dos. El atajo de la búsqueda sigue siendo `Ctrl+Alt+F`. |
-| Stats más atractivo y menos genérico | La IA ocupa tres páginas (AI usage, Models y Tasks): unirlas en una bien organizada. |
-| La carpeta de la barra de estado no abre | Al hacer clic en el directorio actual, abajo, no pasa nada útil. Reproducir y corregir: el clic llama a `open_cwd_folder` y el menú de al lado a `open_cwd_menu` (`src/app/files_ui.rs`). Desde ahí se debe poder elegir gestor de archivos o editor. |
-| Antigravity IDE no se detecta | Se instala en `Programs\Antigravity IDE\bin\antigravity-ide.cmd` y `src/files/editors.rs` solo busca `Programs\Antigravity\bin\antigravity.cmd`. Añadir la ruta y el nombre nuevos. |
-| Diseño: logo de cada editor | El icono de cada editor es su logo oficial, bien adaptado: mismo tamaño y peso visual que los demás iconos, nítido a cualquier escala y legible en temas claros y oscuros. En `assets/brands/` ya están Cursor y Antigravity. |
-| Menú contextual de Files | «Move to Trash» y «Delete Permanently» quedan como dos franjas rojas seguidas. Rediseñarlo sin perder ninguna de las dos acciones. |
+Hecho en la [SPEC 39](../specs/39-mejoras-de-interfaz-y-de-funciones.md). Solo quedan las pruebas a mano en Linux y macOS de **Close page** y del menú de la carpeta ([`manual-tests.md`](manual-tests.md)).
 
 ## 40 · Edición en los diffs
 

@@ -63,9 +63,16 @@ first, for example `python3 -m http.server 8000`, in an xlr8 terminal.
    in the system's monitor.
    - **Expected:** CPU close to 0 %.
 
+9. Open the page again and press the power button («Close page»).
+   - **Expected:** the start page shows, the panel stays open and the web
+     process is gone within 5 s. Typing the address again loads the page.
+10. Open **Live Preview** on an `.html` file, note its port and press «Close
+    page».
+    - **Expected:** nothing answers on that port.
+
 Linux under Wayland:
 
-9. Press the Browser button.
+11. Press the Browser button.
    - **Expected:** one notice that the built-in browser needs X11, and the
      system browser opens the server. Pressing it again opens the system
      browser without repeating the notice.
@@ -76,7 +83,25 @@ Linux under Wayland:
 |  |  |  |  |  |
 |  |  |  |  |  |
 
-## 3. Quitting on macOS
+## 3. The folder menu
+
+Linux and macOS, with at least one editor installed.
+
+1. Click the folder in the status bar.
+   - **Expected:** a menu with **Open in file manager** selected, **Copy path**
+     and one entry per editor, each with its logo.
+2. Press `Enter`.
+   - **Expected:** the file manager opens on the folder.
+3. Open the menu again and pick an editor.
+   - **Expected:** the editor opens the folder, also when its path has spaces.
+4. macOS with Antigravity IDE: check that it is in the list.
+
+| System | Version | Date | Result |
+| --- | --- | --- | --- |
+|  |  |  |  |
+|  |  |  |  |
+
+## 4. Quitting on macOS
 
 `Cmd+Q`, the Dock and logging out must close like the window's red button.
 

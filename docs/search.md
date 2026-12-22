@@ -7,8 +7,10 @@ when you close the tools panel.
 ## Open it
 
 `Ctrl+Alt+F` (`Cmd+Shift+F` on macOS) opens **Files › Search** with the field
-focused. A one line selection in the focused window fills it. The **Tree /
-Search** switch at the top of Files does the same with the mouse.
+focused. A one line selection in the focused window fills it. The **Search in
+project** button in the header of Files does the same with the mouse. The arrow
+**Back to files**, or `Esc`, goes back to the tree; the search keeps its text,
+options, results and position for when you return.
 `Ctrl+Shift+F` still searches the terminal's output.
 
 The project is the one of the [quick search](project-panel.md): the git root of

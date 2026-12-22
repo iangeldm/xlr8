@@ -1,6 +1,6 @@
 [package]
 name = "xlr8"
-version = "1.13.1"
+version = "1.14.0"
 edition = "2024"
 rust-version = "1.92"
 description = "A blazing fast, GPU-accelerated terminal emulator with tabs and multiple shell profiles."

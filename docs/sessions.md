@@ -151,7 +151,7 @@ engine (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux);
 xlr8 draws the toolbar around it:
 
 `←` `→` `⟳` · address field · viewport · console · DevTools · system browser
-· close
+· close · close page
 
 - **Open it** with the top bar's **Browser** button or `Ctrl+Shift+B` /
   `Cmd+Shift+B`. If the active tab has a local server listening, the panel
@@ -190,8 +190,8 @@ xlr8 draws the toolbar around it:
     (via the editor header button, `Ctrl+Shift+V` / `Cmd+Shift+V`, or the Files
     context menu) serves its folder over `127.0.0.1:<port>` with automatic SSE
     reload on save or disk changes, while keeping DevTools, the console badge,
-    and Responsive/Mobile/Tablet viewports. Closing the browser panel stops the
-    local server.
+    and Responsive/Mobile/Tablet viewports. **Close page** or closing the
+    browser panel stops the local server.
   - **Viewport:** Responsive (the whole panel), Mobile (390 × 844) and Tablet
     (820 × 1180), centered in the panel, to check a layout without resizing
     the window.
@@ -200,6 +200,11 @@ xlr8 draws the toolbar around it:
     storage and cache) in the command palette (`Browser: …`).
   - Links that open a new window (`target="_blank"`) open in the panel; other
     schemes (`mailto:`, editor links) go to the system.
+- **Close page** (the power button, or `Browser: Close Page` in the palette)
+  destroys the web view, so its processes, memory and CPU are freed, stops Live
+  Preview and shows the start page. The panel stays open; the viewport, zoom,
+  cookies and site data are kept, and the next xlr8 starts on the start page
+  too. Hiding the panel does not close the page.
 - **Resize** the panel by dragging its edge (it always leaves the terminal at
   least 320 px).
 - The panel, its viewport, zoom and page are saved with the session and come back when xlr8 opens (the page loads again).

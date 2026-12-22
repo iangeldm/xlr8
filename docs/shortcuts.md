@@ -169,7 +169,7 @@ Inside the code editor and diff view these keys work directly when focused:
 | `Esc` | `Esc` | Close Find/Replace or Go to line; clear selection in the editor; close read-only/diff view |
 
 In the file tree: `↑`/`↓` move, `→` expands, `←` collapses or goes to the parent,
-`Enter` opens, `F2` renames inline, `Delete` moves to trash, `Shift+Delete` deletes
+`Enter` opens, `Ctrl+Alt+F` (`Cmd+Shift+F`) searches in the project and `Esc` there comes back to the tree, `F2` renames inline, `Delete` moves to trash, `Shift+Delete` deletes
 permanently (with confirmation), `Shift+F10` or the Menu key opens the context menu,
 and dragging a row moves files or folders into another folder or the root.
 
@@ -247,9 +247,10 @@ opens the selected URL (or the typed port), digits go to `Open port…`,
 - **Sessions:** right click on a session (Sessions row or top tab) for Rename,
   Duplicate, Restart, Move up / down, Copy path, Open folder, Close and Close
   others.
-- **Status line:** a click on the folder opens it in the file manager; the
-  chevron next to it opens «Open with» (file manager, copy path, the installed
-  editors).
+- **Status line:** a click on the folder opens its menu: **Open in file manager**
+  (selected, so `Enter` opens it), **Copy path** and the installed editors.
+- **Scroll to bottom:** the round button over the input of the focused terminal,
+  shown while the view is scrolled up. `scroll_bottom` does the same.
 
 - **Quick search:** `↑`/`↓` move, `Enter` runs, `Esc` or a click outside closes,
   the wheel scrolls. `Tab` moves to the buttons and back, `←`/`→` between them.
@@ -270,11 +271,13 @@ opens the selected URL (or the typed port), digits go to `Open port…`,
   - `Ctrl+←/→` (`Option+←/→` on macOS) moves by word; `Ctrl+Backspace`/`Ctrl+Delete` (`Option+Backspace` on macOS) deletes by word; `Home`/`End` jumps to line start/end.
   - `Shift+arrows`, `Ctrl+A` (`Cmd+A`), mouse click/drag, double-click (word) and triple-click (line) select text.
   - `Ctrl+C`/`X`/`V` (`Cmd+C`/`X`/`V`) copy, cut and paste (multiline supported); `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z`) undo/redo.
+  - `"` and `'` insert the pair; the same quote again steps over the closing one; with text selected they wrap it; `Backspace` or `Delete` on an empty pair removes both. See `editor.auto_close_quotes`.
+  - A line wider than the panel scrolls sideways with the cursor; the wheel scrolls an input taller than `editor.max_height_lines`.
   - `↑`/`↓` on the first/last line walks the history while preserving your current draft: first this tab's session commands (failed ones included), then the persistent history by most recent use.
   - **Ghost text:** typing the start of a command from the history shows the rest in muted text. `→` or `End` accept it all; `Ctrl+→` (`Option+→` on macOS) accepts the next word. Without ghost text these keys move the cursor as usual.
   - **`Tab` completion:** one candidate is inserted; with several, their common prefix is inserted and a popup opens. Candidates: history commands and `PATH` executables for the command, files and folders for arguments, git subcommands and branches, `npm`/`pnpm`/`yarn`/`bun` scripts, `make` targets and `cargo` subcommands and aliases. In the popup, `Tab`/`↓` and `Shift+Tab`/`↑` move, `Enter` accepts without running, `Esc` closes, a click accepts, typing refilters.
   - **`Ctrl+R`:** fuzzy history search, prefilled with the editor text. `↑`/`↓` (or `Ctrl+R` again) move, `Enter` puts the command in the editor without running it, `Esc` restores your draft.
-- **Stats screen:** click `General` or `AI` to switch tabs; `Esc` or a click outside closes it; mouse wheel, `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End` scroll.
+- **Stats screen:** `Tab` / `Shift+Tab` change the section (Overview, Commands, AI), `←`/`→` the tab in AI (Usage, Models, Tasks); `Esc` or `×` closes it; mouse wheel, `↑`/`↓`, `PgUp`/`PgDn`, `Home`/`End` scroll.
 - **Settings screen:** `Esc` or `×` closes it (after closing an open dropdown, edit or
   confirmation first); `Ctrl+Tab` / `Ctrl+Shift+Tab` change category; `Ctrl+F`
   (`Cmd+F`) focuses the search; the mouse wheel, `↑`/`↓`, `PgUp`/`PgDn` and

@@ -47,6 +47,7 @@
 - **Command blocks:** non-invasive shell integration for `pwsh`, Windows PowerShell 5.1, `bash` (including Git Bash), `zsh`, and `fish` without modifying your dotfiles — each command becomes a navigable block with `cwd`, git branch, duration, exit badge, sticky header, and quick actions.
 - **Built-in multiline input editor:** syntax-highlighted input card with undo/redo, selection, and automatic hand-off to running commands and full-screen TUIs.
 - **SSH hosts as profiles:** your saved hosts and `~/.ssh/config` in the profile menu, opened with the system's `ssh`, with blocks, status and remote cwd on the host without touching its dotfiles; optional passwords in the OS keyring, port forwarding and reconnect. [Guide](docs/ssh.md).
+- **An input that keeps up:** quotes close themselves, long lines scroll with the cursor, and the view stays where you leave it while output arrives.
 - **Local history & instant completion:** frecency-ranked persistent history (exit code `0` only; leading space stays private), ghost text (`→`/`End`, `Ctrl+→`), single-press `Tab` completion (executables, directories, git branches, `npm`/`pnpm`/`yarn`/`bun` scripts, `make` targets, `cargo` subcommands), and fuzzy `Ctrl+R` search.
 
 ### Workspaces & Built-in Dev Tools
@@ -59,13 +60,13 @@
 - **API client:** Postman-style projects, environments and `{{variables}}`, secrets in the OS keyring, formatted responses with history and diff, cURL, Postman and OpenAPI import. Costs nothing until opened.
 - **SQL client:** SQLite and PostgreSQL connections, schema tree, highlighted editor, virtualized results, streamed CSV/JSON export, history and engine-enforced read-only production connections. Costs nothing until opened. [Guide](docs/sql-client.md).
 - **Remote:** your live terminals in an installable web app on your phone, over your own Tailscale network and only from devices you approve, with your command history and favorites, each command's output as blocks, the project's files and changes, its tasks and the servers you are developing. Off by default, with no cost while off. [Guide](docs/remote.md).
-- **Built-in localhost browser (`Ctrl+Shift+B`):** webview in the tools panel that auto-detects local dev servers in your tabs, reloads on restart, and includes DevTools (`F12`), console error badge, and responsive viewports.
+- **Built-in localhost browser (`Ctrl+Shift+B`):** webview in the tools panel that auto-detects local dev servers in your tabs, reloads on restart, and includes DevTools (`F12`), console error badge, responsive viewports, and a **Close page** button that frees the page's memory.
 - **Project search & replace (`Ctrl+Alt+F`):** find text in every file of the project with case, whole word, regex and `.gitignore` filters, results streamed as you wait, and replace one match, one file or all with a preview, an atomic write and **Undo Replace**. [Guide](docs/search.md).
 - **Splits & drops:** `Ctrl+Alt+D` / `Ctrl+Alt+S` halve a window by hand, each split with its own divider and saved with the session; drop a file on a terminal to paste its path, quoted for its shell.
 - **Utilities:** decode a JWT, Base64, URL, timestamps, UUID, hashes, JSON and a regex tester from the palette, all local. [Guide](docs/utilities.md).
 - **Quick search (`Ctrl+P` / `Ctrl+Shift+P`):** open files, create them by path, run commands and reach every action from one modal, with your recent items first.
 - **Project panel:** saved commands with `{{variables}}`, tasks from `package.json`, Cargo, `make` and `just` in one click, listening ports with their process, `.env` checks against `.env.example`, and alerts for secrets in git, conflicts and errors. [Guide](docs/project-panel.md).
-- **Local Stats:** command analytics plus token/cost/task tracking from local Claude Code, Codex CLI, Gemini CLI, and OpenCode logs — nothing leaves your machine.
+- **Local Stats:** an instrument panel with your commands, success rate and focused time, plus the tokens, cost and tasks of Claude Code, Codex CLI, Gemini CLI, and OpenCode from their local logs — nothing leaves your machine.
 
 ### Customization
 

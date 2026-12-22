@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-22
+
+A calmer terminal, an input that closes your quotes, Stats as an instrument panel and the official logo of every editor ([SPEC 39](specs/39-mejoras-de-interfaz-y-de-funciones.md)). Built and tested on Windows; Linux and macOS are covered by CI only, and the [manual tests](docs/manual-tests.md) there are still pending.
+
+### Added
+
+- **Quotes close themselves** in the terminal's input: `"` and `'` leave the cursor in the middle, typing the closing one steps over it, selected text gets wrapped and an empty pair is deleted at once. Suggestions keep working before the closing quote. `editor.auto_close_quotes: false` turns it off.
+- **Scroll to bottom** button in the focused terminal while you are reading further up.
+- **Close page** in the browser's toolbar and `Browser: Close Page` in the palette: the page and Live Preview stop and free their memory, and the panel goes back to its start page.
+- **Official logos** of VS Code, Zed, Sublime Text, the JetBrains editors, Windsurf, Neovim, Vim and Helix, beside those of Cursor and Antigravity, in every «Open with» and in Settings › Files.
+- **SQL panel:** the logo of each connection's engine and a dot with its state.
+
+### Changed
+
+- **Stats** has three sections, **Overview**, **Commands** and **AI**, in a mosaic of modules with rings, meters and small charts. AI joins the old AI usage, Models and Tasks pages as tabs (`←`/`→`). No figure was removed.
+- **A click on the status bar's folder now opens a menu** instead of the file manager: **Open in file manager** is selected, so `Enter` opens it, followed by **Copy path** and your editors.
+- **Files:** a button in the header opens the project search, and an arrow or `Esc` goes back to the tree. Both keep their state. `Ctrl+Alt+F` is the same.
+- **Move to Trash** is red text without a fill, so only **Delete Permanently** is a red strip.
+- **SQL panel:** rows like those of Files, an icon per kind of object and a database icon for the tab.
+- The empty states of the side panels are centered under their header.
+- The text of the commit message box has the size of its hint.
+
+### Fixed
+
+- The terminal no longer jumps back after scrolling up: the view stays on the same line while output arrives, also with a full history, in blocks and in classic mode.
+- A line wider than the input scrolls sideways, so the cursor and what you type are always in view. The wheel scrolls an input taller than its limit.
+- OpenRouter: the `:batch` models, which fail with a 404, are no longer offered. If one is configured, Settings and the commit button say so and offer the model that works.
+- Antigravity IDE is detected where its installer puts it.
+
 ## [1.13.1] - 2026-12-21
 
 Fixes ([SPEC 38](specs/38-fixes-pendientes.md)). The Linux and macOS changes are built and tested by CI only; the [manual tests](docs/manual-tests.md) on real machines are still pending.
@@ -1033,7 +1062,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.13.1...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.14.0...HEAD
+[1.14.0]: https://github.com/iangelmanuel/xlr8/compare/v1.13.1...v1.14.0
 [1.13.1]: https://github.com/iangelmanuel/xlr8/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/iangelmanuel/xlr8/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/iangelmanuel/xlr8/compare/v1.11.0...v1.12.0

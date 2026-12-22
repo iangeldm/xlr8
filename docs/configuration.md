@@ -107,7 +107,7 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `cursor.shape` | string | `"block"` | `"block"`, `"beam"`, `"underline"` | Default cursor shape. Apps can still change it (DECSCUSR). |
 | `cursor.blink` | boolean | `false` | | Default blinking. Blinking stops after 5 s without activity. |
 | `ui.animations` | string | `"on"` | `"on"`, `"reduced"`, `"off"` | Interface animations. `"reduced"` keeps only short fades (90 ms at most) and turns off movement, smooth scrolling and the smooth cursor; `"off"` makes everything instant. |
-| `ui.smooth_scroll` | boolean | `true` | | The wheel, `Shift+PgUp`/`Shift+PgDn` and jumping between blocks scroll in pixels with a short animation. Touchpad pixel deltas apply directly and new output never animates. |
+| `ui.smooth_scroll` | boolean | `true` | | The wheel, `Shift+PgUp`/`Shift+PgDn` and jumping between blocks scroll in pixels with a short animation. Touchpad pixel deltas apply directly and new output never animates nor moves a view you scrolled up. |
 | `ui.smooth_cursor` | boolean | `false` | | The cursor slides to its new cell (80 ms) in the input editor and in classic mode; never in direct mode or full-screen apps. |
 | `window.decorations` | string | `"custom"` | `"custom"`, `"native"` | Windows and Linux: `"custom"` draws xlr8's own title bar, with the tabs and the window buttons in it; `"native"` uses the system's title bar with xlr8's top bar below it. Ignored on macOS (transparent title bar with the system buttons). |
 | `scrollback_lines` | integer | `10000` | 0–100000 | Lines of history kept above the screen. Lowering it drops the oldest lines at once. |
@@ -143,6 +143,7 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `blocks.enabled` | boolean | `true` | | Enable command blocks and the built-in multiline input editor for integrated shells (`false` restores classic mode and keeps the shell's original prompt). |
 | `editor.submit_on_enter` | boolean | `true` | | When `true`, `Enter` submits and `Shift+Enter` inserts a newline; `false` inverts both. |
 | `editor.max_height_lines` | integer | `8` | 2–32 | Maximum visible lines before the input editor scrolls internally. |
+| `editor.auto_close_quotes` | boolean | `true` | | `"` and `'` close themselves in the input editor. Not after a letter, a number or an escape, nor inside an open string; pasting never adds quotes. |
 | `history.enabled` | boolean | `true` | | Record successful commands in the history and usage statistics. `false` stops recording both (suggestions keep using what is already stored). |
 | `history.max_entries` | integer | `10000` | 100–100000 | Maximum history entries. Lowering it while xlr8 runs trims the history (memory and `history.json`), dropping the lowest-ranked entries. |
 | `external_editor.preferred` | string | `"auto"` | `"auto"`, an editor id, `"custom"` | Editor used by `Open in editor`. `"auto"` picks the first detected editor; an id (`"vscode"`, `"cursor"`, `"zed"`, `"sublime"`, `"jetbrains:idea"`, `"nvim"`, `"vim"`, `"helix"`…) picks that one; `"custom"` uses `external_editor.custom`. See [external editor](#external-editor). |
@@ -602,10 +603,11 @@ under continuous changes, and on exit):
 From the command palette: `Pause history` / `Resume history` (this session only),
 `Clear history` and `Reset statistics` (both ask for a second `Enter`), and
 `Stats` (also the top bar's Stats button) opens the Stats view, which takes the
-terminal's place: Overview, Commands, AI usage, Models and Tasks, every value
-with its details on hover (`Tab` changes the page, `Esc` closes it).
+terminal's place: **Overview**, **Commands** and **AI**, every value with its
+details on hover. `Tab` changes the section, `←`/`→` the tab of AI (**Usage**,
+**Models** and **Tasks**), and `Esc` closes it.
 
-The **AI** tab of Stats reads the logs the AI agents keep on this machine:
+The **AI** section of Stats reads the logs the AI agents keep on this machine:
 `~/.claude/projects/**/*.jsonl` (Claude Code), `~/.codex/sessions/**/*.jsonl`
 (Codex CLI), `~/.gemini/tmp/*/chats/*.json` (Gemini CLI) and
 `~/.local/share/opencode/storage/message/**/*.json` (OpenCode). Each file is read

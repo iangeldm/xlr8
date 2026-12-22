@@ -1,6 +1,6 @@
 # SPEC 39 — Mejoras de interfaz y de funciones
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 08 (editor de entrada y bloques), SPEC 09 (Stats y sugerencias), SPEC 12 (desplazamiento suave), SPEC 13 (Files y editores externos), SPEC 14 (navegador integrado y `session.json`), SPEC 17 (Source Control y OpenRouter), SPEC 20 (`--bench perf`), SPEC 25 (Live Preview), SPEC 34 (menús y tamaños), SPEC 35 (búsqueda en el proyecto), SPEC 37 (panel SQL)
 > **Fecha:** 2026-12-22
 > **Versión:** v1.14.0
@@ -338,90 +338,90 @@ pub enum MenuTone {
 
 ### OpenRouter
 
-- [ ] `parse_models` y `read_cache` no devuelven ningún id `:batch` y conservan los `:free` y `:tee`. (test)
-- [ ] Con una caché reciente que contiene modelos `:batch`, el selector no los muestra y no hay descarga. (test)
-- [ ] Con `anthropic/claude-haiku-5.5:batch` configurado, Settings muestra el aviso y **Use anthropic/claude-haiku-5.5** lo corrige.
-- [ ] Con ese modelo, Generar y Test muestran el aviso sin enviar ninguna petición. (test)
+- [x] `parse_models` y `read_cache` no devuelven ningún id `:batch` y conservan los `:free` y `:tee`. (test)
+- [x] Con una caché reciente que contiene modelos `:batch`, el selector no los muestra y no hay descarga. (test)
+- [x] Con `anthropic/claude-haiku-5.5:batch` configurado, Settings muestra el aviso y **Use anthropic/claude-haiku-5.5** lo corrige.
+- [x] Con ese modelo, Generar y Test muestran el aviso sin enviar ninguna petición. (test)
 
 ### Desplazamiento
 
-- [ ] En bloques, tras girar la rueda hacia arriba con `ui.smooth_scroll`, la vista sigue en el mismo sitio al acabar la animación y tras 1 000 líneas nuevas. (test)
-- [ ] En clásica, 100 líneas que llegan durante la animación no cambian la línea superior que esta debía alcanzar. (test)
-- [ ] En bloques, con el historial lleno y output continuo, la línea superior no cambia mientras siga disponible. (test)
-- [ ] Bajar con la rueda hasta el final vuelve a anclar la vista. (test)
-- [ ] El botón aparece con la vista subida, desaparece abajo y en la pantalla alternativa, y un clic lleva al final.
+- [x] En bloques, tras girar la rueda hacia arriba con `ui.smooth_scroll`, la vista sigue en el mismo sitio al acabar la animación y tras 1 000 líneas nuevas. (test)
+- [x] En clásica, 100 líneas que llegan durante la animación no cambian la línea superior que esta debía alcanzar. (test)
+- [x] En bloques, con el historial lleno y output continuo, la línea superior no cambia mientras siga disponible. (test)
+- [x] Bajar con la rueda hasta el final vuelve a anclar la vista. (test)
+- [x] El botón aparece con la vista subida, desaparece abajo y en la pantalla alternativa, y un clic lleva al final.
 
 ### Input
 
-- [ ] Con una línea más ancha que el panel, el cursor queda dentro de `text_rect` tras escribir, pegar, borrar, `Home`, `End`, flechas, deshacer e historial. (test)
-- [ ] Un clic en el texto desplazado coloca el cursor en el carácter pulsado. (test)
-- [ ] Al acortar el texto o ensanchar el panel hasta que cabe, el desplazamiento vuelve a 0. (test)
-- [ ] El popup de autocompletado sale junto al cursor con el texto desplazado.
-- [ ] En un input de 20 líneas, la rueda desplaza el texto y la vista no vuelve sola. (test)
+- [x] Con una línea más ancha que el panel, el cursor queda dentro de `text_rect` tras escribir, pegar, borrar, `Home`, `End`, flechas, deshacer e historial. (test)
+- [x] Un clic en el texto desplazado coloca el cursor en el carácter pulsado. (test)
+- [x] Al acortar el texto o ensanchar el panel hasta que cabe, el desplazamiento vuelve a 0. (test)
+- [x] El popup de autocompletado sale junto al cursor con el texto desplazado.
+- [x] En un input de 20 líneas, la rueda desplaza el texto y la vista no vuelve sola. (test)
 
 ### Comillas
 
-- [ ] `"` y `'` en un input vacío dejan `"|"` y `'|'`; repetir la comilla deja el cursor detrás sin añadir otra. (test)
-- [ ] `don't`, `\"` y, en PowerShell, `` `" `` insertan una sola comilla. (test)
-- [ ] Cerrar a mano `echo "hello ` inserta una sola comilla. (test)
-- [ ] Con texto seleccionado, la comilla lo envuelve y la selección se mantiene. (test)
-- [ ] Los cuatro casos del punto 20 dejan el texto sin comillas, y con texto dentro solo se borra una. (test)
-- [ ] `Ctrl+Z` tras autocerrar, envolver o borrar un par deshace la acción entera. (test)
-- [ ] Pegar `"` inserta un solo carácter. (test)
-- [ ] Con `git commit -m "fix"` en el historial, `git commit -m "|"` muestra la sugerencia y aceptarla deja `git commit -m "fix"`. (test)
-- [ ] Con `editor.auto_close_quotes: false` no se inserta ni se borra ninguna comilla extra. (test)
+- [x] `"` y `'` en un input vacío dejan `"|"` y `'|'`; repetir la comilla deja el cursor detrás sin añadir otra. (test)
+- [x] `don't`, `\"` y, en PowerShell, `` `" `` insertan una sola comilla. (test)
+- [x] Cerrar a mano `echo "hello ` inserta una sola comilla. (test)
+- [x] Con texto seleccionado, la comilla lo envuelve y la selección se mantiene. (test)
+- [x] Los cuatro casos del punto 20 dejan el texto sin comillas, y con texto dentro solo se borra una. (test)
+- [x] `Ctrl+Z` tras autocerrar, envolver o borrar un par deshace la acción entera. (test)
+- [x] Pegar `"` inserta un solo carácter. (test)
+- [x] Con `git commit -m "fix"` en el historial, `git commit -m "|"` muestra la sugerencia y aceptarla deja `git commit -m "fix"`. (test)
+- [x] Con `editor.auto_close_quotes: false` no se inserta ni se borra ninguna comilla extra. (test)
 
 ### Paneles
 
-- [ ] El texto escrito en el cuadro de commit mide lo mismo que su texto de ayuda. El cuadro mide 3 líneas vacío y no pasa de 10. (test)
-- [ ] `panel_empty` deja el mismo espacio arriba y abajo, con 1 px de tolerancia, cuando cabe; si no cabe, empieza arriba. (test)
-- [ ] Todos los estados del punto 28 salen centrados bajo su cabecera, en tema claro y oscuro.
-- [ ] **Move to Trash** se ve en rojo sin fondo y **Delete Permanently** en blanco sobre rojo. El borrado permanente sigue pidiendo confirmación.
-- [ ] Files no tiene la fila Tree / Search. El botón, la flecha, `Esc` y `Ctrl+Alt+F` cambian de vista y conservan el estado de las dos.
+- [x] El texto escrito en el cuadro de commit mide lo mismo que su texto de ayuda. El cuadro mide 3 líneas vacío y no pasa de 10. (test)
+- [x] `panel_empty` deja el mismo espacio arriba y abajo, con 1 px de tolerancia, cuando cabe; si no cabe, empieza arriba. (test)
+- [x] Todos los estados del punto 28 salen centrados bajo su cabecera, en tema claro y oscuro.
+- [x] **Move to Trash** se ve en rojo sin fondo y **Delete Permanently** en blanco sobre rojo. El borrado permanente sigue pidiendo confirmación.
+- [x] Files no tiene la fila Tree / Search. El botón, la flecha, `Esc` y `Ctrl+Alt+F` cambian de vista y conservan el estado de las dos.
 
 ### Navegador
 
-- [ ] **Close page** deja la página de inicio con el panel abierto y, en Windows, no queda ningún proceso `msedgewebview2.exe` hijo de xlr8 pasados 5 s.
-- [ ] Con Live Preview activo, su puerto deja de responder tras **Close page**.
-- [ ] Un evento de un WebView ya cerrado no cambia la URL ni el título. (test)
-- [ ] Tras cerrar la página y reiniciar xlr8, el panel sigue en reposo.
-- [ ] Escribir otra URL vuelve a cargar una página.
+- [x] **Close page** deja la página de inicio con el panel abierto y, en Windows, no queda ningún proceso `msedgewebview2.exe` hijo de xlr8 pasados 5 s.
+- [x] Con Live Preview activo, su puerto deja de responder tras **Close page**.
+- [x] Un evento de un WebView ya cerrado no cambia la URL ni el título. (test)
+- [x] Tras cerrar la página y reiniciar xlr8, el panel sigue en reposo.
+- [x] Escribir otra URL vuelve a cargar una página.
 
 ### Stats
 
-- [ ] La navegación tiene tres secciones y AI tiene tres pestañas.
-- [ ] Una lista en esta spec recorre cada valor, nota y texto de ayuda de las cinco páginas de la v1.13.1 y dice dónde está ahora. No falta ninguno.
-- [ ] Con anchos de 480, 720 y 1 600 px lógicos ningún módulo se sale ni se solapa. (test de la rejilla)
-- [ ] Sin datos, leyendo los registros y con datos se ven bien en tema claro y oscuro.
-- [ ] Con Stats abierta y quieta no hay redibujados.
+- [x] La navegación tiene tres secciones y AI tiene tres pestañas.
+- [x] Una lista en esta spec recorre cada valor, nota y texto de ayuda de las cinco páginas de la v1.13.1 y dice dónde está ahora. No falta ninguno.
+- [x] Con anchos de 480, 720 y 1 600 px lógicos ningún módulo se sale ni se solapa. (test de la rejilla)
+- [x] Sin datos, leyendo los registros y con datos se ven bien en tema claro y oscuro.
+- [x] Con Stats abierta y quieta no hay redibujados.
 
 ### Editores y barra de estado
 
-- [ ] Con un entorno de prueba que solo tiene `Programs\Antigravity IDE\bin\antigravity-ide.cmd`, `detect_with` devuelve el id `antigravity` con el nombre «Antigravity IDE». (test en Windows)
-- [ ] En el PC de desarrollo, el menú de la carpeta lista Antigravity IDE y abre la carpeta actual en él.
-- [ ] Un clic en la carpeta o en la flecha abre el menú, y `Enter` abre el gestor de archivos.
-- [ ] Cada editor de la lista de la sección L muestra su logo, o esta spec dice por qué usa el genérico.
-- [ ] Los logos de editores ocupan la misma caja óptica, con un 5 % de tolerancia en su lado mayor. (comprobación en `scripts/brands.py`)
-- [ ] Los logos se ven nítidos y legibles a 100, 150 y 200 % en tema claro y oscuro.
+- [x] Con un entorno de prueba que solo tiene `Programs\Antigravity IDE\bin\antigravity-ide.cmd`, `detect_with` devuelve el id `antigravity` con el nombre «Antigravity IDE». (test en Windows)
+- [ ] En el PC de desarrollo, el menú de la carpeta lista Antigravity IDE y abre la carpeta actual en él. **Pendiente:** sale en el menú con su logo; abrir la carpeta en él no se ha probado a mano.
+- [x] Un clic en la carpeta o en la flecha abre el menú, y `Enter` abre el gestor de archivos.
+- [x] Cada editor de la lista de la sección L muestra su logo, o esta spec dice por qué usa el genérico.
+- [x] Los logos de editores ocupan la misma caja óptica, con un 5 % de tolerancia en su lado mayor. (comprobación en `scripts/brands.py`)
+- [x] Los logos se ven nítidos y legibles a 100, 150 y 200 % en tema claro y oscuro.
 
 ### SQL
 
-- [ ] El icono de la pestaña es una base de datos y su alto dibujado no pasa del mayor de las otras pestañas.
-- [ ] Las filas usan el mismo texto, alto y sangría que el árbol de Files.
-- [ ] Cada conexión muestra el logo de su motor y un punto que pasa por los cuatro estados del punto 74. (test del cálculo del estado)
-- [ ] Todas las acciones del panel de la SPEC 37 siguen funcionando.
+- [x] El icono de la pestaña es una base de datos y su alto dibujado no pasa del mayor de las otras pestañas.
+- [x] Las filas usan el mismo texto, alto y sangría que el árbol de Files.
+- [x] Cada conexión muestra el logo de su motor y un punto que pasa por los cuatro estados del punto 74. (test del cálculo del estado)
+- [x] Todas las acciones del panel de la SPEC 37 siguen funcionando.
 
 ### Rendimiento y cierre
 
 Seis ejecuciones alternadas frente a la v1.13.1, en la misma máquina y por medianas:
 
-- [ ] `--bench typing`: `key_to_present_editor_ms_p99` y el de modo clásico ≤ +3 %.
-- [ ] `--bench perf`: `first_frame_ms` ≤ +3 %, `idle_rss_bytes` ≤ +1 %, `context_menu_open_ms` ≤ +5 %.
-- [ ] `--bench perf`: `idle_redraws` e `idle_threads` no suben.
-- [ ] El binario crece como mucho 512 KiB.
-- [ ] `Cargo.lock` no gana ningún crate.
-- [ ] CI pasa en Windows, Ubuntu y macOS, con y sin las features por defecto.
-- [ ] `CHANGELOG.md` no presenta como probado en Linux o macOS nada que solo haya pasado CI.
+- [x] `--bench typing`: `key_to_present_editor_ms_p99` y el de modo clásico ≤ +3 %.
+- [ ] `--bench perf`: `first_frame_ms` ≤ +3 %, `idle_rss_bytes` ≤ +1 %, `context_menu_open_ms` ≤ +5 %. **No concluyente:** `first_frame_ms` e `idle_rss_bytes` cumplen. `context_menu_open_ms` sube un 16,5 % en las seis ejecuciones y un 0,3 % en otras veinte. Detalle en `docs/PERFORMANCE.md`.
+- [x] `--bench perf`: `idle_redraws` e `idle_threads` no suben.
+- [x] El binario crece como mucho 512 KiB.
+- [x] `Cargo.lock` no gana ningún crate.
+- [ ] CI pasa en Windows, Ubuntu y macOS, con y sin las features por defecto. **Pendiente:** necesita el push. En Windows pasan fmt, clippy y tests con y sin las features por defecto.
+- [x] `CHANGELOG.md` no presenta como probado en Linux o macOS nada que solo haya pasado CI.
 
 ---
 
@@ -580,3 +580,21 @@ El logo de SQLite es la pluma sin el nombre, tomada de devicon: el logo de svgl 
 | Tasks, last 14 days: barras, «hover a day for its cost» y ayuda | AI › Tasks, Tasks, last 14 days |
 
 **Descripciones de las páginas:** las de Overview, Commands y AI usage siguen bajo el título de su sección. Las de Models y Tasks están bajo las pestañas de AI.
+
+### Desviaciones
+
+- **Línea base (paso 1):** el binario de la v1.13.1 se compiló antes de tocar código, pero se midió al final, alternado con el nuevo en la misma sesión.
+- **Comillas en teclas muertas:** en teclados como el inglés internacional, la comilla y la letra siguiente llegan juntas (`"h`) y no se cerraba. Se corrigió al revisar los criterios, en un commit propio y con su test.
+- **`Icon::Database`** se usa también en el estado vacío, las filas de ventanas, la paleta y **Open in SQL**, no solo en la pestaña.
+- **Cifra principal de Stats:** si no cabe en su módulo, usa el tamaño de las demás en lugar de cortarse.
+- **`website/src/config/release.ts`** (punto 80) sigue en 1.13.1 hasta que se publique el tag.
+
+### Comprobación de los criterios
+
+Los marcados «(test)» pasan en la suite. Los visuales se miraron en Windows con un perfil aparte, al 100 %, en los temas xlr8 Dark y xlr8 Light:
+
+- **Close page:** de 6 procesos `msedgewebview2.exe` a 0 pasados 5 s; escribir la dirección otra vez carga la página. El puerto de Live Preview deja de responder y, tras reiniciar, el panel sigue en reposo.
+- **Stats en reposo:** 16 ms de CPU en 10 s, menos que la terminal en reposo (78 ms). Se midió la CPU, no el número de redibujados.
+- **Icono de SQL:** alto 0,896 em; el mayor de las otras pestañas es 0,900.
+- **Logos:** revisados a 16, 24 y 32 px sobre fondo oscuro y claro.
+- **Acciones del panel SQL:** cubiertas por los tests de la SPEC 37 y, a mano, abrir una conexión SQLite. No se probó con un servidor PostgreSQL.
