@@ -25,7 +25,6 @@ Hecho en la [SPEC 38](../specs/38-fixes-pendientes.md): tests intermitentes, est
 | Pendiente | Notas |
 | --------- | ----- |
 | Bloque para una línea que es solo un subshell en bash 3.2 (macOS) | Ejecutar `.github/workflows/diag-bash32.yml` (necesita el push), corregir `assets/shell-integration/xlr8.bash` según la salida, quitar el caso especial de `bash_integration`, medir `shell_integration_overhead` y borrar el workflow. |
-| Capturas de SPEC 14 | Los 12 archivos de `docs/images/spec-14/` (punto 29 de la SPEC 38), tomados a mano, y sus enlaces en `docs/sessions.md`. |
 
 ### Pendiente de prueba en Linux y macOS
 

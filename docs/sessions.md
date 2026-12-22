@@ -1,8 +1,7 @@
 # Sessions, safe close, built-in browser and notifications
 
 Since v0.15.0 xlr8 remembers your tabs, stops what runs with `Ctrl+C` when it
-closes, shows the local servers it sees in its own browser panel, lets the
-browser and the Files/Changes explorer float over the terminal, and tells you
+closes, shows the local servers it sees in its own browser panel, and tells you
 when something happens in a tab you are not looking at.
 
 ## Saved session
@@ -14,9 +13,7 @@ When you reopen xlr8, it comes back as you left it:
 - **Side panels:** Sessions, Files and Source Control, each open or closed, at the
   left or the right, with its width, and the folders expanded in the file
   tree, remembered per folder.
-- **Panels:** the built-in browser (open or closed, docked width or floating
-  position, viewport, zoom and its page) and whether Files and Changes float,
-  and where.
+- **Browser:** open or closed, viewport, zoom and its page.
 - **Tabs:** their order, the active one, each tab's profile, folder, custom
   title, open file or diff (at the same line) and its output, with colors and
   links. The output appears dimmed above a `Session restored · <date>` band;
@@ -107,6 +104,12 @@ the active tab.
   clean.
 - A missing `.ansi` file restores its tab without output.
 
+![A restored session with an interrupted command](images/spec-14/restored-session-dark.png)
+
+Light theme: [restored session](images/spec-14/restored-session-light.png).
+Settings › Session: [dark](images/spec-14/settings-session-dark.png),
+[light](images/spec-14/settings-session-light.png).
+
 ## Closing safely
 
 Closing the window does not kill what runs. Each tab running a command or a
@@ -132,15 +135,23 @@ the same way (v1.13.1). Holding `Cmd+Q` counts as one press; a second press
 ends at once. A logout or shutdown is interrupted so xlr8 can close: repeat
 it once xlr8 is gone.
 
+![The closing strip while a process stops](images/spec-14/closing-strip-dark.png)
+
+Light theme: [closing strip](images/spec-14/closing-strip-light.png).
+
 ## Built-in browser
 
-xlr8 has its own browser panel, docked on the right of the terminal (the
-terminal gets narrower) or floating over it. The page is the system's web
+![The browser docked beside the terminal](images/spec-14/browser-docked-dark.png)
+
+Light theme: [docked browser](images/spec-14/browser-docked-light.png).
+
+xlr8 has its own browser panel, a tab of the tools panel (the terminal gets
+narrower; since v0.17.0 it no longer floats). The page is the system's web
 engine (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux);
 xlr8 draws the toolbar around it:
 
 `←` `→` `⟳` · address field · viewport · console · DevTools · system browser
-· float/dock · close
+· close
 
 - **Open it** with the top bar's **Browser** button or `Ctrl+Shift+B` /
   `Cmd+Shift+B`. If the active tab has a local server listening, the panel
@@ -189,12 +200,9 @@ xlr8 draws the toolbar around it:
     storage and cache) in the command palette (`Browser: …`).
   - Links that open a new window (`target="_blank"`) open in the panel; other
     schemes (`mailto:`, editor links) go to the system.
-- **Resize** the docked panel by dragging its left edge (it always leaves the
-  terminal at least 320 px). **Float** it with the toolbar's float button:
-  move it by its header, resize it by any edge or corner, and dock it again
-  with the header's dock button.
-- The panel, its mode, size, position, viewport, zoom and page are saved with
-  the session and come back when xlr8 opens (the page loads again).
+- **Resize** the panel by dragging its edge (it always leaves the terminal at
+  least 320 px).
+- The panel, its viewport, zoom and page are saved with the session and come back when xlr8 opens (the page loads again).
 - The page is a native view drawn above xlr8: while the command palette,
   Settings, a dialog or a menu covers it, it hides for a moment.
 - Browser data (cookies, storage, cache) lives in `webview/` in xlr8's data
@@ -210,21 +218,6 @@ Windows 11 and current Windows 10).
 
 `browser.detect_ports: false` turns the server detection off (typing a port
 still works).
-
-## Floating panels
-
-**Files** and **Changes** can leave their side panels too: the float button in
-their header (or `Files: Float / Dock Files and Changes` in the palette)
-moves them into a floating panel over the terminal, with its own Files/Changes
-switcher and search field. The Files and Changes buttons and `Ctrl+Shift+E`
-show and hide the floating panel; the dock button in its header puts them back
-in their panels.
-
-Floating panels move by their header and resize by their edges and corners;
-they stay inside the window, between the top bar and the status bar. A click
-brings one to the front. The browser's page is a native view, so it always
-covers what is under it: when the explorer is in front and overlaps it, the
-page hides until the browser is clicked.
 
 ## Sessions panel and top tabs
 

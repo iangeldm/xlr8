@@ -232,8 +232,15 @@ Sin empeoramiento (mediana −3,6 %); la dispersión entre ejecuciones es mayor 
 
 ### Pendiente para cerrar
 
-- **Pasos 9 y 10 (bash 3.2):** el workflow de diagnóstico está en `main` sin publicar; `workflow_dispatch` exige el push, que espera la señal del usuario.
-- **Paso 12:** faltan las capturas.
+- **Bash 3.2:** diagnosticado (abajo); falta confirmarlo en CI y borrar el workflow.
+
+### Pasos 9 y 10: bash 3.2
+
+Diagnóstico en `macos-latest` (3.2.57): dentro de `PROMPT_COMMAND`, `HISTCMD` vale 1 en todos los prompts, así que el respaldo nunca veía una línea nueva. `history 1` sí avanza (1 `true`, 2 `(exit 7)`, sin cambio en una línea vacía). Arreglo: en bash anterior a la versión 4 se compara ese número. La rama se probó en Windows forzándola en Git Bash.
+
+### Paso 12: capturas
+
+Las tomó Claude a petición del usuario (desviación del punto 29), con un perfil aislado y un proyecto de ejemplo. Son 8 de las 12: el navegador y Files ya no flotan desde la v0.17.0, así que `browser-floating-*` y `files-floating-*` no existen. Los recuadros flotantes se quitan de `docs/sessions.md`. La franja de cierre se tomó con `session.close_timeout_ms` en 10 000.
 
 ---
 
