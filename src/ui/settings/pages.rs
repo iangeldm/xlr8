@@ -866,12 +866,30 @@ fn detected_editors(
             &mut y,
         );
     } else {
+        let icon_px = p.s(ICON_MD);
+        let text_x = x + icon_px + p.s(SPACE[3]);
+        let text_w = (w - (text_x - x)).max(0.0);
         for editor in &ctx.editors {
-            let fg = p.fg(1.0);
-            line(p, &editor.name, BODY, fg, &mut y);
-            let path = editor.program.display().to_string();
-            line(p, &path, CAPTION, rgba(t.text_muted, 1.0), &mut y);
-            y += p.s(SPACE[2]);
+            let name = p.styled(&editor.name, BODY, Some(text_w));
+            let path = p.styled(&editor.program.display().to_string(), CAPTION, Some(text_w));
+            let height = name.height + path.height;
+            let slot = Rect::new(x, y, icon_px, height);
+            match crate::ui::brands::editor_brand(&editor.id) {
+                Some(brand) => p.brand(brand, slot, icon_px, 1.0, clip),
+                None => {
+                    let muted = rgba(t.text_muted, 1.0);
+                    p.icon(Icon::FileCode, slot, icon_px, muted, clip);
+                }
+            }
+            p.emit(&name, text_x, y, p.fg(1.0), clip);
+            p.emit(
+                &path,
+                text_x,
+                y + name.height,
+                rgba(t.text_muted, 1.0),
+                clip,
+            );
+            y += height + p.s(SPACE[2]);
         }
     }
     y += p.s(SPACE[3]);

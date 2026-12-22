@@ -1,4 +1,5 @@
-//! Tool and shell logos for the sessions, the status bar and Stats.
+//! Tool, shell, editor and database logos for the sessions, the status bar,
+//! the menus and Stats.
 //!
 //! Each logo is the tool's official artwork (`assets/brands/svg/`, see
 //! `assets/brands/LICENSE.md`), packed by `scripts/brands.py` into
@@ -48,10 +49,25 @@ pub enum Brand {
     Go,
     Vite,
     Windows,
+    VsCode,
+    Zed,
+    Sublime,
+    IntelliJ,
+    RustRover,
+    WebStorm,
+    PyCharm,
+    GoLand,
+    CLion,
+    Windsurf,
+    Neovim,
+    Vim,
+    Helix,
+    Sqlite,
+    Postgres,
 }
 
 impl Brand {
-    pub const ALL: [Brand; 26] = [
+    pub const ALL: [Brand; 41] = [
         Brand::Claude,
         Brand::Gemini,
         Brand::OpenAi,
@@ -78,6 +94,21 @@ impl Brand {
         Brand::Go,
         Brand::Vite,
         Brand::Windows,
+        Brand::VsCode,
+        Brand::Zed,
+        Brand::Sublime,
+        Brand::IntelliJ,
+        Brand::RustRover,
+        Brand::WebStorm,
+        Brand::PyCharm,
+        Brand::GoLand,
+        Brand::CLion,
+        Brand::Windsurf,
+        Brand::Neovim,
+        Brand::Vim,
+        Brand::Helix,
+        Brand::Sqlite,
+        Brand::Postgres,
     ];
 
     /// The packed artwork (`scripts/brands.py`).
@@ -109,6 +140,21 @@ impl Brand {
             Brand::Go => include_bytes!("../../assets/brands/go.bin"),
             Brand::Vite => include_bytes!("../../assets/brands/vite.bin"),
             Brand::Windows => include_bytes!("../../assets/brands/windows.bin"),
+            Brand::VsCode => include_bytes!("../../assets/brands/vscode.bin"),
+            Brand::Zed => include_bytes!("../../assets/brands/zed.bin"),
+            Brand::Sublime => include_bytes!("../../assets/brands/sublime.bin"),
+            Brand::IntelliJ => include_bytes!("../../assets/brands/intellij.bin"),
+            Brand::RustRover => include_bytes!("../../assets/brands/rustrover.bin"),
+            Brand::WebStorm => include_bytes!("../../assets/brands/webstorm.bin"),
+            Brand::PyCharm => include_bytes!("../../assets/brands/pycharm.bin"),
+            Brand::GoLand => include_bytes!("../../assets/brands/goland.bin"),
+            Brand::CLion => include_bytes!("../../assets/brands/clion.bin"),
+            Brand::Windsurf => include_bytes!("../../assets/brands/windsurf.bin"),
+            Brand::Neovim => include_bytes!("../../assets/brands/neovim.bin"),
+            Brand::Vim => include_bytes!("../../assets/brands/vim.bin"),
+            Brand::Helix => include_bytes!("../../assets/brands/helix.bin"),
+            Brand::Sqlite => include_bytes!("../../assets/brands/sqlite.bin"),
+            Brand::Postgres => include_bytes!("../../assets/brands/postgres.bin"),
         }
     }
 
@@ -145,7 +191,9 @@ impl Brand {
             | Brand::Qwen
             | Brand::Rust
             | Brand::Bash
-            | Brand::Deno => 0xa3a3a3,
+            | Brand::Deno
+            | Brand::Zed
+            | Brand::Windsurf => 0xa3a3a3,
             Brand::Amp => 0x2f5fff,
             Brand::Antigravity => 0x3186ff,
             Brand::Pnpm => 0xf9ad00,
@@ -160,6 +208,19 @@ impl Brand {
             Brand::Go => 0x00add8,
             Brand::Vite => 0x863bff,
             Brand::Windows => 0x00a4ef,
+            Brand::VsCode => 0x0098ff,
+            Brand::Sublime => 0xff9800,
+            Brand::IntelliJ => 0x087cfa,
+            Brand::RustRover => 0xff0c5c,
+            Brand::WebStorm => 0x07c3f2,
+            Brand::PyCharm => 0x21d789,
+            Brand::GoLand => 0xb74af7,
+            Brand::CLion => 0x22d88f,
+            Brand::Neovim => 0x57a143,
+            Brand::Vim => 0x019833,
+            Brand::Helix => 0x55c5e4,
+            Brand::Sqlite => 0x0f80cc,
+            Brand::Postgres => 0x336791,
         };
         Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
     }
@@ -252,6 +313,29 @@ pub fn detect(command: &str) -> Option<Brand> {
     })
 }
 
+/// The logo of an external editor (`files::editors`), if xlr8 has it: the
+/// others keep a generic icon.
+pub fn editor_brand(id: &str) -> Option<Brand> {
+    Some(match id {
+        "vscode" => Brand::VsCode,
+        "cursor" => Brand::Cursor,
+        "zed" => Brand::Zed,
+        "sublime" => Brand::Sublime,
+        "jetbrains:idea" => Brand::IntelliJ,
+        "jetbrains:rustrover" => Brand::RustRover,
+        "jetbrains:webstorm" => Brand::WebStorm,
+        "jetbrains:pycharm" => Brand::PyCharm,
+        "jetbrains:goland" => Brand::GoLand,
+        "jetbrains:clion" => Brand::CLion,
+        "windsurf" => Brand::Windsurf,
+        "antigravity" => Brand::Antigravity,
+        "nvim" => Brand::Neovim,
+        "vim" => Brand::Vim,
+        "helix" => Brand::Helix,
+        _ => return None,
+    })
+}
+
 /// The name a tab shows while `command` runs: the agent's name for an AI
 /// agent (`Claude Code`), otherwise the program and its first argument
 /// (`pnpm dev`, `cargo run`).
@@ -331,7 +415,10 @@ mod tests {
     #[test]
     fn the_web_app_has_every_logo() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("website/public/brands");
-        for brand in Brand::ALL {
+        // Editors and databases are not in the web app: it only shows what a
+        // session runs, and `detect` never returns them.
+        let sessions = Brand::ALL.iter().position(|&b| b == Brand::Windows);
+        for brand in &Brand::ALL[..=sessions.expect("the last session logo")] {
             let file = folder.join(format!("{}.svg", brand.name()));
             assert!(file.is_file(), "{}", file.display());
         }
@@ -403,5 +490,24 @@ mod tests {
         assert!(is_path_title(r"C:\Windows\system32\cmd.exe"));
         assert!(!is_path_title("vim main.rs"));
         assert!(!is_path_title("✳ Fix the parser"));
+    }
+
+    #[test]
+    fn every_known_editor_has_its_logo_or_a_generic_icon() {
+        // No official source, or a licence that does not fit (SPEC 39).
+        let generic = ["notepadpp", "kate", "gedit", "notepad"];
+        for spec in crate::files::editors::SPECS {
+            let ids: Vec<String> = if spec.id == "jetbrains" {
+                let id = |script| format!("jetbrains:{script}");
+                spec.path_names.iter().map(id).collect()
+            } else {
+                vec![spec.id.to_owned()]
+            };
+            for id in ids {
+                let expected = !generic.contains(&id.as_str());
+                assert_eq!(editor_brand(&id).is_some(), expected, "{id}");
+            }
+        }
+        assert_eq!(editor_brand("custom"), None);
     }
 }

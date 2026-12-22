@@ -1185,9 +1185,10 @@ impl App {
         for (i, editor) in self.editors_for(folder).into_iter().take(24).enumerate() {
             let item = MenuItem::new(
                 format!("Open with {}", editor.name),
-                None,
+                Some(Icon::FileCode),
                 FileMenuAction::OpenWith(i as u8),
-            );
+            )
+            .brand(crate::ui::brands::editor_brand(&editor.id));
             items.push(if i == 0 { item.group() } else { item });
             ids.push(editor.id);
         }

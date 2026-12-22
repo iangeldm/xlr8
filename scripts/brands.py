@@ -56,7 +56,37 @@ BRANDS = {
     'go': ('golang', None, '#00ADD8'),
     'vite': ('vite', None, None),
     'windows': ('windows', None, None),
+    # Editors and database engines (SPEC 39).
+    'vscode': ('vscode', None, None),
+    'zed': ('zed_dark', 'zed_light', None),
+    'sublime': ('sublime', None, None),
+    'intellij': ('intellij', None, None),
+    'rustrover': ('rustrover', None, None),
+    'webstorm': ('webstorm', None, None),
+    'pycharm': ('pycharm', None, None),
+    'goland': ('goland', None, None),
+    'clion': ('clion', None, None),
+    'windsurf': ('windsurf_dark', 'windsurf_light', None),
+    'neovim': ('neovim', None, None),
+    'vim': ('vim', None, None),
+    'helix': ('helix', None, None),
+    'sqlite': ('sqlite', None, None),
+    'postgres': ('postgresql', None, None),
 }
+
+# Logos listed together: trimmed of their transparent margin and scaled so
+# the longest side fills the canvas, or they would look uneven in a menu.
+TRIMMED = {
+    'vscode', 'zed', 'sublime', 'intellij', 'rustrover', 'webstorm',
+    'pycharm', 'goland', 'clion', 'windsurf', 'neovim', 'vim', 'helix',
+    'sqlite', 'postgres',
+}
+# Already packed before and shown in the same lists: only checked.
+CHECKED = TRIMMED | {'cursor', 'antigravity'}
+# How far the longest side may be from the canvas.
+TOLERANCE = 0.05
+# Trimmed logos are rendered larger first, so scaling never blurs them.
+OVERSAMPLE = 4
 
 
 def hex_rgb(text):
@@ -64,7 +94,21 @@ def hex_rgb(text):
     return (v >> 16, (v >> 8) & 0xFF, v & 0xFF)
 
 
-def load(png_dir, spec, recolor):
+def fit(im):
+    im = im.crop(im.getchannel('A').getbbox())
+    scale = SIDE / max(im.size)
+    size = tuple(max(1, round(v * scale)) for v in im.size)
+    return im.resize(size, Image.Resampling.LANCZOS)
+
+
+def check_box(name, im):
+    left, top, right, bottom = im.getchannel('A').getbbox()
+    side = max(right - left, bottom - top)
+    if abs(side - SIDE) > SIDE * TOLERANCE:
+        raise SystemExit(f'{name}: longest side {side} px, expected {SIDE} within {TOLERANCE:.0%}')
+
+
+def load(png_dir, spec, recolor, trim=False):
     name, _, color = spec.partition(':')
     im = Image.open(os.path.join(png_dir, name + '.png')).convert('RGBA')
     color = color or recolor
@@ -73,6 +117,8 @@ def load(png_dir, spec, recolor):
         alpha = im.getchannel('A')
         im = Image.new('RGBA', im.size, rgb + (255,))
         im.putalpha(alpha)
+    if trim:
+        im = fit(im)
     # Centered on a square canvas.
     canvas = Image.new('RGBA', (SIDE, SIDE), (0, 0, 0, 0))
     canvas.paste(im, ((SIDE - im.width) // 2, (SIDE - im.height) // 2), im)
@@ -109,11 +155,16 @@ def pack(im):
 def main():
     tmp = tempfile.mkdtemp(prefix='xlr8-brands-')
     try:
-        subprocess.run(['node', 'scripts/brands-render.mjs', tmp, str(SIDE)], check=True)
+        large = os.path.join(tmp, 'large')
+        for out, side in ((tmp, SIDE), (large, SIDE * OVERSAMPLE)):
+            subprocess.run(['node', 'scripts/brands-render.mjs', out, str(side)], check=True)
         for name, (dark, light, recolor) in BRANDS.items():
-            variants = [load(tmp, dark, recolor)]
-            if light:
-                variants.append(load(tmp, light, recolor))
+            trim = name in TRIMMED
+            source = large if trim else tmp
+            variants = [load(source, spec, recolor, trim) for spec in (dark, light) if spec]
+            if name in CHECKED:
+                for variant in variants:
+                    check_box(name, variant)
             data = b'XLB1' + struct.pack('<HB', SIDE, len(variants))
             data += b''.join(pack(v) for v in variants)
             with open(os.path.join(OUT, name + '.bin'), 'wb') as f:
