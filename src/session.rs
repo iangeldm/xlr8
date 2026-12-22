@@ -1711,12 +1711,40 @@ mod tests {
         assert!(!is_bench_done(""));
     }
 
-    /// Waits up to 10 s for an event matching `pred` on `rx`.
+    /// Longest wait for an event; only keeps a broken test from hanging.
+    const EVENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+
+    /// Waits until the shell shows its prompt: the text left of the cursor
+    /// ends like one, so the shell is reading its input.
+    fn wait_for_prompt(session: &TermSession, rx: &std::sync::mpsc::Receiver<UserEvent>) {
+        use alacritty_terminal::index::Column;
+        let deadline = std::time::Instant::now() + EVENT_TIMEOUT;
+        loop {
+            let line: String = {
+                let term = session.term().lock();
+                let cursor = term.grid().cursor.point;
+                let row = &term.grid()[cursor.line];
+                (0..cursor.column.0).map(|col| row[Column(col)].c).collect()
+            };
+            if line.trim_end().ends_with(['>', '$', '#', '%', '\u{276f}']) {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no prompt; cursor line: {line:?}"
+            );
+            // Wakes on output; the timeout only bounds the poll.
+            let _ = rx.recv_timeout(std::time::Duration::from_millis(50));
+            session.ack_output();
+        }
+    }
+
+    /// Waits for an event matching `pred` on `rx`.
     fn wait_for(
         rx: &std::sync::mpsc::Receiver<UserEvent>,
         mut pred: impl FnMut(&UserEvent) -> bool,
     ) -> Option<UserEvent> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + EVENT_TIMEOUT;
         while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
             match rx.recv_timeout(left) {
                 Ok(event) if pred(&event) => return Some(event),
@@ -1747,13 +1775,14 @@ mod tests {
             &settings::Config::default(),
         )
         .expect("default shell starts");
+        wait_for_prompt(&session, &rx);
         session.write(b"exit\r");
         let exited = wait_for(
             &rx,
             |e| matches!(e, UserEvent::PtyExited(id) if *id == tab_id),
         );
         session.kill();
-        assert!(exited.is_some(), "no PtyExited within 10 s");
+        assert!(exited.is_some(), "no PtyExited after exit");
     }
 
     #[test]
