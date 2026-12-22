@@ -122,6 +122,13 @@ winresource = "0.1"
 # browser panel (SPEC 14).
 gtk = { version = "0.18", optional = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Same versions winit already pulls in: adds applicationShouldTerminate: to
+# its delegate, so Cmd+Q closes safely (SPEC 38).
+objc2 = "0.5.2"
+objc2-app-kit = { version = "0.2.2", features = ["NSApplication", "NSEvent", "NSResponder"] }
+objc2-foundation = { version = "0.2.2", features = ["NSThread"] }
+
 [target.'cfg(unix)'.dependencies]
 # Already in the tree via portable-pty; gethostname for the OSC 7 host check,
 # localtime_r for the local day of the usage statistics.

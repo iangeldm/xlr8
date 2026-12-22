@@ -155,6 +155,10 @@ pub enum UserEvent {
     /// The `suggest-worker` learnt whether a command path of the editor can
     /// run.
     CommandPathChecked,
+    /// `Cmd+Q`, Quit from the Dock or the system logging out: the safe
+    /// close, as the window's button does.
+    #[cfg(target_os = "macos")]
+    QuitRequested,
     /// The `suggest-worker` found the git root containing `cwd` (`None`
     /// outside a repo).
     ProjectRootResolved { cwd: PathBuf, root: Option<PathBuf> },
@@ -526,6 +530,8 @@ impl fmt::Debug for UserEvent {
                 .field("warnings", warnings)
                 .finish(),
             Self::CommandPathChecked => f.write_str("CommandPathChecked"),
+            #[cfg(target_os = "macos")]
+            Self::QuitRequested => f.write_str("QuitRequested"),
             Self::SuggestCacheUpdated { path } => f
                 .debug_struct("SuggestCacheUpdated")
                 .field("path", path)

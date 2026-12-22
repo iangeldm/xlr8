@@ -37,6 +37,8 @@ mod links;
 mod lint;
 mod localtime;
 mod lsp;
+#[cfg(target_os = "macos")]
+mod macos_quit;
 mod markdown;
 mod media;
 mod notifications;
@@ -213,6 +215,16 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         .unwrap_or_default();
     let themes_dir = paths.as_ref().map(|paths| paths.themes_dir());
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
+    // Cmd+Q and the system's quit requests close like the window's button.
+    #[cfg(target_os = "macos")]
+    {
+        let proxy = event_loop.create_proxy();
+        if let Err(err) =
+            macos_quit::install(move || proxy.send_event(UserEvent::QuitRequested).is_ok())
+        {
+            log::warn!("Cmd+Q will not close safely: {err}");
+        }
+    }
     // History and statistics load on their own thread: startup never waits.
     let history_store = paths.as_ref().filter(|_| bench.is_none()).map(|paths| {
         spawn_history_store(

@@ -8502,6 +8502,8 @@ impl ApplicationHandler<UserEvent> for App {
                     self.on_index_progress(generation, paths, done, truncated);
                 }
             }
+            #[cfg(target_os = "macos")]
+            UserEvent::QuitRequested => self.request_close(event_loop),
             // The editor repaints its command with the answer.
             UserEvent::CommandPathChecked => self.schedule_redraw(),
             // Listings arrived: resolve a pending Tab press or refilter an open popup.
