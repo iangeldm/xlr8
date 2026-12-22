@@ -203,6 +203,15 @@ Fallan además cuatro tests que la sección A no lista, todos al agotar los 10 s
 
 **Desviación:** `COMMAND_TIMEOUT` pasa de 10 a 60 s. Es la regla común de la sección A (el máximo no decide el resultado) y la causa de la mayoría de los fallos.
 
+### Paso 6: después de corregir (2026-12-21, misma máquina y misma carga)
+
+20 ejecuciones: **los siete tests de la sección A, 0 fallos**; `cargo test` completo pasa 19 de 20. El fallo restante es `patch_reaches_the_watcher_as_settings_reloaded` (vigilante de `config.json`), que no está en la lista y queda para la SPEC 41.
+
+Una primera tanda (5 ejecuciones, cortada) mostró dos causas más, ya corregidas:
+
+- `close_interrupt_stops_ping`: pasado el primer segundo, el test reenviaba `Ctrl+C` en cada sondeo, no una vez como el cierre real, e interrumpía también el prompt que emite la marca `D`. El segundo `Ctrl+C` se envía una sola vez, a los 5 s.
+- `pty_close_leaves_no_orphans`: cerrar la sesión mientras `ping` aún se conectaba a la consola lo dejaba vivo. El test espera su primera respuesta. En la app, el mismo caso exige cerrar la pestaña en los milisegundos en que arranca un proceso.
+
 ---
 
 ## Criterios de aceptación
