@@ -2,7 +2,7 @@
 
 All-in-one GPU-accelerated terminal in Rust (Windows, Linux, macOS) with a modern UI: blocks, its own input editor, tabs and a sidebar, themes, git, files and a code viewer. Priorities: **latency and throughput first**, then features. If a design choice hurts performance, choose the faster one and record why in the spec.
 
-Product vision and the planned specs (with their `/spec` prompts) live in `docs/SPEC_PLAN.md`.
+Product vision and the planned specs (with their `/spec` prompts) live in `docs/SPEC-PLAN.md`.
 
 ## Stack
 
@@ -16,7 +16,7 @@ Product vision and the planned specs (with their `/spec` prompts) live in `docs/
 - Implement exactly what the spec says. Out-of-scope ideas go to `docs/ROADMAP.md`, not into code.
 - Closing a spec is a release (Definition of Done):
   1. Acceptance criteria verified; fmt, clippy, tests and release build pass.
-  2. `Cargo.toml` version bumped to the spec's target version (see `docs/SPEC_PLAN.md`).
+  2. `Cargo.toml` version bumped to the spec's target version (see `docs/SPEC-PLAN.md`).
   3. `CHANGELOG.md`: new `## [X.Y.Z] - date` section + compare links.
   4. `README.md`, `docs/ROADMAP.md` and user-facing docs updated.
   5. Spec status `Implementado`, with approved deviations recorded in it.

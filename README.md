@@ -247,7 +247,7 @@ Full methodology, historical baselines, and terminal comparisons live in [docs/P
 | [Design System](docs/design.md)                        | Visual tokens, typography, spacing, motion, and UI primitives   |
 | [Performance](docs/PERFORMANCE.md)                     | Benchmarks, methodology, and terminal comparisons               |
 | [FAQ](docs/FAQ.md)                                     | Gatekeeper, WebKitGTK, troubleshooting, and common questions    |
-| [Roadmap](docs/ROADMAP.md) & [Changelog](CHANGELOG.md) | Release history and post-1.0 plans                              |
+| [Roadmap](docs/ROADMAP.md) & [Changelog](CHANGELOG.md) | Release history and planned specs                               |
 
 ## Contributing
 

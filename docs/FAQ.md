@@ -5,9 +5,8 @@
 ### macOS says "xlr8 is damaged" or "cannot be opened because the developer cannot be verified"
 
 `xlr8 v1.0.0` release binaries are not yet signed with an Apple Developer ID or
-notarized (code signing and notarization are planned post-1.0 in
-[docs/ROADMAP.md](ROADMAP.md)). Because of this, macOS Gatekeeper quarantines
-downloads from GitHub Releases.
+notarized. Because of this, macOS Gatekeeper quarantines downloads from GitHub
+Releases.
 
 To open `xlr8.app` after dragging it to `/Applications`:
 

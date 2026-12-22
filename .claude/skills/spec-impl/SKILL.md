@@ -128,7 +128,7 @@ Once you have confirmed the state means `Approved`:
    Spec:    specs/NN-slug.md
    Branch:  main
    State:   Approved   (← echo back the actual value found in the spec)
-   Version: vX.Y.Z → vX.Y'.Z'   (← current Cargo.toml version → target version from docs/SPEC_PLAN.md or the spec)
+   Version: vX.Y.Z → vX.Y'.Z'   (← current Cargo.toml version → target version from docs/SPEC-PLAN.md or the spec)
    ```
 
 4. **Do not start implementing yet.** First show the spec summary to the user so they have it fresh. Extract and show:
@@ -194,7 +194,7 @@ Once confirmed, follow these rules during the entire implementation:
 **When finishing the last step:** close the spec as a release. Do all of this before reporting, without committing (unless `AutoCommitSteps` is `true`):
 
 1. Verify every acceptance criterion you can check yourself (`cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo build --release`, plus anything you can observe without injecting input into the user's desktop). List the criteria that need a manual check by the user.
-2. **Version bump (SemVer):** set the target version in `Cargo.toml` (and let `Cargo.lock` update via `cargo build`). The target version comes from `docs/SPEC_PLAN.md` or the spec header; if neither says, ask.
+2. **Version bump (SemVer):** set the target version in `Cargo.toml` (and let `Cargo.lock` update via `cargo build`). The target version comes from `docs/SPEC-PLAN.md` or the spec header; if neither says, ask.
 3. **CHANGELOG.md:** move the spec's entries from `[Unreleased]` into a new `## [X.Y.Z] - YYYY-MM-DD` section (Keep a Changelog groups: Added / Changed / Fixed / Removed / Performance), and update the compare links at the bottom.
 4. **Docs:** update `README.md` (status line and feature list), `docs/ROADMAP.md` (spec state + version) and any user-facing docs the spec touched (config/theme format, shortcuts).
 5. **Spec:** set its state to `Implemented` (or the repo's equivalent) and tick the acceptance criteria that passed. Record approved deviations in the spec.

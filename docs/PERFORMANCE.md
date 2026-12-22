@@ -260,7 +260,7 @@ Same file and command in other terminals:
   Windows Terminal.
 - **Not measured yet.** Time to the first frame, key-to-pixel latency, idle
   memory and the same bench on Linux and macOS. These belong to the
-  performance audit planned for `v1.0.0` (see `docs/SPEC_PLAN.md`).
+  performance audit planned for `v1.0.0` (see `docs/SPEC-PLAN.md`).
 
 ## Results (v0.4.0, Windows)
 
