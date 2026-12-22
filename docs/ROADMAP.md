@@ -6,7 +6,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`.
 
 | Spec | Tema | Versión | Tipo | Estado |
 | ---- | ---- | ------- | ---- | ------ |
-| 38 | [Fixes pendientes](#38--fixes-pendientes) | v1.13.1 | Patch | Pendiente |
+| 38 | [Fixes pendientes](#38--fixes-pendientes) | v1.13.1 | Patch | En curso |
 | 39 | [Mejoras de interfaz y de funciones](#39--mejoras-de-interfaz-y-de-funciones) | v1.14.0 | Minor | Pendiente (lista abierta) |
 | 40 | [Edición en los diffs](#40--edición-en-los-diffs) | v1.15.0 | Minor | Pendiente |
 | 41 | [Revisión de código](#41--revisión-de-código) | v1.15.1 | Patch | Pendiente |
@@ -20,15 +20,27 @@ Con la 44 se da por terminado el proyecto. Después, solo correcciones, actualiz
 
 ## 38 · Fixes pendientes
 
-| Fix | Notas |
-| --- | ----- |
-| Tests intermitentes con la máquina cargada | `pty_close_leaves_no_orphans`, `close_interrupt_stops_ping`, `prober_finds_a_listening_port_and_gives_up_on_a_closed_one`, `session_runs_without_a_window_and_reports_exit` («no PtyExited within 10 s»), `live_git_repo_tracks_commits_edits_untracked_and_branches` y `pty_ctrl_c_interrupts_the_command` (espera fija de 500 ms antes de `Ctrl+C`) fallan a veces con `cargo test` en paralelo; solos o con `--test-threads=4` pasan. Revisar sus tiempos de espera. |
-| Resaltado del editor sin tocar disco en el hilo de UI | `CommandIndex::lookup` comprueba con `is_file()` los tokens que son rutas explícitas (`./x`) en el hilo de UI. Moverlo a la caché del `suggest-worker`. |
-| Bloque para una línea que es solo un subshell en bash 3.2 (macOS) | `(exit 7)` no crea registro: bash no dispara el trap DEBUG para `( … )` y el respaldo por `HISTCMD` de `__xlr8_precmd` no detecta la línea en el runner de macOS. Diagnosticar `HISTCMD`/`HISTSIZE` allí; el test usa `sh -c 'exit 7'` en macOS mientras tanto. |
-| Cmd+Q en macOS sin cierre seguro | El menú por defecto de winit sale sin `CloseRequested`, así que Cmd+Q se salta el cierre seguro (el botón rojo sí lo usa). Interceptar `applicationShouldTerminate`. |
-| Capturas de SPEC 14 | `docs/images/spec-14/`: sesión restaurada, navegador acoplado y flotante, Files flotante, franja de cierre y página Session, en xlr8 Dark y Light. Se toman a mano. |
-| Probar las ventanas propias en Linux y macOS | Solo se comprueban en CI. Revisar la zona de soltar: Wayland no da la posición de las ventanas, así que allí solo se acoplan con el botón o cerrándolas. Necesita esas máquinas. |
-| Probar el navegador integrado en Linux (X11) y macOS | La parte Linux (GTK y su bucle) y macOS solo se comprueba en CI. Necesita esas máquinas. |
+Hecho en la [SPEC 38](../specs/38-fixes-pendientes.md): tests intermitentes, estado git al agotar el tiempo, resaltado sin disco en el hilo de UI, cierre seguro en macOS y la lista de pruebas manuales. Queda:
+
+| Pendiente | Notas |
+| --------- | ----- |
+| Bloque para una línea que es solo un subshell en bash 3.2 (macOS) | Ejecutar `.github/workflows/diag-bash32.yml` (necesita el push), corregir `assets/shell-integration/xlr8.bash` según la salida, quitar el caso especial de `bash_integration`, medir `shell_integration_overhead` y borrar el workflow. |
+| Capturas de SPEC 14 | Los 12 archivos de `docs/images/spec-14/` (punto 29 de la SPEC 38), tomados a mano, y sus enlaces en `docs/sessions.md`. |
+
+### Pendiente de prueba en Linux y macOS
+
+Pasos en [`manual-tests.md`](manual-tests.md).
+
+| Prueba | Sistemas |
+| ------ | -------- |
+| Ventanas propias y zona de soltar | Linux (X11 y Wayland), macOS |
+| Navegador integrado; aviso y navegador del sistema en Wayland | Linux (X11 y Wayland), macOS |
+| Cierre seguro con `Cmd+Q` con un proceso en marcha | macOS |
+| `Cmd+Q` con un archivo sin guardar | macOS |
+| `Cmd+Q` mantenido cuenta como una pulsación; la segunda cierra | macOS |
+| Salir desde el Dock | macOS |
+| Cerrar sesión con xlr8 abierto | macOS |
+| Bloque de `(exit 7)` en el bash del sistema | macOS |
 
 ## 39 · Mejoras de interfaz y de funciones
 

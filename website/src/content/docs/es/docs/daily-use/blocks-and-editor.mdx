@@ -45,7 +45,7 @@ En la parte inferior de la pestaña vive una tarjeta flotante con chips de conte
 - **Movimiento y borrado por palabra:** `Ctrl+←` / `Ctrl+→` (`Option+←/→` en macOS) y `Ctrl+Backspace` / `Ctrl+Delete` (`Option+Backspace` en macOS). `Home` / `End` saltan al inicio o final de la línea.
 - **Selección y portapapeles:** `Shift+flechas`, `Ctrl+A` (`Cmd+A`), clic y arrastre, doble clic (palabra), triple clic (línea), `Ctrl+C` / `Ctrl+X` / `Ctrl+V` (`Cmd+C/X/V`) con soporte multilínea, y deshacer/rehacer con `Ctrl+Z` / `Ctrl+Y` o `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z`).
 - **Historial con preservación de borrador:** `↑` y `↓` (en la primera o última línea) recorren primero los comandos de la sesión actual (incluidos los que fallaron) y luego el historial persistente por uso más reciente, guardando tu borrador actual si vuelves abajo.
-- **Resaltado léxico no bloqueante:** un índice de comandos (`CommandIndex`) ejecutado en segundo plano colorea en vivo ejecutables válidos, argumentos, strings y operadores mientras escribes.
+- **Resaltado léxico no bloqueante:** un índice de comandos (`CommandIndex`) ejecutado en segundo plano colorea en vivo ejecutables válidos, argumentos, strings y operadores mientras escribes. Las rutas explícitas (`./run.sh`, `~/bin/tool`) también se comprueban en segundo plano, así que un disco lento o dormido no bloquea el editor: se ven como texto normal hasta que llega la respuesta.
 - **Envío seguro:** los comandos se envían al shell respetando _bracketed paste_ cuando corresponde.
 
 ### Comportamiento automático con comandos y TUIs

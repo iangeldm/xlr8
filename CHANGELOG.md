@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.1] - 2026-12-21
+
+Fixes ([SPEC 38](specs/38-fixes-pendientes.md)). The Linux and macOS changes are built and tested by CI only; the [manual tests](docs/manual-tests.md) on real machines are still pending.
+
+### Fixed
+
+- The status bar no longer loses the branch or the change counts when `git` takes more than 2 s: the last known state stays and the next refresh asks again.
+- The input editor no longer reads the disk on the UI thread to highlight a command path such as `./run.sh`, so a slow or sleeping drive cannot freeze it.
+- macOS: `Cmd+Q`, Quit from the Dock, logging out and shutting down now close safely, like the window's close button (not yet tried on a Mac).
+- Seven tests that failed at times on a loaded machine now wait for what they need instead of fixed delays.
+
+### Added
+
+- [`docs/manual-tests.md`](docs/manual-tests.md): what to check by hand on Linux and macOS.
+
 ## [1.13.0] - 2026-12-21
 
 A SQL client for SQLite and PostgreSQL that costs nothing until opened ([SPEC 37](specs/37-cliente-sql-sqlite-y-postgresql.md), [SQL client](docs/sql-client.md)).
@@ -1016,7 +1031,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.13.0...HEAD
+[Unreleased]: https://github.com/iangelmanuel/xlr8/compare/v1.13.1...HEAD
+[1.13.1]: https://github.com/iangelmanuel/xlr8/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/iangelmanuel/xlr8/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/iangelmanuel/xlr8/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/iangelmanuel/xlr8/compare/v1.10.0...v1.11.0

@@ -127,6 +127,11 @@ once and its program is stopped and, if needed, killed.
 when something runs) or `"always"`. `Don't ask again` sets it back to
 `"never"`.
 
+**macOS:** `Cmd+Q`, Quit from the Dock, logging out and shutting down close
+the same way (v1.13.1). Holding `Cmd+Q` counts as one press; a second press
+ends at once. A logout or shutdown is interrupted so xlr8 can close: repeat
+it once xlr8 is gone.
+
 ## Built-in browser
 
 xlr8 has its own browser panel, docked on the right of the terminal (the

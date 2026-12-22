@@ -652,12 +652,12 @@ pub struct SessionBenchReport {
 - **Paso 15:** el menú Browser es un popup propio con el estilo del menú contextual de SPEC 13 (el genérico no admite estado por fila ni el campo de puerto). Un fallo al abrir llega como `UserEvent::BrowserOpenFailed`.
 - **Paso 17:** la página Session añade bajo «Clear saved session» un aviso de privacidad (la tabla de riesgos lo asigna a la página). El separador y la entrada de paleta usan el icono `history`.
 - **Paso 18:** las pestañas restauradas que no son la activa se lanzan justo después del primer frame (lanzarlas antes lo retrasaba ~108 ms). El escáner de puertos tiene un camino rápido: una lectura sin ningún host local (cuatro `memmem` con finders preconstruidos) descarta sus líneas terminadas sin filtrarlas; un host partido por una secuencia de escape en mitad de la palabra no se ve por ese camino (los servidores colorean el puerto, no el host).
-- **Paso 19:** las capturas de `docs/images/spec-14/` quedan pendientes de tomar a mano (anotado en `docs/ROADMAP.md`).
+- **Paso 19:** las capturas de `docs/images/spec-14/` quedan pendientes de tomar a mano; pasan a la SPEC 38.
 - **Reestructuración:** el menú propio del paso 15 se conserva solo para `browser.embedded: false` o sin motor web. `open_browser` cambia su título a «Toggle Browser».
 - **Reestructuración:** la ayuda de cada campo de ajustes es la doc del campo de `BrowserConfig` (test `help_is_the_doc_comment_and_choices_match_the_schema`).
 - **Reestructuración:** el panel solo se ha probado compilando en Windows; Linux (GTK/X11) y macOS se comprueban en CI y quedan como criterio manual (anotado en `docs/ROADMAP.md`).
 - **Limitación conocida:** los tooltips de la barra del navegador que caen sobre la página quedan debajo de la vista nativa (anotado en `docs/ROADMAP.md`).
-- **Limitación conocida:** en macOS, Cmd+Q sale por el menú por defecto de winit sin `CloseRequested`, así que se salta el cierre seguro (el botón rojo sí lo usa); anotado en `docs/ROADMAP.md`.
+- **Limitación conocida:** en macOS, Cmd+Q sale por el menú por defecto de winit sin `CloseRequested`, así que se salta el cierre seguro (el botón rojo sí lo usa). Corregido en la SPEC 38 (v1.13.1).
 
 ## Decisiones
 

@@ -45,7 +45,7 @@ At the bottom of the tab sits a floating card with context chips (profile logo, 
 - **Word movement and deletion:** `Ctrl+←` / `Ctrl+→` (`Option+←/→` on macOS) and `Ctrl+Backspace` / `Ctrl+Delete` (`Option+Backspace` on macOS). `Home` / `End` jump to the start or end of the line.
 - **Selection and clipboard:** `Shift+arrows`, `Ctrl+A` (`Cmd+A`), click-and-drag, double-click (word), triple-click (line), `Ctrl+C` / `Ctrl+X` / `Ctrl+V` (`Cmd+C/X/V`) with multiline support, and undo/redo via `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z`).
 - **History with draft preservation:** `↑` and `↓` (on the first or last line) walk through commands from the current session first (including failed ones) and then persistent history by recency, preserving your in-progress draft when you navigate back down.
-- **Non-blocking lexical highlighting:** a background `CommandIndex` highlights valid executables, arguments, strings, and operators live as you type.
+- **Non-blocking lexical highlighting:** a background `CommandIndex` highlights valid executables, arguments, strings, and operators live as you type. Explicit paths (`./run.sh`, `~/bin/tool`) are checked on a background thread too, so a slow or sleeping drive never freezes the editor: they stay plain text until the answer arrives.
 - **Safe submission:** commands are sent to the shell using _bracketed paste_ whenever appropriate.
 
 ### Automatic behavior with commands and TUIs

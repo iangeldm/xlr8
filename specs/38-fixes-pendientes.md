@@ -212,6 +212,18 @@ Una primera tanda (5 ejecuciones, cortada) mostró dos causas más, ya corregida
 - `close_interrupt_stops_ping`: pasado el primer segundo, el test reenviaba `Ctrl+C` en cada sondeo, no una vez como el cierre real, e interrumpía también el prompt que emite la marca `D`. El segundo `Ctrl+C` se envía una sola vez, a los 5 s.
 - `pty_close_leaves_no_orphans`: cerrar la sesión mientras `ping` aún se conectaba a la consola lo dejaba vivo. El test espera su primera respuesta. En la app, el mismo caso exige cerrar la pestaña en los milisegundos en que arranca un proceso.
 
+### Pasos 7, 8 y 11
+
+- **Resaltado:** `CommandIndex` recibe la caché y el envío del `suggest-worker` al arrancar; `PathChecks`, en cada editor, pide las rutas solo al cambiar texto, carpeta o último comando terminado.
+- **Estado git:** una carpeta borrada da `NotRepo`. Tras un fallo, una petición sin forzar responde con la caché y vuelve a consultar. `query_changes` recibe también un límite propio en su test (desviación: mismo fallo que el punto 7).
+- **Cmd+Q:** `src/macos_quit.rs` pasa clippy para `aarch64-apple-darwin` en un crate aparte (no hay compilador C para compilar xlr8 entero). Su test solo corre en CI.
+- **Ventanas y navegador (punto 35):** la revisión de `detach_ui.rs` y `browser/view.rs` no halló ningún fallo claro. En Wayland `winit` no informa de movimientos, así que la zona de soltar no aparece.
+
+### Pendiente para cerrar
+
+- **Pasos 9 y 10 (bash 3.2):** el workflow de diagnóstico está en `main` sin publicar; `workflow_dispatch` exige el push, que espera la señal del usuario.
+- **Paso 12:** faltan las capturas.
+
 ---
 
 ## Criterios de aceptación
