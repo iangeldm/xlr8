@@ -55,7 +55,35 @@ fn per_mtok(value: Option<&Value>) -> f64 {
         .map_or(0.0, |p| p * 1_000_000.0)
 }
 
-/// The models of an OpenRouter `/models` answer, sorted by id. Unknown
+/// Variant of a model that only OpenRouter's batch API serves (404 in chat).
+const BATCH_VARIANT: &str = "batch";
+
+/// A `:batch` id without its variant; `None` for every other id.
+fn batch_base(id: &str) -> Option<&str> {
+    let (base, variant) = id.trim().rsplit_once(':')?;
+    variant.eq_ignore_ascii_case(BATCH_VARIANT).then_some(base)
+}
+
+/// Whether the chat endpoint serves `id` (SPEC 39). Only `:batch` is left
+/// out: `:free`, `:tee` and variants yet to come work.
+pub fn is_chat_model(id: &str) -> bool {
+    batch_base(id).is_none()
+}
+
+/// A configured model that chat does not serve: what to tell the user, and
+/// the id to use instead.
+pub fn batch_notice(id: &str) -> Option<(String, String)> {
+    let base = batch_base(id)?;
+    Some((
+        format!(
+            "`{}` only works with OpenRouter's batch API. Use `{base}` instead.",
+            id.trim()
+        ),
+        base.to_owned(),
+    ))
+}
+
+/// The chat models of an OpenRouter `/models` answer, sorted by id. Unknown
 /// fields are ignored; entries without an id are skipped.
 pub fn parse_models(json: &str) -> Result<Vec<ModelInfo>, AiError> {
     let root: Value = serde_json::from_str(json)
@@ -68,7 +96,7 @@ pub fn parse_models(json: &str) -> Result<Vec<ModelInfo>, AiError> {
         .iter()
         .filter_map(|m| {
             let id = m.get("id")?.as_str()?.trim();
-            if id.is_empty() {
+            if id.is_empty() || !is_chat_model(id) {
                 return None;
             }
             let pricing = m.get("pricing");
@@ -94,10 +122,12 @@ pub fn parse_models(json: &str) -> Result<Vec<ModelInfo>, AiError> {
 }
 
 /// The cache at `path`, whatever its age (`None`: missing, unreadable or
-/// another version).
+/// another version). Models that chat does not serve are left out: older
+/// versions saved them.
 pub fn read_cache(path: &Path) -> Option<ModelCache> {
     let text = std::fs::read_to_string(path).ok()?;
-    let cache: ModelCache = serde_json::from_str(&text).ok()?;
+    let mut cache: ModelCache = serde_json::from_str(&text).ok()?;
+    cache.models.retain(|m| is_chat_model(&m.id));
     (cache.version == CACHE_VERSION).then_some(cache)
 }
 
@@ -260,5 +290,54 @@ mod tests {
         let err = load_models(&path, 0, false, || Err(AiError::Timeout)).expect_err("no cache");
         assert_eq!(err, AiError::Timeout);
         let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
+    }
+
+    #[test]
+    fn batch_models_are_left_out_of_the_answer_and_of_a_saved_cache() {
+        let json = r#"{"data": [
+            {"id": "a/x"}, {"id": "a/x:batch"}, {"id": "a/x:free"},
+            {"id": "a/x:tee"}, {"id": "a/batch"}
+        ]}"#;
+        let ids =
+            |models: &[ModelInfo]| -> Vec<String> { models.iter().map(|m| m.id.clone()).collect() };
+        let kept = ["a/batch", "a/x", "a/x:free", "a/x:tee"];
+        let models = parse_models(json).expect("parse");
+        assert_eq!(ids(&models), kept);
+
+        // A recent cache of an older version: clean, and with no download.
+        let path = temp("batch");
+        let mut saved = models.clone();
+        saved.push(ModelInfo {
+            id: "a/x:batch".to_owned(),
+            ..models[0].clone()
+        });
+        write_cache(
+            &path,
+            &ModelCache {
+                version: CACHE_VERSION,
+                fetched_at: 1000,
+                models: saved,
+            },
+        )
+        .expect("write");
+        let (got, cached) =
+            load_models(&path, 1001, false, || panic!("no download")).expect("cache");
+        assert!(cached);
+        assert_eq!(ids(&got), kept);
+        let _ = std::fs::remove_dir_all(path.parent().expect("dir"));
+    }
+
+    #[test]
+    fn a_batch_model_says_which_one_to_use() {
+        let (text, base) = batch_notice("anthropic/claude-haiku-5.5:batch").expect("notice");
+        assert_eq!(base, "anthropic/claude-haiku-5.5");
+        assert_eq!(
+            text,
+            "`anthropic/claude-haiku-5.5:batch` only works with OpenRouter's batch API. \
+             Use `anthropic/claude-haiku-5.5` instead."
+        );
+        for id in ["", "a/x", "a/x:free", "a/batch"] {
+            assert_eq!(batch_notice(id), None, "{id}");
+        }
     }
 }

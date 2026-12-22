@@ -5,6 +5,7 @@
 use serde_json::Value;
 use winit::keyboard::{Key, NamedKey};
 
+use crate::ai::models::batch_notice;
 use crate::bindings::Action;
 use crate::config::patch::{self, ConfigPatch, parse_path};
 use crate::input::Mods;
@@ -561,17 +562,22 @@ impl SettingsState {
                 out.actions.push(SettingsAction::RemoveApiKey);
             }
             SettingsButton::AiTest => {
-                let model = value_at(&self.values, "source_control.ai.model")
-                    .as_str()
-                    .unwrap_or_default()
-                    .trim()
-                    .to_owned();
+                let model = self.ai_model().to_owned();
                 if model.is_empty() {
                     self.ai.test = Some(Err("Choose a model first".to_owned()));
+                } else if let Some((text, _)) = batch_notice(&model) {
+                    self.ai.test = Some(Err(text));
                 } else if !self.ai.testing {
                     self.ai.testing = true;
                     self.ai.test = None;
                     out.actions.push(SettingsAction::TestAi(model));
+                }
+            }
+            SettingsButton::AiUseChatModel => {
+                let field = FIELDS.iter().position(|f| f.path == AI_MODEL_PATH);
+                if let (Some(field), Some((_, base))) = (field, batch_notice(self.ai_model())) {
+                    self.ai.test = None;
+                    self.emit_field(field, Value::String(base), out);
                 }
             }
             SettingsButton::ClearHistory => {
@@ -715,6 +721,14 @@ impl SettingsState {
             }
             FieldKind::ReadOnly | FieldKind::Composite => {}
         }
+    }
+
+    /// The configured OpenRouter model (empty: none).
+    pub(super) fn ai_model(&self) -> &str {
+        value_at(&self.values, AI_MODEL_PATH)
+            .as_str()
+            .unwrap_or_default()
+            .trim()
     }
 
     /// The model list (empty until loaded).
@@ -1194,6 +1208,9 @@ pub fn is_text_field(id: u16) -> bool {
     false
 }
 
+/// Path of the OpenRouter model.
+const AI_MODEL_PATH: &str = "source_control.ai.model";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1628,5 +1645,22 @@ mod tests {
             dropdown_options(FieldKind::Theme, &ctx),
             [("xlr8 Dark".to_owned(), json!("xlr8 Dark"))]
         );
+    }
+
+    #[test]
+    fn a_batch_model_is_not_tested_and_one_click_fixes_it() {
+        let mut s = state();
+        s.values["source_control"]["ai"]["model"] = json!("a/x:batch");
+        let mut out = Outcome::default();
+        s.press_button(SettingsButton::AiTest, &mut out);
+        assert!(out.actions.is_empty(), "nothing is sent");
+        assert!(!s.ai.testing);
+        assert_eq!(
+            s.ai.test,
+            Some(Err(batch_notice("a/x:batch").expect("notice").0))
+        );
+        s.press_button(SettingsButton::AiUseChatModel, &mut out);
+        assert_eq!(s.ai_model(), "a/x");
+        assert_eq!(s.ai.test, None);
     }
 }

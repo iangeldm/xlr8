@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use winit::window::CursorIcon;
 
-use crate::ai::models::ModelInfo;
+use crate::ai::models::{self, ModelInfo};
 use crate::ai::secret::{KeySource, KeyStatus};
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::palette::FuzzyQuery;
@@ -84,12 +84,13 @@ impl ModelPicker {
     }
 
     /// The rows for the filter: the typed text as an id first (when it is
-    /// not exactly a listed id), then the models best match first.
-    pub fn rows(&self, models: &[ModelInfo]) -> Vec<ModelRow> {
+    /// not exactly a listed id, and chat serves it), then the models best
+    /// match first.
+    pub fn rows(&self, list: &[ModelInfo]) -> Vec<ModelRow> {
         let typed = self.filter.text.trim();
         let query = FuzzyQuery::new(typed);
         let mut buf = Vec::new();
-        let mut scored: Vec<(i32, usize)> = models
+        let mut scored: Vec<(i32, usize)> = list
             .iter()
             .enumerate()
             .filter_map(|(i, m)| {
@@ -100,7 +101,8 @@ impl ModelPicker {
             .collect();
         scored.sort_by_key(|&(s, i)| (-s, i));
         let mut rows = Vec::new();
-        if !typed.is_empty() && !models.iter().any(|m| m.id == typed) {
+        if !typed.is_empty() && models::is_chat_model(typed) && !list.iter().any(|m| m.id == typed)
+        {
             rows.push(ModelRow::Typed(typed.to_owned()));
         }
         rows.extend(scored.into_iter().map(|(_, i)| ModelRow::Model(i)));
@@ -200,6 +202,24 @@ pub fn render_key_block(
     let t = *p.tokens();
     let ai = &state.ai;
     let mut y = y0;
+    if let Some((text, base)) = models::batch_notice(state.ai_model()) {
+        let shaped = p.styled(&text, CAPTION, Some(w));
+        p.emit(&shaped, x, y, rgba(t.warning, 1.0), clip);
+        y += shaped.height + p.s(SPACE[2]);
+        let r = controls::draw_button(
+            p,
+            ui,
+            hits,
+            x,
+            y,
+            &format!("Use {base}"),
+            None,
+            ButtonStyle::Normal,
+            WidgetId::SettingsButton(SettingsButton::AiUseChatModel),
+            clip,
+        );
+        y = r.bottom() + p.s(SPACE[4]);
+    }
     let label = p.styled("OpenRouter API key", LABEL_STRONG, Some(w));
     p.emit(&label, x, y, p.fg(1.0), clip);
     y += label.height + p.s(SPACE[2]);
@@ -304,12 +324,12 @@ pub fn draw_model_picker(
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     picker: &mut ModelPicker,
-    models: Option<&Result<Arc<Vec<ModelInfo>>, String>>,
+    list_state: Option<&Result<Arc<Vec<ModelInfo>>, String>>,
     bounds: Rect,
 ) {
     let theme = p.theme;
     p.out.finish_layer();
-    let list: &[ModelInfo] = match models {
+    let list: &[ModelInfo] = match list_state {
         Some(Ok(m)) => m,
         _ => &[],
     };
@@ -317,7 +337,12 @@ pub fn draw_model_picker(
     let pad = p.s(SPACE[3]);
     let filter_h = p.s(metric_input_h());
     let row_h = p.s(metric_row_h());
-    let shown = rows.len().clamp(1, VISIBLE_ROWS);
+    let notice = models::batch_notice(&picker.filter.text)
+        .filter(|_| rows.is_empty())
+        .map(|(text, _)| text);
+    // The notice takes two lines.
+    let min_rows = if notice.is_some() { 2 } else { 1 };
+    let shown = rows.len().clamp(min_rows, VISIBLE_ROWS);
     let w = picker.anchor.w.max(p.s(420.0)).min(bounds.w);
     let h = pad * 3.0 + filter_h + row_h * shown as f32;
     let below = picker.anchor.bottom() + p.s(SPACE[2]);
@@ -383,7 +408,8 @@ pub fn draw_model_picker(
         row_h * shown as f32,
     );
     if rows.is_empty() {
-        let text = match models {
+        let text = match list_state {
+            _ if notice.is_some() => notice.unwrap_or_default(),
             None => "Loading the model list\u{2026}".to_owned(),
             Some(Err(err)) => format!("Cannot load the list ({err}); type an id"),
             Some(Ok(_)) => "No model matches".to_owned(),
@@ -502,6 +528,18 @@ mod tests {
         );
         assert!(
             status_text(Some(&KeyStatus::NoKeyring { env: false })).contains("OPENROUTER_API_KEY")
+        );
+    }
+
+    #[test]
+    fn a_batch_id_is_not_offered() {
+        let mut picker = ModelPicker::new(1, Rect::default());
+        picker.filter = LineEdit::new("openai/gpt-4o-mini:batch");
+        assert!(picker.rows(&models()).is_empty());
+        picker.filter = LineEdit::new("openai/gpt-4o-mini:free");
+        assert_eq!(
+            picker.rows(&models())[0],
+            ModelRow::Typed("openai/gpt-4o-mini:free".to_owned())
         );
     }
 }

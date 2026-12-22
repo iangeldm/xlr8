@@ -123,6 +123,8 @@ pub enum SettingsButton {
     AiKeyRemove,
     /// A minimal request with the key and the model.
     AiTest,
+    /// Save the configured `:batch` model without its variant (SPEC 39).
+    AiUseChatModel,
     /// Files › Snippets (SPEC 26): cycle language filter.
     CycleSnippetLang,
     /// Files › Snippets (SPEC 26): export snippets JSON.

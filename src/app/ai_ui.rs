@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use super::App;
 use crate::ai::AiError;
+use crate::ai::models::batch_notice;
 use crate::ai::secret::KeyStatus;
 use crate::ai::worker::{AiJob, AiReply, AiWorker};
 use crate::ui::scm::view::AiButton;
@@ -63,8 +64,10 @@ impl App {
             }
             return self.ai_restore_previous_of(&job);
         }
-        let AiButton::Ready(model) = self.ai_button_state() else {
-            return;
+        let model = match generation_model(self.ai_button_state()) {
+            Some(Ok(model)) => model,
+            Some(Err(text)) => return self.push_toast(ToastKind::Warning, text),
+            None => return,
         };
         let Some(repo) = self.changes.as_ref().map(|c| c.repo_root.clone()) else {
             return;
@@ -197,6 +200,18 @@ pub(super) fn ai_button_for(generating: bool, model: &str, key: Option<&KeyStatu
     }
 }
 
+/// The model a generation uses; the error says why chat cannot use the
+/// configured one, and nothing is sent.
+fn generation_model(button: AiButton) -> Option<Result<String, String>> {
+    let AiButton::Ready(model) = button else {
+        return None;
+    };
+    Some(match batch_notice(&model) {
+        Some((text, _)) => Err(text),
+        None => Ok(model),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,5 +236,14 @@ mod tests {
             AiButton::Ready("x/y".to_owned())
         );
         assert_eq!(ai_button_for(true, "", None), AiButton::Generating);
+    }
+
+    #[test]
+    fn a_batch_model_warns_instead_of_generating() {
+        let ready = |m: &str| generation_model(AiButton::Ready(m.to_owned()));
+        assert_eq!(ready("a/x:free"), Some(Ok("a/x:free".to_owned())));
+        let warning = ready("a/x:batch").and_then(Result::err);
+        assert!(warning.is_some_and(|t| t.contains("Use `a/x` instead")));
+        assert_eq!(generation_model(AiButton::Unavailable), None);
     }
 }
