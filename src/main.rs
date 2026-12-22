@@ -56,6 +56,7 @@ mod search;
 mod session;
 mod shell;
 mod shutdown;
+mod smooth;
 #[cfg(feature = "sql")]
 mod sql;
 mod ssh;

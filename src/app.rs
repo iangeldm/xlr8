@@ -67,7 +67,7 @@ use crate::suggest::providers::common_insertion;
 use crate::suggest::worker::{SuggestWorker, WorkerEvent};
 use crate::suggest::{SuggestionEngine, ghost_next_word, navigation_history};
 use crate::tabs::{Tab, TabActivity, TabManager};
-use crate::ui::anim::{self, AnimKey, Easing, MotionKind};
+use crate::ui::anim::{self, AnimKey};
 use crate::ui::chrome::{self, ChromeHit, WindowButton};
 use crate::ui::completion_popup::{CompletionPopup, render_completion_popup};
 use crate::ui::design;
@@ -3844,27 +3844,12 @@ impl App {
         let (Some(key), Some(tab)) = (self.smooth_key(), self.tabs.active()) else {
             return;
         };
-        let (current, history) = {
-            let term = tab.session.term().lock();
-            let grid = term.grid();
-            (grid.display_offset() as f32, grid.history_size() as f32)
-        };
-        let now = Instant::now();
-        let anims = &mut self.ui_state.anims;
-        if !anims.has(key) {
-            anims.set_immediate(key, current, now);
-        }
-        let base = anims.target(key).unwrap_or(current);
-        let target = (base + lines as f32).clamp(0.0, history).round();
-        let from = anims.value(key, current, now);
-        anims.start(
+        crate::smooth::start_grid(
+            &tab.session.term().lock(),
+            &mut self.ui_state.anims,
             key,
-            from,
-            target,
-            anim::FAST,
-            Easing::OutCubic,
-            MotionKind::Move,
-            now,
+            lines,
+            Instant::now(),
         );
         self.schedule_redraw();
     }
@@ -3874,25 +3859,10 @@ impl App {
         let Some(key) = self.smooth_key() else {
             return;
         };
-        let now = Instant::now();
-        let anims = &mut self.ui_state.anims;
-        let start = if anims.has(key) {
-            anims.value(key, from, now)
-        } else {
-            from
-        };
         if let Some(tab) = self.tabs.active_mut() {
-            tab.blocks.scroll_y = start;
+            let anims = &mut self.ui_state.anims;
+            crate::smooth::slide_blocks(&mut tab.blocks, anims, key, from, to, Instant::now());
         }
-        anims.start(
-            key,
-            start,
-            to,
-            anim::FAST,
-            Easing::OutCubic,
-            MotionKind::Move,
-            now,
-        );
         self.schedule_redraw();
     }
 
@@ -6065,17 +6035,17 @@ impl App {
             if delta_y.abs() > 0.0 {
                 let line_delta = matches!(delta, MouseScrollDelta::LineDelta(..));
                 if self.settings.config.ui.smooth_scroll && line_delta {
-                    // Retarget a scroll in progress.
                     let key = self.smooth_key();
-                    if let (Some(key), Some(tab)) = (key, self.tabs.active()) {
-                        let base = self
-                            .ui_state
-                            .anims
-                            .target(key)
-                            .unwrap_or(tab.blocks.scroll_y);
-                        let to = (base + delta_y).clamp(0.0, tab.blocks.max_scroll(area.h));
-                        let from = tab.blocks.scroll_y;
-                        self.smooth_blocks_scroll(from, to);
+                    if let (Some(key), Some(tab)) = (key, self.tabs.active_mut()) {
+                        crate::smooth::wheel_blocks(
+                            &mut tab.blocks,
+                            &mut self.ui_state.anims,
+                            key,
+                            delta_y,
+                            area.h,
+                            Instant::now(),
+                        );
+                        self.schedule_redraw();
                     }
                 } else {
                     // Touchpad pixels apply directly.
@@ -9581,18 +9551,13 @@ impl App {
                             metrics,
                             block_area.h,
                         );
-                        let smooth = AnimKey::SmoothScroll(tab.id.0);
-                        if self.ui_state.anims.has(smooth) {
-                            let max = tab.blocks.max_scroll(block_area.h);
-                            tab.blocks.scroll_y = self
-                                .ui_state
-                                .anims
-                                .value(smooth, tab.blocks.scroll_y, now)
-                                .clamp(0.0, max);
-                            if !self.ui_state.anims.is_key_active(smooth, now) {
-                                self.ui_state.anims.remove(smooth);
-                            }
-                        }
+                        crate::smooth::apply_blocks(
+                            &mut tab.blocks,
+                            &mut self.ui_state.anims,
+                            AnimKey::SmoothScroll(tab.id.0),
+                            block_area.h,
+                            now,
+                        );
                         renderer.set_grid_scroll(0.0);
                         let blocks_ctx = BlocksRenderContext {
                             restored_label: restored_label.as_deref(),
@@ -9848,27 +9813,12 @@ impl App {
                     // Smooth scroll (SPEC 12): the whole lines go to the
                     // display offset, the fraction moves the grid in pixels.
                     let cell_h = renderer.cell().height;
-                    let smooth = AnimKey::SmoothScroll(tab.id.0);
-                    let mut frac = 0.0;
-                    if self.ui_state.anims.has(smooth) {
-                        let history = term.grid().history_size() as f32;
-                        let f = self
-                            .ui_state
-                            .anims
-                            .value(smooth, 0.0, now)
-                            .clamp(0.0, history);
-                        let whole = f.floor();
-                        let current = term.grid().display_offset() as i32;
-                        let wanted = whole as i32;
-                        if wanted != current {
-                            term.scroll_display(Scroll::Delta(wanted - current));
-                        }
-                        if self.ui_state.anims.is_key_active(smooth, now) {
-                            frac = f - whole;
-                        } else {
-                            self.ui_state.anims.remove(smooth);
-                        }
-                    }
+                    let frac = crate::smooth::apply_grid(
+                        &mut term,
+                        &mut self.ui_state.anims,
+                        AnimKey::SmoothScroll(tab.id.0),
+                        now,
+                    );
                     renderer.set_grid_scroll((frac * cell_h).round());
                     let (matches, current_match) = match self.prompt {
                         Prompt::Search => {

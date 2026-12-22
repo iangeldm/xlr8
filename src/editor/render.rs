@@ -445,19 +445,19 @@ pub fn render_editor(
         if line_idx == cursor_line {
             let prefix_bytes = (cursor_byte - line_start).min(line_str.len());
             let prefix = &line_str[..prefix_bytes];
-            cursor_pixel_x = text_rect.x
-                + if prefix.is_empty() {
-                    0.0
-                } else {
-                    measure_prefix_width(
-                        prefix,
-                        ctx.font_size_px,
-                        ctx.cell_width_px,
-                        renderer,
-                        text_cache,
-                    )
-                    .max(cursor_col as f32 * ctx.cell_width_px * 0.5)
-                };
+            let prefix_w = if prefix.is_empty() {
+                0.0
+            } else {
+                measure_prefix_width(
+                    prefix,
+                    ctx.font_size_px,
+                    ctx.cell_width_px,
+                    renderer,
+                    text_cache,
+                )
+                .max(cursor_col as f32 * ctx.cell_width_px * 0.5)
+            };
+            cursor_pixel_x = caret_x(text_rect, prefix_w);
             cursor_pixel_y = row_y;
         }
     }
@@ -643,6 +643,11 @@ fn render_direct_strip(
         tooltip: Some("Interrupt running command (Ctrl+C)".to_owned()),
         enabled: true,
     });
+}
+
+/// Where the caret goes in `text_rect` after `prefix_w` pixels of text.
+fn caret_x(text_rect: Rect, prefix_w: f32) -> f32 {
+    text_rect.x + prefix_w
 }
 
 fn measure_prefix_width(
@@ -1063,5 +1068,13 @@ mod tests {
         assert_eq!(hit_test_line_col(&layout, 12.0, 430.0), (2, 0));
         assert_eq!(hit_test_line_col(&layout, 62.0, 455.0), (3, 5));
         assert_eq!(hit_test_line_col(&layout, 0.0, 0.0), (2, 0));
+    }
+
+    #[test]
+    #[ignore = "SPEC 39 step 4: the input has no horizontal scroll"]
+    fn the_caret_stays_inside_a_long_line() {
+        let text_rect = Rect::new(20.0, 0.0, 800.0, 20.0);
+        let x = caret_x(text_rect, 200.0 * 9.0);
+        assert!(x >= text_rect.x && x <= text_rect.right(), "{x}");
     }
 }

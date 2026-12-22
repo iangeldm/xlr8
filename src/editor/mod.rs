@@ -1198,4 +1198,17 @@ mod tests {
         assert_eq!(mock.ghost_text(&snap).as_deref(), Some("atus"));
         assert_eq!(mock.completions(&snap).len(), 1);
     }
+
+    #[test]
+    #[ignore = "SPEC 39 step 4: every frame brings the cursor back into view"]
+    fn the_wheel_scrolls_a_long_input() {
+        let mut ed = InputEditor::new();
+        ed.insert_str(&vec!["line"; 20].join("\n"));
+        ed.ensure_cursor_visible(8);
+        assert_eq!(ed.scroll_line(), 12);
+        // The wheel goes up; the next frame keeps it there.
+        ed.set_scroll_line(3);
+        ed.ensure_cursor_visible(8);
+        assert_eq!(ed.scroll_line(), 3);
+    }
 }
