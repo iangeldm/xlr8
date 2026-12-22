@@ -1,19 +1,18 @@
 ---
 title: Integrated browser and port detection
-description: Preview your local servers directly inside xlr8 with the docked or floating native browser panel, automatic port detection, console badge, and DevTools.
+description: Preview your local servers directly inside xlr8 with the native browser panel, automatic port detection, console badge, and DevTools.
 ---
 
 import { Aside } from "@astrojs/starlight/components"
 
 xlr8 includes a **native browser panel** powered by the operating system's own web engine via `wry` (**WebView2** on Windows, **WKWebView** on macOS, and **WebKitGTK 4.1** on Linux under X11). It adds no heavy Chromium engine to the binary and **consumes zero resources until you open your first page**.
 
-## Opening, docking, and floating the browser
+## Opening the browser
 
 - Click the **Browser** button in the top bar or press **`Ctrl+Shift+B`** (`Cmd+Shift+B` on macOS).
 - If the active tab has a local server listening, the panel opens directly to that URL; otherwise, focus moves to the address bar.
-- **Docked mode:** pins to the right of the terminal. Drag its left edge to resize (it always reserves at least `320 px` for the terminal).
-- **Floating mode:** click the float button in its toolbar (or run `Browser: Float / Dock` in the command palette). Move it by dragging its header, resize it from any edge or corner, and dock it again whenever you want.
-- The panel state (open/closed, docked or floating mode, size, position, viewport, zoom, and URL) is automatically saved with your session.
+- **In the tools panel:** the browser is one of its tabs, beside the terminal. Drag the panel edge to resize it (at least `320 px` always stay for the terminal).
+- The panel state (open or closed, width, viewport, zoom, and URL) is automatically saved with your session.
 
 ## Automatic local server detection
 
@@ -50,14 +49,14 @@ The address bar icon turns green when you are viewing a local server.
 
 ## Built-in developer tools
 
-The browser toolbar (`←`, `→`, `⟳`, address, viewport, console, DevTools, system browser, float/dock, close) is designed for frontend and full-stack development:
+The browser toolbar (`←`, `→`, `⟳`, address, viewport, console, DevTools, system browser, close) is designed for frontend and full-stack development:
 
 - **Auto-reload on restart (`browser.reload_on_restart`):** when the server you are viewing prints its URL again after a restart (`nodemon`, `cargo watch`, `--watch` modes), the page reloads automatically as soon as it responds again.
 - **Auto-open on detect (`browser.open_on_detect`, off by default):** when enabled, the panel opens automatically as soon as the active tab starts a server and the browser was empty.
 - **Console badge (`browser.capture_console`):** counts console errors, warnings, uncaught exceptions, and unhandled promise rejections in a red or yellow badge. Hovering shows the latest error and clicking opens **DevTools**.
 - **DevTools:** press `F12` inside the page or click the debug button in the toolbar.
 - **Quick viewports:** cycle between **Responsive** (full panel), **Mobile** (`390 × 844`), and **Tablet** (`820 × 1180`) centered inside the panel without resizing your window.
-- **Command palette (`Browser: …`):** includes `Float / Dock`, `Reload`, `Open DevTools`, `Next Viewport`, `Zoom In/Out/Reset`, `Copy URL`, `Open Page in System Browser`, and `Clear Data and Reload` (clears cookies, storage, and cache).
+- **Command palette (`Browser: …`):** includes `Reload`, `Open DevTools`, `Next Viewport`, `Zoom In/Out/Reset`, `Copy URL`, `Open Page in System Browser`, and `Clear Data and Reload` (clears cookies, storage, and cache).
 
 ### Browser shortcuts
 
@@ -76,5 +75,5 @@ You can preview any local `.html` or `.htm` file without installing Node, Vite, 
 ## Isolated storage and non-embedded fallback
 
 - Browser data (cookies, `localStorage`, cache) is stored in `<data_dir>/webview/`, completely isolated from your regular browser.
-- Because the webview is OS-native and rendered above the window, it temporarily hides while you open the command palette, Settings, a dialog, or when a floating **Files/Changes** panel is placed in front of it.
+- Because the webview is OS-native and rendered above the window, it temporarily hides while you open the command palette, Settings or a dialog.
 - If you set `"browser": { "embedded": false }`, run on Linux under **Wayland**, or lack WebView2 on Windows, the **Browser** button opens detected servers directly in your system browser (or opens a menu with `Open port…`).

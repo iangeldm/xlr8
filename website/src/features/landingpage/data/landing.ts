@@ -27,7 +27,7 @@ export const HOW_IT_WORKS_PILLARS: FeaturePillar[] = [
     id: "panels",
     title: "Sessions, Files y Changes en el mismo lienzo",
     summary:
-      "Abre los paneles laterales juntos o por separado, muévelos a la izquierda o a la derecha y hazlos flotar cuando quieras. Explora repositorios de hasta 50,000 rutas respetando .gitignore y revisa diffs sin salir de la terminal.",
+      "Abre los paneles laterales juntos o por separado, muévelos a la izquierda o a la derecha o ábrelos en su propia ventana. Explora repositorios de hasta 50,000 rutas respetando .gitignore y revisa diffs sin salir de la terminal.",
     details: [
       "Visor de código de solo lectura con ~200 gramáticas de resaltado usando tu tema activo",
       "Diffs inline o lado a lado con palabras modificadas y navegación por hunks (F7)",
@@ -40,7 +40,7 @@ export const HOW_IT_WORKS_PILLARS: FeaturePillar[] = [
     id: "browser",
     title: "Navegador integrado para tu localhost",
     summary:
-      "Previsualiza tus servidores locales acoplados junto a la terminal o en ventana flotante. xlr8 detecta puertos activos en tus pestañas y recarga automáticamente cuando el servidor reinicia.",
+      "Previsualiza tus servidores locales junto a la terminal, sin salir de la app. xlr8 detecta puertos activos en tus pestañas y recarga automáticamente cuando el servidor reinicia.",
     details: [
       "Escaneo automático de localhost, 127.0.0.1 y 0.0.0.0 sin penalizar el throughput",
       "Viewports móvil/tablet, zoom, badge de errores de consola y DevTools con F12",
@@ -189,7 +189,7 @@ export const COMPARISON_ROWS = [
   {
     aspect: "Arquitectura",
     classic: "Terminal + editor + navegador + scripts separados",
-    xlr8: "Una sola app nativa en Rust con paneles acoplables y flotantes"
+    xlr8: "Una sola app nativa en Rust con paneles acoplables y ventanas propias"
   },
   {
     aspect: "Consumo en reposo",

@@ -1,19 +1,18 @@
 ---
 title: Navegador integrado y detección de puertos
-description: Previsualiza tus servidores locales directamente dentro de xlr8 con el panel de navegador nativo acoplado o flotante, detección automática de puertos, consola y DevTools.
+description: Previsualiza tus servidores locales directamente dentro de xlr8 con el panel de navegador nativo, detección automática de puertos, consola y DevTools.
 ---
 
 import { Aside } from "@astrojs/starlight/components"
 
 xlr8 incluye un **panel de navegador nativo** impulsado por el motor web del propio sistema operativo mediante `wry` (**WebView2** en Windows, **WKWebView** en macOS y **WebKitGTK 4.1** en Linux bajo X11). No añade ningún motor Chromium pesado al binario y **no consume recursos hasta que abres tu primera página**.
 
-## Abrir, acoplar y flotar el navegador
+## Abrir el navegador
 
 - Pulsa el botón **Browser** de la barra superior o el atajo **`Ctrl+Shift+B`** (`Cmd+Shift+B` en macOS).
 - Si la pestaña activa tiene un servidor local escuchando, el panel se abre directamente en esa URL; en caso contrario, el foco pasa al campo de direcciones.
-- **Modo acoplado (_docked_):** se fija a la derecha de la terminal. Arrastra su borde izquierdo para redimensionarlo (siempre reserva al menos `320 px` para la terminal).
-- **Modo flotante (_floating_):** pulsa el botón de flotar en su barra de herramientas (o `Browser: Float / Dock` en la paleta). Muévelo arrastrando su cabecera, redimensiónalo desde cualquier borde o esquina y vuelve a acoplarlo cuando quieras.
-- El estado del panel (abierto/cerrado, modo acoplado o flotante, tamaño, posición, viewport, zoom y URL) se guarda automáticamente con tu sesión.
+- **En el panel de herramientas:** el navegador es una de sus pestañas, junto a la terminal. Arrastra el borde del panel para redimensionarlo (siempre quedan al menos `320 px` para la terminal).
+- El estado del panel (abierto o cerrado, ancho, viewport, zoom y URL) se guarda automáticamente con tu sesión.
 
 ## Detección automática de servidores locales
 
@@ -50,14 +49,14 @@ El icono del campo de direcciones se ilumina en verde cuando estás viendo un se
 
 ## Herramientas de desarrollo integradas
 
-La barra del navegador (`←`, `→`, `⟳`, dirección, viewport, consola, DevTools, navegador del sistema, flotar/acoplar, cerrar) está pensada para desarrollo frontend y full-stack:
+La barra del navegador (`←`, `→`, `⟳`, dirección, viewport, consola, DevTools, navegador del sistema, cerrar) está pensada para desarrollo frontend y full-stack:
 
 - **Recarga automática al reiniciar (`browser.reload_on_restart`):** cuando el servidor que estás viendo vuelve a imprimir su URL tras un reinicio (`nodemon`, `cargo watch`, modos `--watch`), la página se recarga automáticamente en cuanto vuelve a responder.
 - **Apertura automática (`browser.open_on_detect`, desactivado por defecto):** si lo activas, el panel se abre solo en cuanto la pestaña activa levanta un servidor y el navegador estaba vacío.
 - **Insignia de consola (`browser.capture_console`):** cuenta errores de consola, advertencias, excepciones no capturadas y promesas rechazadas en una insignia roja o amarilla. Pasar el cursor muestra el último error y hacer clic abre **DevTools**.
 - **DevTools:** pulsa `F12` dentro de la página o el botón de depuración en la barra.
 - **Viewports rápidos:** alterna entre **Responsive** (todo el panel), **Mobile** (`390 × 844`) y **Tablet** (`820 × 1180`) centrados dentro del panel sin cambiar el tamaño de tu ventana.
-- **Paleta de comandos (`Browser: …`):** incluye `Float / Dock`, `Reload`, `Open DevTools`, `Next Viewport`, `Zoom In/Out/Reset`, `Copy URL`, `Open Page in System Browser` y `Clear Data and Reload` (borra cookies, storage y caché).
+- **Paleta de comandos (`Browser: …`):** incluye `Reload`, `Open DevTools`, `Next Viewport`, `Zoom In/Out/Reset`, `Copy URL`, `Open Page in System Browser` y `Clear Data and Reload` (borra cookies, storage y caché).
 
 ### Atajos dentro del navegador
 
@@ -76,5 +75,5 @@ Puedes previsualizar cualquier archivo local `.html` o `.htm` sin instalar Node,
 ## Almacenamiento aislado y modo sin panel embebido
 
 - Los datos del navegador (cookies, `localStorage`, caché) se guardan en `<data_dir>/webview/`, completamente separados de tu navegador habitual.
-- Como la vista web es nativa del SO y se pinta sobre la ventana, se oculta momentáneamente mientras abres la paleta de comandos, Ajustes, un diálogo o si un panel flotante de **Files/Changes** se coloca delante.
+- Como la vista web es nativa del SO y se pinta sobre la ventana, se oculta momentáneamente mientras abres la paleta de comandos, Ajustes o un diálogo.
 - Si configuras `"browser": { "embedded": false }`, ejecutas en Linux bajo **Wayland** o falta WebView2 en Windows, el botón **Browser** abre los servidores detectados directamente en el navegador del sistema (o despliega un menú con `Open port…`).
