@@ -150,6 +150,19 @@ impl BlockLayoutEntry {
     }
 }
 
+/// What stays at the top of an unpinned view while the entries change
+/// (SPEC 39).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ViewAnchor {
+    block: BlockId,
+    line: Option<AbsLine>,
+    /// Pixels from the top of that line, or of the block.
+    offset: f32,
+    /// `scroll_y` this anchor stands for: another value means the view
+    /// scrolled since.
+    scroll_y: f32,
+}
+
 /// Virtual scroll viewport over command blocks (O(log N) lookup by Y offset).
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -173,6 +186,10 @@ pub struct BlockViewport {
     /// The restored session's separator line (SPEC 14): the band goes
     /// before the first live block. Set before [`BlockViewport::rebuild`].
     pub restored_separator: Option<AbsLine>,
+    /// Kept between rebuilds, so rounding never moves the view.
+    anchor: Option<ViewAnchor>,
+    /// Metrics `entries` were laid out with.
+    metrics: Option<BlockMetrics>,
 }
 
 /// Whether a command line clears the screen: `clear`, `cls`, `Clear-Host`,
@@ -204,6 +221,8 @@ impl BlockViewport {
             hidden_through: 0,
             last_id: 0,
             restored_separator: None,
+            anchor: None,
+            metrics: None,
         }
     }
 
@@ -330,11 +349,91 @@ impl BlockViewport {
     pub fn scroll_by(&mut self, delta_y: f32, viewport_height: f32) {
         let max_s = self.max_scroll(viewport_height);
         self.scroll_y = (self.scroll_y + delta_y).clamp(0.0, max_s);
-        if delta_y < 0.0 && self.scroll_y < max_s - 0.5 {
-            self.pinned_to_bottom = false;
-        } else if self.scroll_y >= max_s - 0.5 {
+        self.pin_for(delta_y, self.scroll_y, viewport_height);
+    }
+
+    /// Updates `pinned_to_bottom` for a scroll of `delta_y` that ends at `y`.
+    pub fn pin_for(&mut self, delta_y: f32, y: f32, viewport_height: f32) {
+        let max_s = self.max_scroll(viewport_height);
+        if y >= max_s - 0.5 {
             self.pinned_to_bottom = true;
+        } else if delta_y < 0.0 {
+            self.pinned_to_bottom = false;
         }
+    }
+
+    /// Whether there is content below the view.
+    pub fn is_scrolled_up(&self, viewport_height: f32) -> bool {
+        !self.pinned_to_bottom && self.scroll_y < self.max_scroll(viewport_height) - 0.5
+    }
+
+    /// The block and line at the top of the view, with the last layout.
+    /// O(log N).
+    fn view_anchor(&self) -> Option<ViewAnchor> {
+        if let Some(anchor) = self.anchor.filter(|a| a.scroll_y == self.scroll_y) {
+            return Some(anchor);
+        }
+        let metrics = self.metrics?;
+        let i = self
+            .entries
+            .partition_point(|e| e.y_end() <= self.scroll_y)
+            .min(self.entries.len().checked_sub(1)?);
+        let entry = &self.entries[i];
+        let in_output = self.scroll_y >= entry.y_start + entry.header_height;
+        let (line, top) = match entry.first_visible_line {
+            Some(first) if in_output && metrics.cell_height_px > 0.0 => {
+                let out_y = entry.output_y_start(metrics);
+                let row = ((self.scroll_y - out_y) / metrics.cell_height_px)
+                    .floor()
+                    .clamp(0.0, entry.visible_line_count.saturating_sub(1) as f32);
+                (
+                    Some(AbsLine(first.0 + row as u64)),
+                    out_y + row * metrics.cell_height_px,
+                )
+            }
+            _ => (None, entry.y_start),
+        };
+        Some(ViewAnchor {
+            block: entry.id,
+            line,
+            offset: self.scroll_y - top,
+            scroll_y: self.scroll_y,
+        })
+    }
+
+    /// Where `anchor` is in the new layout. A line that left the scrollback
+    /// gives the oldest one available after it.
+    fn anchored_scroll(
+        &self,
+        anchor: &ViewAnchor,
+        oldest: AbsLine,
+        metrics: BlockMetrics,
+    ) -> Option<f32> {
+        let oldest_line = |from: usize| {
+            let entry = self.entries[from..]
+                .iter()
+                .find(|e| e.first_visible_line.is_some())?;
+            Some(entry.output_y_start(metrics))
+        };
+        let Some(i) = self.entries.iter().position(|e| e.id == anchor.block) else {
+            return oldest_line(0);
+        };
+        let entry = &self.entries[i];
+        let Some(line) = anchor.line else {
+            return Some(entry.y_start + anchor.offset);
+        };
+        if line < oldest {
+            return oldest_line(i).or(Some(entry.y_start));
+        }
+        // Collapsed meanwhile: its header.
+        let Some(first) = entry.first_visible_line else {
+            return Some(entry.y_start);
+        };
+        let row = line
+            .0
+            .saturating_sub(first.0)
+            .min(entry.visible_line_count.saturating_sub(1));
+        Some(entry.output_y_start(metrics) + row as f32 * metrics.cell_height_px + anchor.offset)
     }
 
     pub fn scroll_to_top(&mut self) {
@@ -360,6 +459,9 @@ impl BlockViewport {
     /// pre-command banner lines `[banner_start..banner_start + banner_count)`.
     ///
     /// Runs in O(N_blocks) without copying any cell data from `alacritty_terminal`.
+    ///
+    /// An unpinned view keeps the line it had at the top (SPEC 39). Returns
+    /// how far that line moved, for a scroll animation in progress.
     #[allow(clippy::too_many_arguments)]
     pub fn rebuild(
         &mut self,
@@ -370,7 +472,11 @@ impl BlockViewport {
         current_git_branch: Option<&str>,
         metrics: BlockMetrics,
         viewport_height: f32,
-    ) {
+    ) -> f32 {
+        let anchor = (!self.pinned_to_bottom)
+            .then(|| self.view_anchor())
+            .flatten();
+        self.metrics = Some(metrics);
         self.entries.clear();
         let mut y = metrics.block_gap_px;
         self.last_id = records.back().map_or(0, |r| r.id);
@@ -513,7 +619,25 @@ impl BlockViewport {
         }
 
         self.total_height = if self.entries.is_empty() { 0.0 } else { y };
+        let before = self.scroll_y;
+        let mut moved = 0.0;
+        self.anchor = None;
+        if let Some(mut anchor) = anchor
+            && let Some(at) = self.anchored_scroll(&anchor, oldest_available, metrics)
+        {
+            self.scroll_y = at;
+            moved = at - before;
+            if anchor.line.is_none_or(|l| l >= oldest_available) {
+                anchor.scroll_y = at;
+                self.anchor = Some(anchor);
+            }
+        }
+        // Everything fits: there is nothing to be scrolled up from.
+        if self.max_scroll(viewport_height) <= 0.0 {
+            self.pinned_to_bottom = true;
+        }
         self.clamp_scroll(viewport_height);
+        moved
     }
 
     /// Returns the index range of blocks intersecting `[scroll_y, scroll_y + viewport_height)`

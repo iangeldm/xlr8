@@ -290,6 +290,15 @@ impl AnimationMap {
         self.items.get(&key).map(|a| a.to)
     }
 
+    /// Moves the value and the destination of `key` by `delta`, without
+    /// touching its timing: what it animates moved underneath.
+    pub fn shift(&mut self, key: AnimKey, delta: f32) {
+        if let Some(a) = self.items.get_mut(&key) {
+            a.from += delta;
+            a.to += delta;
+        }
+    }
+
     /// Drops `key`: it stops at once and reads as never started.
     pub fn remove(&mut self, key: AnimKey) {
         self.items.remove(&key);
@@ -446,6 +455,22 @@ mod tests {
         let mid = map.value(AnimKey::SmoothScroll(1), 0.0, t0 + BASE / 2);
         assert!((mid - 50.0).abs() < 0.5, "{mid}");
         assert!(!map.is_active(t0 + BASE));
+    }
+
+    #[test]
+    fn shift_moves_the_value_and_the_target_but_not_the_timing() {
+        let t0 = Instant::now();
+        let mut map = AnimationMap::default();
+        let key = AnimKey::SmoothScroll(1);
+        map.shift(key, 5.0);
+        assert!(!map.has(key));
+        map.start(key, 0.0, 10.0, FAST, Easing::OutCubic, MotionKind::Move, t0);
+        let mid = t0 + FAST / 2;
+        let before = map.value(key, 0.0, mid);
+        map.shift(key, 100.0);
+        assert!((map.value(key, 0.0, mid) - before - 100.0).abs() < 1e-3);
+        assert_eq!(map.target(key), Some(110.0));
+        assert!(map.is_key_active(key, mid) && !map.is_key_active(key, t0 + FAST));
     }
 
     #[test]

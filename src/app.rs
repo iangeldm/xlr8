@@ -3841,16 +3841,13 @@ impl App {
     /// Smoothly scrolls the grid by `lines` (positive: into the history),
     /// retargeting a scroll in progress (SPEC 12, `ui.smooth_scroll`).
     fn smooth_grid_scroll(&mut self, lines: i32) {
-        let (Some(key), Some(tab)) = (self.smooth_key(), self.tabs.active()) else {
+        let (Some(key), Some(tab)) = (self.smooth_key(), self.tabs.active_mut()) else {
             return;
         };
-        crate::smooth::start_grid(
-            &tab.session.term().lock(),
-            &mut self.ui_state.anims,
-            key,
-            lines,
-            Instant::now(),
-        );
+        let (anims, seen) = (&mut self.ui_state.anims, &mut tab.scroll_seen);
+        tab.session.with_grid(|term, lth| {
+            crate::smooth::start_grid(term, anims, key, lines, lth, seen, Instant::now());
+        });
         self.schedule_redraw();
     }
 
@@ -7841,9 +7838,6 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 };
                 tab.session.ack_output();
-                // New output never animates the view: a smooth scroll ends
-                // where it is.
-                self.ui_state.anims.remove(AnimKey::SmoothScroll(tab_id.0));
                 if is_active {
                     if let Some(renderer) = &mut self.renderer {
                         renderer.note_activity(Instant::now());
@@ -9542,7 +9536,7 @@ impl App {
                                 crate::localtime::cached_offset_secs(),
                             )
                         });
-                        tab.blocks.rebuild(
+                        let moved = tab.blocks.rebuild(
                             log.records(),
                             cur_abs,
                             oldest_available,
@@ -9555,6 +9549,7 @@ impl App {
                             &mut tab.blocks,
                             &mut self.ui_state.anims,
                             AnimKey::SmoothScroll(tab.id.0),
+                            moved,
                             block_area.h,
                             now,
                         );
@@ -9813,10 +9808,13 @@ impl App {
                     // Smooth scroll (SPEC 12): the whole lines go to the
                     // display offset, the fraction moves the grid in pixels.
                     let cell_h = renderer.cell().height;
+                    let lth = tab.session.lines_to_history();
                     let frac = crate::smooth::apply_grid(
                         &mut term,
                         &mut self.ui_state.anims,
                         AnimKey::SmoothScroll(tab.id.0),
+                        lth,
+                        &mut tab.scroll_seen,
                         now,
                     );
                     renderer.set_grid_scroll((frac * cell_h).round());

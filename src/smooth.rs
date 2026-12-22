@@ -23,15 +23,30 @@ fn slide(anims: &mut AnimationMap, key: AnimKey, from: f32, to: f32, now: Instan
     );
 }
 
+/// Moves the scroll `key` of the grid with the lines that entered the
+/// history since `seen` (updated), so its destination is still the same
+/// text. One that goes to the bottom keeps going there.
+fn follow_output(anims: &mut AnimationMap, key: AnimKey, lines_to_history: u64, seen: &mut u64) {
+    let new = lines_to_history.saturating_sub(*seen);
+    *seen = lines_to_history;
+    if new > 0 && anims.target(key).is_some_and(|to| to > 0.0) {
+        anims.shift(key, new as f32);
+    }
+}
+
 /// Starts scrolling the grid by `lines` (positive: into the history),
-/// retargeting a scroll in progress.
+/// retargeting a scroll in progress. `lines_to_history` is the count of
+/// `term` now, kept in `seen` for [`apply_grid`].
 pub fn start_grid<T>(
     term: &Term<T>,
     anims: &mut AnimationMap,
     key: AnimKey,
     lines: i32,
+    lines_to_history: u64,
+    seen: &mut u64,
     now: Instant,
 ) {
+    follow_output(anims, key, lines_to_history, seen);
     let current = term.grid().display_offset() as f32;
     let history = term.grid().history_size() as f32;
     if !anims.has(key) {
@@ -50,11 +65,14 @@ pub fn apply_grid<T: EventListener>(
     term: &mut Term<T>,
     anims: &mut AnimationMap,
     key: AnimKey,
+    lines_to_history: u64,
+    seen: &mut u64,
     now: Instant,
 ) -> f32 {
     if !anims.has(key) {
         return 0.0;
     }
+    follow_output(anims, key, lines_to_history, seen);
     let history = term.grid().history_size() as f32;
     let at = anims.value(key, 0.0, now).clamp(0.0, history);
     let whole = at.floor();
@@ -97,24 +115,31 @@ pub fn wheel_blocks(
     let base = anims.target(key).unwrap_or(blocks.scroll_y);
     let to = (base + delta).clamp(0.0, blocks.max_scroll(viewport_height));
     let from = blocks.scroll_y;
+    blocks.pin_for(delta, to, viewport_height);
     slide_blocks(blocks, anims, key, from, to, now);
 }
 
 /// Moves the blocks view, just rebuilt, to where the scroll `key` is at
-/// `now`. A finished scroll is dropped.
+/// `now`. `moved` is what [`BlockViewport::rebuild`] returned. A finished
+/// scroll is dropped; if it went to the bottom, the view stays there.
 pub fn apply_blocks(
     blocks: &mut BlockViewport,
     anims: &mut AnimationMap,
     key: AnimKey,
+    moved: f32,
     viewport_height: f32,
     now: Instant,
 ) {
     if !anims.has(key) {
         return;
     }
-    let max = blocks.max_scroll(viewport_height);
-    blocks.scroll_y = anims.value(key, blocks.scroll_y, now).clamp(0.0, max);
-    if !anims.is_key_active(key, now) {
+    anims.shift(key, moved);
+    let active = anims.is_key_active(key, now);
+    if active || !blocks.pinned_to_bottom {
+        let max = blocks.max_scroll(viewport_height);
+        blocks.scroll_y = anims.value(key, blocks.scroll_y, now).clamp(0.0, max);
+    }
+    if !active {
         anims.remove(key);
     }
 }
@@ -171,7 +196,7 @@ mod tests {
         oldest: u64,
         now: Instant,
     ) {
-        blocks.rebuild(
+        let moved = blocks.rebuild(
             &running(),
             AbsLine(last),
             AbsLine(oldest),
@@ -180,7 +205,7 @@ mod tests {
             metrics(),
             VIEW,
         );
-        apply_blocks(blocks, anims, KEY, VIEW, now);
+        apply_blocks(blocks, anims, KEY, moved, VIEW, now);
     }
 
     /// The first output line in view.
@@ -193,7 +218,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "SPEC 39 step 2: the wheel does not unpin the view"]
     fn wheel_up_stays_after_the_animation_and_new_output() {
         let (mut blocks, mut anims) = (BlockViewport::new(), AnimationMap::default());
         let t0 = Instant::now();
@@ -221,7 +245,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "SPEC 39 step 2: evicted lines slide the content under the view"]
     fn blocks_keep_the_top_line_with_a_full_history() {
         let (mut blocks, mut anims) = (BlockViewport::new(), AnimationMap::default());
         let t0 = Instant::now();
@@ -258,24 +281,105 @@ mod tests {
         text.trim_end().to_owned()
     }
 
-    #[test]
-    #[ignore = "SPEC 39 step 2: the animation overwrites the display offset"]
-    fn output_during_the_animation_keeps_its_destination() {
-        // What the scroll reaches with no output.
-        let (mut quiet, _) = term(200, 1_000);
-        let mut anims = AnimationMap::default();
-        let t0 = Instant::now();
-        start_grid(&quiet, &mut anims, KEY, 12, t0);
-        apply_grid(&mut quiet, &mut anims, KEY, t0 + anim::FAST);
-        let expected = top_text(&quiet);
+    /// Lines that entered the history after `lines` were written.
+    fn lth(lines: usize) -> u64 {
+        lines as u64 - 9
+    }
 
+    #[test]
+    fn output_during_the_animation_keeps_its_destination() {
+        let t0 = Instant::now();
+        // From the bottom and from further up.
+        for start in [0, 30] {
+            // What the scroll reaches with no output.
+            let (mut quiet, _) = term(200, 1_000);
+            quiet.scroll_display(Scroll::Delta(start));
+            let (mut anims, mut seen) = (AnimationMap::default(), 0);
+            start_grid(&quiet, &mut anims, KEY, 12, lth(200), &mut seen, t0);
+            let end = t0 + anim::FAST;
+            apply_grid(&mut quiet, &mut anims, KEY, lth(200), &mut seen, end);
+            let expected = top_text(&quiet);
+            assert_eq!(quiet.grid().display_offset() as i32, start + 12);
+
+            // The output comes before the first frame, or in the middle.
+            for first in [t0, t0 + anim::FAST / 3] {
+                let (mut term, mut parser) = term(200, 1_000);
+                term.scroll_display(Scroll::Delta(start));
+                let (mut anims, mut seen) = (AnimationMap::default(), 0);
+                start_grid(&term, &mut anims, KEY, 12, lth(200), &mut seen, t0);
+                apply_grid(&mut term, &mut anims, KEY, lth(200), &mut seen, first);
+                write_lines(&mut term, &mut parser, 200, 100);
+                let mid = t0 + anim::FAST / 2;
+                apply_grid(&mut term, &mut anims, KEY, lth(300), &mut seen, mid);
+                apply_grid(&mut term, &mut anims, KEY, lth(300), &mut seen, end);
+                assert_eq!(top_text(&term), expected, "from {start}");
+                assert!(!anims.has(KEY));
+            }
+        }
+    }
+
+    #[test]
+    fn a_scroll_to_the_bottom_gets_there_with_output() {
         let (mut term, mut parser) = term(200, 1_000);
-        let mut anims = AnimationMap::default();
-        start_grid(&term, &mut anims, KEY, 12, t0);
-        apply_grid(&mut term, &mut anims, KEY, t0 + anim::FAST / 3);
+        term.scroll_display(Scroll::Delta(5));
+        let (mut anims, mut seen) = (AnimationMap::default(), 0);
+        let t0 = Instant::now();
+        start_grid(&term, &mut anims, KEY, -30, lth(200), &mut seen, t0);
         write_lines(&mut term, &mut parser, 200, 100);
-        apply_grid(&mut term, &mut anims, KEY, t0 + anim::FAST / 2);
-        apply_grid(&mut term, &mut anims, KEY, t0 + anim::FAST);
-        assert_eq!(top_text(&term), expected);
+        let end = t0 + anim::FAST;
+        apply_grid(&mut term, &mut anims, KEY, lth(300), &mut seen, end);
+        assert_eq!(term.grid().display_offset(), 0);
+    }
+
+    #[test]
+    fn wheel_down_to_the_end_pins_again() {
+        let (mut blocks, mut anims) = (BlockViewport::new(), AnimationMap::default());
+        let t0 = Instant::now();
+        frame(&mut blocks, &mut anims, 200, 0, t0);
+        wheel_blocks(&mut blocks, &mut anims, KEY, -180.0, VIEW, t0);
+        assert!(!blocks.pinned_to_bottom);
+        let t1 = t0 + anim::FAST;
+        frame(&mut blocks, &mut anims, 200, 0, t1);
+        assert!(blocks.is_scrolled_up(VIEW));
+        wheel_blocks(&mut blocks, &mut anims, KEY, 60.0, VIEW, t1);
+        assert!(!blocks.pinned_to_bottom);
+        wheel_blocks(&mut blocks, &mut anims, KEY, 500.0, VIEW, t1);
+        assert!(blocks.pinned_to_bottom);
+        // Output that comes meanwhile does not leave it short of the end.
+        frame(&mut blocks, &mut anims, 300, 0, t1 + anim::FAST);
+        assert_eq!(blocks.scroll_y, blocks.max_scroll(VIEW));
+        assert!(!blocks.is_scrolled_up(VIEW));
+    }
+
+    #[test]
+    fn blocks_keep_the_destination_of_a_scroll_with_a_full_history() {
+        let t0 = Instant::now();
+        let end = t0 + anim::FAST;
+        let mut tops = Vec::new();
+        for new in [0, 300] {
+            let (mut blocks, mut anims) = (BlockViewport::new(), AnimationMap::default());
+            frame(&mut blocks, &mut anims, 2_000, 1_000, t0);
+            wheel_blocks(&mut blocks, &mut anims, KEY, -5_007.0, VIEW, t0);
+            let mid = t0 + anim::FAST / 2;
+            frame(&mut blocks, &mut anims, 2_000, 1_000, mid);
+            frame(&mut blocks, &mut anims, 2_000 + new, 1_000 + new, mid);
+            frame(&mut blocks, &mut anims, 2_000 + new, 1_000 + new, end);
+            tops.push(top_line(&blocks));
+        }
+        assert_eq!(tops[0], tops[1]);
+    }
+
+    #[test]
+    fn an_evicted_top_line_shows_the_oldest_available() {
+        let (mut blocks, mut anims) = (BlockViewport::new(), AnimationMap::default());
+        let t0 = Instant::now();
+        frame(&mut blocks, &mut anims, 2_000, 1_000, t0);
+        blocks.scroll_by(-19_000.0, VIEW);
+        let top = top_line(&blocks);
+        assert!(top < 1_100, "{top}");
+        for oldest in [1_200, 1_201, 1_500] {
+            frame(&mut blocks, &mut anims, 1_000 + oldest, oldest, t0);
+            assert_eq!(top_line(&blocks), oldest);
+        }
     }
 }

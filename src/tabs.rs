@@ -96,6 +96,9 @@ pub struct Tab<S = TermSession> {
     /// `host:~/dir` of an SSH tab, once the host reported its cwd
     /// (SPEC 36).
     pub remote_title: Option<String>,
+    /// Lines in the history when the grid's smooth scroll was last applied
+    /// (SPEC 39).
+    pub scroll_seen: u64,
 }
 
 impl<S> Tab<S> {
@@ -130,6 +133,7 @@ impl<S> Tab<S> {
             group: id.0,
             opener: None,
             remote_title: None,
+            scroll_seen: 0,
         }
     }
 

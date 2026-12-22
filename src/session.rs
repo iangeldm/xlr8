@@ -780,6 +780,12 @@ impl TermSession {
         f(&term, lines_to_history)
     }
 
+    /// The count of lines in the history, for a caller that holds the
+    /// `Term` lock.
+    pub fn lines_to_history(&self) -> u64 {
+        lock(&self.counter).lines_to_history()
+    }
+
     /// The grid, for the `remote-write` thread.
     pub fn shared_term(&self) -> Arc<FairMutex<Term<EventProxy>>> {
         Arc::clone(&self.term)
