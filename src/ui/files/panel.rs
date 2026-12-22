@@ -823,6 +823,7 @@ pub(crate) fn render_files(
     state: &mut FilesPanel,
     ui_state: &UiState,
     area: Rect,
+    search_tip: &str,
     now: Instant,
     hits: &mut Vec<HitRegion>,
 ) {
@@ -899,6 +900,11 @@ pub(crate) fn render_files(
         WidgetId::FilesHeaderAction(FilesHeaderAction::CollapseAll),
         Icon::CollapseAll,
         "Collapse All",
+    );
+    header_btn(
+        WidgetId::Search(super::search::SearchWidget::Search),
+        Icon::FolderSearch,
+        search_tip,
     );
     header_btn(
         WidgetId::FilesHeaderAction(FilesHeaderAction::NewFolder),

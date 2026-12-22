@@ -8,7 +8,8 @@ use crate::project_search::{
     MAX_MATCHES, ProjectSearch, QueryError, Row, SearchField, SearchStatus,
 };
 use crate::ui::design::{
-    BODY, CAPTION, ICON_SM, LABEL, SPACE, metric_control_h, metric_row_compact_h, radius_md,
+    BODY, CAPTION, ICON_SM, LABEL, LABEL_STRONG, SPACE, metric_control_h, metric_row_compact_h,
+    radius_md,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -22,8 +23,9 @@ use super::panel::group_thousands;
 /// What of the view a press or the pointer is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SearchWidget {
-    /// The **Tree** and **Search** switch.
+    /// Back to the tree.
     Tree,
+    /// The tree's button that opens the search.
     Search,
     Field(SearchField),
     MatchCase,
@@ -63,31 +65,64 @@ fn push(
     });
 }
 
-/// The **Tree / Search** switch at the top of Files; returns its bottom.
-pub(crate) fn render_switch(
+/// The header: the way back to the tree, the title and the view's actions.
+/// Returns its bottom.
+fn render_header(
     p: &mut Painter,
+    search: &ProjectSearch,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
-    area: Rect,
-    searching: bool,
+    header: Rect,
+    clip: Rect,
 ) -> f32 {
-    let pad = p.s(SPACE[2]);
-    let h = p.s(metric_row_compact_h());
-    let w = ((area.w - pad * 2.0) * 0.5).floor().max(0.0);
-    let parts = [
-        (SearchWidget::Tree, "Tree", !searching),
-        (SearchWidget::Search, "Search", searching),
-    ];
-    for (i, (widget, label, on)) in parts.into_iter().enumerate() {
-        let rect = Rect::new(area.x + pad + w * i as f32, area.y, w, h);
-        let kind = if on {
-            widgets::ButtonKind::Secondary
-        } else {
-            widgets::ButtonKind::Ghost
-        };
-        widgets::button_in_rect(p, ui, hits, rect, label, kind, id(widget), None, area);
+    let size = header.h;
+    let icon = p.s(ICON_SM);
+    let back = Rect::new(header.x, header.y, size, size);
+    let refresh = Rect::new(header.right() - size, header.y, size, size);
+    let filters = Rect::new(refresh.x - p.s(SPACE[1]) - size, header.y, size, size);
+    for (rect, glyph, widget, on, tip) in [
+        (
+            back,
+            Icon::ArrowLeft,
+            SearchWidget::Tree,
+            false,
+            "Back to files (Esc)",
+        ),
+        (
+            filters,
+            Icon::Ellipsis,
+            SearchWidget::ToggleFilters,
+            search.filters_open,
+            "Include and Exclude",
+        ),
+        (
+            refresh,
+            Icon::Refresh,
+            SearchWidget::Refresh,
+            false,
+            "Refresh",
+        ),
+    ] {
+        widgets::bar_button(
+            p,
+            ui,
+            hits,
+            rect,
+            glyph,
+            icon,
+            id(widget),
+            on,
+            Some(tip.to_owned()),
+            clip,
+        );
     }
-    area.y + h
+    let x = back.right() + p.s(SPACE[2]);
+    let w = filters.x - x;
+    if w > 8.0 {
+        let title = p.styled("Search", LABEL_STRONG, Some(w));
+        p.emit_centered_y(&title, x, header.y, header.h, p.fg(0.86), clip);
+    }
+    header.bottom()
 }
 
 /// A small toggle inside the search field (`Aa`, `ab`, `.*`).
@@ -209,9 +244,10 @@ pub(crate) fn render(
     let small = p.s(metric_row_compact_h());
     let x = area.x + pad;
     let w = (area.w - pad * 2.0).max(0.0);
-    let mut y = area.y;
+    let header = Rect::new(x, area.y, w, small);
+    let mut y = render_header(p, search, ui, hits, header, area) + p.s(SPACE[2]);
 
-    // The search field, with the replace chevron, the options and Refresh.
+    // The search field, with the replace chevron and the options.
     let chevron = Rect::new(x, y, small, control);
     let icon = if search.replace.is_some() {
         Icon::ChevronDown
@@ -231,8 +267,7 @@ pub(crate) fn render(
         area,
     );
     let field_x = chevron.right() + gap;
-    let refresh = Rect::new(x + w - small, y, small, control);
-    let query_rect = Rect::new(field_x, y, (refresh.x - gap - field_x).max(0.0), control);
+    let query_rect = Rect::new(field_x, y, (x + w - field_x).max(0.0), control);
     let option_w = p.s(metric_row_compact_h() * 0.9).floor();
     let options_w = option_w * 3.0 + gap;
     let pattern_error = matches!(search.error, Some(QueryError::Pattern(_)));
@@ -271,18 +306,6 @@ pub(crate) fn render(
         );
         option_button(p, ui, hits, rect, label, on, widget, tip, area);
     }
-    widgets::bar_button(
-        p,
-        ui,
-        hits,
-        refresh,
-        Icon::Refresh,
-        p.s(ICON_SM),
-        id(SearchWidget::Refresh),
-        false,
-        Some("Refresh".to_owned()),
-        area,
-    );
     y += control + gap;
     if let Some(QueryError::Pattern(text)) = &search.error {
         y = caption(p, text, error, field_x, y, query_rect.w, area);
@@ -328,21 +351,7 @@ pub(crate) fn render(
         y += control + gap;
     }
 
-    // Include and Exclude, folded behind `…`.
-    let more = Rect::new(x + w - small, y, small, small);
-    widgets::bar_button(
-        p,
-        ui,
-        hits,
-        more,
-        Icon::Ellipsis,
-        p.s(ICON_SM),
-        id(SearchWidget::ToggleFilters),
-        search.filters_open,
-        Some("Include and Exclude".to_owned()),
-        area,
-    );
-    y += small;
+    // Include and Exclude, folded behind the header's `…`.
     if search.filters_open {
         for which in [SearchField::Include, SearchField::Exclude] {
             let rect = Rect::new(field_x, y, (x + w - field_x).max(0.0), control);

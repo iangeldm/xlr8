@@ -41,7 +41,7 @@ impl App {
         }
     }
 
-    /// The **Tree / Search** switch.
+    /// Files shows the project search, or its tree again.
     pub(super) fn show_project_search(&mut self, searching: bool) {
         self.sidebar.files.searching = searching;
         if searching {
@@ -216,7 +216,7 @@ impl App {
             return;
         };
         match &event.logical_key {
-            Key::Named(NamedKey::Escape) => self.prompt = Prompt::None,
+            Key::Named(NamedKey::Escape) => return self.show_project_search(false),
             Key::Named(NamedKey::Tab) => search.cycle_field(mods.shift()),
             _ if paste => {
                 if search.field.is_some() {

@@ -618,6 +618,7 @@ struct NavTooltips {
     stats: String,
     settings: String,
     scroll_bottom: String,
+    project_search: String,
 }
 
 impl NavTooltips {
@@ -633,6 +634,7 @@ impl NavTooltips {
             stats: label(Action::OpenStats, "Stats"),
             settings: label(Action::OpenSettings, "Settings"),
             scroll_bottom: label(Action::ScrollBottom, "Scroll to bottom"),
+            project_search: label(Action::FindInProject, "Search in project"),
         }
     }
 }
@@ -10755,6 +10757,7 @@ impl App {
                                 tools: (section == SidebarSection::Files).then_some(self.tools_tab),
                                 detached: self.solo == Some(detach_ui::DetachKind::Tools),
                                 tools_tips: std::array::from_fn(|i| tools_tips[i].as_str()),
+                                search_tip: &self.nav_tooltips.project_search,
                                 api_focused: matches!(self.prompt, Prompt::ApiTree),
                                 #[cfg(feature = "sql")]
                                 sql_focused: matches!(self.prompt, Prompt::SqlTree),
@@ -10935,6 +10938,7 @@ impl App {
                                 tools: None,
                                 detached: false,
                                 tools_tips: [""; sidebar::TOOLS_TABS],
+                                search_tip: &self.nav_tooltips.project_search,
                                 api_focused: false,
                                 #[cfg(feature = "sql")]
                                 sql_focused: false,
