@@ -10,7 +10,7 @@ use winit::window::CursorIcon;
 
 use crate::editor::InputEditor;
 use crate::input::Mods;
-use crate::ui::design::{BODY, SPACE};
+use crate::ui::design::{CAPTION, SPACE};
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, WidgetId};
 use crate::ui::text::UiFont;
@@ -458,16 +458,23 @@ pub fn row_of(rows: &[VisualRow], byte: usize) -> usize {
     found
 }
 
-/// Font size and line height of the box's text (`BODY`, sans).
-fn metrics(p: &Painter) -> (f32, f32) {
-    let font_px = BODY.size * crate::ui::design::shape().text_scale() * p.scale;
-    (font_px, (BODY.line() * p.scale).round())
+/// Font size and line height of the box's text: `CAPTION`, the style of its
+/// placeholder (SPEC 39).
+fn metrics(scale: f32) -> (f32, f32) {
+    let font_px = CAPTION.size * crate::ui::design::shape().text_scale() * scale;
+    (font_px, (CAPTION.line() * scale).round())
+}
+
+/// Height of a box with `rows` rows of text.
+fn height_for(rows: usize, scale: f32) -> f32 {
+    let lines = rows.clamp(MIN_LINES, MAX_LINES) as f32;
+    (lines * metrics(scale).1 + (PAD_Y * scale).round() * 2.0).ceil()
 }
 
 /// Lays the text out for a box `box_w` wide (`right_pad` kept for the
 /// button inside): stores the rows and returns them.
 pub fn layout(p: &mut Painter, mb: &mut MessageBox, box_w: f32, right_pad: f32) {
-    let (font_px, _) = metrics(p);
+    let (font_px, _) = metrics(p.scale);
     let pad = p.s(PAD_X);
     let width = (box_w - pad * 2.0 - right_pad).max(1.0);
     let text = mb.editor.text().to_owned();
@@ -484,9 +491,7 @@ pub fn layout(p: &mut Painter, mb: &mut MessageBox, box_w: f32, right_pad: f32) 
 /// Height the box wants for `mb`'s rows (laid out by [`layout`]):
 /// [`MIN_LINES`] to [`MAX_LINES`] lines plus padding.
 pub fn box_height(p: &Painter, mb: &MessageBox) -> f32 {
-    let (_, line_h) = metrics(p);
-    let lines = mb.rows.len().clamp(MIN_LINES, MAX_LINES) as f32;
-    (lines * line_h + p.s(PAD_Y) * 2.0).ceil()
+    height_for(mb.rows.len(), p.scale)
 }
 
 /// Draws the box in `rect` with the rows of [`layout`]: field, text (or
@@ -503,7 +508,7 @@ pub fn render(
 ) {
     let t = *p.tokens();
     widgets::field_box(p, rect, focused, mb.required, rect);
-    let (font_px, line_h) = metrics(p);
+    let (font_px, line_h) = metrics(p.scale);
     let (pad_x, pad_y) = (p.s(PAD_X), p.s(PAD_Y));
     let text_rect = Rect::new(
         rect.x + pad_x,
@@ -536,7 +541,7 @@ pub fn render(
 
     if mb.editor.is_empty() {
         // Small and quiet: a hint, not content.
-        let shaped = p.styled(placeholder, crate::ui::design::CAPTION, Some(text_rect.w));
+        let shaped = p.styled(placeholder, CAPTION, Some(text_rect.w));
         p.emit_centered_y(
             &shaped,
             text_rect.x,
@@ -772,5 +777,19 @@ mod tests {
         );
         assert!(mb.can_undo());
         assert!(!mb.can_redo());
+    }
+
+    #[test]
+    fn the_text_is_as_big_as_the_placeholder_and_the_box_has_3_to_10_lines() {
+        for scale in [1.0, 1.5, 2.0] {
+            let (font, line) = metrics(scale);
+            let text_scale = crate::ui::design::shape().text_scale();
+            assert_eq!(font, CAPTION.size * text_scale * scale);
+            assert_eq!(line, (CAPTION.line() * scale).round());
+            let lines = |rows| (height_for(rows, scale) - (PAD_Y * scale).round() * 2.0) / line;
+            assert_eq!(lines(1).floor(), 3.0, "empty");
+            assert_eq!(lines(5).floor(), 5.0);
+            assert_eq!(lines(40).floor(), 10.0);
+        }
     }
 }
