@@ -66,5 +66,9 @@ jobs:
       - name: Install dav1d build tools
         run: brew install meson ninja nasm pkg-config
 
+      # Only bash matters here, and the pwsh measurement times out on macOS.
+      - name: Remove pwsh from this runner
+        run: sudo rm -f "$(command -v pwsh)"
+
       - name: Integration overhead per prompt
         run: cargo test --release -- --ignored shell_integration_overhead --nocapture
