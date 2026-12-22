@@ -63,5 +63,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - name: Install dav1d build tools
+        run: brew install meson ninja nasm pkg-config
+
       - name: Integration overhead per prompt
         run: cargo test --release -- --ignored shell_integration_overhead --nocapture
