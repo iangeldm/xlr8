@@ -6,6 +6,7 @@
 use crate::config::theme::Theme;
 use crate::renderer::Renderer;
 
+use super::brands::Brand;
 use super::design::{
     BODY, CAPTION, DANGER, Elevation, ICON_SM, MENU_W, MIN_POPUP_W, SPACE, WHITE, metric_control_h,
     metric_row_compact_h, radius_lg, radius_md,
@@ -18,11 +19,30 @@ use super::state::{HitRegion, UiState, WidgetId};
 use super::text::TextCache;
 use super::widgets::{self, Painter};
 
+/// What is drawn before an item's label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuIcon {
+    Glyph(Icon),
+    /// A logo in its own colors.
+    Brand(Brand),
+}
+
+/// How an item warns of what it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MenuTone {
+    #[default]
+    Normal,
+    /// Red icon and text, no fill: it can be undone.
+    Caution,
+    /// It deletes or closes something: white on a red strip.
+    Danger,
+}
+
 /// One entry of a [`ContextMenu`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuItem<A> {
     pub label: String,
-    pub icon: Option<Icon>,
+    pub icon: Option<MenuIcon>,
     pub action: A,
     /// A hairline above this item (it starts a group).
     pub separator: bool,
@@ -30,26 +50,39 @@ pub struct MenuItem<A> {
     pub shortcut: Option<&'static str>,
     /// Disabled items render muted and cannot be selected or activated.
     pub enabled: bool,
-    /// It deletes or closes something: white on a red strip.
-    pub danger: bool,
+    pub tone: MenuTone,
 }
 
 impl<A> MenuItem<A> {
     pub fn new(label: impl Into<String>, icon: Option<Icon>, action: A) -> Self {
         Self {
             label: label.into(),
-            icon,
+            icon: icon.map(MenuIcon::Glyph),
             action,
             separator: false,
             shortcut: None,
             enabled: true,
-            danger: false,
+            tone: MenuTone::Normal,
         }
     }
 
     /// Marks the item as destructive.
     pub fn danger(mut self) -> Self {
-        self.danger = true;
+        self.tone = MenuTone::Danger;
+        self
+    }
+
+    /// Marks the item as destructive but easy to undo.
+    pub fn caution(mut self) -> Self {
+        self.tone = MenuTone::Caution;
+        self
+    }
+
+    /// The logo of what the item opens, in place of its icon.
+    pub fn brand(mut self, brand: Option<Brand>) -> Self {
+        if let Some(brand) = brand {
+            self.icon = Some(MenuIcon::Brand(brand));
+        }
         self
     }
 
@@ -224,24 +257,28 @@ pub fn render_context_menu<A: Copy>(
             rect,
         );
         let alpha = if item.enabled { 1.0 } else { 0.4 };
-        let danger = item.danger && item.enabled;
+        let tone = if item.enabled {
+            item.tone
+        } else {
+            MenuTone::Normal
+        };
+        let danger = tone == MenuTone::Danger;
         if danger {
             let strength = if selected { 1.0 } else { 0.72 };
             p.rect(row, rgba(DANGER, strength), None, p.s(radius_md()), rect);
         }
         if let Some(icon) = item.icon {
-            let color = match (danger, selected) {
-                (true, _) => WHITE,
-                (false, true) => t.accent,
-                (false, false) => t.text_muted,
+            let slot = Rect::new(row.x + row_pad, row.y, icon_px, row.h);
+            let color = match (tone, selected) {
+                (MenuTone::Danger, _) => WHITE,
+                (MenuTone::Caution, _) => t.error,
+                (MenuTone::Normal, true) => t.accent,
+                (MenuTone::Normal, false) => t.text_muted,
             };
-            p.icon(
-                icon,
-                Rect::new(row.x + row_pad, row.y, icon_px, row.h),
-                icon_px,
-                rgba(color, alpha),
-                rect,
-            );
+            match icon {
+                MenuIcon::Glyph(icon) => p.icon(icon, slot, icon_px, rgba(color, alpha), rect),
+                MenuIcon::Brand(brand) => p.brand(brand, slot, icon_px, alpha, rect),
+            }
         }
         let x = row.x + row_pad * 2.0 + icon_px;
         let mut right = row.right() - row_pad;
@@ -265,10 +302,10 @@ pub fn render_context_menu<A: Copy>(
         let w = (right - x).max(0.0);
         if w > 4.0 {
             let shaped = p.styled(&item.label, BODY, Some(w));
-            let fg = if danger {
-                rgba(WHITE, 1.0)
-            } else {
-                p.fg(alpha)
+            let fg = match tone {
+                MenuTone::Danger => rgba(WHITE, 1.0),
+                MenuTone::Caution => rgba(t.error, 1.0),
+                MenuTone::Normal => p.fg(alpha),
             };
             p.emit_centered_y(&shaped, x, row.y, row.h, fg, rect);
         }
@@ -335,5 +372,18 @@ mod tests {
         // Direct select on a disabled item is ignored.
         menu.select(0);
         assert_eq!(menu.selected_action(), Some(5));
+    }
+
+    #[test]
+    fn tones_and_logos_of_an_item() {
+        let item = MenuItem::new("Move to Trash", Some(Icon::Trash), 1);
+        assert_eq!(item.tone, MenuTone::Normal);
+        assert_eq!(item.clone().caution().tone, MenuTone::Caution);
+        assert_eq!(item.clone().danger().tone, MenuTone::Danger);
+        // Without a logo the icon stays.
+        let plain = item.clone().brand(None);
+        assert_eq!(plain.icon, Some(MenuIcon::Glyph(Icon::Trash)));
+        let logo = item.brand(Some(Brand::Git));
+        assert_eq!(logo.icon, Some(MenuIcon::Brand(Brand::Git)));
     }
 }

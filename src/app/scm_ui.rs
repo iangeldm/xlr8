@@ -555,7 +555,7 @@ impl App {
         }
         let relative = root.display().to_string();
         for item in &mut items {
-            item.danger = matches!(
+            if matches!(
                 item.action,
                 FileMenuAction::Scm(
                     ScmMenuAction::PushForce
@@ -564,7 +564,9 @@ impl App {
                         | ScmMenuAction::BranchDelete
                         | ScmMenuAction::UndoLastCommit
                 )
-            );
+            ) {
+                item.tone = crate::ui::context_menu::MenuTone::Danger;
+            }
         }
         self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, anchor),
