@@ -76,6 +76,15 @@ impl InputEditor {
     /// Text typed on the keyboard: a quote closes itself, steps over the
     /// closing one or wraps the selection. Everything else is inserted.
     pub fn type_text(&mut self, text: &str, opts: QuoteOptions) {
+        // Where the quotes are dead keys (US International), a quote and the
+        // letter after it arrive together.
+        let mut chars = text.chars();
+        if let (Some('"' | '\''), Some(_)) = (chars.next(), chars.next()) {
+            for c in text.chars() {
+                self.type_text(c.encode_utf8(&mut [0; 4]), opts);
+            }
+            return;
+        }
         let quote = match text {
             "\"" => '"',
             "'" => '\'',
@@ -249,6 +258,17 @@ mod tests {
         assert_eq!(typed("|", "\"it's", BASH), "\"it's|\"");
         // Only the cursor's line counts.
         assert_eq!(typed("echo \"a\n|", "'", BASH), "echo \"a\n'|'");
+    }
+
+    #[test]
+    fn a_quote_from_a_dead_key_closes_itself() {
+        let mut ed = at("echo |");
+        ed.type_text("\"h", BASH);
+        assert_eq!(marked(&ed), "echo \"h|\"");
+        ed.type_text("\"", BASH);
+        assert_eq!(marked(&ed), "echo \"h\"|");
+        ed.type_text("'s", BASH);
+        assert_eq!(marked(&ed), "echo \"h\"'s|'");
     }
 
     #[test]
