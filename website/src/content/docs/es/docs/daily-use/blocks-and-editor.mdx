@@ -42,6 +42,8 @@ En la parte inferior de la pestaña vive una tarjeta flotante con chips de conte
 
 - **Enviar vs salto de línea:** por defecto (`editor.submit_on_enter: true`), `Enter` ejecuta el comando y `Shift+Enter` inserta una nueva línea. Si prefieres el comportamiento inverso (útil si escribes prompts o comandos multilínea constantemente), pon `"submit_on_enter": false`.
 - **Altura adaptable:** el editor crece automáticamente hasta `editor.max_height_lines` (por defecto `8`, configurable entre `2` y `32`) y después desplaza internamente.
+- **Siempre a la vista:** una línea más ancha que el panel se desplaza con el cursor en vez de ocultar lo que escribes, y la rueda desplaza un input más alto que su límite.
+- **Comillas que se cierran solas:** `"` y `'` dejan el cursor en medio. Escribe la de cierre para saltarla, selecciona texto para envolverlo y pulsa `Backspace` o `Delete` en un par vacío para quitar las dos. `don't` y las comillas escapadas quedan como las escribes. Se apaga con `editor.auto_close_quotes`.
 - **Movimiento y borrado por palabra:** `Ctrl+←` / `Ctrl+→` (`Option+←/→` en macOS) y `Ctrl+Backspace` / `Ctrl+Delete` (`Option+Backspace` en macOS). `Home` / `End` saltan al inicio o final de la línea.
 - **Selección y portapapeles:** `Shift+flechas`, `Ctrl+A` (`Cmd+A`), clic y arrastre, doble clic (palabra), triple clic (línea), `Ctrl+C` / `Ctrl+X` / `Ctrl+V` (`Cmd+C/X/V`) con soporte multilínea, y deshacer/rehacer con `Ctrl+Z` / `Ctrl+Y` o `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z`).
 - **Historial con preservación de borrador:** `↑` y `↓` (en la primera o última línea) recorren primero los comandos de la sesión actual (incluidos los que fallaron) y luego el historial persistente por uso más reciente, guardando tu borrador actual si vuelves abajo.
@@ -68,3 +70,4 @@ Tanto en modo bloques como en modo clásico dispones de:
 - **Pegado inteligente (`Ctrl+V` en Windows y Linux):** la acción `paste_or_literal` pega el texto del portapapeles; si el portapapeles contiene una **imagen** (sin texto), envía `^V` literal al programa para que agentes como Claude Code puedan leer la imagen.
 - **Búsqueda incremental (`Ctrl+Shift+F` / `Cmd+F`):** busca en toda la pantalla y el scrollback; `Enter` / `Shift+Enter` saltan a la coincidencia anterior/siguiente, `Alt+C` (`Option+C`) alterna mayúsculas/minúsculas y `Alt+R` (`Option+R`) activa expresiones regulares.
 - **Enlaces clicables:** `Ctrl+click` (`Cmd+click` en macOS) abre URLs y enlaces `OSC 8`. Las URLs de servidores locales se abren en el navegador integrado; las externas en tu navegador del sistema.
+- **La vista no se mueve:** sube y se queda en la misma línea aunque siga llegando salida. El botón redondo sobre el input te devuelve al final.

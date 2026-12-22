@@ -49,13 +49,14 @@ The address bar icon turns green when you are viewing a local server.
 
 ## Built-in developer tools
 
-The browser toolbar (`←`, `→`, `⟳`, address, viewport, console, DevTools, system browser, close) is designed for frontend and full-stack development:
+The browser toolbar (`←`, `→`, `⟳`, address, viewport, console, DevTools, system browser, close, close page) is designed for frontend and full-stack development:
 
 - **Auto-reload on restart (`browser.reload_on_restart`):** when the server you are viewing prints its URL again after a restart (`nodemon`, `cargo watch`, `--watch` modes), the page reloads automatically as soon as it responds again.
 - **Auto-open on detect (`browser.open_on_detect`, off by default):** when enabled, the panel opens automatically as soon as the active tab starts a server and the browser was empty.
 - **Console badge (`browser.capture_console`):** counts console errors, warnings, uncaught exceptions, and unhandled promise rejections in a red or yellow badge. Hovering shows the latest error and clicking opens **DevTools**.
 - **DevTools:** press `F12` inside the page or click the debug button in the toolbar.
 - **Quick viewports:** cycle between **Responsive** (full panel), **Mobile** (`390 × 844`), and **Tablet** (`820 × 1180`) centered inside the panel without resizing your window.
+- **Close page:** the power button (or `Browser: Close Page` in the palette) destroys the page and stops Live Preview, freeing its processes and memory. The panel stays open on its start page, and cookies, zoom and viewport are kept.
 - **Command palette (`Browser: …`):** includes `Reload`, `Open DevTools`, `Next Viewport`, `Zoom In/Out/Reset`, `Copy URL`, `Open Page in System Browser`, and `Clear Data and Reload` (clears cookies, storage, and cache).
 
 ### Browser shortcuts

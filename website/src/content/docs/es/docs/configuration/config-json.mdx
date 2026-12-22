@@ -169,11 +169,12 @@ Cambios sobre el tema activo.
 
 Preferencias de la vista por bloques y del editor de entrada multilínea integrado.
 
-| Clave                     | Tipo      | Por defecto | Rango / Valores  | Descripción                                                                                                                                      |
-| ------------------------- | --------- | ----------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `blocks.enabled`          | `boolean` | `true`      | `true` / `false` | Activa bloques de comandos y el editor multilínea en shells integrados. `false` vuelve al modo clásico preservando el prompt original del shell. |
-| `editor.submit_on_enter`  | `boolean` | `true`      | `true` / `false` | Con `true`, `Enter` envía y `Shift+Enter` inserta salto de línea; `false` invierte ambos.                                                        |
-| `editor.max_height_lines` | `integer` | `8`         | `2` – `32`       | Número máximo de líneas visibles del editor antes de hacer scroll interno.                                                                       |
+| Clave                      | Tipo      | Por defecto | Rango / Valores  | Descripción                                                                                                                                      |
+| -------------------------- | --------- | ----------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `blocks.enabled`           | `boolean` | `true`      | `true` / `false` | Activa bloques de comandos y el editor multilínea en shells integrados. `false` vuelve al modo clásico preservando el prompt original del shell. |
+| `editor.submit_on_enter`   | `boolean` | `true`      | `true` / `false` | Con `true`, `Enter` envía y `Shift+Enter` inserta salto de línea; `false` invierte ambos.                                                        |
+| `editor.max_height_lines`  | `integer` | `8`         | `2` – `32`       | Número máximo de líneas visibles del editor antes de hacer scroll interno.                                                                       |
+| `editor.auto_close_quotes` | `boolean` | `true`      | `true` / `false` | `"` y `'` se cierran solas en el input de la terminal. Pegar nunca añade comillas.                                                               |
 
 ---
 

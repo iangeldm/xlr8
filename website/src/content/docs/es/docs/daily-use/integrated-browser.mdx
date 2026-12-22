@@ -49,13 +49,14 @@ El icono del campo de direcciones se ilumina en verde cuando estás viendo un se
 
 ## Herramientas de desarrollo integradas
 
-La barra del navegador (`←`, `→`, `⟳`, dirección, viewport, consola, DevTools, navegador del sistema, cerrar) está pensada para desarrollo frontend y full-stack:
+La barra del navegador (`←`, `→`, `⟳`, dirección, viewport, consola, DevTools, navegador del sistema, cerrar, cerrar página) está pensada para desarrollo frontend y full-stack:
 
 - **Recarga automática al reiniciar (`browser.reload_on_restart`):** cuando el servidor que estás viendo vuelve a imprimir su URL tras un reinicio (`nodemon`, `cargo watch`, modos `--watch`), la página se recarga automáticamente en cuanto vuelve a responder.
 - **Apertura automática (`browser.open_on_detect`, desactivado por defecto):** si lo activas, el panel se abre solo en cuanto la pestaña activa levanta un servidor y el navegador estaba vacío.
 - **Insignia de consola (`browser.capture_console`):** cuenta errores de consola, advertencias, excepciones no capturadas y promesas rechazadas en una insignia roja o amarilla. Pasar el cursor muestra el último error y hacer clic abre **DevTools**.
 - **DevTools:** pulsa `F12` dentro de la página o el botón de depuración en la barra.
 - **Viewports rápidos:** alterna entre **Responsive** (todo el panel), **Mobile** (`390 × 844`) y **Tablet** (`820 × 1180`) centrados dentro del panel sin cambiar el tamaño de tu ventana.
+- **Cerrar la página (Close page):** el botón de apagado (o `Browser: Close Page` en la paleta) destruye la página y detiene Live Preview, y libera sus procesos y su memoria. El panel sigue abierto en su página de inicio y se conservan las cookies, el zoom y el viewport.
 - **Paleta de comandos (`Browser: …`):** incluye `Reload`, `Open DevTools`, `Next Viewport`, `Zoom In/Out/Reset`, `Copy URL`, `Open Page in System Browser` y `Clear Data and Reload` (borra cookies, storage y caché).
 
 ### Atajos dentro del navegador

@@ -5,27 +5,25 @@ description: Analyze your terminal activity and local token usage, estimated cos
 
 import { Aside } from "@astrojs/starlight/components"
 
-The **Stats** view (accessible from the **Stats** button in the top bar or via `Stats` in the command palette) temporarily replaces the terminal area between your side panels with a full **5-page** analytics dashboard—computed entirely locally without sending a single byte over the internet.
+The **Stats** view (accessible from the **Stats** button in the top bar or via `Stats` in the command palette) takes the terminal's place with an instrument panel of **three sections**, computed entirely on your machine without sending a single byte over the internet.
 
-Navigate between pages using the left sidebar or `Tab` / `Shift+Tab`, scroll with the mouse wheel or `↑`/`↓`/`PgUp`/`PgDn`/`Home`/`End`, and press `Esc` (or click outside) to return to the terminal. Every card, heatmap day, bar, and row shows its exact breakdown on hover.
+Change section with the left column or `Tab` / `Shift+Tab`, scroll with the mouse wheel or `↑`/`↓`/`PgUp`/`PgDn`/`Home`/`End`, and press `Esc` to return to the terminal. Every module, heatmap day, bar, and row shows its exact breakdown on hover.
 
-## The 5 Stats pages
+## The three sections
 
 1. **Overview:**
-   - Total commands executed, success rate, failed commands, and interrupted commands.
-   - Total and average command duration, plus active focused time in xlr8 per local day.
-   - Annual activity contribution heatmap (last 365 days) and a 14-day chart.
+   - Commands run and active days, with the last 14 days.
+   - Success rate as a ring, with the succeeded, failed, and interrupted commands.
+   - Average and total duration.
+   - Focused time: total, daily average, today against that average, and the last 14 days.
+   - Annual activity heatmap.
 2. **Commands:**
-   - Most frequently used programs with their full-color **official logos**.
-   - Most frequent working directories.
+   - Most used programs with their **official logos**, and most used directories.
    - The **10 slowest commands** recorded (never includes private space-prefixed commands).
-3. **AI usage:**
-   - Token totals (input, output, cache read, cache write), estimated cost in USD, active time, and **tasks** (prompts sent).
-   - Breakdown by agent (with its official logo), distribution by hour of day (0–23 h), and last 14 days.
-4. **Models:**
-   - Complete list of every model used historically along with its provider logo (Anthropic, OpenAI, Google, local), token volume, message count, and estimated cost.
-5. **Tasks:**
-   - Ratio of real prompts you sent to each agent against average tokens, cost, and time consumed per task.
+3. **AI:** tokens, estimated cost in USD, active time, and **tasks** (prompts sent) always on top, and three tabs that `←` / `→` change:
+   - **Usage:** heatmap of tokens, breakdown by agent, by hour of the day, and the last 14 days.
+   - **Models:** every model used with its provider's logo, tokens, and estimated cost, the output, and a ring with the share of tokens read from cache.
+   - **Tasks:** tasks of the week and of today, average tokens, cost, and time per task, heatmap, breakdown by agent, and the last 14 days.
 
 ## How xlr8 measures AI agent usage
 

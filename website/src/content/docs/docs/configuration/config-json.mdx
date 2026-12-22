@@ -169,11 +169,12 @@ Changes on top of the active theme.
 
 Preferences for block view and the built-in multiline input editor.
 
-| Key                       | Type      | Default | Range / Values   | Description                                                                                                                                     |
-| ------------------------- | --------- | ------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `blocks.enabled`          | `boolean` | `true`  | `true` / `false` | Enables command blocks and the multiline editor in integrated shells. `false` switches to classic mode while preserving the shell's own prompt. |
-| `editor.submit_on_enter`  | `boolean` | `true`  | `true` / `false` | When `true`, `Enter` submits and `Shift+Enter` inserts a newline; `false` swaps both.                                                           |
-| `editor.max_height_lines` | `integer` | `8`     | `2` – `32`       | Maximum visible lines in the editor before internal scrolling begins.                                                                           |
+| Key                        | Type      | Default | Range / Values   | Description                                                                                                                                     |
+| -------------------------- | --------- | ------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `blocks.enabled`           | `boolean` | `true`  | `true` / `false` | Enables command blocks and the multiline editor in integrated shells. `false` switches to classic mode while preserving the shell's own prompt. |
+| `editor.submit_on_enter`   | `boolean` | `true`  | `true` / `false` | When `true`, `Enter` submits and `Shift+Enter` inserts a newline; `false` swaps both.                                                           |
+| `editor.max_height_lines`  | `integer` | `8`     | `2` – `32`       | Maximum visible lines in the editor before internal scrolling begins.                                                                           |
+| `editor.auto_close_quotes` | `boolean` | `true`  | `true` / `false` | `"` and `'` close themselves in the terminal's input. Pasting never adds quotes.                                                                |
 
 ---
 

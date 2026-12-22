@@ -5,27 +5,25 @@ description: Analiza tu actividad en terminal y el consumo local de tokens, cost
 
 import { Aside } from "@astrojs/starlight/components"
 
-La vista **Stats** (accesible desde el botón **Stats** de la barra superior o desde la paleta de comandos con `Stats`) reemplaza temporalmente el área de la terminal entre tus paneles laterales con un panel analítico completo de **5 páginas**, todo calculado localmente y sin enviar un solo byte a internet.
+La vista **Stats** (accesible desde el botón **Stats** de la barra superior o desde la paleta de comandos con `Stats`) ocupa el lugar de la terminal con un panel de instrumentos de **tres secciones**, calculado por completo en tu máquina y sin enviar un solo byte a internet.
 
-Navega entre páginas con la columna lateral o con `Tab` / `Shift+Tab`, haz scroll con la rueda o `↑`/`↓`/`PgUp`/`PgDn`/`Home`/`End`, y pulsa `Esc` (o haz clic fuera) para volver a la terminal. Cada tarjeta, día del mapa de calor, barra y fila muestra su desglose exacto al pasar el cursor encima (_hover_).
+Cambia de sección con la columna lateral o con `Tab` / `Shift+Tab`, haz scroll con la rueda o `↑`/`↓`/`PgUp`/`PgDn`/`Home`/`End`, y pulsa `Esc` para volver a la terminal. Cada módulo, día del mapa de calor, barra y fila muestra su desglose exacto al pasar el cursor por encima.
 
-## Las 5 páginas de Stats
+## Las tres secciones
 
 1. **Overview (Resumen general):**
-   - Total de comandos ejecutados, tasa de éxito, comandos fallidos e interrumpidos.
-   - Duración total y promedio de comandos, y tiempo activo con foco en xlr8 por día local.
-   - Mapa de calor de actividad anual (_contribution heatmap_, últimos 365 días) y gráfica de los últimos 14 días.
-2. **Commands (Comandos y proyectos):**
-   - Programas más utilizados con sus **logos oficiales** en color.
-   - Directorios de trabajo más frecuentes.
+   - Comandos ejecutados y días activos, con los últimos 14 días.
+   - Tasa de éxito en un anillo, con los comandos correctos, fallidos e interrumpidos.
+   - Duración media y total.
+   - Tiempo con foco: total, media diaria, hoy frente a esa media y los últimos 14 días.
+   - Mapa de calor de actividad anual.
+2. **Commands (Comandos):**
+   - Programas más usados con sus **logos oficiales** y carpetas más usadas.
    - Los **10 comandos más lentos** registrados (nunca incluye comandos privados iniciados con espacio).
-3. **AI usage (Uso de agentes de IA):**
-   - Totales de tokens (entrada, salida, lectura de caché, escritura de caché), costo estimado en USD, tiempo activo y **tareas** (prompts enviados).
-   - Desglose por agente (con su logo oficial), distribución por hora del día (0–23 h) y últimos 14 días.
-4. **Models (Modelos):**
-   - Listado completo de todos los modelos usados históricamente junto con el logo de su proveedor (Anthropic, OpenAI, Google, local), volumen de tokens, mensajes y costo estimado.
-5. **Tasks (Tareas / Prompts):**
-   - Relación entre prompts reales enviados por ti a cada agente y los tokens, costo y tiempo promedio consumidos por tarea.
+3. **AI (Agentes de IA):** tokens, coste estimado en USD, tiempo activo y **tareas** (prompts enviados) siempre arriba, y tres pestañas que cambias con `←` / `→`:
+   - **Usage:** mapa de calor de tokens, desglose por agente, por hora del día y últimos 14 días.
+   - **Models:** todos los modelos usados con el logo de su proveedor, tokens y coste estimado, la salida y un anillo con la parte de los tokens leída de la caché.
+   - **Tasks:** tareas de la semana y de hoy, media de tokens, coste y tiempo por tarea, mapa de calor, desglose por agente y últimos 14 días.
 
 ## Cómo mide xlr8 el uso de agentes de IA
 

@@ -42,6 +42,8 @@ At the bottom of the tab sits a floating card with context chips (profile logo, 
 
 - **Submit vs. newline:** by default (`editor.submit_on_enter: true`), `Enter` runs the command and `Shift+Enter` inserts a newline. If you prefer the opposite behavior (useful if you frequently write multiline prompts or commands), set `"submit_on_enter": false`.
 - **Adaptive height:** the editor grows automatically up to `editor.max_height_lines` (default `8`, configurable from `2` to `32`) and scrolls internally beyond that.
+- **Always in view:** a line wider than the panel scrolls sideways with the cursor instead of hiding what you type, and the wheel scrolls an input taller than its limit.
+- **Quotes that close themselves:** `"` and `'` leave the cursor in the middle. Type the closing one to step over it, select text to wrap it, and press `Backspace` or `Delete` on an empty pair to remove both. `don't` and escaped quotes stay as you type them. Turn it off with `editor.auto_close_quotes`.
 - **Word movement and deletion:** `Ctrl+←` / `Ctrl+→` (`Option+←/→` on macOS) and `Ctrl+Backspace` / `Ctrl+Delete` (`Option+Backspace` on macOS). `Home` / `End` jump to the start or end of the line.
 - **Selection and clipboard:** `Shift+arrows`, `Ctrl+A` (`Cmd+A`), click-and-drag, double-click (word), triple-click (line), `Ctrl+C` / `Ctrl+X` / `Ctrl+V` (`Cmd+C/X/V`) with multiline support, and undo/redo via `Ctrl+Z` / `Ctrl+Y` or `Ctrl+Shift+Z` (`Cmd+Z` / `Cmd+Shift+Z`).
 - **History with draft preservation:** `↑` and `↓` (on the first or last line) walk through commands from the current session first (including failed ones) and then persistent history by recency, preserving your in-progress draft when you navigate back down.
@@ -68,3 +70,4 @@ In both block mode and classic mode, you have:
 - **Smart paste (`Ctrl+V` on Windows and Linux):** the `paste_or_literal` action pastes clipboard text; if the clipboard holds an **image** (with no text), it sends a literal `^V` to the program so agents like Claude Code can read the image.
 - **Incremental search (`Ctrl+Shift+F` / `Cmd+F`):** searches the entire screen and scrollback; `Enter` / `Shift+Enter` jump to the previous/next match, `Alt+C` (`Option+C`) toggles case sensitivity, and `Alt+R` (`Option+R`) toggles regular expressions.
 - **Clickable links:** `Ctrl+click` (`Cmd+click` on macOS) opens URLs and `OSC 8` links. Local server URLs open in the built-in browser; external URLs open in your system browser.
+- **The view stays put:** scroll up and it stays on the same line while output arrives. The round button over the input takes you back to the bottom.
