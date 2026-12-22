@@ -102,6 +102,23 @@ struct EditSnapshot {
     anchor: Option<usize>,
 }
 
+/// Measures of one frame, in physical pixels, for [`InputEditor::update_view`].
+#[derive(Debug, Clone, Copy)]
+pub struct ViewFit {
+    /// The cursor, from the start of its line.
+    pub cursor_x: f32,
+    /// Width of the longest line. Only read while the view is scrolled
+    /// horizontally.
+    pub content_w: f32,
+    /// Room for the text (the caret not included).
+    pub view_w: f32,
+    pub cell_w: f32,
+    pub max_lines: usize,
+}
+
+/// Cells left between the cursor and the edge it moves towards.
+const SCROLL_MARGIN_CELLS: f32 = 4.0;
+
 /// Pure multiline command editor state.
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
@@ -114,6 +131,12 @@ pub struct InputEditor {
     history_cursor: Option<usize>,
     draft_backup: String,
     scroll_line: usize,
+    /// Horizontal scroll in physical pixels, shared by every line.
+    scroll_x: f32,
+    /// The view moves to the cursor on the next frame.
+    follow: bool,
+    /// Size of the view in the last frame: another one follows the cursor.
+    view_size: (f32, f32, usize),
     cursor_rect: Rect,
     preferred_col: Option<usize>,
     /// Explicit command paths already asked about.
@@ -138,6 +161,9 @@ impl InputEditor {
             history_cursor: None,
             draft_backup: String::new(),
             scroll_line: 0,
+            scroll_x: 0.0,
+            follow: true,
+            view_size: (0.0, 0.0, 0),
             cursor_rect: Rect::default(),
             preferred_col: None,
             path_checks: highlight::PathChecks::default(),
@@ -188,6 +214,42 @@ impl InputEditor {
     pub fn set_scroll_line(&mut self, line: usize) {
         let max_line = self.line_count().saturating_sub(1);
         self.scroll_line = line.min(max_line);
+    }
+
+    /// Horizontal scroll of every line (physical pixels).
+    pub fn scroll_x(&self) -> f32 {
+        self.scroll_x
+    }
+
+    /// Scrolls the view for a frame (SPEC 39). It moves to the cursor only
+    /// after the text, the cursor or the size changed, so the wheel can
+    /// leave the cursor out of view.
+    pub fn update_view(&mut self, fit: ViewFit) {
+        let size = (fit.view_w, fit.cell_w, fit.max_lines);
+        if std::mem::replace(&mut self.view_size, size) != size {
+            self.follow = true;
+        }
+        let margin = (fit.cell_w * SCROLL_MARGIN_CELLS).min(fit.view_w / 3.0);
+        if std::mem::take(&mut self.follow) {
+            self.ensure_cursor_visible(fit.max_lines);
+            if fit.cursor_x < self.scroll_x {
+                self.scroll_x = fit.cursor_x - margin;
+            } else if fit.cursor_x > self.scroll_x + fit.view_w {
+                self.scroll_x = fit.cursor_x - fit.view_w + margin;
+            }
+        }
+        if self.scroll_x <= 0.0 {
+            self.scroll_x = 0.0;
+            return;
+        }
+        let content_w = fit.content_w.max(fit.cursor_x);
+        self.scroll_x = if content_w <= fit.view_w {
+            0.0
+        } else {
+            self.scroll_x
+                .clamp(0.0, content_w - fit.view_w + margin)
+                .round()
+        };
     }
 
     /// Last rendered cursor rectangle in physical pixels (for SPEC 09 popup).
@@ -292,6 +354,7 @@ impl InputEditor {
     // --- Editing ------------------------------------------------------------
 
     fn push_undo(&mut self) {
+        self.follow = true;
         let snap = EditSnapshot {
             text: self.text.clone(),
             cursor: self.cursor,
@@ -340,6 +403,7 @@ impl InputEditor {
             return;
         }
         let normalized = normalize_newlines(s);
+        self.follow = true;
         if self.text[start..end] == *normalized {
             self.cursor = start + normalized.len();
             self.anchor = None;
@@ -457,12 +521,15 @@ impl InputEditor {
         self.history_cursor = None;
         self.draft_backup.clear();
         self.scroll_line = 0;
+        self.scroll_x = 0.0;
+        self.follow = true;
         self.preferred_col = None;
     }
 
     // --- Movement & Selection -----------------------------------------------
 
     fn apply_cursor_move(&mut self, new_cursor: usize, extend: bool) {
+        self.follow = true;
         if extend {
             if self.anchor.is_none() {
                 self.anchor = Some(self.cursor);
@@ -477,6 +544,7 @@ impl InputEditor {
     }
 
     pub fn move_left(&mut self, extend: bool) {
+        self.follow = true;
         self.preferred_col = None;
         if !extend && let Some((start, _)) = self.selection_range() {
             self.cursor = start;
@@ -488,6 +556,7 @@ impl InputEditor {
     }
 
     pub fn move_right(&mut self, extend: bool) {
+        self.follow = true;
         self.preferred_col = None;
         if !extend && let Some((_, end)) = self.selection_range() {
             self.cursor = end;
@@ -551,6 +620,7 @@ impl InputEditor {
     }
 
     pub fn select_all(&mut self) {
+        self.follow = true;
         self.preferred_col = None;
         if self.text.is_empty() {
             self.anchor = None;
@@ -577,6 +647,7 @@ impl InputEditor {
 
     /// Double-click: selects the word (or whitespace run) containing `(line, col)`.
     pub fn select_word_at_line_col(&mut self, line: usize, col: usize) {
+        self.follow = true;
         self.preferred_col = None;
         let max_line = self.line_count().saturating_sub(1);
         let byte = self.line_col_to_byte(line.min(max_line), col);
@@ -592,6 +663,7 @@ impl InputEditor {
 
     /// Triple-click: selects the entire logical line `line`.
     pub fn select_line_at(&mut self, line: usize) {
+        self.follow = true;
         self.preferred_col = None;
         let max_line = self.line_count().saturating_sub(1);
         let (start, end) = self.line_byte_bounds(line.min(max_line));
@@ -632,6 +704,7 @@ impl InputEditor {
         let Some(prev) = self.undo_stack.pop() else {
             return false;
         };
+        self.follow = true;
         self.redo_stack.push(EditSnapshot {
             text: self.text.clone(),
             cursor: self.cursor,
@@ -649,6 +722,7 @@ impl InputEditor {
         let Some(next) = self.redo_stack.pop() else {
             return false;
         };
+        self.follow = true;
         self.undo_stack.push(EditSnapshot {
             text: self.text.clone(),
             cursor: self.cursor,
@@ -1199,16 +1273,99 @@ mod tests {
         assert_eq!(mock.completions(&snap).len(), 1);
     }
 
+    /// A frame with a mono font of 10 px in a view of `cols` cells.
+    fn show(ed: &mut InputEditor, cols: f32) {
+        let longest = ed.lines().iter().map(|l| l.chars().count()).max();
+        ed.update_view(ViewFit {
+            cursor_x: ed.cursor_line_col().1 as f32 * 10.0,
+            content_w: longest.unwrap_or(0) as f32 * 10.0,
+            view_w: cols * 10.0,
+            cell_w: 10.0,
+            max_lines: 8,
+        });
+    }
+
+    /// Cursor position in the view, in cells.
+    fn cursor_cell(ed: &InputEditor) -> f32 {
+        ed.cursor_line_col().1 as f32 - ed.scroll_x() / 10.0
+    }
+
     #[test]
-    #[ignore = "SPEC 39 step 4: every frame brings the cursor back into view"]
     fn the_wheel_scrolls_a_long_input() {
         let mut ed = InputEditor::new();
         ed.insert_str(&vec!["line"; 20].join("\n"));
-        ed.ensure_cursor_visible(8);
+        show(&mut ed, 40.0);
         assert_eq!(ed.scroll_line(), 12);
-        // The wheel goes up; the next frame keeps it there.
+        // The wheel goes up; the next frames keep it there.
         ed.set_scroll_line(3);
-        ed.ensure_cursor_visible(8);
+        show(&mut ed, 40.0);
+        show(&mut ed, 40.0);
         assert_eq!(ed.scroll_line(), 3);
+        // Typing goes back to the cursor.
+        ed.insert_char('x');
+        show(&mut ed, 40.0);
+        assert_eq!(ed.scroll_line(), 12);
+    }
+
+    #[test]
+    fn the_cursor_of_a_long_line_stays_in_view() {
+        let long = "0123456789".repeat(12);
+        type Step = fn(&mut InputEditor);
+        let steps: [(&str, Step); 13] = [
+            ("type", |ed| ed.insert_char('x')),
+            ("paste", |ed| ed.paste("pasted text")),
+            ("backspace", |ed| assert!(ed.backspace())),
+            ("home", |ed| ed.move_home(false)),
+            ("right", |ed| ed.move_right(false)),
+            ("end", |ed| ed.move_end(false)),
+            ("left", |ed| (0..60).for_each(|_| ed.move_left(false))),
+            ("delete", |ed| assert!(ed.delete_forward())),
+            ("word", |ed| ed.move_word_left(true)),
+            ("undo", |ed| assert!(ed.undo())),
+            ("redo", |ed| assert!(ed.redo())),
+            ("history", |ed| {
+                assert!(ed.history_up(&["y".repeat(200)]));
+            }),
+            ("back", |ed| assert!(ed.history_down(&[]))),
+        ];
+        let mut ed = InputEditor::new();
+        ed.insert_str(&long);
+        for (name, step) in steps {
+            step(&mut ed);
+            show(&mut ed, 40.0);
+            let at = cursor_cell(&ed);
+            assert!((0.0..=40.0).contains(&at), "{name}: {at}");
+        }
+        // Four cells of margin towards the side it moves to.
+        ed.clear();
+        ed.insert_str(&long);
+        show(&mut ed, 40.0);
+        assert_eq!(cursor_cell(&ed), 36.0);
+        (0..40).for_each(|_| ed.move_left(false));
+        show(&mut ed, 40.0);
+        assert_eq!(cursor_cell(&ed), 4.0);
+    }
+
+    #[test]
+    fn the_horizontal_scroll_ends_when_the_text_fits() {
+        let mut ed = InputEditor::new();
+        ed.insert_str(&"x".repeat(50));
+        show(&mut ed, 40.0);
+        assert!(ed.scroll_x() > 0.0);
+        // Another line, longer than the view, keeps it.
+        ed.insert_str("\n");
+        ed.insert_str(&"y".repeat(50));
+        show(&mut ed, 40.0);
+        assert!(ed.scroll_x() > 0.0);
+        // A wider view.
+        show(&mut ed, 60.0);
+        assert_eq!(ed.scroll_x(), 0.0);
+        // A shorter text.
+        show(&mut ed, 40.0);
+        assert!(ed.scroll_x() > 0.0);
+        ed.select_all();
+        ed.insert_str("short");
+        show(&mut ed, 40.0);
+        assert_eq!(ed.scroll_x(), 0.0);
     }
 }

@@ -26,7 +26,7 @@ use crate::ui::text::{TextCache, UiFont};
 use crate::ui::widgets::{self, Painter};
 
 use super::highlight::{CommandIndex, HighlightSpan, TokenKind, highlight_command};
-use super::{CompletionProvider, InputEditor};
+use super::{CompletionProvider, InputEditor, ViewFit};
 
 /// Gap around the card: to the window sides, the blocks and the status bar.
 const MARGIN: f32 = SPACE[3];
@@ -52,6 +52,7 @@ pub struct EditorLayout {
     pub cell_width_px: f32,
     pub visible_lines: usize,
     pub scroll_line: usize,
+    pub scroll_x: f32,
 }
 
 /// Inputs required to render the input editor panel for one frame.
@@ -120,16 +121,19 @@ pub fn compute_editor_height_px(
 
 /// Maps a physical pixel position `(px, py)` inside `layout.text_rect` to a
 /// 0-based `(logical_line, char_col)` pair for mouse click/drag selection.
+/// Outside of it (a drag) the position is out of view too, so the view
+/// scrolls after the cursor.
 #[allow(dead_code)]
 pub fn hit_test_line_col(layout: &EditorLayout, px: f32, py: f32) -> (usize, usize) {
-    let rel_y = (py - layout.text_rect.y).max(0.0);
-    let row_offset = if layout.line_height_px > 0.0 {
-        (rel_y / layout.line_height_px).floor() as usize
+    let row = if layout.line_height_px > 0.0 {
+        ((py - layout.text_rect.y) / layout.line_height_px)
+            .floor()
+            .clamp(-1.0, layout.visible_lines as f32) as isize
     } else {
         0
     };
-    let line = layout.scroll_line + row_offset.min(layout.visible_lines.saturating_sub(1));
-    let rel_x = (px - layout.text_rect.x).max(0.0);
+    let line = layout.scroll_line.saturating_add_signed(row);
+    let rel_x = (px - layout.text_rect.x + layout.scroll_x).max(0.0);
     let col = if layout.cell_width_px > 0.0 {
         (rel_x / layout.cell_width_px).round() as usize
     } else {
@@ -268,6 +272,7 @@ pub fn render_editor(
             cell_width_px: ctx.cell_width_px,
             visible_lines: 0,
             scroll_line: 0,
+            scroll_x: 0.0,
         };
     }
 
@@ -307,10 +312,41 @@ pub fn render_editor(
     });
 
     let max_vis = ctx.max_height_lines.max(1);
-    editor.ensure_cursor_visible(max_vis);
+    let caret_w = (2.0 * ctx.scale).round().max(1.5);
     let total_lines = editor.line_count();
     let visible_lines = total_lines.clamp(1, max_vis);
+    let (cursor_line, cursor_col) = editor.cursor_line_col();
+    let cursor_byte = editor.cursor();
+    let (cursor_line_start, _) = editor.line_byte_bounds(cursor_line);
+    let mut measure = |text: &str| {
+        measure_prefix_width(
+            text,
+            ctx.font_size_px,
+            ctx.cell_width_px,
+            renderer,
+            text_cache,
+        )
+    };
+    let cursor_x = measure(&editor.text()[cursor_line_start..cursor_byte])
+        .max(cursor_col as f32 * ctx.cell_width_px * 0.5);
+    // Only a scrolled view needs to know whether everything fits.
+    let content_w = if editor.scroll_x() > 0.0 {
+        measure(longest_line(editor.text()))
+    } else {
+        0.0
+    };
+    let scrolled_from = editor.scroll_x();
+    editor.update_view(ViewFit {
+        cursor_x,
+        content_w,
+        view_w: (text_rect.w - caret_w).max(0.0),
+        cell_w: ctx.cell_width_px,
+        max_lines: max_vis,
+    });
     let scroll_line = editor.scroll_line();
+    let scroll_x = editor.scroll_x();
+    // Where the text of every line starts.
+    let text_x = text_rect.x - scroll_x;
 
     editor.path_checks.update(
         &editor.text,
@@ -331,8 +367,6 @@ pub fn render_editor(
         None
     };
     let selection = editor.selection_range();
-    let (cursor_line, cursor_col) = editor.cursor_line_col();
-    let cursor_byte = editor.cursor();
     let clip = text_rect.clip_array();
 
     // Draw placeholder when completely empty and no ghost text.
@@ -358,9 +392,6 @@ pub fn render_editor(
         );
     }
 
-    let mut cursor_pixel_x = text_rect.x;
-    let mut cursor_pixel_y = text_rect.y;
-
     for vis_idx in 0..visible_lines {
         let line_idx = scroll_line + vis_idx;
         if line_idx >= total_lines {
@@ -368,7 +399,6 @@ pub fn render_editor(
         }
         let row_y = text_rect.y + vis_idx as f32 * ctx.line_height_px;
         let (line_start, line_end) = editor.line_byte_bounds(line_idx);
-        let line_str = &editor.text()[line_start..line_end];
 
         // Selection highlight rectangle for this line.
         if let Some((sel_start, sel_end)) = selection {
@@ -376,7 +406,7 @@ pub fn render_editor(
             let ov_end = sel_end.min(line_end);
             let includes_newline = sel_end > line_end && sel_start <= line_end;
             if ov_start < ov_end || includes_newline {
-                let x0 = text_rect.x
+                let x0 = text_x
                     + measure_prefix_width(
                         &editor.text()[line_start..ov_start],
                         ctx.font_size_px,
@@ -384,7 +414,7 @@ pub fn render_editor(
                         renderer,
                         text_cache,
                     );
-                let mut x1 = text_rect.x
+                let mut x1 = text_x
                     + measure_prefix_width(
                         &editor.text()[line_start..ov_end],
                         ctx.font_size_px,
@@ -421,7 +451,7 @@ pub fn render_editor(
             ctx.theme,
         );
 
-        let mut pen_x = text_rect.x;
+        let mut pen_x = text_x;
         for seg in &segments {
             if seg.text.is_empty() {
                 continue;
@@ -440,31 +470,19 @@ pub fn render_editor(
             renderer.emit_ui_text(&shaped, [pen_x, py], seg.color, clip, out);
             pen_x += shaped.width;
         }
-
-        // Track cursor physical position.
-        if line_idx == cursor_line {
-            let prefix_bytes = (cursor_byte - line_start).min(line_str.len());
-            let prefix = &line_str[..prefix_bytes];
-            let prefix_w = if prefix.is_empty() {
-                0.0
-            } else {
-                measure_prefix_width(
-                    prefix,
-                    ctx.font_size_px,
-                    ctx.cell_width_px,
-                    renderer,
-                    text_cache,
-                )
-                .max(cursor_col as f32 * ctx.cell_width_px * 0.5)
-            };
-            cursor_pixel_x = caret_x(text_rect, prefix_w);
-            cursor_pixel_y = row_y;
-        }
     }
 
     // Store cursor rect (used by SPEC 09 completion popup) and draw caret.
-    let caret_w = (2.0 * ctx.scale).round().max(1.5);
-    let cursor_rect = Rect::new(cursor_pixel_x, cursor_pixel_y, caret_w, ctx.line_height_px);
+    // Out of view (the wheel scrolled), the popup stays at the nearest row.
+    let cursor_row = cursor_line
+        .saturating_sub(scroll_line)
+        .min(visible_lines - 1);
+    let cursor_rect = Rect::new(
+        text_x + cursor_x,
+        text_rect.y + cursor_row as f32 * ctx.line_height_px,
+        caret_w,
+        ctx.line_height_px,
+    );
     editor.set_cursor_pixel_rect(cursor_rect);
 
     let caret_pos = match caret_motion {
@@ -473,7 +491,8 @@ pub fn render_editor(
                 AnimKey::SmoothCursor((tab << 2) | 2),
                 AnimKey::SmoothCursor((tab << 2) | 3),
             );
-            let snap = !anims.has(keys.0);
+            // The text jumps when it scrolls, and the caret with it.
+            let snap = !anims.has(keys.0) || scroll_x != scrolled_from;
             [
                 anims.slide(keys.0, cursor_rect.x, anim::CURSOR, snap, now),
                 anims.slide(keys.1, cursor_rect.y, anim::CURSOR, snap, now),
@@ -521,6 +540,7 @@ pub fn render_editor(
         cell_width_px: ctx.cell_width_px,
         visible_lines,
         scroll_line,
+        scroll_x,
     }
 }
 
@@ -645,9 +665,11 @@ fn render_direct_strip(
     });
 }
 
-/// Where the caret goes in `text_rect` after `prefix_w` pixels of text.
-fn caret_x(text_rect: Rect, prefix_w: f32) -> f32 {
-    text_rect.x + prefix_w
+/// The widest line of `text`, counting two cells for what is not ASCII.
+fn longest_line(text: &str) -> &str {
+    let cells =
+        |line: &&str| -> usize { line.chars().map(|c| if c.is_ascii() { 1 } else { 2 }).sum() };
+    text.split('\n').max_by_key(cells).unwrap_or_default()
 }
 
 fn measure_prefix_width(
@@ -1058,6 +1080,7 @@ mod tests {
     #[test]
     fn hit_test_maps_pixels_to_line_and_column() {
         let layout = EditorLayout {
+            scroll_x: 0.0,
             panel_rect: Rect::new(0.0, 400.0, 800.0, 120.0),
             text_rect: Rect::new(12.0, 430.0, 776.0, 80.0),
             line_height_px: 20.0,
@@ -1067,14 +1090,33 @@ mod tests {
         };
         assert_eq!(hit_test_line_col(&layout, 12.0, 430.0), (2, 0));
         assert_eq!(hit_test_line_col(&layout, 62.0, 455.0), (3, 5));
-        assert_eq!(hit_test_line_col(&layout, 0.0, 0.0), (2, 0));
+        // Above the text (a drag): the line before the first shown.
+        assert_eq!(hit_test_line_col(&layout, 0.0, 0.0), (1, 0));
     }
 
     #[test]
-    #[ignore = "SPEC 39 step 4: the input has no horizontal scroll"]
-    fn the_caret_stays_inside_a_long_line() {
-        let text_rect = Rect::new(20.0, 0.0, 800.0, 20.0);
-        let x = caret_x(text_rect, 200.0 * 9.0);
-        assert!(x >= text_rect.x && x <= text_rect.right(), "{x}");
+    fn a_click_on_scrolled_text_finds_its_character() {
+        let layout = EditorLayout {
+            text_rect: Rect::new(20.0, 100.0, 400.0, 40.0),
+            line_height_px: 20.0,
+            cell_width_px: 10.0,
+            visible_lines: 2,
+            scroll_line: 3,
+            scroll_x: 250.0,
+            ..EditorLayout::default()
+        };
+        // Cell 7 of the view is character 32 of the line.
+        assert_eq!(hit_test_line_col(&layout, 20.0 + 70.0, 125.0), (4, 32));
+        // A drag past an edge reaches what is out of view.
+        assert_eq!(hit_test_line_col(&layout, 0.0, 110.0), (3, 23));
+        assert_eq!(hit_test_line_col(&layout, 480.0, 90.0), (2, 71));
+        assert_eq!(hit_test_line_col(&layout, 20.0, 500.0), (5, 25));
+    }
+
+    #[test]
+    fn longest_line_counts_wide_characters() {
+        assert_eq!(longest_line(""), "");
+        assert_eq!(longest_line("ab\nabcd\nabc"), "abcd");
+        assert_eq!(longest_line("abcde\n日本語"), "日本語");
     }
 }
