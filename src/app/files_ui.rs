@@ -1061,7 +1061,7 @@ impl App {
             let open = MenuItem::new("Open", Some(Icon::Eye), FileMenuAction::Open);
             #[cfg(feature = "sql")]
             let open = if super::sql_ui::is_sqlite_file(&path) {
-                MenuItem::new("Open in SQL", Some(Icon::Server), FileMenuAction::OpenSql)
+                MenuItem::new("Open in SQL", Some(Icon::Database), FileMenuAction::OpenSql)
             } else {
                 open
             };

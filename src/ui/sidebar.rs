@@ -129,7 +129,7 @@ impl ToolsTab {
             ToolsTab::Browser => Icon::Globe,
             ToolsTab::Api => Icon::Send,
             #[cfg(feature = "sql")]
-            ToolsTab::Sql => Icon::Server,
+            ToolsTab::Sql => Icon::Database,
             ToolsTab::Project => Icon::FolderCog,
         }
     }
@@ -1667,7 +1667,7 @@ fn render_window_row(
         WindowKind::Diff => p.icon(Icon::GitCompare, slot, icon_px, muted, clip),
         WindowKind::Api => p.icon(Icon::Send, slot, icon_px, muted, clip),
         #[cfg(feature = "sql")]
-        WindowKind::Sql => p.icon(Icon::Server, slot, icon_px, muted, clip),
+        WindowKind::Sql => p.icon(Icon::Database, slot, icon_px, muted, clip),
         WindowKind::Output => p.icon(Icon::FileText, slot, icon_px, muted, clip),
     }
     let mut right = body.right() - pad;

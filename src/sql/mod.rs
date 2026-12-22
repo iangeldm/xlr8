@@ -216,6 +216,8 @@ pub struct RunReport {
     pub error: Option<DbError>,
     pub error_at: usize,
     pub in_transaction: bool,
+    /// The connection is open after it.
+    pub connected: bool,
 }
 
 enum ConnMessage {
@@ -358,6 +360,7 @@ impl Conn {
             error: None,
             error_at: 0,
             in_transaction: false,
+            connected: false,
         };
         if self.engine.is_none() {
             let read_only = job.connection.production && !self.writes;
@@ -433,6 +436,7 @@ impl Conn {
         }
         self.in_transaction
             .store(report.in_transaction, Ordering::SeqCst);
+        report.connected = self.engine.is_some();
         report.elapsed = started.elapsed();
         self.busy.store(false, Ordering::SeqCst);
         (self.sink)(SqlEvent::RunDone {

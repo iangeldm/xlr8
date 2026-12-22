@@ -34,7 +34,7 @@ use crate::ui::settings::sql::SqlCommand;
 use crate::ui::sidebar::ToolsTab;
 use crate::ui::sql::SqlWidget;
 use crate::ui::sql::dialog::{PasswordDialog, Waiting};
-use crate::ui::sql::panel::{Group, Node, RowKey, RowKind, SqlPanel, TreeRow};
+use crate::ui::sql::panel::{ConnectionStatus, Group, Node, RowKey, RowKind, SqlPanel, TreeRow};
 use crate::ui::sql::window::{ExportState, HistoryList, RunStatus, SqlWindow, Target, done_line};
 use crate::ui::state::WidgetId;
 use crate::ui::toast::ToastKind;
@@ -253,6 +253,7 @@ impl App {
         self.sql_resolve_windows();
         self.sql_open_highlights();
         self.sql_forget_passwords();
+        self.sql_sync_status();
         let max_chars = self.settings.config.sql.max_cell_chars as usize;
         for tab in self.tabs.tabs_mut() {
             if let TabView::Sql(w) = &mut tab.view {
@@ -292,6 +293,31 @@ impl App {
             }
         }
         next
+    }
+
+    /// Passes the state of the windows' connections to the panel.
+    fn sql_sync_status(&mut self) {
+        let same = {
+            let mut now = self.sql_window_statuses();
+            let shown = self.sidebar.sql.windows.iter();
+            shown.map(|(id, s)| (id.as_str(), *s)).eq(&mut now)
+        };
+        if same {
+            return;
+        }
+        let windows = self
+            .sql_window_statuses()
+            .map(|(id, status)| (id.to_owned(), status))
+            .collect();
+        self.sidebar.sql.windows = windows;
+        self.sql_rebuild();
+    }
+
+    fn sql_window_statuses(&self) -> impl Iterator<Item = (&str, ConnectionStatus)> {
+        self.sql_windows().filter_map(|(_, w)| {
+            let connection = w.connection.as_ref()?;
+            Some((connection.id.as_str(), w.connection_status()))
+        })
     }
 
     /// Frees the client: connections closed, threads ended.
@@ -555,6 +581,7 @@ impl App {
             }
         }
         w.in_transaction = report.in_transaction;
+        w.connected = report.connected;
         let mut bad_password = None;
         match &report.error {
             None => {
@@ -819,6 +846,7 @@ impl App {
         };
         let key = w.key;
         let writes = w.writes_unlocked;
+        w.connected &= w.worker.is_some();
         w.worker
             .get_or_insert_with(|| ConnWorker::start(key, sink))
             .run(RunJob {

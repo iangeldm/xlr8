@@ -24,6 +24,7 @@ use crate::ui::viewer::{FileView, LoadedHighlight, ViewerLayout, ViewerParams, r
 use crate::ui::widgets::{self, ButtonKind, Painter};
 
 use super::grid::{self, Grid};
+use super::panel::ConnectionStatus;
 use super::{SqlWidget, hit, production_badge, region};
 
 /// Most editor text `session.json` keeps.
@@ -53,6 +54,19 @@ pub enum RunStatus {
     Failed(String),
     /// The server is gone; **Run** reconnects.
     Lost(String),
+}
+
+/// The state of a window's connection: `open`, whether it has one at all,
+/// and `connected`, whether the last run left it open.
+fn window_status(run: &RunStatus, open: bool, connected: bool) -> ConnectionStatus {
+    match run {
+        RunStatus::Lost(_) => ConnectionStatus::Error,
+        _ if !open => ConnectionStatus::Idle,
+        _ if connected => ConnectionStatus::Connected,
+        RunStatus::Running { .. } => ConnectionStatus::Connecting,
+        RunStatus::Failed(_) => ConnectionStatus::Error,
+        RunStatus::Idle | RunStatus::Done(_) => ConnectionStatus::Idle,
+    }
 }
 
 #[derive(Debug, Default)]
@@ -106,6 +120,8 @@ pub struct SqlWindow {
     pub writes_unlocked: bool,
     pub in_transaction: bool,
     pub worker: Option<ConnWorker>,
+    /// The last run left `worker`'s connection open.
+    pub connected: bool,
     pub export: ExportState,
     pub history: Option<HistoryList>,
     pub grid: Grid,
@@ -143,6 +159,7 @@ impl SqlWindow {
             writes_unlocked: false,
             in_transaction: false,
             worker: None,
+            connected: false,
             export: ExportState::default(),
             history: None,
             grid: Grid::default(),
@@ -234,6 +251,11 @@ impl SqlWindow {
 
     pub fn editor_mut(&mut self) -> Option<&mut FileView> {
         (!self.grid_focus).then_some(&mut self.editor)
+    }
+
+    /// The state of the window's own connection.
+    pub fn connection_status(&self) -> ConnectionStatus {
+        window_status(&self.status, self.worker.is_some(), self.connected)
     }
 
     pub fn running(&self) -> bool {
@@ -861,5 +883,29 @@ mod tests {
             .expect("buffer")
             .insert_text("x");
         assert!(window.title().starts_with('\u{25cf}'));
+    }
+
+    #[test]
+    fn a_window_goes_through_the_states_of_its_connection() {
+        use ConnectionStatus::{Connected, Connecting, Error, Idle};
+        let running = RunStatus::Running {
+            since: Instant::now(),
+            timed_out: false,
+        };
+        assert_eq!(window_status(&RunStatus::Idle, false, false), Idle);
+        assert_eq!(window_status(&running, true, false), Connecting);
+        let done = RunStatus::Done(String::new());
+        assert_eq!(window_status(&done, true, true), Connected);
+        // The next queries use the open connection.
+        assert_eq!(window_status(&running, true, true), Connected);
+        // A wrong query does not close it; a server that cannot be reached
+        // or that went away does.
+        let failed = RunStatus::Failed(String::new());
+        assert_eq!(window_status(&failed, true, true), Connected);
+        assert_eq!(window_status(&failed, true, false), Error);
+        let lost = RunStatus::Lost(String::new());
+        assert_eq!(window_status(&lost, true, false), Error);
+        // **Disconnect** frees the connection.
+        assert_eq!(window_status(&RunStatus::Idle, false, true), Idle);
     }
 }

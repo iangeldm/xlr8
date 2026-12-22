@@ -381,7 +381,7 @@ impl App {
                 title: title.to_owned(),
                 detail: None,
                 shortcut: None,
-                icon: Icon::Server,
+                icon: Icon::Database,
             });
         }
         entries.push(PaletteEntry {
