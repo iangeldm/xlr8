@@ -185,6 +185,26 @@ pub struct CacheData {
 
 ---
 
+## Resultados
+
+### Paso 1: antes de corregir (2026-12-21, Windows 11, 16 procesadores lógicos)
+
+20 ejecuciones de la batería completa (mismo binario de `cargo test`, en paralelo) con 16 procesos en bucle. **19 de 20 fallan.**
+
+| Test | Fallos / 20 | Mensaje | Causa |
+| --- | --- | --- | --- |
+| `pty_close_leaves_no_orphans` | 11 | tiempo agotado en `$PID \| Set-Content` (10) y esperando al hijo (1) | límite de 10 s por comando: PSReadLine aún estaba repitiendo la línea tecleada |
+| `close_interrupt_stops_ping` | 10 | `timed out waiting for ping to stop` | `Ctrl+C` antes de que `ping` lo atienda, y límite de 10 s |
+| `pty_ctrl_c_interrupts_the_command` | 1 | `timed out waiting for the command to stop` | la de la sección A |
+| `session_runs_without_a_window_and_reports_exit` | 1 | `no PtyExited within 10 s` | la de la sección A |
+| `prober_finds_…`, `prober_sees_…`, `live_git_repo_…` | 0 | — | no reproducidos: se corrigen por lectura del código |
+
+Fallan además cuatro tests que la sección A no lista, todos al agotar los 10 s de `COMMAND_TIMEOUT` mientras se esperaba un comando: `pty_resize_reaches_the_shell` (6), `pwsh_profile_untouched` (5), `pwsh_integration` (3), `blocks_minimal_prompt_pwsh` (3) y `blocks_minimal_prompt_windows_powershell` (3).
+
+**Desviación:** `COMMAND_TIMEOUT` pasa de 10 a 60 s. Es la regla común de la sección A (el máximo no decide el resultado) y la causa de la mayoría de los fallos.
+
+---
+
 ## Criterios de aceptación
 
 ### Tests intermitentes
