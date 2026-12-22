@@ -443,6 +443,15 @@ impl PortProber {
         retry_every: Duration,
         on_result: impl Fn(TabId, u16, bool) + Send + 'static,
     ) -> std::io::Result<Self> {
+        Self::spawn_with(retry_every, listens, on_result)
+    }
+
+    /// [`Self::spawn`] with the check of a port injected (tests).
+    fn spawn_with(
+        retry_every: Duration,
+        check: impl Fn(u16, bool) -> bool + Send + 'static,
+        on_result: impl Fn(TabId, u16, bool) + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (tx, rx) = mpsc::channel::<Probe>();
         std::thread::Builder::new()
             .name("port-probe".into())
@@ -474,7 +483,7 @@ impl PortProber {
                         }
                     });
                     for probe in due {
-                        if listens(probe.port, probe.ipv6) {
+                        if check(probe.port, probe.ipv6) {
                             on_result(probe.tab, probe.port, true);
                         } else if probe.retries > 0 {
                             let retry = Probe {
@@ -512,6 +521,7 @@ fn listens(port: u16, ipv6: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
 
     fn lines(bytes: &[u8]) -> Vec<String> {
         let mut filter = PlainLineFilter::default();
@@ -605,68 +615,82 @@ mod tests {
         assert!(!ipv6_fallback("http://127.0.0.1:80"));
     }
 
-    #[test]
-    fn prober_finds_a_listening_port_and_gives_up_on_a_closed_one() {
-        use std::net::TcpListener;
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
-        let open = listener.local_addr().expect("addr").port();
-        // A port that was free a moment ago.
-        let closed = {
-            let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
-            l.local_addr().expect("addr").port()
-        };
+    /// Only keeps a broken test from hanging.
+    const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
+
+    /// A prober whose check is `check(port, attempt)`, attempts counted from
+    /// 1: no real sockets, so no port another test can take.
+    fn fake_prober(
+        check: impl Fn(u16, usize) -> bool + Send + 'static,
+    ) -> (
+        PortProber,
+        mpsc::Receiver<(TabId, u16, bool)>,
+        Arc<AtomicUsize>,
+    ) {
         let (tx, rx) = mpsc::channel();
-        let prober = PortProber::spawn(Duration::from_millis(50), move |tab, port, listening| {
-            let _ = tx.send((tab, port, listening));
-        })
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&attempts);
+        let prober = PortProber::spawn_with(
+            Duration::from_millis(1),
+            move |port, _| check(port, counted.fetch_add(1, Ordering::SeqCst) + 1),
+            move |tab, port, listening| {
+                let _ = tx.send((tab, port, listening));
+            },
+        )
         .expect("spawn");
-        let probe = |port, retries| Probe {
+        (prober, rx, attempts)
+    }
+
+    fn probe(port: u16, retries: u8) -> Probe {
+        Probe {
             tab: TabId(7),
             port,
             ipv6: false,
             retries,
-        };
-        prober.probe(probe(open, 0));
+        }
+    }
+
+    #[test]
+    fn prober_finds_a_listening_port_and_gives_up_on_a_closed_one() {
+        let (prober, rx, attempts) = fake_prober(|port, _| port == 3000);
+        prober.probe(probe(3000, 0));
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)).expect("answer"),
-            (TabId(7), open, true)
+            rx.recv_timeout(ANSWER_TIMEOUT).expect("answer"),
+            (TabId(7), 3000, true)
         );
-        let started = Instant::now();
-        prober.probe(probe(closed, PROBE_RETRIES));
+        assert_eq!(attempts.swap(0, Ordering::SeqCst), 1);
+        prober.probe(probe(4000, PROBE_RETRIES));
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(10)).expect("answer"),
-            (TabId(7), closed, false)
+            rx.recv_timeout(ANSWER_TIMEOUT).expect("answer"),
+            (TabId(7), 4000, false)
         );
-        // It retried three times before giving up.
-        assert!(started.elapsed() >= Duration::from_millis(150));
-        drop(listener);
+        // The first attempt and every retry, then it gave up.
+        assert_eq!(
+            attempts.load(Ordering::SeqCst),
+            1 + usize::from(PROBE_RETRIES)
+        );
     }
 
     #[test]
     fn prober_sees_a_server_that_starts_late() {
-        use std::net::TcpListener;
-        let port = {
-            let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
-            l.local_addr().expect("addr").port()
-        };
-        let (tx, rx) = mpsc::channel();
-        let prober = PortProber::spawn(Duration::from_millis(200), move |_, port, listening| {
-            let _ = tx.send((port, listening));
-        })
-        .expect("spawn");
-        prober.probe(Probe {
-            tab: TabId(1),
-            port,
-            ipv6: false,
-            retries: PROBE_RETRIES,
-        });
-        std::thread::sleep(Duration::from_millis(100));
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).expect("bind late");
+        let (prober, rx, attempts) = fake_prober(|_, attempt| attempt > 1);
+        prober.probe(probe(3000, PROBE_RETRIES));
         assert_eq!(
-            rx.recv_timeout(Duration::from_secs(10)).expect("answer"),
-            (port, true)
+            rx.recv_timeout(ANSWER_TIMEOUT).expect("answer"),
+            (TabId(7), 3000, true)
         );
-        drop(listener);
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn listens_sees_an_open_port() {
+        let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        // A loaded machine can take longer than one PROBE_TIMEOUT to accept.
+        let deadline = Instant::now() + ANSWER_TIMEOUT;
+        while !listens(port, false) {
+            assert!(Instant::now() < deadline, "port {port} never answered");
+        }
     }
 
     #[test]
