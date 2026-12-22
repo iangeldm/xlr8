@@ -18,8 +18,9 @@ use crate::shell::record::{CommandRecord, CommandState};
 
 /// Shell startup (profile scripts, PSReadLine) on a slow CI runner.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
-/// One command.
-const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
+/// One command. Only keeps a broken test from hanging: a loaded machine
+/// echoes a typed line for longer than any tight limit.
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A temporary directory removed on drop.
 pub(crate) struct TempDir(pub PathBuf);
@@ -193,6 +194,18 @@ impl Live {
             self.session.ack_output();
             self.session.ack_command_log();
         }
+    }
+
+    /// Waits until the running process printed `needle` (ignoring ASCII
+    /// case), so it is known to be running. `needle` must not be part of the
+    /// typed line, which the shell echoes.
+    pub fn wait_output(&self, needle: &str) {
+        let needle = needle.to_ascii_lowercase();
+        self.wait(
+            &format!("{needle:?} in the output"),
+            COMMAND_TIMEOUT,
+            |live| live.screen().to_ascii_lowercase().contains(&needle),
+        );
     }
 
     /// Lets the shell run for `duration`, handling its output.
@@ -661,14 +674,15 @@ fn pty_resize_reaches_the_shell() {
     }
 }
 
-/// A native command that waits ~30 s.
-fn long_command(profile: &Profile, seconds: u32) -> String {
-    if is_pwsh(profile) && cfg!(windows) {
-        // `sleep` is Start-Sleep in pwsh: a cmdlet stopped by Ctrl+C
-        // leaves no exit code. ping is a native process.
-        format!("ping -n {seconds} 127.0.0.1")
+/// A process that runs for ~30 s, and a text it prints once it is running
+/// that the typed line does not hold.
+fn long_command() -> (&'static str, &'static str) {
+    if cfg!(windows) {
+        // `sleep` is Start-Sleep in pwsh: a cmdlet stopped by Ctrl+C leaves
+        // no exit code. ping is a native process, in Git Bash too.
+        ("ping -n 30 127.0.0.1", "TTL=")
     } else {
-        format!("sleep {seconds}")
+        ("sh -c 'echo XLR8-$((1+1)); exec sleep 30'", "XLR8-2")
     }
 }
 
@@ -677,20 +691,17 @@ fn pty_ctrl_c_interrupts_the_command() {
     for profile in pty_shells() {
         let home = TempDir::new("ctrlc");
         let live = Live::start(&profile, &[], &home.0);
-        let command = long_command(&profile, 30);
-        live.type_line(&command);
-        live.wait("the command to start", COMMAND_TIMEOUT, |live| {
-            live.with_log(|log| log.current().is_some())
-        });
-        // C comes just before the process starts: let it install its
-        // signal handling, or Ctrl+C may reach only the shell.
-        std::thread::sleep(Duration::from_millis(500));
+        let (command, printed) = long_command();
+        live.type_line(command);
+        // The C mark comes before the process starts: only its own output
+        // shows that Ctrl+C will reach it, not just the shell.
+        live.wait_output(printed);
         press_ctrl_c(&live.session);
         live.wait("the command to stop", COMMAND_TIMEOUT, |live| {
             live.with_log(|log| log.current().is_none())
         });
         let record = live.records().pop().expect("a record");
-        assert_eq!(record.command.as_deref(), Some(command.as_str()));
+        assert_eq!(record.command.as_deref(), Some(command));
         assert_eq!(
             record.state,
             CommandState::Interrupted,
@@ -714,13 +725,9 @@ fn close_interrupt_stops_ping() {
             "ping 127.0.0.1"
         };
         live.type_line(command);
-        live.wait("ping to start", COMMAND_TIMEOUT, |live| {
-            live.with_log(|log| log.current().is_some())
-        });
-        // Let ping install its Ctrl+C handling (see the test above).
-        std::thread::sleep(Duration::from_millis(500));
-        // Like the close: a second Ctrl+C when the first one came too
-        // early (a loaded machine starts ping late).
+        // Its first reply: ping is running and handles Ctrl+C.
+        live.wait_output("ttl=");
+        // Like the close: a second Ctrl+C when the first one did not stop it.
         live.session.interrupt();
         let second = Instant::now() + Duration::from_secs(1);
         live.wait("ping to stop", COMMAND_TIMEOUT, |live| {
@@ -785,21 +792,70 @@ fn pty_exit_reports_pty_exited() {
     }
 }
 
-/// Whether process `pid` is still running.
-fn alive(pid: u32) -> bool {
+/// Longest wait for a killed process; well below the child's own 60 s.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// A running process to wait for. On Windows it holds a handle opened while
+/// the process runs, so a reused PID cannot be taken for it.
+struct Process {
+    pid: u32,
+    #[cfg(windows)]
+    handle: windows_sys::Win32::Foundation::HANDLE,
+}
+
+impl Process {
+    #[cfg(windows)]
+    fn open(pid: u32) -> Self {
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+        // SAFETY: no pointers; the handle is closed on drop.
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        assert!(handle != 0, "process {pid} is not running");
+        Self { pid, handle }
+    }
+
     #[cfg(unix)]
-    {
+    fn open(pid: u32) -> Self {
+        let process = Self { pid };
+        assert!(process.alive(), "process {pid} is not running");
+        process
+    }
+
+    #[cfg(unix)]
+    fn alive(&self) -> bool {
         // Signal 0 only checks; ESRCH means gone.
         // SAFETY: kill with signal 0 sends nothing.
-        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+        unsafe { libc::kill(self.pid as libc::pid_t, 0) == 0 }
     }
+
+    /// Waits for the process to end; `false` if it is still running.
     #[cfg(windows)]
-    {
-        let out = std::process::Command::new("tasklist")
-            .args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"])
-            .output()
-            .expect("tasklist runs");
-        String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+    fn wait_exit(&self) -> bool {
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+        let millis = EXIT_TIMEOUT.as_millis() as u32;
+        // SAFETY: `handle` is open until drop.
+        unsafe { WaitForSingleObject(self.handle, millis) == WAIT_OBJECT_0 }
+    }
+
+    /// Waits for the process to end; `false` if it is still running.
+    #[cfg(unix)]
+    fn wait_exit(&self) -> bool {
+        let deadline = Instant::now() + EXIT_TIMEOUT;
+        while self.alive() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Process {
+    fn drop(&mut self) {
+        // SAFETY: opened by `open`, closed once.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle) };
     }
 }
 
@@ -841,18 +897,21 @@ fn pty_close_leaves_no_orphans() {
         live.wait("the child to start", COMMAND_TIMEOUT, |_| {
             read_pid(&child_pid).is_some()
         });
-        let shell = read_pid(&shell_pid).expect("shell pid");
-        let child = read_pid(&child_pid).expect("child pid");
-        assert!(alive(shell) && alive(child));
+        let shell = Process::open(read_pid(&shell_pid).expect("shell pid"));
+        let child = Process::open(read_pid(&child_pid).expect("child pid"));
         (shell, child)
         // Dropping `live` closes the session: kill + PTY closed.
     };
-    let deadline = Instant::now() + Duration::from_secs(1);
-    while (alive(shell) || alive(child)) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(!alive(shell), "the shell ({shell}) is still running");
-    assert!(!alive(child), "the child ({child}) is still running");
+    assert!(
+        shell.wait_exit(),
+        "the shell ({}) is still running",
+        shell.pid
+    );
+    assert!(
+        child.wait_exit(),
+        "the child ({}) is still running",
+        child.pid
+    );
 }
 
 // --- Overhead ---------------------------------------------------------------
