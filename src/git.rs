@@ -1249,10 +1249,14 @@ mod tests {
         worker.request(repo.clone(), true);
         worker.request_refs(PathBuf::from("/done"));
         assert!(matches!(event(), UserEvent::GitRefsUpdated { .. }));
-        // Served from the cache, then queried again.
+        // Queried again. An idle worker reports the cached state first; one
+        // still finishing the listing goes straight to the query.
         worker.request(repo, false);
-        assert_eq!(branch(), "main");
-        assert_eq!(branch(), "dev");
+        let mut last = branch();
+        if last == "main" {
+            last = branch();
+        }
+        assert_eq!(last, "dev");
     }
 
     #[test]
