@@ -601,9 +601,8 @@ pub struct PaneItem<'a> {
     pub maximized: bool,
     /// No header (a file or diff window): only the border.
     pub bare: bool,
-    /// The detach button: `Some(false)` moves the window to one of its
-    /// own, `Some(true)` brings it back (v0.19.0).
-    pub detach: Option<bool>,
+    /// The button that moves the window to one of its own (v0.19.0).
+    pub detach: bool,
 }
 
 /// The parts of `area` that no rectangle of `holes` covers.
@@ -766,20 +765,13 @@ pub fn render_frame(
         );
     };
     button(p, Icon::Close, PanePart::Close, "Close");
-    match item.detach {
-        Some(true) => button(
-            p,
-            Icon::PictureInPicture,
-            PanePart::Detach,
-            "Return to the main window",
-        ),
-        Some(false) => button(
+    if item.detach {
+        button(
             p,
             Icon::PictureInPicture,
             PanePart::Detach,
             "Open in a new window",
-        ),
-        None => {}
+        );
     }
     if item.can_maximize || item.maximized {
         let tip = if item.maximized {

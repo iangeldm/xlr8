@@ -1744,7 +1744,9 @@ pub struct ViewerWindow {
     pub maximized: bool,
     pub can_maximize: bool,
     /// See [`super::mosaic::PaneItem::detach`].
-    pub detach: Option<bool>,
+    pub detach: bool,
+    /// It fills a window of its own, whose title bar moves and closes it.
+    pub alone: bool,
 }
 
 /// What the shared header shows.
@@ -2368,13 +2370,15 @@ fn render_header(
     let t = *p.tokens();
     if let Some(window) = params.window {
         // The window's header: a press on its free space drags it.
-        hits.push(HitRegion {
-            id: WidgetId::Pane(window.id, crate::ui::mosaic::PanePart::Header),
-            rect: header,
-            cursor: winit::window::CursorIcon::Grab,
-            tooltip: None,
-            enabled: true,
-        });
+        if !window.alone {
+            hits.push(HitRegion {
+                id: WidgetId::Pane(window.id, crate::ui::mosaic::PanePart::Header),
+                rect: header,
+                cursor: winit::window::CursorIcon::Grab,
+                tooltip: None,
+                enabled: true,
+            });
+        }
     } else {
         p.base(header, rgba(t.surface, 1.0), header);
     }
@@ -2411,19 +2415,16 @@ fn render_header(
     } else {
         "Find (Ctrl+F)"
     };
-    let mut buttons = vec![(ViewerAction::Close, Icon::Close, "Close (Esc)".to_owned())];
-    match params.window.and_then(|w| w.detach) {
-        Some(true) => buttons.push((
-            ViewerAction::Detach,
-            Icon::PictureInPicture,
-            "Return to the main window".to_owned(),
-        )),
-        Some(false) => buttons.push((
+    let mut buttons = Vec::new();
+    if !params.window.is_some_and(|w| w.alone) {
+        buttons.push((ViewerAction::Close, Icon::Close, "Close (Esc)".to_owned()));
+    }
+    if params.window.is_some_and(|w| w.detach) {
+        buttons.push((
             ViewerAction::Detach,
             Icon::PictureInPicture,
             "Open in a new window".to_owned(),
-        )),
-        None => {}
+        ));
     }
     if let Some(window) = params.window.filter(|w| w.can_maximize || w.maximized) {
         let (icon, tip) = if window.maximized {

@@ -27,8 +27,8 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowRect, HTMAXBUTTON, IsZoomed, SW_MAXIMIZE, SW_RESTORE, ShowWindow,
-    WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST,
-    WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
+    WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_EXITSIZEMOVE, WM_MOUSEMOVE, WM_MOVING, WM_NCDESTROY,
+    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
@@ -51,6 +51,8 @@ pub struct SnapState {
     pressed: AtomicBool,
     /// Window is inside Windows' modal move/resize loop (`WM_ENTERSIZEMOVE`..`WM_EXITSIZEMOVE`).
     in_size_move: AtomicBool,
+    /// That loop is moving the window, not resizing it (`WM_MOVING`).
+    moving: AtomicBool,
     /// Last DPI forwarded to winit (`96` = 100%).
     applied_dpi: AtomicU32,
     /// Deferred `WM_DPICHANGED` wparam while dragging across monitors of
@@ -80,6 +82,11 @@ impl SnapState {
     /// The pointer is over the maximize button (non-client hover).
     pub fn hovered(&self) -> bool {
         self.hovered.load(Ordering::Relaxed)
+    }
+
+    /// The user is dragging the window and has not let go yet.
+    pub fn moving(&self) -> bool {
+        self.moving.load(Ordering::Relaxed)
     }
 
     fn contains(&self, x: i32, y: i32) -> bool {
@@ -246,8 +253,10 @@ unsafe extern "system" fn subclass_proc(
     match msg {
         WM_ENTERSIZEMOVE => {
             state.in_size_move.store(true, Ordering::Relaxed);
+            state.moving.store(false, Ordering::Relaxed);
             state.pending_dpi_wparam.store(0, Ordering::Relaxed);
         }
+        WM_MOVING => state.moving.store(true, Ordering::Relaxed),
         WM_DPICHANGED => {
             let new_dpi = (wparam & 0xffff) as u32;
             if state.in_size_move.load(Ordering::Relaxed) {
@@ -275,6 +284,7 @@ unsafe extern "system" fn subclass_proc(
         }
         WM_EXITSIZEMOVE => {
             state.in_size_move.store(false, Ordering::Relaxed);
+            state.moving.store(false, Ordering::Relaxed);
             // SAFETY: exit the modal move loop first before applying any deferred DPI change.
             let res = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
             let pending = state.pending_dpi_wparam.swap(0, Ordering::Relaxed);

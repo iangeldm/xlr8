@@ -44,6 +44,7 @@ pub mod topbar;
 pub mod viewer;
 pub mod welcome;
 pub mod widgets;
+pub mod window_bar;
 
 use std::time::Instant;
 

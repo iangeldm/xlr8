@@ -2234,15 +2234,15 @@ impl App {
         bars: bool,
     ) -> ViewportInsets {
         let eff = ui_scale * window_scale;
-        // A detached window (v0.19.0) has no top bar, status line or
-        // docked browser.
+        // A detached window (v0.19.0) has its own title bar, as high as the
+        // top bar, and no status line or docked browser.
         let (top, bottom) = if bars {
             (
                 topbar::height_px(eff),
                 statusbar::height_px(eff) + editor_height_px.max(0.0),
             )
         } else {
-            (0.0, editor_height_px.max(0.0))
+            (topbar::height_px(eff), editor_height_px.max(0.0))
         };
         let dock_right_logical = if bars { dock_right_logical } else { 0.0 };
         let max_h = (surface_h as f32 - 1.0).max(0.0);
@@ -2369,8 +2369,6 @@ impl App {
         cfg!(not(target_os = "macos"))
             && self.settings.config.window.decorations == Decorations::Custom
             && !self.chrome_fallback
-            // Detached windows keep the system's title bar.
-            && self.solo.is_none()
     }
 
     /// Window buttons of the custom title bar this frame.
@@ -2389,7 +2387,7 @@ impl App {
         })
     }
 
-    /// Applies `window.decorations` (or the fallback) to the open window.
+    /// Applies `window.decorations` (or the fallback) to every window.
     fn apply_decorations(&mut self) {
         let custom = self.custom_chrome();
         if let Some(window) = &self.window {
@@ -2398,6 +2396,9 @@ impl App {
         #[cfg(windows)]
         if let Some(snap) = &self.snap {
             snap.set_enabled(custom);
+        }
+        for d in &self.detached {
+            d.set_custom_chrome(custom);
         }
         self.last_titlebar_click = None;
         self.schedule_redraw();
@@ -2455,7 +2456,11 @@ impl App {
         match button {
             WindowButton::Minimize => window.set_minimized(true),
             WindowButton::MaximizeRestore => window.set_maximized(!window.is_maximized()),
-            WindowButton::Close => self.request_close(event_loop),
+            // A window of its own docks back: nothing is lost.
+            WindowButton::Close => match self.solo {
+                Some(kind) => self.request_detach(kind),
+                None => self.request_close(event_loop),
+            },
         }
     }
 
@@ -5066,6 +5071,15 @@ impl App {
             | WidgetId::SidebarTab(id)
             | WidgetId::SidebarWindow(id, _)
             | WidgetId::Pane(id, crate::ui::mosaic::PanePart::Header) = hit.id
+        {
+            self.open_session_menu(id, Rect::new(pos[0], pos[1], 0.0, 0.0));
+            return;
+        }
+        // The same on the title bar of its own window.
+        if pressed
+            && button == MouseButton::Right
+            && let Some(detach_ui::DetachKind::Tab(id)) = self.solo
+            && pos[1] < topbar::height_px(self.effective_ui_scale())
         {
             self.open_session_menu(id, Rect::new(pos[0], pos[1], 0.0, 0.0));
             return;
@@ -9239,15 +9253,10 @@ impl App {
                 let pane_members = self.group_members(pane_group);
                 let pane_active = self.tabs.active_id();
                 let pane_headers = self.pane_headers(&pane_ids, self.effective_ui_scale());
-                // The detach button of each window (v0.19.0).
-                let detach_of = |id: TabId| {
-                    if self.solo.is_some() {
-                        Some(true)
-                    } else {
-                        self.can_detach(id).then_some(false)
-                    }
-                };
-                let pane_detach: Vec<(TabId, Option<bool>)> =
+                // The detach button of each window (v0.19.0); the title bar
+                // has the one of a window of its own.
+                let detach_of = |id: TabId| self.solo.is_none() && self.can_detach(id);
+                let pane_detach: Vec<(TabId, bool)> =
                     pane_ids.iter().map(|&id| (id, detach_of(id))).collect();
                 let viewer_window = |tab: &Tab| {
                     tab.is_viewer().then(|| crate::ui::viewer::ViewerWindow {
@@ -9255,6 +9264,7 @@ impl App {
                         maximized: self.is_maximized(tab.id),
                         can_maximize: pane_ids.len() > 1,
                         detach: detach_of(tab.id),
+                        alone: self.solo.is_some(),
                     })
                 };
                 let focused_window = self.tabs.active().and_then(viewer_window);
@@ -10007,9 +10017,9 @@ impl App {
                 {
                     use crate::ui::mosaic::{self, PaneItem};
                     let eff = ui_scale;
-                    let area = Self::mosaic_area(work_insets, w, h, eff);
-                    let gap = (mosaic::gap() * eff).round();
-                    let border = eff.max(1.0).round();
+                    let area = Self::mosaic_area(work_insets, w, h, eff, self.solo.is_some());
+                    let gap = Self::pane_gap(eff, self.solo.is_some());
+                    let border = Self::pane_border(eff, self.solo.is_some());
                     let windows = mosaic::GroupWindows {
                         id: pane_group,
                         members: &pane_members,
@@ -10026,7 +10036,7 @@ impl App {
                         border,
                     );
                     self.mosaic.panes = targets.clone();
-                    {
+                    if self.solo.is_none() {
                         let frames: Vec<_> = targets.iter().map(|p| p.frame).collect();
                         let around = crate::ui::layout::Rect::new(
                             area.x - gap,
@@ -10387,6 +10397,10 @@ impl App {
                         let Some(tab) = self.tabs.get(id) else {
                             continue;
                         };
+                        if self.solo.is_some() {
+                            // Its title bar names it and the window is its frame.
+                            continue;
+                        }
                         let title = pane_titles
                             .iter()
                             .find(|(t, _)| *t == id)
@@ -10408,10 +10422,7 @@ impl App {
                             can_maximize: pane_ids.len() > 1,
                             maximized: self.mosaic.maximized_groups.contains(&tab.group),
                             bare: tab.is_viewer() || mosaic::header_h() == 0.0,
-                            detach: pane_detach
-                                .iter()
-                                .find(|(d, _)| *d == id)
-                                .and_then(|(_, d)| *d),
+                            detach: pane_detach.iter().any(|&(d, can)| d == id && can),
                         };
                         let mut p = Painter::new(
                             renderer,
@@ -10549,6 +10560,43 @@ impl App {
                         &mut self.text_cache,
                         &mut self.ui_draw,
                         &mut hits,
+                    );
+                }
+                if let Some(kind) = self.solo {
+                    let tab = self.tabs.active();
+                    let (icon, brand, back) = match kind {
+                        detach_ui::DetachKind::Tools => (
+                            Icon::Files,
+                            None,
+                            WidgetId::PanelClose(SidebarSection::Files),
+                        ),
+                        detach_ui::DetachKind::Tab(id) => (
+                            tab.map_or(Icon::Terminal, tab_icon),
+                            tab.filter(|t| !t.is_viewer()).and_then(Tab::brand),
+                            WidgetId::Pane(id, crate::ui::mosaic::PanePart::Detach),
+                        ),
+                    };
+                    let bar = Rect::new(0.0, 0.0, viewport.w, work_insets.top);
+                    let mut p = Painter::new(
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &self.settings.theme,
+                        ui_scale,
+                    );
+                    crate::ui::window_bar::render(
+                        &mut p,
+                        &self.ui_state,
+                        &mut hits,
+                        &crate::ui::window_bar::WindowBar {
+                            title: &self.title,
+                            icon,
+                            brand,
+                            focused: self.window_focused,
+                            back,
+                            buttons: window_buttons,
+                        },
+                        bar,
                     );
                 }
                 let tab_cwds: Vec<Option<String>> = self
@@ -10787,6 +10835,10 @@ impl App {
                             );
                         }
                     }
+                }
+                if tools_solo {
+                    // The window's own border resizes it.
+                    hits.retain(|h| !matches!(h.id, WidgetId::PanelResize(_)));
                 }
                 // The status line, under the terminal between the panels.
                 let status_rect = Rect::new(

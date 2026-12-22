@@ -7,7 +7,8 @@
 //! Each detached window has its own surface and renderer. Everything else
 //! is shared: its events and frames run the main window's code with the
 //! window's own context swapped in ([`WinCtx`]), the tab shown alone and
-//! without the top bar, the side panels or the status line.
+//! without the top bar, the side panels or the status line. Its title bar is
+//! xlr8's own (`ui::window_bar`), with `window.decorations: "custom"`.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,8 +33,11 @@ use crate::ui::state::UiState;
 use crate::ui::text::TextCache;
 
 /// How long a detached window must rest after a move before a drop on the
-/// main window docks it.
+/// main window docks it, where the system does not say when a drag ends.
 const DROP_SETTLE: Duration = Duration::from_millis(350);
+/// How often a drag is checked for its end (Windows).
+#[cfg(windows)]
+const DRAG_POLL: Duration = Duration::from_millis(50);
 /// Size of a new window for the tools panel, logical pixels.
 const TOOLS_SIZE: (f64, f64) = (420.0, 720.0);
 /// Smallest new window, logical pixels.
@@ -75,6 +79,7 @@ pub(super) struct WinCtx {
     editor_last_click: Option<(Instant, (usize, usize), u8)>,
     viewer_dragging: bool,
     title: String,
+    last_titlebar_click: Option<Instant>,
     #[cfg(windows)]
     snap: Option<Arc<crate::ui::chrome::win::SnapState>>,
     panel_rects: Vec<(SidebarSection, Rect)>,
@@ -107,6 +112,7 @@ impl WinCtx {
             editor_last_click: None,
             viewer_dragging: false,
             title,
+            last_titlebar_click: None,
             #[cfg(windows)]
             snap: None,
             panel_rects: Vec::new(),
@@ -124,6 +130,8 @@ pub(super) struct Detached {
     render_gen: u64,
     /// Last move of the window (dropping it on the main window docks it).
     moved_at: Option<Instant>,
+    /// Whether its title bar was over the drop zone at its last move.
+    over_zone: bool,
     /// Created at: the moves the system makes while placing it are not
     /// the user's.
     created: Instant,
@@ -142,6 +150,27 @@ impl Detached {
         self.ctx.window.as_ref()
     }
 
+    /// Whether the user is dragging the window by its title bar right now;
+    /// `None` where the system does not say.
+    fn dragging(&self) -> Option<bool> {
+        #[cfg(windows)]
+        return self.ctx.snap.as_ref().map(|s| s.moving());
+        #[cfg(not(windows))]
+        None
+    }
+
+    /// Applies `window.decorations`: xlr8's title bar or the system's.
+    pub(super) fn set_custom_chrome(&self, custom: bool) {
+        if let Some(window) = self.window() {
+            window.set_decorations(!custom);
+            window.request_redraw();
+        }
+        #[cfg(windows)]
+        if let Some(snap) = &self.ctx.snap {
+            snap.set_enabled(custom);
+        }
+    }
+
     /// The point that drops: the middle of the title bar, physical screen
     /// pixels.
     fn drop_point(&self) -> Option<PhysicalPosition<f64>> {
@@ -149,7 +178,12 @@ impl Detached {
         let at = window.outer_position().ok()?;
         let size = window.outer_size();
         let inner = window.inner_position().ok()?;
-        let bar = (inner.y - at.y).max(16);
+        let bar = if window.is_decorated() {
+            (inner.y - at.y).max(16)
+        } else {
+            let logical = f64::from(crate::ui::design::metric_titlebar_h());
+            (logical * window.scale_factor()) as i32
+        };
         Some(PhysicalPosition::new(
             f64::from(at.x) + f64::from(size.width) / 2.0,
             f64::from(at.y) + f64::from(bar) / 2.0,
@@ -229,6 +263,7 @@ impl App {
         swap(&mut self.editor_last_click, &mut ctx.editor_last_click);
         swap(&mut self.viewer_dragging, &mut ctx.viewer_dragging);
         swap(&mut self.title, &mut ctx.title);
+        swap(&mut self.last_titlebar_click, &mut ctx.last_titlebar_click);
         #[cfg(windows)]
         swap(&mut self.snap, &mut ctx.snap);
         swap(&mut self.panel_rects, &mut ctx.panel_rects);
@@ -510,7 +545,9 @@ impl App {
                 .unwrap_or_default(),
             DetachKind::Tools => "Source Control and Files".to_owned(),
         };
+        let custom = self.custom_chrome();
         let mut attrs = Window::default_attributes()
+            .with_decorations(!custom)
             .with_title(format!("{title} \u{2014} {}", super::APP_NAME))
             .with_window_icon(crate::ui::logo::window_icon())
             .with_inner_size(size)
@@ -522,12 +559,21 @@ impl App {
                 f64::from(inner.y) + f64::from(y) + offset,
             ));
         }
+        #[cfg(windows)]
+        let attrs = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attrs.with_undecorated_shadow(true)
+        };
         #[cfg(target_os = "macos")]
         let attrs = {
             use winit::platform::macos::WindowAttributesExtMacOS;
-            attrs.with_option_as_alt(super::option_as_alt(
-                self.settings.config.behavior.option_as_meta,
-            ))
+            attrs
+                .with_option_as_alt(super::option_as_alt(
+                    self.settings.config.behavior.option_as_meta,
+                ))
+                .with_titlebar_transparent(true)
+                .with_fullsize_content_view(true)
+                .with_title_hidden(true)
         };
         let window = match event_loop.create_window(attrs) {
             Ok(window) => Arc::new(window),
@@ -559,7 +605,23 @@ impl App {
         };
         let mut ui_state = UiState::new();
         ui_state.anims.set_mode(self.settings.config.ui.animations);
-        let ctx = WinCtx::new(window, renderer, ui_state, title);
+        // The same subclass as the main window: snap layouts, and a drag to a
+        // monitor of another scale resizes once, when it ends.
+        #[cfg(windows)]
+        let snap = {
+            crate::ui::chrome::win::round_corners(&window);
+            let snap = crate::ui::chrome::win::install(&window);
+            if let Some(snap) = &snap {
+                snap.set_enabled(custom);
+            }
+            snap
+        };
+        #[cfg_attr(not(windows), allow(unused_mut))]
+        let mut ctx = WinCtx::new(window, renderer, ui_state, title);
+        #[cfg(windows)]
+        {
+            ctx.snap = snap;
+        }
         // Out of the main window's layout.
         if kind == DetachKind::Tools {
             if matches!(
@@ -584,6 +646,7 @@ impl App {
             ctx,
             render_gen: self.render_gen,
             moved_at: None,
+            over_zone: false,
             created: Instant::now(),
         });
         if self.settings.config.appearance.opacity < 1.0 {
@@ -738,11 +801,20 @@ impl App {
                 return;
             }
             WindowEvent::Moved(_) => {
+                let over = self.drop_zone_hit(index);
                 let d = &mut self.detached[index];
-                if d.created.elapsed() > DROP_SETTLE {
-                    d.moved_at = Some(Instant::now());
-                    // The drop zone shows on the main window.
-                    self.schedule_redraw();
+                // Only the user's drags dock: not a resize, a shortcut that
+                // moves the window or the system placing it.
+                if d.dragging()
+                    .unwrap_or_else(|| d.created.elapsed() > DROP_SETTLE)
+                {
+                    let shown = d.moved_at.replace(Instant::now()).is_some();
+                    // The drop zone shows on the main window: a frame when it
+                    // appears or lights up, not one for every step.
+                    if !shown || d.over_zone != over {
+                        d.over_zone = over;
+                        self.schedule_redraw();
+                    }
                 }
                 return;
             }
@@ -769,12 +841,17 @@ impl App {
             _ => false,
         };
         let redraw = matches!(event, WindowEvent::RedrawRequested);
+        let fallback = self.chrome_fallback;
         self.in_detached(index, |app| {
             if redraw {
                 app.sync_detached_title();
             }
             app.handle_window_event(event_loop, event);
         });
+        if self.chrome_fallback != fallback {
+            // It could not be moved: the system's title bar everywhere.
+            self.apply_decorations();
+        }
         if shortcut || self.main_render_gen != self.render_gen {
             // A click or a shortcut may change what the main window shows
             // (the sessions list, a panel…, a zoom).
@@ -844,6 +921,14 @@ impl App {
         let mut drop = None;
         for (i, d) in self.detached.iter_mut().enumerate() {
             if let Some(at) = d.moved_at {
+                // Held still over the main window it is not dropped yet.
+                #[cfg(windows)]
+                let due = match d.ctx.snap.as_ref().map(|s| s.moving()) {
+                    Some(true) => now + DRAG_POLL,
+                    Some(false) => now,
+                    None => at + DROP_SETTLE,
+                };
+                #[cfg(not(windows))]
                 let due = at + DROP_SETTLE;
                 if now >= due {
                     d.moved_at = None;

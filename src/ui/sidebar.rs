@@ -398,8 +398,8 @@ pub struct SidebarParams<'a> {
     pub merged: bool,
     /// `Some`: the tools panel, on this tab (its header shows the tabs).
     pub tools: Option<ToolsTab>,
-    /// The tools panel is in a window of its own (v0.19.0): its close
-    /// button brings it back, no move or detach button.
+    /// The tools panel is in a window of its own (v0.19.0), whose title bar
+    /// brings it back: no move or detach button.
     pub detached: bool,
     /// Shortcut labels of the tools tabs, for their tooltips.
     pub tools_tips: [&'a str; TOOLS_TABS],
@@ -488,22 +488,6 @@ pub fn render_panel(
         dock_section,
         Rect::new(content.x, content.y, content.w, header.bottom() - content.y).intersect(clip),
     ));
-    if params.detached {
-        // Its own window has no menu to come back from.
-        let close = hrow.next_right(btn, btn);
-        widgets::bar_button(
-            p,
-            ui_state,
-            hits,
-            close,
-            Icon::Close,
-            icon_px,
-            WidgetId::PanelClose(dock_section),
-            false,
-            Some("Return to the main window".to_owned()),
-            clip,
-        );
-    }
     if params.detached || params.tools.is_some() {
         // The tools panel: its tabs take the room.
     } else if section != SidebarSection::Sessions {

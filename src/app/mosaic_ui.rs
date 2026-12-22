@@ -86,6 +86,21 @@ impl App {
         self.mosaic.prune_maximized(&windows);
     }
 
+    /// Gap around the windows (physical); none in a window of its own, whose
+    /// content reaches its edges.
+    pub(super) fn pane_gap(eff: f32, solo: bool) -> f32 {
+        if solo {
+            0.0
+        } else {
+            (mosaic::gap() * eff).round()
+        }
+    }
+
+    /// Border of a window's card (physical); none in a window of its own.
+    pub(super) fn pane_border(eff: f32, solo: bool) -> f32 {
+        if solo { 0.0 } else { eff.max(1.0).round() }
+    }
+
     /// Where the windows tile (physical): between the side panels, under
     /// the top bar and above the status line, a gap from each.
     pub(super) fn mosaic_area(
@@ -93,8 +108,9 @@ impl App {
         surface_w: u32,
         surface_h: u32,
         eff: f32,
+        solo: bool,
     ) -> Rect {
-        let gap = (mosaic::gap() * eff).round();
+        let gap = Self::pane_gap(eff, solo);
         let w = surface_w as f32;
         let h = surface_h as f32;
         Rect::new(
@@ -133,8 +149,8 @@ impl App {
     /// The windows tiled in `area` (on a copy of the weights).
     pub(super) fn panes_in(&self, area: Rect, eff: f32) -> Vec<PaneRect> {
         let mut state = self.mosaic.clone();
-        let gap = (mosaic::gap() * eff).round();
-        let border = eff.max(1.0).round();
+        let gap = Self::pane_gap(eff, self.solo.is_some());
+        let border = Self::pane_border(eff, self.solo.is_some());
         let ids = self.visible_panes();
         let headers = self.pane_headers(&ids, eff);
         let group = self.visible_group();
@@ -148,12 +164,13 @@ impl App {
         mosaic::layout(&mut state, &windows, area, &ids, gap, &headers, border)
     }
 
-    /// Header height of each window: none for a file or diff window.
+    /// Header height of each window: none for a file or diff window, nor in
+    /// a window of its own (its title bar is the header).
     pub(super) fn pane_headers(&self, ids: &[TabId], eff: f32) -> Vec<f32> {
         let header = (mosaic::header_h() * eff).round();
         ids.iter()
             .map(|&id| {
-                if self.tabs.get(id).is_some_and(Tab::is_viewer) {
+                if self.solo.is_some() || self.tabs.get(id).is_some_and(Tab::is_viewer) {
                     0.0
                 } else {
                     header
@@ -187,10 +204,10 @@ impl App {
             self.solo.is_none(),
         );
         let eff = ui_scale * window_scale;
-        let area = Self::mosaic_area(work, surface_w, surface_h, eff);
+        let area = Self::mosaic_area(work, surface_w, surface_h, eff, self.solo.is_some());
         let mut state = self.mosaic.clone();
-        let gap = (mosaic::gap() * eff).round();
-        let border = eff.max(1.0).round();
+        let gap = Self::pane_gap(eff, self.solo.is_some());
+        let border = Self::pane_border(eff, self.solo.is_some());
         let header = (mosaic::header_h() * eff).round();
         let dummy = TabId(0);
         let windows = mosaic::GroupWindows {
@@ -234,7 +251,7 @@ impl App {
             self.solo.is_none(),
         );
         let eff = ui_scale * window_scale;
-        let area = Self::mosaic_area(work, surface_w, surface_h, eff);
+        let area = Self::mosaic_area(work, surface_w, surface_h, eff, self.solo.is_some());
         let active = self.tabs.active_id();
         let Some(content) = self
             .panes_in(area, eff)
@@ -289,7 +306,7 @@ impl App {
         let padding = renderer.padding();
         let eff = self.effective_ui_scale();
         let work = self.work_insets();
-        let area = Self::mosaic_area(work, surface_w, surface_h, eff);
+        let area = Self::mosaic_area(work, surface_w, surface_h, eff, self.solo.is_some());
         let panes = self.panes_in(area, eff);
         let max_lines = self.settings.config.editor.max_height_lines;
         let block_extra_x = (crate::blocks::render::block_pad_x_px(eff) - padding).max(0.0);
