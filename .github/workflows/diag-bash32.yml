@@ -1,0 +1,67 @@
+# Temporary (SPEC 38): what macOS's bash 3.2 knows about its history at each
+# prompt, with xlr8's integration loaded. Deleted before the v1.13.1 release.
+name: diag-bash32
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: History state at every prompt
+        env:
+          SCRIPT: ${{ github.workspace }}/assets/shell-integration/xlr8.bash
+        run: |
+          cp "$SCRIPT" "$RUNNER_TEMP/xlr8.bash"
+          cat > "$RUNNER_TEMP/diag.rc" <<'EOF'
+          . "$RUNNER_TEMP/xlr8.bash"
+          __xlr8_diag() {
+              local status=$?
+              printf '\nDIAG %s status=%s BASH_VERSION=%s HISTCMD=%s prev=%s HISTSIZE=%s HISTFILESIZE=%s HISTCONTROL=%s\n' \
+                  "$1" "$status" "$BASH_VERSION" "${HISTCMD-unset}" "${__xlr8_histcmd-}" \
+                  "${HISTSIZE-unset}" "${HISTFILESIZE-unset}" "${HISTCONTROL-unset}"
+              set -o | grep history | sed 's/^/DIAG set /'
+              history 1 | sed 's/^/DIAG history1 /'
+              return "$status"
+          }
+          PROMPT_COMMAND="__xlr8_diag before"$'\n'"$PROMPT_COMMAND"$'\n'"__xlr8_diag after"
+          EOF
+          cat > "$RUNNER_TEMP/drive.py" <<'EOF'
+          import os, pty, select, sys, time
+
+          temp = os.environ["RUNNER_TEMP"]
+          pid, fd = pty.fork()
+          if pid == 0:
+              os.environ.update(TERM="xterm-256color", XLR8_BASH_LOGIN="1", XLR8_NONCE="diag")
+              os.execv("/bin/bash", ["bash", "--rcfile", temp + "/diag.rc", "-i"])
+
+          def pump(seconds):
+              end = time.time() + seconds
+              while time.time() < end:
+                  if select.select([fd], [], [], 0.1)[0]:
+                      try:
+                          data = os.read(fd, 4096)
+                      except OSError:
+                          return
+                      sys.stdout.write(data.decode("utf-8", "replace").replace("\x1b", "ESC"))
+                      sys.stdout.flush()
+
+          pump(5)
+          for line in ["true", "(exit 7)", "", "( exit 7 )", "true", "(exit 7)", "exit"]:
+              print("\n===== typed: %r =====" % line)
+              os.write(fd, (line + "\r").encode())
+              pump(2)
+          EOF
+          python3 "$RUNNER_TEMP/drive.py"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Integration overhead per prompt
+        run: cargo test --release -- --ignored shell_integration_overhead --nocapture
