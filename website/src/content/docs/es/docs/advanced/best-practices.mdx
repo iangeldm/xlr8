@@ -21,7 +21,7 @@ xlr8 está diseñado específicamente para trabajar todo el día con **Claude Co
 - **Imágenes en el portapapeles (`Ctrl+V` en Windows/Linux):** gracias a `paste_or_literal`, `Ctrl+V` pega texto normalmente pero envía `^V` cuando llevas una captura de pantalla en el portapapeles para que el agente pueda leerla.
 - **Notificaciones mientras el agente trabaja:** mantén `"notifications": { "enabled": true, "osc": true, "long_command_secs": 10 }`. Cuando el agente termine una tarea larga o emita `OSC 9` / `OSC 777` mientras miras otra pestaña o tu navegador, recibirás el aviso al instante.
 - **Revisa lo que tocó el agente con `Changes` (`Ctrl+Shift+X`):** inspecciona el diff lado a lado (`Alt+V`) antes de aprobar cambios o hacer commit, y abre el archivo exactamente en la línea conflictiva con `Ctrl+Shift+O`.
-- **Controla costos y eficiencia en `Stats`:** revisa periódicamente las pestañas **AI usage**, **Models** y **Tasks** para ver cuántos tokens y dólares te cuesta cada tarea promedio por modelo y agente.
+- **Controla costos y eficiencia en `Stats`:** revisa periódicamente las pestañas **Usage**, **Models** y **Tasks** de la sección **AI** para ver cuántos tokens y dólares te cuesta cada tarea promedio por modelo y agente.
 - **Cierre seguro para agentes:** si sueles cerrar ventanas accidentalmente mientras un agente está escribiendo archivos, activa `"session": { "confirm_close": "running", "close_timeout_ms": 2000 }`. xlr8 enviará doble `Ctrl+C` (300 ms de separación) para que el agente cierre limpiamente antes de salir.
 
 ## 3. Seguridad y privacidad local

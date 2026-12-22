@@ -21,7 +21,7 @@ xlr8 is purpose-built for working all day with **Claude Code**, **Codex CLI**, *
 - **Clipboard images (`Ctrl+V` on Windows/Linux):** thanks to `paste_or_literal`, `Ctrl+V` pastes text normally but sends `^V` when your clipboard holds a screenshot so the agent can read it.
 - **Notifications while the agent works:** keep `"notifications": { "enabled": true, "osc": true, "long_command_secs": 10 }`. When the agent finishes a long task or emits `OSC 9` / `OSC 777` while you are looking at another tab or your browser, you get notified immediately.
 - **Review what the agent touched with `Changes` (`Ctrl+Shift+X`):** inspect the side-by-side diff (`Alt+V`) before approving changes or committing, and jump to the exact line in your editor with `Ctrl+Shift+O`.
-- **Track cost and efficiency in `Stats`:** periodically review the **AI usage**, **Models**, and **Tasks** tabs to see how many tokens and dollars each average task costs per model and agent.
+- **Track cost and efficiency in `Stats`:** periodically review the **Usage**, **Models**, and **Tasks** tabs of the **AI** section to see how many tokens and dollars each average task costs per model and agent.
 - **Safe close for agents:** if you tend to close windows accidentally while an agent is writing files, enable `"session": { "confirm_close": "running", "close_timeout_ms": 2000 }`. xlr8 sends a double `Ctrl+C` (300 ms apart) so the agent can exit cleanly before closing.
 
 ## 3. Local Security and Privacy

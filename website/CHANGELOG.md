@@ -7,6 +7,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Added
 
+- Notas de versión de `v1.14.0` en inglés y español, y docs del nuevo Stats, el input, el navegador, Files, SQL y los logos de los editores.
 - Notas de versión de `v1.12.0` en inglés y español y docs de los perfiles SSH; Remote marca las terminales SSH.
 
 ### Changed
