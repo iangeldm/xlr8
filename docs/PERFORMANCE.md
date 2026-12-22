@@ -1281,3 +1281,41 @@ rows/s and a panel opening in `42` ms, so those runs say nothing; it has to be
 measured again on a quiet machine. The memory after closing is not met: the
 allocator keeps part of what the results used, as in SPEC 28, 29, 32, 35 and
 36; the second to tenth cycle does not grow.
+
+## SPEC 39 — Interface and function improvements (`v1.13.1` baseline → `v1.14.0`)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release builds, an empty
+profile. Six alternated runs of each build for `--bench perf` and
+`--bench typing`; medians, with the range in brackets. The baseline was
+measured in the same session as the new build, not before the first change:
+its binary was built from the `v1.13.1` code before touching it.
+
+| Metric | `v1.13.1` | `v1.14.0` | Limit |
+| ------ | --------- | --------- | ----- |
+| binary size | `45,964,800` B | `46,195,200` B (+`230,400`) | +524,288 |
+| `first_frame_ms` | `1,855` (1,524–2,548) | `1,544` (1,464–2,130) | +3 % |
+| `idle_rss_bytes` | `245.07` MB | `245.09` MB (+0.01 %) | +1 % |
+| `idle_private_bytes` | `244.2` MB | `244.9` MB (+0.3 %) | |
+| `idle_threads` | `28` | `28` | no rise |
+| `idle_redraws` | `0` | `0` | no rise |
+| `idle_cpu_pct` | `1.72` (1.25–2.19) | `1.41` (1.25–1.88) | |
+| `context_menu_open_ms` | `3.8` (3.3–4.5) | `4.4` (3.4–7.2), +16.5 % | +5 %, **not met in these six runs** |
+| editor `key_to_present` p99 | `4.26` ms (3.16–9.69) | `3.62` ms (3.08–6.49) | +3 % |
+| classic `key_to_present` p99 | `12.88` ms (11.39–16.66) | `12.80` ms (11.30–16.39) | +3 % |
+
+`first_frame_ms` varies too much between runs to call it an improvement.
+
+`context_menu_open_ms` takes one sample per process, the slowest of three
+menus, and moves between 3.3 and 26.7 ms with the same binary. Repeated:
+
+| Runs per build | `v1.13.1` | `v1.14.0` | Difference |
+| -------------- | --------- | --------- | ---------- |
+| 6 (above) | `3.81` ms | `4.43` ms | +16.5 % |
+| 16 (those 6 and 10 more) | `4.61` ms | `6.45` ms | +39.7 %, rank test z = 0.9 |
+| 20 new ones | `5.74` ms | `5.76` ms | +0.3 %, z = −0.1 |
+| all 36 | `5.53` ms | `5.81` ms | +5.1 % |
+
+The longest series shows no difference, and none of them is statistically
+significant, but they do not prove the limit either: the benchmark needs
+several samples per process to settle a 5 % limit. It does not detect
+editors, so its menus have no logos.
