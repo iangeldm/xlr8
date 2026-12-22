@@ -219,6 +219,17 @@ Una primera tanda (5 ejecuciones, cortada) mostró dos causas más, ya corregida
 - **Cmd+Q:** `src/macos_quit.rs` pasa clippy para `aarch64-apple-darwin` en un crate aparte (no hay compilador C para compilar xlr8 entero). Su test solo corre en CI.
 - **Ventanas y navegador (punto 35):** la revisión de `detach_ui.rs` y `browser/view.rs` no halló ningún fallo claro. En Wayland `winit` no informa de movimientos, así que la zona de soltar no aparece.
 
+### Latencia de tecleo (Windows)
+
+`--bench perf` deja `key_to_present_editor_ms_p99` en 0: ese campo lo rellena `--bench typing`, que es el que se usó (desviación). 6 ejecuciones alternadas por versión, p99 en ms:
+
+| Versión | Ejecuciones | Mediana | Media |
+| ------- | ----------- | ------- | ----- |
+| v1.13.0 | 3,15 · 4,09 · 4,12 · 4,36 · 3,95 · 4,00 | 4,05 | 3,94 |
+| v1.13.1 | 2,85 · 3,68 · 4,23 · 5,02 · 3,99 · 3,80 | 3,90 | 3,93 |
+
+Sin empeoramiento (mediana −3,6 %); la dispersión entre ejecuciones es mayor que la diferencia.
+
 ### Pendiente para cerrar
 
 - **Pasos 9 y 10 (bash 3.2):** el workflow de diagnóstico está en `main` sin publicar; `workflow_dispatch` exige el push, que espera la señal del usuario.
@@ -230,25 +241,25 @@ Una primera tanda (5 ejecuciones, cortada) mostró dos causas más, ya corregida
 
 ### Tests intermitentes
 
-- [ ] **[Windows]** 20 ejecuciones seguidas de `cargo test` completo, en paralelo y con la CPU ocupada, sin ningún fallo de los siete tests de la sección A.
+- [x] **[Windows]** 20 ejecuciones seguidas de `cargo test` completo, en paralelo y con la CPU ocupada, sin ningún fallo de los siete tests de la sección A.
 - [ ] **[CI]** `cargo test` pasa en los tres sistemas, con y sin las features por defecto.
-- [ ] **[Windows]** Los siete tests no contienen `sleep` de duración fija como sustituto de una condición, `#[ignore]` ni reintentos del test entero.
-- [ ] **[Windows]** La spec recoge la causa confirmada de cada test y los fallos contados antes y después.
+- [x] **[Windows]** Los siete tests no contienen `sleep` de duración fija como sustituto de una condición, `#[ignore]` ni reintentos del test entero.
+- [x] **[Windows]** La spec recoge la causa confirmada de cada test y los fallos contados antes y después.
 
 ### Estado git
 
 - [ ] **[CI]** Con `Failed` tras un estado bueno, el worker no emite nada, la caché conserva el estado y la siguiente petición vuelve a consultar. (test)
 - [ ] **[CI]** Con `diff: None`, cambian la rama y `dirty` y se conservan las cifras anteriores. (test)
 - [ ] **[CI]** Una carpeta que deja de ser repo pierde su estado en la barra. (test)
-- [ ] **[Windows]** `CMD_TIMEOUT` sigue en 2 s.
+- [x] **[Windows]** `CMD_TIMEOUT` sigue en 2 s.
 
 ### Resaltado
 
-- [ ] **[Windows]** Ninguna ruta de `highlight_command` ni de `CommandIndex::lookup` llama a `is_file`, `metadata` ni a otra función de disco.
+- [x] **[Windows]** Ninguna ruta de `highlight_command` ni de `CommandIndex::lookup` llama a `is_file`, `metadata` ni a otra función de disco.
 - [ ] **[CI]** `./run.sh` se ve como texto normal hasta la respuesta, después como válido, y `./missing.sh` como inválido. (test)
 - [ ] **[CI]** Un archivo creado después de marcarse como inválido pasa a válido al terminar el comando siguiente o al editar el texto. (test)
-- [ ] **[Windows]** Con el texto quieto, dibujar el editor 100 veces no envía ningún trabajo al worker. (test)
-- [ ] **[Windows]** `key_to_present_editor_ms_p99` de `--bench perf` ≤ +3 % frente a la v1.13.0 (6 ejecuciones alternadas).
+- [x] **[Windows]** Con el texto quieto, dibujar el editor 100 veces no envía ningún trabajo al worker. (test)
+- [x] **[Windows]** `key_to_present_editor_ms_p99` de `--bench perf` ≤ +3 % frente a la v1.13.0 (6 ejecuciones alternadas).
 
 ### Bash 3.2
 
@@ -270,7 +281,7 @@ Una primera tanda (5 ejecuciones, cortada) mostró dos causas más, ya corregida
 ### Capturas y pruebas manuales
 
 - [ ] **[Windows]** Los 12 archivos del punto 29 existen, son de la v1.13.1, no muestran datos personales y `docs/sessions.md` los enlaza.
-- [ ] **[Windows]** `docs/manual-tests.md` cubre los puntos 32 a 34 con pasos y resultado esperado.
+- [x] **[Windows]** `docs/manual-tests.md` cubre los puntos 32 a 34 con pasos y resultado esperado.
 - [ ] **[Manual Linux]** Ventanas propias en X11 y en Wayland.
 - [ ] **[Manual macOS]** Ventanas propias.
 - [ ] **[Manual Linux]** Navegador integrado en X11, y aviso con navegador del sistema en Wayland.
@@ -278,9 +289,9 @@ Una primera tanda (5 ejecuciones, cortada) mostró dos causas más, ya corregida
 
 ### Cierre
 
-- [ ] **[Windows]** `Cargo.lock` no gana ningún crate.
-- [ ] **[Windows]** `CHANGELOG.md` no presenta como probado en macOS o Linux nada que solo haya pasado CI.
-- [ ] **[Windows]** Cada criterio manual sin marcar tiene su fila en `docs/ROADMAP.md`.
+- [x] **[Windows]** `Cargo.lock` no gana ningún crate.
+- [x] **[Windows]** `CHANGELOG.md` no presenta como probado en macOS o Linux nada que solo haya pasado CI.
+- [x] **[Windows]** Cada criterio manual sin marcar tiene su fila en `docs/ROADMAP.md`.
 
 ---
 
