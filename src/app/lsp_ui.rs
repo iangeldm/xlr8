@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::lsp::actions::AskKind;
 use crate::lsp::manager::{LspCommand, LspEvent, LspManager};
 use crate::lsp::protocol::{LspLanguage, ServerKey, ServerState};
 use crate::lsp::registry::BUILTIN_PROFILES;
@@ -84,10 +85,18 @@ impl App {
         }
         if let Some(mgr) = self.lsp_ensure_manager() {
             mgr.send(LspCommand::DidOpen {
-                path,
+                path: path.clone(),
                 version,
                 text,
             });
+            // Its server may be running already, and then says nothing new.
+            let known = self.lsp_statuses.iter().find(|(key, _)| {
+                crate::lsp::utf16::path_starts_with_root(&path, &key.root)
+                    && file_matches_language(&path, key.language)
+            });
+            if let Some((key, (name, state))) = known.map(|(k, s)| (k.clone(), s.clone())) {
+                self.refresh_lsp_footer_labels(&key, &name, &state);
+            }
         }
     }
 
@@ -240,6 +249,7 @@ impl App {
             if let Some(ed) = tab.view.editor_mut() {
                 for view in &mut ed.tabs {
                     view.lsp_status = None;
+                    view.lsp_starting = false;
                     view.lsp_diagnostics.clear();
                 }
             }
@@ -294,6 +304,8 @@ impl App {
                 && view.path == path
                 && let Some(buf) = view.buffer.as_ref()
             {
+                view.lsp_asks
+                    .add(AskKind::Completion, req_id, doc_version, buf.cursor);
                 let prefix_start_byte = crate::files::complete::prefix_before_cursor(
                     buf.line(buf.cursor.line),
                     buf.cursor.byte_col,
@@ -343,12 +355,27 @@ impl App {
             Some((v.path.clone(), buf.cursor.line, buf.cursor.byte_col))
         });
         if let Some((path, line, byte_col)) = target {
-            self.lsp_request_hover_at(path, line, byte_col);
+            self.lsp_request_hover_at(path, line, byte_col, AskKind::Hover);
         }
     }
 
+    /// Notes a request the active view made to its language server.
+    fn lsp_asked(&mut self, kind: AskKind, request_id: u64) {
+        if let Some(view) = self.active_file_view_mut() {
+            view.lsp_asked(kind, request_id);
+        }
+        // "Loading types…" may have to show.
+        self.schedule_redraw();
+    }
+
     /// Requests LSP hover information at a specific `(path, line, byte_col)` (mouse hover or cursor).
-    pub(super) fn lsp_request_hover_at(&mut self, path: PathBuf, line: usize, byte_col: usize) {
+    pub(super) fn lsp_request_hover_at(
+        &mut self,
+        path: PathBuf,
+        line: usize,
+        byte_col: usize,
+        kind: AskKind,
+    ) {
         if !self.settings.config.code_editor.lsp.hover {
             return;
         }
@@ -385,6 +412,7 @@ impl App {
                 line,
                 byte_col,
             });
+            self.lsp_asked(kind, req_id);
         }
     }
 
@@ -393,26 +421,18 @@ impl App {
         let target = self.active_file_view().and_then(|v| {
             let buf = v.buffer.as_ref()?;
             let line = buf.cursor.line;
-            let byte_col = buf.cursor.byte_col;
-            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), byte_col);
+            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), buf.cursor.byte_col);
             Some((
                 v.path.clone(),
-                line,
-                byte_col,
                 crate::lsp::protocol::LspPosition {
                     line: line as u32,
                     character: utf16,
                 },
             ))
         });
-        let Some((path, line, byte_col, pos)) = target else {
+        let Some((path, pos)) = target else {
             return;
         };
-        self.lsp_nav_stack.push(crate::lsp::nav::NavLocation {
-            path: path.clone(),
-            line,
-            byte_col,
-        });
         let req_id = self.lsp_alloc_request_id();
         if let Some(ref mgr) = self.lsp_manager {
             mgr.send(LspCommand::Definition {
@@ -420,6 +440,7 @@ impl App {
                 request_id: req_id,
                 pos,
             });
+            self.lsp_asked(AskKind::Definition, req_id);
         }
     }
 
@@ -494,6 +515,7 @@ impl App {
                 pos,
                 trigger_char,
             });
+            self.lsp_asked(AskKind::Signature, req_id);
         }
     }
 
@@ -525,6 +547,7 @@ impl App {
                 request_id: req_id,
                 range,
             });
+            self.lsp_asked(AskKind::CodeActions, req_id);
         } else {
             self.push_toast(
                 ToastKind::Info,
@@ -665,8 +688,8 @@ impl App {
                 let mut resolve_focused = false;
                 if let Some(view) = self.active_file_view_mut()
                     && crate::lsp::utf16::paths_equal(&view.path, &path)
+                    && view.lsp_answered(request_id)
                     && let Some(buf) = view.buffer.as_ref()
-                    && buf.version == doc_version
                 {
                     let line = buf.cursor.line;
                     let byte_col = buf.cursor.byte_col;
@@ -776,8 +799,7 @@ impl App {
             } => {
                 if let Some(view) = self.active_file_view_mut()
                     && crate::lsp::utf16::paths_equal(&view.path, &path)
-                    && let Some(buf) = view.buffer.as_ref()
-                    && buf.version == doc_version
+                    && view.lsp_answered(request_id)
                 {
                     view.lsp_hover = info.and_then(|h| {
                         let (code_lines, doc_lines) =
@@ -800,10 +822,26 @@ impl App {
                     self.schedule_redraw();
                 }
             }
-            LspEvent::Definition { locations, .. } => {
-                if let Some(first) = locations.first()
+            LspEvent::Definition {
+                path,
+                request_id,
+                locations,
+            } => {
+                let from = self.active_file_view_mut().and_then(|v| {
+                    let applies = crate::lsp::utf16::paths_equal(&v.path, &path)
+                        && v.lsp_answered(request_id);
+                    let cursor = v.buffer.as_ref()?.cursor;
+                    applies.then(|| (v.path.clone(), cursor))
+                });
+                if let Some((path, cursor)) = from
+                    && let Some(first) = locations.first()
                     && let Some(target_path) = crate::lsp::utf16::file_uri_to_path(&first.uri)
                 {
+                    self.lsp_nav_stack.push(crate::lsp::nav::NavLocation {
+                        path,
+                        line: cursor.line,
+                        byte_col: cursor.byte_col,
+                    });
                     self.lsp_jump_to_location(
                         target_path,
                         first.range.start.line as usize,
@@ -814,14 +852,14 @@ impl App {
             }
             LspEvent::SignatureHelp {
                 path,
+                request_id,
                 doc_version,
                 info,
-                ..
             } => {
                 if let Some(view) = self.active_file_view_mut()
                     && crate::lsp::utf16::paths_equal(&view.path, &path)
+                    && view.lsp_answered(request_id)
                     && let Some(buf) = view.buffer.as_ref()
-                    && buf.version == doc_version
                 {
                     view.lsp_signature = info.map(|s| {
                         let (label, active_param) = crate::lsp::actions::format_signature(&s);
@@ -836,9 +874,14 @@ impl App {
                     self.schedule_redraw();
                 }
             }
-            LspEvent::CodeActions { path, actions, .. } => {
+            LspEvent::CodeActions {
+                path,
+                request_id,
+                actions,
+            } => {
                 if let Some(view) = self.active_file_view_mut()
                     && crate::lsp::utf16::paths_equal(&view.path, &path)
+                    && view.lsp_answered(request_id)
                     && let Some(buf) = view.buffer.as_ref()
                 {
                     if actions.is_empty() {
@@ -880,6 +923,7 @@ impl App {
                         && file_matches_language(&view.path, key.language)
                     {
                         view.lsp_status = label.clone();
+                        view.lsp_starting = *state == ServerState::Starting;
                     }
                 }
             }

@@ -62,7 +62,7 @@ impl Harness {
                 pending_changes: HashMap::new(),
                 pending_requests,
                 ui_to_rpc_id: HashMap::new(),
-                deferred_completion: None,
+                deferred: Vec::new(),
                 raw_diagnostics: HashMap::new(),
                 pending_actions: None,
                 last_used: Instant::now(),
@@ -194,8 +194,77 @@ fn an_action_that_leaves_the_file_is_not_offered() {
     }
 }
 
+fn hover_at(h: &Harness, request_id: u64, character: u32) -> LspCommand {
+    LspCommand::Hover {
+        path: h.path.clone(),
+        request_id,
+        doc_version: 0,
+        pos: at(0, character),
+        line: 0,
+        byte_col: character as usize,
+    }
+}
+
+fn starting() -> Harness {
+    Harness::new(
+        LspLanguage::TypeScript,
+        "a.tsx",
+        UNKNOWN_NAME,
+        ServerState::Starting,
+    )
+}
+
+fn become_ready(h: &mut Harness) {
+    h.receive(
+        json!({ "jsonrpc": "2.0", "id": 1, "result": { "capabilities": {
+        "hoverProvider": true, "definitionProvider": true, "codeActionProvider": true
+    } } }),
+    );
+}
+
 #[test]
-#[ignore = "fails until SPEC 40 step 4"]
+fn only_the_last_request_of_each_kind_waits_for_the_server() {
+    let mut h = starting();
+    for (id, character) in [(1, 2), (2, 9)] {
+        h.core.handle_command(hover_at(&h, id, character));
+    }
+    h.core.handle_command(LspCommand::Definition {
+        path: h.path.clone(),
+        request_id: 3,
+        pos: at(0, 1),
+    });
+    become_ready(&mut h);
+    let hover = h.sent("textDocument/hover").expect("the last hover");
+    assert_eq!(hover["params"]["position"]["character"], 9);
+    let next = h.sent("textDocument/definition").expect("the definition");
+    assert_eq!(next["params"]["position"]["character"], 1);
+    assert!(h.sent("textDocument/hover").is_none());
+}
+
+#[test]
+fn a_request_does_not_wait_past_an_edit_or_a_cancel() {
+    let mut h = starting();
+    h.core.handle_command(hover_at(&h, 1, 2));
+    h.core.handle_command(LspCommand::DidChange {
+        path: h.path.clone(),
+        version: 1,
+        changes: Vec::new(),
+        full_text_fallback: Some("changed".to_owned()),
+    });
+    become_ready(&mut h);
+    assert!(h.sent("textDocument/hover").is_none());
+
+    let mut h = starting();
+    h.core.handle_command(hover_at(&h, 1, 2));
+    h.core.handle_command(LspCommand::CancelRequest {
+        path: h.path.clone(),
+        request_id: 1,
+    });
+    become_ready(&mut h);
+    assert!(h.sent("textDocument/hover").is_none());
+}
+
+#[test]
 fn a_hover_asked_while_the_server_starts_is_sent_once_it_is_ready() {
     let mut h = Harness::new(
         LspLanguage::TypeScript,

@@ -17,6 +17,9 @@ use super::{FileView, ViewerParams};
 /// Maximum number of candidate rows shown at once in the editor popup.
 pub const EDITOR_COMPLETION_MAX_VISIBLE: usize = 8;
 
+/// Shown while the language server starts (SPEC 40).
+const LOADING_TYPES: &str = "Loading types\u{2026}";
+
 /// Renders the floating editor word-completion popup anchored to the cursor.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_completion_popup(
@@ -49,7 +52,8 @@ pub(super) fn render_completion_popup(
     let row_h = p.s(metric_row_compact_h());
     let pad_y = p.s(SPACE[1]);
     let pad_x = p.s(SPACE[3]);
-    let popup_h = visible_rows as f32 * row_h + pad_y * 2.0;
+    let shown_rows = visible_rows + usize::from(view.lsp_starting);
+    let popup_h = shown_rows as f32 * row_h + pad_y * 2.0;
 
     // Size width cleanly to the widest candidate name + kind badge.
     let max_word_chars = popup
@@ -140,6 +144,35 @@ pub(super) fn render_completion_popup(
             enabled: true,
         });
     }
+
+    if view.lsp_starting {
+        let ry = rect.y + pad_y + visible_rows as f32 * row_h;
+        let shaped = p.styled(LOADING_TYPES, CAPTION, None);
+        let x = rect.x + p.s(SPACE[1]) + pad_x;
+        p.emit_centered_y(&shaped, x, ry, row_h, muted, rect);
+    }
+}
+
+/// Says at the cursor that what was asked waits for the language server.
+pub(super) fn render_loading_types(
+    p: &mut Painter,
+    view: &FileView,
+    params: &ViewerParams,
+    body: Rect,
+) {
+    let Some(buf) = &view.buffer else {
+        return;
+    };
+    let card = crate::lsp::nav::HoverState {
+        line: buf.cursor.line,
+        byte_col: buf.cursor.byte_col,
+        doc_version: buf.version,
+        text: String::new(),
+        code_lines: Vec::new(),
+        doc_lines: vec![LOADING_TYPES.to_owned()],
+        request_id: 0,
+    };
+    render_hover_card(p, view, &card, params, body);
 }
 
 /// Renders the syntax-colored floating LSP hover popover anchored to

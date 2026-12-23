@@ -861,6 +861,11 @@ impl App {
             let at = v.cursor_pos_at(pos[0], pos[1], top, tab_size)?;
             Some((v.path.clone(), at.line, at.byte_col))
         });
+        // A late answer must not show where the pointer no longer is.
+        if let Some(view) = self.active_file_view_mut() {
+            view.lsp_asks
+                .forget(crate::lsp::actions::AskKind::MouseHover);
+        }
         match hit {
             Some((path, line, byte_col)) => {
                 let same_target = self
@@ -3058,7 +3063,12 @@ impl App {
             if now >= deadline {
                 let p = path.clone();
                 self.lsp_hover_due = None;
-                self.lsp_request_hover_at(p, line, byte_col);
+                self.lsp_request_hover_at(
+                    p,
+                    line,
+                    byte_col,
+                    crate::lsp::actions::AskKind::MouseHover,
+                );
             } else {
                 next = Some(next.map_or(deadline, |cur| cur.min(deadline)));
             }

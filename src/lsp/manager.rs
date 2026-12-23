@@ -116,6 +116,31 @@ pub enum LspCommand {
     Shutdown,
 }
 
+impl LspCommand {
+    /// The file and id of a request the editor shows the answer of. While
+    /// the server starts, the last one of each kind waits for it.
+    fn request(&self) -> Option<(&Path, u64)> {
+        match self {
+            Self::Completion {
+                path, request_id, ..
+            }
+            | Self::Hover {
+                path, request_id, ..
+            }
+            | Self::Definition {
+                path, request_id, ..
+            }
+            | Self::SignatureHelp {
+                path, request_id, ..
+            }
+            | Self::CodeAction {
+                path, request_id, ..
+            } => Some((path, *request_id)),
+            _ => None,
+        }
+    }
+}
+
 /// Events sent from `lsp-manager` back to the UI thread via `UserEvent::Lsp`.
 #[derive(Debug)]
 pub enum LspEvent {
@@ -289,8 +314,8 @@ struct ManagedServer {
     pending_requests: HashMap<u64, (u64, PendingRequestKind)>,
     /// Maps ui_request_id -> JSON-RPC id for `$/cancelRequest`.
     ui_to_rpc_id: HashMap<u64, u64>,
-    /// Latest completion request deferred while the server is still `Starting`.
-    deferred_completion: Option<(PathBuf, u64, u64, LspPosition, Option<String>)>,
+    /// The last request of each kind made while the server is `Starting`.
+    deferred: Vec<LspCommand>,
     /// Last diagnostics of each document exactly as the server sent them: it
     /// only offers fixes for the ones it gets back.
     raw_diagnostics: HashMap<PathBuf, Vec<Value>>,
@@ -388,7 +413,25 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         earliest
     }
 
+    /// Keeps `cmd` for when its server is ready, if it is starting.
+    fn defer(&mut self, cmd: LspCommand) -> Option<LspCommand> {
+        let srv = cmd
+            .request()
+            .and_then(|(path, _)| self.file_to_key.get(path))
+            .and_then(|key| self.servers.get_mut(key));
+        let Some(srv) = srv.filter(|s| s.state == ServerState::Starting) else {
+            return Some(cmd);
+        };
+        let kind = std::mem::discriminant(&cmd);
+        srv.deferred.retain(|c| std::mem::discriminant(c) != kind);
+        srv.deferred.push(cmd);
+        None
+    }
+
     fn handle_command(&mut self, cmd: LspCommand) {
+        let Some(cmd) = self.defer(cmd) else {
+            return;
+        };
         match cmd {
             LspCommand::UpdateConfig(cfg) => {
                 let was_enabled = self.config.enabled;
@@ -637,7 +680,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                         pending_changes: HashMap::new(),
                         pending_requests,
                         ui_to_rpc_id: HashMap::new(),
-                        deferred_completion: None,
+                        deferred: Vec::new(),
                         raw_diagnostics: HashMap::new(),
                         pending_actions: None,
                         last_used: Instant::now(),
@@ -678,6 +721,9 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             return;
         };
         srv.last_used = Instant::now();
+        // They were asked for a text that is no longer there.
+        srv.deferred
+            .retain(|c| c.request().is_none_or(|(p, _)| p != path));
         if let Some(doc) = srv.open_docs.get_mut(&path) {
             doc.version = version;
             if let Some(ref full) = full_text_fallback {
@@ -861,10 +907,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         let Some(srv) = self.servers.get_mut(&key) else {
             return;
         };
-        if srv.state == ServerState::Starting {
-            srv.deferred_completion = Some((path, request_id, doc_version, pos, trigger_char));
-            return;
-        }
         if srv.state != ServerState::Ready {
             return;
         }
@@ -1081,6 +1123,8 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         let Some(srv) = self.servers.get_mut(key) else {
             return;
         };
+        srv.deferred
+            .retain(|c| c.request().is_none_or(|(_, id)| id != request_id));
         if let Some(rpc_id) = srv.ui_to_rpc_id.remove(&request_id) {
             srv.pending_requests.remove(&rpc_id);
             if let Some(ref tr) = srv.transport {
@@ -1247,15 +1291,15 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     }
                 }
                 let server_name = srv.resolved.server_name.clone();
-                let deferred = srv.deferred_completion.take();
+                let deferred = std::mem::take(&mut srv.deferred);
                 (self.emit)(LspEvent::ServerStatus {
                     key: key.clone(),
                     server_name,
                     state: ServerState::Ready,
                     capabilities: Some(caps),
                 });
-                if let Some((path, req_id, doc_ver, pos, trigger)) = deferred {
-                    self.on_completion(path, req_id, doc_ver, pos, trigger);
+                for cmd in deferred {
+                    self.handle_command(cmd);
                 }
             }
             PendingRequestKind::Completion { path, doc_version } => {
@@ -1685,7 +1729,7 @@ mod tests {
             pending_changes: HashMap::new(),
             pending_requests: HashMap::new(),
             ui_to_rpc_id: HashMap::new(),
-            deferred_completion: None,
+            deferred: Vec::new(),
             raw_diagnostics: HashMap::new(),
             pending_actions: None,
             last_used,

@@ -933,6 +933,10 @@ pub struct FileView {
     pub snippet_session: Option<crate::files::snippets::ActiveSnippetSession>,
     /// Compact LSP status badge shown in the editor footer (e.g. `"LSP: ts"`, SPEC 26).
     pub lsp_status: Option<String>,
+    /// The language server of this file is starting (SPEC 40).
+    pub lsp_starting: bool,
+    /// What this view asked the language server for (SPEC 40).
+    pub lsp_asks: crate::lsp::actions::Asks,
     /// Cached LSP completion list for local filtering while popup stays open (SPEC 26).
     pub lsp_completion: Option<crate::lsp::completion::LspCompletionSession>,
     /// Active LSP hover tooltip card (SPEC 26).
@@ -1014,6 +1018,8 @@ impl FileView {
             completion: None,
             snippet_session: None,
             lsp_status: None,
+            lsp_starting: false,
+            lsp_asks: Default::default(),
             lsp_completion: None,
             lsp_hover: None,
             lsp_signature: None,
@@ -1070,6 +1076,29 @@ impl FileView {
     /// Whether this tab has loaded content (either in `buffer` or `doc`).
     pub fn is_loaded(&self) -> bool {
         self.buffer.is_some() || self.doc.is_some()
+    }
+
+    /// Notes a request to the language server, made at the cursor.
+    pub fn lsp_asked(&mut self, kind: crate::lsp::actions::AskKind, request_id: u64) {
+        if let Some(buf) = &self.buffer {
+            self.lsp_asks.add(kind, request_id, buf.version, buf.cursor);
+        }
+    }
+
+    /// Whether the answer to `request_id` still applies to this view.
+    pub fn lsp_answered(&mut self, request_id: u64) -> bool {
+        self.buffer
+            .as_ref()
+            .is_some_and(|b| self.lsp_asks.answered(request_id, b.version, b.cursor))
+    }
+
+    /// Whether to say at the cursor that the language server is starting.
+    pub fn lsp_loading(&self) -> bool {
+        self.lsp_starting
+            && self
+                .buffer
+                .as_ref()
+                .is_some_and(|b| self.lsp_asks.waiting_at(b.version, b.cursor))
     }
 
     /// Whether this tab accepts direct text edits.
@@ -2086,6 +2115,8 @@ pub fn render_viewer(
                         complete::render_completion_popup(
                             &mut p, view, popup, params, ui, hits, body,
                         );
+                    } else if view.lsp_loading() {
+                        complete::render_loading_types(&mut p, view, params, body);
                     } else if let Some(hover) = view.lsp_hover.as_ref() {
                         complete::render_hover_card(&mut p, view, hover, params, body);
                     }
