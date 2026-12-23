@@ -4,7 +4,7 @@
 > **Depende de:** SPEC 13 (visor y diffs), SPEC 17 (Source Control y hunks), SPEC 18 (editor), SPEC 19 (linters), SPEC 22 (editor fluido), SPEC 26 (servidores de lenguaje y snippets), SPEC 28 (editor dentro de otra ventana), SPEC 32 (valores de `.env`), SPEC 39 (diffs de imágenes)
 > **Fecha:** 2026-12-23
 > **Versión:** v1.15.0
-> **Objetivo:** Dar al editor de código las ayudas que hoy fallan o faltan (tipos, marcado, auto-imports, lorem y colores) y usar ese mismo editor en el lado nuevo de los diffs.
+> **Objetivo:** Dar al editor de código las ayudas que hoy fallan o faltan (tipos, marcado, auto-imports, lorem y colores) y usar ese mismo editor en el lado nuevo de los diffs. Además, vista previa de Markdown fiel a GitHub, menú de la app y teclas de línea al estilo de macOS.
 
 ---
 
@@ -12,7 +12,7 @@
 
 La SPEC 26 trajo los servidores de lenguaje, pero varias de sus ayudas no llegan al usuario. Además, retocar un detalle visto en un diff obliga a abrir el archivo aparte.
 
-Las dos partes van en una sola spec por decisión del usuario. El plan termina la parte 1 antes de empezar la 2, así que cada paso deja la app usable.
+Las tres partes van en una sola spec por decisión del usuario. La parte 3 se añadió durante la implementación, tras el paso 13, a petición suya. El plan termina cada parte antes de empezar la siguiente, así que cada paso deja la app usable.
 
 **Regla de rendimiento (prioritaria sobre cualquier función):**
 
@@ -237,12 +237,71 @@ Los textos de la interfaz van en inglés, como en el resto de la app. «Editor»
 96. **El ojo de la cabecera y `Ctrl+Shift+V`** los muestran en esa vista.
 97. **Stage** funciona con los valores ocultos. **Discard** también, salvo con cambios sin guardar: entonces pide mostrar antes los valores.
 
+### Parte 3 · Markdown, menú de la app y teclas
+
+#### Ñ. Vista previa de Markdown en los diffs
+
+103. **Un diff de `.md`, `.markdown` o `.mdx`** tiene el botón de vista previa en su cabecera. `Ctrl+Shift+V` hace lo mismo.
+104. **Lado a lado** se ven las dos versiones dibujadas, antigua y nueva, con desplazamiento común. **En línea** se ve solo la nueva.
+105. **Los bloques que cambian** llevan una franja y un fondo suave: rojo en la antigua y verde en la nueva.
+106. **Vale para todos los diffs:** All, Unstaged, Staged, commits y stash. Las imágenes locales salen del disco.
+107. **En un diff editable** la vista previa sigue el texto sin guardar. Volver al código conserva cursor y posición.
+
+#### O. Vista previa fiel a GitHub
+
+108. **Imágenes en línea:** varias insignias en un párrafo salen en la misma fila, a la altura del texto, y saltan de línea si no caben. Una imagen dentro de un enlace lo abre.
+109. **HTML que admite GitHub,** dibujado y mezclado con Markdown: títulos, párrafos, `div`, `center`, enlaces, énfasis, código, `kbd`, `sub`, `sup`, `ins`, `del`, `br`, `hr`, listas, citas, tablas, `pre`, `details` e `img`. `align` vale a la izquierda, al centro y a la derecha.
+110. **`<picture>`** elige la fuente según el tema claro u oscuro de xlr8 (`prefers-color-scheme`). También valen los sufijos `#gh-dark-mode-only` y `#gh-light-mode-only`.
+111. **Nunca se dibujan ni se ejecutan** `script`, `style`, `iframe` ni comentarios. Una etiqueta desconocida muestra solo su contenido.
+112. **Direcciones de las imágenes:** relativas al archivo; con `/` inicial, a la raíz del repositorio; con `%20` y con `?raw=true`; `github.com/…/blob/…`, a su archivo; y `data:`. Tamaños en píxeles y en porcentaje.
+113. **Una imagen que falla** deja su texto alternativo y el motivo en el tooltip, y se reintenta al volver a abrir el documento. Un GIF muestra su primer fotograma.
+114. **Emojis por nombre** (`:rocket:`), con la lista de GitHub. No dentro del código.
+115. **Aspecto de GitHub:** ancho máximo de lectura, línea bajo `h1` y `h2`, tablas con filas alternas, `kbd` con borde, y avisos con su icono y color. Los colores salen del tema de xlr8.
+116. **`markdown.remote_images`** sigue mandando. Con la opción apagada no se hace ninguna petición. Sin cookies ni credenciales, y con los límites actuales de tamaño, tiempo y memoria.
+
+#### P. Acciones que borran
+
+117. **Todas las opciones que borran** en un menú llevan icono y texto en rojo, sin fondo. Al señalarlas con el ratón o el teclado, fondo rojo con icono y texto en blanco. «Move to Trash» y «Delete Permanently» se ven igual.
+
+#### Q. Menú de la app
+
+118. **Arriba a la izquierda** se lee `xlr8 / <lo que se usa>`, por ejemplo `xlr8 / Claude Code`. Con las pestañas en la barra superior se ve solo `xlr8`, porque ellas ya dicen el resto.
+119. **Clic en `xlr8`** abre un menú. Cada fila tiene icono, nombre y atajo, el que esté configurado:
+     - About xlr8;
+     - Settings, Command Palette;
+     - New Terminal, New Group;
+     - Sessions (barra izquierda), Tools Panel (barra derecha), Files, Source Control, Project, Browser;
+     - Stats, Remote;
+     - Check for Updates, Documentation;
+     - Exit xlr8.
+120. **Se quitan los iconos de la derecha:** Sessions, Tools, Stats, Remote y Settings. Quedan el botón de actualización y los de la ventana.
+121. **Los paneles abiertos** llevan una marca en su fila. Con un dispositivo conectado a Remote, `xlr8` lleva un punto de color y la fila lo dice.
+122. **Teclado:** la acción `app_menu` lo abre; sin atajo por defecto y configurable. Flechas, `Enter` y `Esc` como en los demás menús.
+123. **La barra se sigue arrastrando** desde cualquier punto libre, también desde el texto a la derecha de `xlr8`.
+
+#### R. Borrar y seleccionar por líneas
+
+124. **Windows y Linux, en el campo de entrada, el editor y los campos de texto de xlr8:**
+
+| Tecla | Acción |
+| --- | --- |
+| `Ctrl+Backspace` y `Ctrl+Del` | Borra una palabra, como hoy |
+| `Alt+Backspace` | Borra desde el cursor hasta el inicio de la línea. Ya en el inicio, la une con la anterior |
+| `Alt+Del` | Borra desde el cursor hasta el final de la línea |
+| `Ctrl+Shift+←` y `→` | Selecciona por palabras, como hoy |
+| `Alt+Shift+←` y `→` | Selecciona hasta el inicio o el final de la línea |
+
+125. **En la terminal y las TUI,** `Alt+Backspace` y `Alt+Del` envían lo que cada programa entiende: `Ctrl+U` y `Ctrl+K`, o `Ctrl+Home` y `Ctrl+End` en PowerShell y `cmd` de Windows.
+126. **Selección con el teclado en cualquier terminal o TUI:** `Ctrl+Shift` con flechas extiende por palabras o filas, y `Alt+Shift`, hasta el borde de la fila o de la pantalla. Empieza en el cursor. `Ctrl+Shift+C` copia, y `Esc` o escribir la quita.
+127. **Son acciones configurables** en `keybindings`. Quitarles el atajo devuelve la tecla al programa.
+128. **macOS** usa lo mismo con sus teclas: `Option` para palabras y `Cmd` para líneas.
+
 #### N. Medición y release v1.15.0
 
 98. **`--bench typing`** gana dos medidas: tecla a `present` en el editor de Files y en un diff editable.
 99. **Línea base de la v1.14.0** antes de tocar nada más, en `docs/PERFORMANCE.md`: `--bench perf`, `--bench typing`, `--bench files` y tamaño del binario.
 100. `Cargo.toml` a `1.15.0`, `CHANGELOG.md`, `README.md` y `schemas/config.schema.json`.
-101. Se actualizan `docs/editor.md`, `docs/configuration.md`, `docs/shortcuts.md`, `docs/source-control.md`, `docs/PERFORMANCE.md`, `docs/manual-tests.md`, `docs/ROADMAP.md` y `docs/SPEC-PLAN.md`. `docs/editor.md` deja de decir que el diff de un `.env` muestra sus valores.
+101. Se actualizan `docs/editor.md`, `docs/configuration.md`, `docs/shortcuts.md`, `docs/source-control.md`, la documentación de la vista previa de Markdown, `docs/PERFORMANCE.md`, `docs/manual-tests.md`, `docs/ROADMAP.md` y `docs/SPEC-PLAN.md`. `docs/editor.md` deja de decir que el diff de un `.env` muestra sus valores.
 102. Website: `website/src/config/release.ts`, después de publicar el tag.
 
 ### Fuera de alcance
@@ -258,6 +317,8 @@ Los textos de la interfaz van en inglés, como en el resto de la app. «Editor»
 - Colores numéricos como `0xff0000`.
 - Reemplazar texto, bandeja Problems, plegado de código y ajuste de línea dentro de un diff.
 - Usar el servidor nativo de TypeScript 7.
+- Fórmulas matemáticas, GIF animados, vídeo y menciones `@usuario` o `#123` en la vista previa de Markdown.
+- Editar o borrar en un programa el texto seleccionado con el punto 126: esa selección es de xlr8 y sirve para copiar.
 
 ---
 
@@ -415,8 +476,20 @@ pub struct LineSplice {
 23. **Editar en línea** (punto 71).
 24. **Cierre, modos y cambios externos** (puntos 84 a 87).
 25. **Stage y Discard** (puntos 88 a 93 y 97).
-26. **Medición final** y, si algo empeora, corregirlo antes de seguir.
-27. **Cierre** (puntos 100 a 102).
+
+**Parte 3**
+
+26. **Menús que borran** (punto 117).
+27. **Teclas de línea** (puntos 124, 125 y 128).
+28. **Selección con el teclado** (puntos 126 a 128).
+29. **Menú de la app** (puntos 118 a 123).
+30. **Markdown como GitHub** (puntos 108 a 116).
+31. **Vista previa en los diffs** (puntos 103 a 107).
+
+**Final**
+
+32. **Medición final** y, si algo empeora, corregirlo antes de seguir.
+33. **Cierre** (puntos 100 a 102).
 
 ---
 
@@ -490,6 +563,18 @@ pub struct LineSplice {
 - [ ] El guardado conserva CRLF y BOM. (test)
 - [ ] Un `.env` sale oculto en All, Unstaged, Staged, commit y stash, en los dos lados, y no se puede copiar ni buscar. (test)
 
+### Markdown, menú y teclas
+
+- [ ] El `README.md` de xlr8 se ve como en GitHub: insignias en una fila y centradas, enlaces, captura y bloques HTML, sin etiquetas a la vista. (test de estructura y revisión visual)
+- [ ] Cada etiqueta del punto 109 y cada dirección del punto 112 tiene su caso. `script`, `style` y comentarios no dejan texto. (test)
+- [ ] Con `markdown.remote_images` apagado no sale ninguna petición. (test)
+- [ ] Un diff de `.md` muestra las dos versiones y marca solo los bloques que cambian, en All, Staged y un commit. (test)
+- [ ] «Move to Trash» y «Delete Permanently» se dibujan igual en reposo y señalados. (test)
+- [ ] El menú de `xlr8` abre todo lo que abrían los iconos retirados y muestra los atajos configurados. (test)
+- [ ] `Alt+Backspace`, `Alt+Del` y las selecciones del punto 124 funcionan en el campo de entrada, el editor y los campos de texto. (test)
+- [ ] `Alt+Backspace` borra la línea en PowerShell, bash y Claude Code. (test de bytes y prueba manual)
+- [ ] `Ctrl+Shift` y `Alt+Shift` con flechas seleccionan en un shell y en una TUI a pantalla completa, y `Ctrl+Shift+C` copia lo seleccionado. (test)
+
 ### Rendimiento y cierre
 
 Seis ejecuciones alternadas frente a la v1.14.0, en la misma máquina y por medianas:
@@ -516,6 +601,16 @@ Seis ejecuciones alternadas frente a la v1.14.0, en la misma máquina y por medi
 - **Sí:** un archivo en conflicto se edita como texto, sin botones de hunk. **No:** solo lectura.
 - **Sí:** `.env` oculto en todos los diffs. **No:** seguir mostrándolo en staged, commits y stash.
 - **Sí:** fuera de CSS, colores solo en cadenas y atributos. **No:** en cualquier parte.
+
+- **Sí:** añadir la parte 3 a esta spec antes de la medición final. **No:** dejarla para otra versión.
+- **Sí:** quitar los iconos de la barra superior y llevarlos al menú de `xlr8`.
+
+**De la parte 3, tomadas al escribirla; el usuario las revisa al final:**
+
+- **Sí:** `Alt+Backspace` borra del cursor al inicio, como `Cmd+Backspace` en macOS. **No:** la línea entera con lo que hay a la derecha, que perdería texto sin querer. Con el cursor al final es lo mismo.
+- **Sí:** el rojo del punto 117 en todos los menús. **No:** solo en Files, que dejaría dos estilos para lo mismo.
+- **Sí:** selección con teclado como acciones de `keybindings`. **No:** una opción aparte; quien use esas teclas en un programa las libera ahí.
+- **Sí:** un subconjunto propio de HTML. **No:** un motor web dentro de la vista previa, por memoria y por seguridad.
 
 **Propuestas, se confirman al aprobar la spec:**
 
@@ -550,6 +645,9 @@ Seis ejecuciones alternadas frente a la v1.14.0, en la misma máquina y por medi
 | Discard pasa de git a una edición y no deja el mismo resultado. | Un test compara el archivo guardado con el de `git apply --reverse`, también con CRLF y sin salto final. |
 | El primer arranque de `astro-ls` tarda más de 20 s. | «Loading types…» lo dice y las peticiones pendientes se atienden al terminar. No depende de xlr8 acelerarlo. |
 | La memoria de los servidores crece. | Sin cambios en `max_servers`, el apagado por inactividad ni el límite de 1 MB por archivo. |
+| Las teclas nuevas quitan un atajo a un programa. | Son acciones configurables y se liberan en `keybindings`. |
+| Quitar los iconos esconde paneles que se usaban con un clic. | Conservan sus atajos, visibles en el menú. |
+| Un README ajeno hace peticiones a otros servidores. | Como hoy: sin cookies ni credenciales, y con opción para apagarlo. |
 | Linux y macOS solo pasan CI. | Las pruebas a mano se añaden a `docs/manual-tests.md` y no se anuncian como probadas. |
 
 ---
