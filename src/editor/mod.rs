@@ -173,6 +173,16 @@ impl InputEditor {
         }
     }
 
+    /// An editor that starts with `text` and nothing to undo; the cursor at
+    /// its end.
+    pub fn with_text(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            cursor: text.len(),
+            ..Self::new()
+        }
+    }
+
     pub fn text(&self) -> &str {
         &self.text
     }

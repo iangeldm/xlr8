@@ -228,6 +228,7 @@ fn prompt_allowed(kind: DetachKind, prompt: &Prompt) -> bool {
             Prompt::None
                 | Prompt::SidebarSearch
                 | Prompt::FilesTree
+                | Prompt::FilesInlineEdit
                 | Prompt::ScmList
                 | Prompt::ScmMessage
                 | Prompt::ContextMenu(_)
@@ -626,7 +627,11 @@ impl App {
         if kind == DetachKind::Tools {
             if matches!(
                 self.prompt,
-                Prompt::FilesTree | Prompt::ScmList | Prompt::ScmMessage | Prompt::SidebarSearch
+                Prompt::FilesTree
+                    | Prompt::FilesInlineEdit
+                    | Prompt::ScmList
+                    | Prompt::ScmMessage
+                    | Prompt::SidebarSearch
             ) {
                 self.prompt = Prompt::None;
             }
@@ -764,6 +769,8 @@ impl App {
         if matches!(self.prompt, Prompt::RenameTab { .. }) {
             self.commit_rename_tab();
         }
+        // The field that names a file, or its menu.
+        self.sidebar.files.inline_edit = None;
         self.prompt = Prompt::None;
         self.completion = None;
         self.schedule_redraw();

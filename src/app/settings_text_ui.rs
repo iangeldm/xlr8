@@ -23,7 +23,7 @@ pub(super) struct SettingsMenu {
     pub(super) menu: ContextMenu<TextMenuAction>,
 }
 
-fn primary_hint(key: &str) -> &'static str {
+pub(super) fn primary_hint(key: &str) -> &'static str {
     let mac = cfg!(target_os = "macos");
     match key {
         "X" if mac => "Cmd+X",

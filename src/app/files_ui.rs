@@ -3,12 +3,14 @@
 //! and the tree's keyboard and mouse.
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use winit::event::KeyEvent;
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
+use super::settings_text_ui::TextMenuAction;
 use super::{App, Prompt};
 use crate::clipboard::ClipboardKind;
 use crate::config::LayoutMode;
@@ -25,8 +27,8 @@ use crate::ui::confirm_dialog::{self, ConfirmDialog, DialogButton};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::dock::DockSide;
 use crate::ui::files::panel::{
-    DRAG_EXPAND_DELAY, FileDrag, FilesHeaderAction, InlineEdit, InlineEditKind, PathIndex,
-    SHELL_INTEGRATION_DOCS, TreeCommand,
+    DRAG_EXPAND_DELAY, FileDrag, FilesHeaderAction, InlineEdit, InlineEditKind, InlineKey,
+    PathIndex, SHELL_INTEGRATION_DOCS, TreeCommand,
 };
 use crate::ui::icons::Icon;
 use crate::ui::layout::Rect;
@@ -119,6 +121,8 @@ pub(super) enum FileMenuAction {
     MarkdownCopyLink,
     MarkdownShowCode,
     /// Commit message box context menu actions (SPEC 25).
+    /// The menu of the field that names a file (SPEC 39).
+    Name(TextMenuAction),
     ScmMessageCut,
     ScmMessageCopy,
     ScmMessagePaste,
@@ -147,6 +151,8 @@ pub(super) enum MenuReturnFocus {
     None,
     FilesTree,
     ScmMessage,
+    /// The field that creates or renames a file in the tree.
+    InlineEdit,
 }
 
 /// The open context menu of a Files or Changes row.
@@ -1334,6 +1340,7 @@ impl App {
             MenuReturnFocus::None => {}
             MenuReturnFocus::FilesTree => self.prompt = Prompt::FilesTree,
             MenuReturnFocus::ScmMessage => self.prompt = Prompt::ScmMessage,
+            MenuReturnFocus::InlineEdit => self.prompt = Prompt::FilesInlineEdit,
         }
         let Some(action) = action else {
             return;
@@ -1409,6 +1416,7 @@ impl App {
             FileMenuAction::MarkdownShowCode => {
                 self.markdown_toggle_preview();
             }
+            FileMenuAction::Name(action) => self.files_inline_action(action),
             FileMenuAction::ScmMessageCut => {
                 if let Some(text) = self.scm_draft_mut().and_then(|d| d.editor.cut()) {
                     self.clipboard.store(ClipboardKind::Clipboard, text);
@@ -1932,8 +1940,7 @@ impl App {
     /// Pastes single-line text into the active Files inline input.
     pub(super) fn files_inline_paste(&mut self, text: &str) {
         if let Some(edit) = &mut self.sidebar.files.inline_edit {
-            let clean: String = text.chars().filter(|c| !c.is_control()).collect();
-            edit.insert(&clean);
+            edit.insert(text);
             self.schedule_redraw();
         }
     }
@@ -1944,97 +1951,156 @@ impl App {
             return;
         }
         let mods = Mods::from_winit(&self.modifiers);
-        let primary = if cfg!(target_os = "macos") {
-            mods.super_key()
-        } else {
-            mods.ctrl()
+        let Some(edit) = &mut self.sidebar.files.inline_edit else {
+            self.prompt = Prompt::FilesTree;
+            return;
         };
-        match &event.logical_key {
-            Key::Named(NamedKey::Escape) => {
-                self.files_cancel_inline_edit(true);
-                return;
-            }
-            Key::Named(NamedKey::Enter) => {
-                self.files_commit_inline_edit();
-                return;
-            }
-            Key::Named(NamedKey::Backspace) => {
-                if let Some(edit) = &mut self.sidebar.files.inline_edit {
-                    edit.backspace();
-                }
-            }
-            Key::Named(NamedKey::Delete) => {
-                if let Some(edit) = &mut self.sidebar.files.inline_edit {
-                    edit.delete();
-                }
-            }
-            Key::Named(NamedKey::ArrowLeft) => {
-                if let Some(edit) = &mut self.sidebar.files.inline_edit {
-                    edit.move_left(mods.shift());
-                }
-            }
-            Key::Named(NamedKey::ArrowRight) => {
-                if let Some(edit) = &mut self.sidebar.files.inline_edit {
-                    edit.move_right(mods.shift());
-                }
-            }
-            Key::Named(NamedKey::Home) => {
-                if let Some(edit) = &mut self.sidebar.files.inline_edit {
-                    edit.move_home(mods.shift());
-                }
-            }
-            Key::Named(NamedKey::End) => {
-                if let Some(edit) = &mut self.sidebar.files.inline_edit {
-                    edit.move_end(mods.shift());
-                }
-            }
-            Key::Character(c) if primary && !mods.alt() => match c.to_ascii_lowercase().as_str() {
-                "a" => {
-                    if let Some(edit) = &mut self.sidebar.files.inline_edit {
-                        edit.select_all();
-                    }
-                }
-                "c" => {
-                    if let Some(sel) = self
-                        .sidebar
-                        .files
-                        .inline_edit
-                        .as_ref()
-                        .and_then(|e| e.selected_text())
-                    {
-                        self.clipboard
-                            .store(ClipboardKind::Clipboard, sel.to_owned());
-                    }
-                }
-                "x" => {
-                    if let Some(edit) = &mut self.sidebar.files.inline_edit
-                        && let Some(sel) = edit.selected_text().map(str::to_owned)
-                    {
-                        edit.backspace();
-                        self.clipboard.store(ClipboardKind::Clipboard, sel);
-                    }
-                }
-                "v" => {
-                    self.clipboard.load(
-                        ClipboardKind::Clipboard,
-                        crate::clipboard::PasteTarget::SearchQuery,
-                    );
-                }
-                _ => {}
-            },
-            _ if !primary && !mods.ctrl() && !mods.alt() && !mods.super_key() => {
-                if let Some(typed) = event.text.as_deref() {
-                    let clean: String = typed.chars().filter(|c| !c.is_control()).collect();
-                    if !clean.is_empty()
-                        && let Some(edit) = &mut self.sidebar.files.inline_edit
-                    {
-                        edit.insert(&clean);
-                    }
-                }
-            }
-            _ => {}
+        let field = edit.rect;
+        match edit.key(&event.logical_key, event.text.as_deref(), mods) {
+            InlineKey::Redraw => {}
+            InlineKey::Commit => self.files_commit_inline_edit(),
+            InlineKey::Cancel => self.files_cancel_inline_edit(true),
+            InlineKey::Copy(text) => self.clipboard.store(ClipboardKind::Clipboard, text),
+            InlineKey::Paste => self.clipboard.load(
+                ClipboardKind::Clipboard,
+                crate::clipboard::PasteTarget::SearchQuery,
+            ),
+            InlineKey::Menu => self.open_inline_edit_menu(field),
         }
         self.schedule_redraw();
+    }
+
+    /// A left press on the inline field.
+    pub(super) fn files_inline_press(&mut self, x: f32) {
+        let extend = Mods::from_winit(&self.modifiers).shift();
+        if let Some(edit) = &mut self.sidebar.files.inline_edit {
+            edit.press(x, extend, Instant::now());
+            self.schedule_redraw();
+        }
+    }
+
+    /// Selects with the pointer in the inline field. Returns whether it is
+    /// doing so.
+    pub(super) fn files_inline_drag(&mut self, x: f32) -> bool {
+        let Some(edit) = &mut self.sidebar.files.inline_edit else {
+            return false;
+        };
+        if !edit.dragging {
+            return false;
+        }
+        edit.drag(x);
+        self.schedule_redraw();
+        true
+    }
+
+    /// The button went up: returns whether it was selecting in the field.
+    pub(super) fn files_inline_release(&mut self) -> bool {
+        self.sidebar
+            .files
+            .inline_edit
+            .as_mut()
+            .is_some_and(|e| std::mem::take(&mut e.dragging))
+    }
+
+    /// The context menu of the inline field; it keeps the selection.
+    pub(super) fn open_inline_edit_menu(&mut self, anchor: Rect) {
+        let Some(edit) = &self.sidebar.files.inline_edit else {
+            return;
+        };
+        let selected = edit.editor.has_selection();
+        let has_text = !edit.text().is_empty();
+        let hint = super::settings_text_ui::primary_hint;
+        let item = |label: &str, icon, action, key| {
+            MenuItem::new(label, icon, FileMenuAction::Name(action)).shortcut(hint(key))
+        };
+        let items = vec![
+            item("Cut", None, TextMenuAction::Cut, "X").enabled(selected),
+            item("Copy", Some(Icon::Copy), TextMenuAction::Copy, "C").enabled(selected),
+            item("Paste", None, TextMenuAction::Paste, "V"),
+            item("Select all", None, TextMenuAction::SelectAll, "A")
+                .enabled(has_text)
+                .group(),
+        ];
+        self.show_context_menu(FileMenu {
+            menu: ContextMenu::new(items, anchor),
+            path: PathBuf::new(),
+            relative: String::new(),
+            is_dir: false,
+            change: None,
+            return_focus: MenuReturnFocus::InlineEdit,
+            line: None,
+            editors: Vec::new(),
+            tab: None,
+            link: None,
+        });
+    }
+
+    /// An action of the inline field's menu.
+    fn files_inline_action(&mut self, action: TextMenuAction) {
+        let Some(edit) = &mut self.sidebar.files.inline_edit else {
+            return;
+        };
+        match action {
+            TextMenuAction::Cut | TextMenuAction::Copy => {
+                let text = if action == TextMenuAction::Cut {
+                    edit.editor.cut()
+                } else {
+                    edit.editor.copy()
+                };
+                if let Some(text) = text {
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                }
+            }
+            TextMenuAction::Paste => self.clipboard.load(
+                ClipboardKind::Clipboard,
+                crate::clipboard::PasteTarget::SearchQuery,
+            ),
+            TextMenuAction::SelectAll => edit.editor.select_all(),
+        }
+    }
+
+    /// `F2` with no other field or menu open renames the file under the
+    /// pointer, or the selected one when it is the file being viewed (a click
+    /// opens it, which takes the keyboard from the tree). Returns whether it
+    /// did.
+    pub(super) fn files_rename_key(&mut self, event: &KeyEvent) -> bool {
+        let mods = Mods::from_winit(&self.modifiers);
+        if event.state != winit::event::ElementState::Pressed
+            || event.logical_key != Key::Named(NamedKey::F2)
+            || mods.shift()
+            || mods.ctrl()
+            || mods.alt()
+            || mods.super_key()
+            || !matches!(self.prompt, Prompt::None)
+            || self.settings_ui.is_some()
+        {
+            return false;
+        }
+        let files = &self.sidebar.files;
+        let Some(tree) = &files.tree else {
+            return false;
+        };
+        // Its row is in this window: the tools panel may have its own.
+        let here = self.tools_visible()
+            && self.tools_tab == crate::ui::sidebar::ToolsTab::Files
+            && self.solo_tools() == self.tools_detached();
+        let node = match self.ui_state.hovered {
+            Some(WidgetId::FileRow(node)) => Some(node),
+            Some(WidgetId::FileHit(i)) => files
+                .hit_path(i as usize)
+                .and_then(|rel| tree.find(&tree.root.join(rel))),
+            _ if here => files.cursor.filter(|&n| {
+                self.active_tab()
+                    .and_then(|t| t.view.path())
+                    .is_some_and(|open| crate::ui::viewer::paths_equal(open, &tree.path(n)))
+            }),
+            _ => None,
+        };
+        let Some(node) = node.filter(|&n| n != ROOT) else {
+            return false;
+        };
+        self.files_start_rename(node);
+        true
     }
 
     /// Validates and dispatches the active inline edit to `fs-worker`.
@@ -2045,7 +2111,7 @@ impl App {
         };
         let req = match &edit.kind {
             InlineEditKind::NewFile { parent_path, .. } => {
-                match ops::validate_relative_path(&edit.text) {
+                match ops::validate_relative_path(edit.text()) {
                     Ok(rel) => {
                         let id = self.next_files_op_id();
                         FsRequest::CreateFile {
@@ -2064,7 +2130,7 @@ impl App {
                 }
             }
             InlineEditKind::NewFolder { parent_path, .. } => {
-                match ops::validate_relative_path(&edit.text) {
+                match ops::validate_relative_path(edit.text()) {
                     Ok(rel) => {
                         let id = self.next_files_op_id();
                         FsRequest::CreateDir {
@@ -2083,7 +2149,7 @@ impl App {
                 }
             }
             InlineEditKind::Rename { original, .. } => {
-                match ops::validate_single_name(&edit.text) {
+                match ops::validate_single_name(edit.text()) {
                     Ok(name) => {
                         let Some(parent) = original.parent() else {
                             self.files_cancel_inline_edit(true);

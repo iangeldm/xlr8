@@ -3147,7 +3147,7 @@ impl App {
         if let Some(renderer) = &mut self.renderer {
             renderer.note_activity(Instant::now());
         }
-        if self.panel_shortcut(event, event_loop) {
+        if self.panel_shortcut(event, event_loop) || self.files_rename_key(event) {
             return;
         }
         if self.settings_ui.is_some() {
@@ -4216,6 +4216,9 @@ impl App {
             self.viewer_drag([position.x as f32, position.y as f32]);
             return;
         }
+        if self.files_inline_drag(position.x as f32) {
+            return;
+        }
         if self.scm_message_dragging {
             self.scm_message_drag([position.x as f32, position.y as f32]);
             return;
@@ -4790,7 +4793,23 @@ impl App {
             self.prompt = Prompt::None;
             self.schedule_redraw();
         }
-        // Clicking outside the Files inline create/rename field cancels it.
+        // A press in the Files inline create/rename field places its cursor or
+        // selects; a right click opens its menu.
+        if pressed
+            && matches!(self.prompt, Prompt::FilesInlineEdit)
+            && self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
+                == Some(WidgetId::FilesInlineInput)
+        {
+            match button {
+                MouseButton::Left => self.files_inline_press(pos[0]),
+                MouseButton::Right => {
+                    self.open_inline_edit_menu(Rect::new(pos[0], pos[1], 0.0, 0.0));
+                }
+                _ => {}
+            }
+            return;
+        }
+        // Clicking outside it cancels it.
         if pressed
             && matches!(self.prompt, Prompt::FilesInlineEdit)
             && self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
@@ -5288,6 +5307,11 @@ impl App {
                     self.viewer_dragging = false;
                     self.ui_state.pressed = None;
                     self.markdown_release(pos);
+                    self.schedule_redraw();
+                    return;
+                }
+                if self.files_inline_release() {
+                    self.ui_state.pressed = None;
                     self.schedule_redraw();
                     return;
                 }

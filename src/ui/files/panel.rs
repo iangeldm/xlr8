@@ -10,10 +10,13 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use winit::keyboard::{Key, NamedKey};
 use winit::window::CursorIcon;
 
 use crate::config::theme::ResolvedUiTokens;
+use crate::editor::InputEditor;
 use crate::files::tree::{DirState, FileTree, FlatRow, GitBadge, NodeId, NodeKind, ROOT};
+use crate::input::Mods;
 use crate::ui::design::{
     CAPTION, Elevation, ICON_FILE, ICON_SM, LABEL, LABEL_STRONG, SPACE, metric_row_compact_h,
     radius_md, radius_sm,
@@ -57,49 +60,65 @@ pub enum InlineEditKind {
     },
 }
 
-/// Active inline text field inside the Files tree (SPEC 18).
+/// What a key in the inline field asks for besides a redraw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InlineKey {
+    Redraw,
+    Commit,
+    Cancel,
+    Copy(String),
+    Paste,
+    /// `ContextMenu` key or `Shift+F10`.
+    Menu,
+}
+
+/// Active inline text field inside the Files tree (SPEC 18): the one-line
+/// use of [`InputEditor`] (undo, selection, word moves).
 #[derive(Debug, Clone)]
 pub struct InlineEdit {
     pub kind: InlineEditKind,
     /// Indentation depth in the tree (`0` for direct children of `ROOT`).
     pub depth: u16,
-    /// Current text of the field.
-    pub text: String,
-    /// Cursor byte offset (always on a UTF-8 char boundary).
-    pub cursor: usize,
-    /// Selection anchor byte offset when a range is selected.
-    pub anchor: Option<usize>,
+    pub editor: InputEditor,
     /// Validation error shown when submission is rejected.
     pub error: Option<String>,
+    /// The pointer is selecting text.
+    pub dragging: bool,
+    /// Last press: when, where and how many in a row.
+    last_click: Option<(Instant, f32, u8)>,
+    /// The field and the screen x of every char boundary in the last frame.
+    pub rect: Rect,
+    stops: Vec<(usize, f32)>,
 }
 
 impl InlineEdit {
-    pub fn new_file(parent: NodeId, parent_path: PathBuf, depth: u16) -> Self {
+    fn with(kind: InlineEditKind, depth: u16, text: &str) -> Self {
         Self {
-            kind: InlineEditKind::NewFile {
-                parent,
-                parent_path,
-            },
+            kind,
             depth,
-            text: String::new(),
-            cursor: 0,
-            anchor: None,
+            editor: InputEditor::with_text(text),
             error: None,
+            dragging: false,
+            last_click: None,
+            rect: Rect::default(),
+            stops: Vec::new(),
         }
     }
 
+    pub fn new_file(parent: NodeId, parent_path: PathBuf, depth: u16) -> Self {
+        let kind = InlineEditKind::NewFile {
+            parent,
+            parent_path,
+        };
+        Self::with(kind, depth, "")
+    }
+
     pub fn new_folder(parent: NodeId, parent_path: PathBuf, depth: u16) -> Self {
-        Self {
-            kind: InlineEditKind::NewFolder {
-                parent,
-                parent_path,
-            },
-            depth,
-            text: String::new(),
-            cursor: 0,
-            anchor: None,
-            error: None,
-        }
+        let kind = InlineEditKind::NewFolder {
+            parent,
+            parent_path,
+        };
+        Self::with(kind, depth, "")
     }
 
     /// Starts an inline rename of `node`. For files with an extension
@@ -115,139 +134,152 @@ impl InlineEdit {
                 _ => name.len(),
             }
         };
-        Self {
-            kind: InlineEditKind::Rename {
-                node,
-                original,
-                is_dir,
-            },
-            depth,
-            text: name.to_owned(),
-            cursor: stem_end,
-            anchor: (stem_end > 0).then_some(0),
-            error: None,
-        }
-    }
-
-    pub fn selected_range(&self) -> Option<(usize, usize)> {
-        let a = self.anchor?;
-        (a != self.cursor).then_some((a.min(self.cursor), a.max(self.cursor)))
-    }
-
-    pub fn selected_text(&self) -> Option<&str> {
-        let (s, e) = self.selected_range()?;
-        self.text.get(s..e)
-    }
-
-    fn delete_selection(&mut self) -> bool {
-        let Some((s, e)) = self.selected_range() else {
-            self.anchor = None;
-            return false;
+        let kind = InlineEditKind::Rename {
+            node,
+            original,
+            is_dir,
         };
-        self.text.replace_range(s..e, "");
-        self.cursor = s;
-        self.anchor = None;
-        self.error = None;
-        true
+        let mut edit = Self::with(kind, depth, name);
+        edit.set_cursor(0, false);
+        edit.set_cursor(stem_end, true);
+        edit
     }
 
+    pub fn text(&self) -> &str {
+        self.editor.text()
+    }
+
+    fn set_cursor(&mut self, byte: usize, extend: bool) {
+        let (line, col) = self.editor.byte_to_line_col(byte);
+        self.editor.set_cursor_at_line_col(line, col, extend);
+    }
+
+    /// Types or pastes `s`, without its control characters: a name has one
+    /// line.
     pub fn insert(&mut self, s: &str) {
-        if s.is_empty() {
-            return;
-        }
-        self.delete_selection();
-        self.text.insert_str(self.cursor, s);
-        self.cursor += s.len();
-        self.error = None;
-    }
-
-    pub fn backspace(&mut self) {
-        if self.delete_selection() || self.cursor == 0 {
-            return;
-        }
-        let prev = prev_char_boundary(&self.text, self.cursor);
-        self.text.replace_range(prev..self.cursor, "");
-        self.cursor = prev;
-        self.error = None;
-    }
-
-    pub fn delete(&mut self) {
-        if self.delete_selection() || self.cursor >= self.text.len() {
-            return;
-        }
-        let next = next_char_boundary(&self.text, self.cursor);
-        self.text.replace_range(self.cursor..next, "");
-        self.error = None;
-    }
-
-    pub fn move_left(&mut self, select: bool) {
-        if !select && let Some((s, _)) = self.selected_range() {
-            self.cursor = s;
-            self.anchor = None;
-            return;
-        }
-        if select && self.anchor.is_none() {
-            self.anchor = Some(self.cursor);
-        }
-        self.cursor = prev_char_boundary(&self.text, self.cursor);
-        if !select {
-            self.anchor = None;
+        let clean: String = s.chars().filter(|c| !c.is_control()).collect();
+        if !clean.is_empty() {
+            self.editor.insert_str(&clean);
+            self.error = None;
         }
     }
 
-    pub fn move_right(&mut self, select: bool) {
-        if !select && let Some((_, e)) = self.selected_range() {
-            self.cursor = e;
-            self.anchor = None;
-            return;
+    /// Handles a key; `text` is the key's text (`KeyEvent::text`).
+    pub fn key(&mut self, key: &Key, text: Option<&str>, mods: Mods) -> InlineKey {
+        let mac = cfg!(target_os = "macos");
+        let shift = mods.shift();
+        let cmd = if mac {
+            mods.super_key() && !mods.ctrl() && !mods.alt()
+        } else {
+            mods.ctrl() && !mods.alt() && !mods.super_key()
+        };
+        let word = if mac {
+            mods.alt() && !mods.ctrl() && !mods.super_key()
+        } else {
+            cmd
+        };
+        let before = self.editor.text().len();
+        let ed = &mut self.editor;
+        match key {
+            Key::Named(NamedKey::Escape) => return InlineKey::Cancel,
+            Key::Named(NamedKey::Enter) => return InlineKey::Commit,
+            Key::Named(NamedKey::ContextMenu) => return InlineKey::Menu,
+            Key::Named(NamedKey::F10) if shift => return InlineKey::Menu,
+            Key::Named(NamedKey::Backspace) if word => {
+                ed.delete_word_backward();
+            }
+            Key::Named(NamedKey::Backspace) => {
+                ed.backspace();
+            }
+            Key::Named(NamedKey::Delete) if word => {
+                ed.delete_word_forward();
+            }
+            Key::Named(NamedKey::Delete) => {
+                ed.delete_forward();
+            }
+            Key::Named(NamedKey::ArrowLeft) if mac && cmd => ed.move_home(shift),
+            Key::Named(NamedKey::ArrowRight) if mac && cmd => ed.move_end(shift),
+            Key::Named(NamedKey::ArrowLeft) if word => ed.move_word_left(shift),
+            Key::Named(NamedKey::ArrowRight) if word => ed.move_word_right(shift),
+            Key::Named(NamedKey::ArrowLeft) => ed.move_left(shift),
+            Key::Named(NamedKey::ArrowRight) => ed.move_right(shift),
+            Key::Named(NamedKey::Home | NamedKey::ArrowUp) => ed.move_home(shift),
+            Key::Named(NamedKey::End | NamedKey::ArrowDown) => ed.move_end(shift),
+            Key::Character(c) if cmd => match c.to_ascii_lowercase().as_str() {
+                "a" => ed.select_all(),
+                "c" => return ed.copy().map_or(InlineKey::Redraw, InlineKey::Copy),
+                "x" => {
+                    self.error = None;
+                    return self.editor.cut().map_or(InlineKey::Redraw, InlineKey::Copy);
+                }
+                "v" => return InlineKey::Paste,
+                "z" if shift => {
+                    ed.redo();
+                }
+                "z" => {
+                    ed.undo();
+                }
+                "y" if !mac => {
+                    ed.redo();
+                }
+                _ => {}
+            },
+            // `AltGr` types with Ctrl and Alt down.
+            _ if !cmd && !mods.super_key() && (!mods.ctrl() || mods.alt()) => {
+                if let Some(typed) = text {
+                    self.insert(typed);
+                }
+            }
+            _ => {}
         }
-        if select && self.anchor.is_none() {
-            self.anchor = Some(self.cursor);
+        if self.editor.text().len() != before {
+            self.error = None;
         }
-        self.cursor = next_char_boundary(&self.text, self.cursor);
-        if !select {
-            self.anchor = None;
-        }
+        InlineKey::Redraw
     }
 
-    pub fn move_home(&mut self, select: bool) {
-        if select && self.anchor.is_none() {
-            self.anchor = Some(self.cursor);
-        }
-        self.cursor = 0;
-        if !select {
-            self.anchor = None;
-        }
+    /// The char boundary closest to the screen position `x`.
+    fn byte_at(&self, x: f32) -> usize {
+        self.stops
+            .iter()
+            .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))
+            .map_or(self.editor.cursor(), |s| s.0)
     }
 
-    pub fn move_end(&mut self, select: bool) {
-        if select && self.anchor.is_none() {
-            self.anchor = Some(self.cursor);
+    /// A left press: places the cursor (`Shift` extends the selection), a
+    /// second one selects the word and a third one everything.
+    pub fn press(&mut self, x: f32, extend: bool, now: Instant) {
+        let clicks = match self.last_click {
+            Some((at, px, n))
+                if !extend
+                    && now.saturating_duration_since(at) <= MULTI_CLICK
+                    && (x - px).abs() <= 6.0 =>
+            {
+                n % 3 + 1
+            }
+            _ => 1,
+        };
+        self.last_click = Some((now, x, clicks));
+        let byte = self.byte_at(x);
+        match clicks {
+            2 => {
+                let (line, col) = self.editor.byte_to_line_col(byte);
+                self.editor.select_word_at_line_col(line, col);
+            }
+            3 => self.editor.select_all(),
+            _ => self.set_cursor(byte, extend),
         }
-        self.cursor = self.text.len();
-        if !select {
-            self.anchor = None;
-        }
+        self.dragging = clicks == 1;
     }
 
-    pub fn select_all(&mut self) {
-        self.anchor = (!self.text.is_empty()).then_some(0);
-        self.cursor = self.text.len();
+    /// The pointer moved with the button down: the selection follows it.
+    pub fn drag(&mut self, x: f32) {
+        self.set_cursor(self.byte_at(x), true);
     }
 }
 
-fn prev_char_boundary(s: &str, byte: usize) -> usize {
-    let byte = byte.min(s.len());
-    s[..byte].char_indices().next_back().map_or(0, |(i, _)| i)
-}
-
-fn next_char_boundary(s: &str, byte: usize) -> usize {
-    let byte = byte.min(s.len());
-    s[byte..]
-        .chars()
-        .next()
-        .map_or(s.len(), |c| byte + c.len_utf8())
-}
+/// Longest time between the presses of a double click.
+const MULTI_CLICK: Duration = Duration::from_millis(400);
 
 /// Hover duration over a closed folder before auto-expanding during a drag.
 pub const DRAG_EXPAND_DELAY: Duration = Duration::from_millis(500);
@@ -1083,7 +1115,7 @@ pub(crate) fn render_files(
             continue;
         }
         if insert_at == Some(display_idx) {
-            if let Some(edit) = &state.inline_edit {
+            if let Some(edit) = &mut state.inline_edit {
                 render_inline_edit_row(p, edit, rect, clip, indent, chevron_w, icon_px, gap, hits);
             }
             continue;
@@ -1096,7 +1128,7 @@ pub(crate) fn render_files(
             continue;
         };
         if row.more == 0 && rename_node == Some(row.node) {
-            if let Some(edit) = &state.inline_edit {
+            if let Some(edit) = &mut state.inline_edit {
                 render_inline_edit_row(p, edit, rect, clip, indent, chevron_w, icon_px, gap, hits);
             }
             continue;
@@ -1279,7 +1311,7 @@ fn render_drag_ghost(
 #[allow(clippy::too_many_arguments)]
 fn render_inline_edit_row(
     p: &mut Painter,
-    edit: &InlineEdit,
+    edit: &mut InlineEdit,
     rect: Rect,
     clip: Rect,
     indent: f32,
@@ -1294,8 +1326,8 @@ fn render_inline_edit_row(
         edit.kind,
         InlineEditKind::NewFolder { .. } | InlineEditKind::Rename { is_dir: true, .. }
     );
-    let leaf = edit
-        .text
+    let text = edit.editor.text().to_owned();
+    let leaf = text
         .trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
@@ -1327,23 +1359,20 @@ fn render_inline_edit_row(
     let text_x = field.x + text_pad;
     let inner_clip =
         Rect::new(field.x + 2.0, field.y, (field.w - 4.0).max(0.0), field.h).intersect(clip);
-    let cursor_prefix = &edit.text[..edit.cursor.min(edit.text.len())];
-    let cursor_w = if cursor_prefix.is_empty() {
-        0.0
-    } else {
-        p.styled(cursor_prefix, LABEL, None).width
-    };
+    // The x of every char boundary: the caret, the selection and the clicks.
+    let mut stops = vec![(0, 0.0)];
+    for (at, c) in text.char_indices() {
+        let end = at + c.len_utf8();
+        stops.push((end, p.styled(&text[..end], LABEL, None).width));
+    }
+    let x_of = |byte: usize| stops.iter().find(|s| s.0 == byte).map_or(0.0, |s| s.1);
+    let cursor_w = x_of(edit.editor.cursor());
     let avail = (field.w - text_pad * 2.0).max(4.0);
     let scroll_x = (cursor_w - avail + 2.0).max(0.0);
     let draw_x = text_x - scroll_x;
 
-    if let Some((sel_s, sel_e)) = edit.selected_range() {
-        let s_w = if sel_s == 0 {
-            0.0
-        } else {
-            p.styled(&edit.text[..sel_s], LABEL, None).width
-        };
-        let e_w = p.styled(&edit.text[..sel_e], LABEL, None).width;
+    if let Some((sel_s, sel_e)) = edit.editor.selection_range() {
+        let (s_w, e_w) = (x_of(sel_s), x_of(sel_e));
         let sel_rect = Rect::new(
             draw_x + s_w,
             field.y + 2.0,
@@ -1352,14 +1381,14 @@ fn render_inline_edit_row(
         );
         p.rect(
             sel_rect,
-            rgba(t.accent_soft, 1.0),
+            rgba(p.theme.selection_background, 0.9),
             None,
             p.s(radius_sm()) * 0.5,
             inner_clip,
         );
     }
 
-    if edit.text.is_empty() {
+    if text.is_empty() {
         let placeholder = match edit.kind {
             InlineEditKind::NewFile { .. } => "path/file.ext",
             InlineEditKind::NewFolder { .. } => "folder/name",
@@ -1375,7 +1404,7 @@ fn render_inline_edit_row(
             inner_clip,
         );
     } else {
-        let shaped = p.styled(&edit.text, LABEL, None);
+        let shaped = p.styled(&text, LABEL, None);
         p.emit_centered_y(&shaped, draw_x, field.y, field.h, p.fg(1.0), inner_clip);
     }
 
@@ -1388,6 +1417,8 @@ fn render_inline_edit_row(
         caret_h,
     );
     p.rect(caret, rgba(t.accent, 1.0), None, 0.0, inner_clip);
+    edit.rect = field;
+    edit.stops = stops.iter().map(|&(b, x)| (b, draw_x + x)).collect();
 
     hits.push(HitRegion {
         id: WidgetId::FilesInlineInput,
@@ -1788,23 +1819,86 @@ mod tests {
 
     #[test]
     fn inline_rename_preselects_stem_without_extension() {
+        let selected = |e: &InlineEdit| e.editor.selected_text().map(str::to_owned);
         let e = InlineEdit::rename(1, PathBuf::from("/a/main.rs"), "main.rs", false, 0);
-        assert_eq!(e.selected_text(), Some("main"));
-        assert_eq!(e.cursor, 4);
+        assert_eq!(selected(&e).as_deref(), Some("main"));
+        assert_eq!(e.editor.cursor(), 4);
 
         // Dotfile without secondary extension selects full name.
         let dot = InlineEdit::rename(2, PathBuf::from("/a/.gitignore"), ".gitignore", false, 0);
-        assert_eq!(dot.selected_text(), Some(".gitignore"));
+        assert_eq!(selected(&dot).as_deref(), Some(".gitignore"));
 
         // Directories select the full name even if they contain a dot.
         let dir = InlineEdit::rename(3, PathBuf::from("/a/v1.0"), "v1.0", true, 0);
-        assert_eq!(dir.selected_text(), Some("v1.0"));
+        assert_eq!(selected(&dir).as_deref(), Some("v1.0"));
 
         // Typing replaces selection cleanly.
         let mut edit = e;
         edit.insert("lib");
-        assert_eq!(edit.text, "lib.rs");
-        assert_eq!(edit.selected_range(), None);
+        assert_eq!(edit.text(), "lib.rs");
+        assert!(!edit.editor.has_selection());
+    }
+
+    #[test]
+    fn the_name_field_copies_cuts_pastes_and_undoes() {
+        let mac = cfg!(target_os = "macos");
+        let none = Mods::default();
+        let primary = Mods {
+            lctrl: !mac,
+            lsuper: mac,
+            ..none
+        };
+        let ch = |c: &str| Key::Character(c.into());
+        let mut e = InlineEdit::rename(1, PathBuf::from("/a/main.rs"), "main.rs", false, 0);
+        // Nothing to undo in the name it starts with.
+        assert_eq!(e.key(&ch("z"), None, primary), InlineKey::Redraw);
+        assert_eq!(e.text(), "main.rs");
+        assert_eq!(
+            e.key(&ch("c"), None, primary),
+            InlineKey::Copy("main".into())
+        );
+        assert_eq!(
+            e.key(&ch("x"), None, primary),
+            InlineKey::Copy("main".into())
+        );
+        assert_eq!(e.text(), ".rs");
+        assert_eq!(e.key(&ch("v"), None, primary), InlineKey::Paste);
+        // A pasted name keeps to one line.
+        e.insert("li\nb\t");
+        assert_eq!(e.text(), "lib.rs");
+        e.key(&ch("z"), None, primary);
+        e.key(&ch("z"), None, primary);
+        assert_eq!(e.text(), "main.rs");
+        e.key(&ch("a"), None, primary);
+        assert_eq!(e.editor.selected_text(), Some("main.rs"));
+        e.key(&ch("x"), Some("x"), none);
+        assert_eq!(e.text(), "x");
+        assert_eq!(
+            e.key(&Key::Named(NamedKey::Enter), None, none),
+            InlineKey::Commit
+        );
+    }
+
+    #[test]
+    fn the_pointer_selects_in_the_name_field() {
+        let mut e = InlineEdit::rename(1, PathBuf::from("/a/main.rs"), "main.rs", false, 0);
+        // Ten pixels per character, from x = 100.
+        e.stops = (0..=7).map(|i| (i, 100.0 + i as f32 * 10.0)).collect();
+        let now = Instant::now();
+        e.press(121.0, false, now);
+        assert_eq!(e.editor.cursor(), 2);
+        assert!(!e.editor.has_selection() && e.dragging);
+        e.drag(168.0);
+        assert_eq!(e.editor.selected_text(), Some("in.rs"));
+        // Past the edges it stops at the ends.
+        e.drag(-50.0);
+        assert_eq!(e.editor.selected_text(), Some("ma"));
+        let later = now + Duration::from_secs(2);
+        e.press(111.0, false, later);
+        e.press(111.0, false, later);
+        assert!(e.editor.has_selection() && !e.dragging);
+        e.press(111.0, false, later);
+        assert_eq!(e.editor.selected_text(), Some("main.rs"));
     }
 
     #[test]
