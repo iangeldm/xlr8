@@ -739,8 +739,15 @@ impl App {
             tree.repo_root = Some(changes.repo_root.clone());
         }
         panel.set_badges(badges);
+        let root_of = |c: &Option<RepoChanges>| c.as_ref().map(|c| c.repo_root.clone());
+        let other_repo = root_of(&self.changes) != root_of(&changes);
         self.changes = changes;
         self.changes_answered = true;
+        // `RepoInfoUpdated` came first, when the graph still had no repository
+        // to read, or had the one before.
+        if other_repo {
+            self.scm_graph_reload();
+        }
         self.scm_pending.retain(|p| !p.awaiting_refresh);
         self.scm_changes_arrived();
         // Without a watcher, the git triggers (end of a command, focus, cd)
