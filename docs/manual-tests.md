@@ -17,10 +17,12 @@ Linux (once under X11 and once under Wayland) and macOS.
 2. Press the picture-in-picture button in that terminal's header («Open in a
    new window»).
    - **Expected:** a window of its own with the terminal, still printing; the
-     main window's terminals take its space.
-3. Press the button in the new window's header («Return to the main window»).
+     main window's terminals take its space. It has xlr8's title bar (on macOS
+     with the traffic lights in it, not over the title) and no border around
+     the terminal.
+3. Press the button in the new window's title bar («Return to the main window»).
    - **Expected:** the window closes and the terminal is back in the mosaic.
-4. Detach it again and close that window with the system's close button.
+4. Detach it again and close that window with its close button.
    - **Expected:** it docks back; the command keeps running.
 5. Detach it again and drag its title bar over the middle of the main window.
    - **Expected (X11, macOS):** while it moves, «Drop here to dock» shows on
@@ -33,6 +35,13 @@ Linux (once under X11 and once under Wayland) and macOS.
 8. Type, search (`Ctrl+Shift+F`, `Cmd+F` on macOS) and open a context menu in
    a detached window.
    - **Expected:** all work there, not in the main window.
+9. Move a detached window by its title bar, resize it from every edge, double
+   click the title bar and use its three window buttons.
+   - **Expected:** as in the main window.
+10. With two monitors of different scales, drag it slowly from one to the other
+    and back.
+    - **Expected:** it follows the pointer without jumping back; its text ends
+      at the size of the new monitor.
 
 | System | Version | Session (X11/Wayland) | Date | Result |
 | --- | --- | --- | --- | --- |

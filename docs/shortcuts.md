@@ -19,7 +19,7 @@ in `config.json`.
 | `prev_tab` | `Ctrl+Shift+Tab` | `Ctrl+Shift+Tab` | Switch to the previous tab (wraps around) |
 | `select_tab_1` .. `select_tab_8` | `Ctrl+1` .. `Ctrl+8` | `Cmd+1` .. `Cmd+8` | Jump directly to tab 1–8 |
 | `select_tab_9` | `Ctrl+9` | `Cmd+9` | Jump to the last tab (when 9 or more tabs are open) |
-| `rename_tab` | `F2` | `Cmd+Shift+R` | Rename the active tab inline (`Enter` saves, `Esc` cancels, empty restores automatic title) |
+| `rename_tab` | `F2` | `Cmd+Shift+R` | Rename the active tab inline (`Enter` saves, `Esc` cancels, empty restores automatic title). With the pointer over a file in Files, or while viewing the file you clicked there, `F2` renames that file |
 | `toggle_sidebar` | `Ctrl+B` | `Cmd+B` | Show or hide the Sessions panel (in `"both"` and `"sidebar"` layout modes). Works wherever the keyboard is; only `tmux`, `byobu`, `vim`, `nvim`, `vi`, `less`, `man` and `more` in full screen keep the key |
 | `toggle_panel` | `Ctrl+Alt+B` | `Cmd+Option+B` | Show or hide the tools panel (Files, Source Control, API and Browser) on its last tab |
 | `zoom_in` | `Ctrl+=` | `Cmd+=` | Zoom the whole interface and the terminal font for this session (not saved; the browser page keeps its own zoom) |
@@ -169,7 +169,7 @@ Inside the code editor and diff view these keys work directly when focused:
 | `Esc` | `Esc` | Close Find/Replace or Go to line; clear selection in the editor; close read-only/diff view |
 
 In the file tree: `↑`/`↓` move, `→` expands, `←` collapses or goes to the parent,
-`Enter` opens, `Ctrl+Alt+F` (`Cmd+Shift+F`) searches in the project and `Esc` there comes back to the tree, `F2` renames inline, `Delete` moves to trash, `Shift+Delete` deletes
+`Enter` opens, `Ctrl+Alt+F` (`Cmd+Shift+F`) searches in the project and `Esc` there comes back to the tree, `F2` renames inline (also right after clicking a file, or with the pointer over one), `Delete` moves to trash, `Shift+Delete` deletes
 permanently (with confirmation), `Shift+F10` or the Menu key opens the context menu,
 and dragging a row moves files or folders into another folder or the root.
 

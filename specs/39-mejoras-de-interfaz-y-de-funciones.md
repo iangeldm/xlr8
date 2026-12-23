@@ -33,6 +33,8 @@ Salen de leer el código. El paso 1 del plan las confirma con un test que falla 
 | La rueda no desplaza un input largo | `render_editor` llama a `ensure_cursor_visible` en cada frame y deshace el desplazamiento de la rueda. |
 | Falta un editor en el menú de la carpeta | La carpeta sí abre en el gestor. El fallo es que Antigravity IDE no se detecta: `src/files/editors.rs` busca `Programs\Antigravity\bin\antigravity.cmd`. |
 | Estados vacíos altos | `panel_empty` (`src/ui/widgets.rs`) los coloca al 30 % del alto del panel (`PANEL_EMPTY_TOP`). |
+| Una ventana independiente se atasca al cambiar de monitor | Con monitores de distinta escala, Windows pide el tamaño nuevo a mitad del arrastre (`WM_DPICHANGED`). La ventana principal lo aplaza hasta soltar (`src/ui/chrome/win.rs`); las independientes no tenían esa corrección y saltaban entre dos tamaños. Además, 350 ms quieta sobre la ventana principal bastaban para acoplarla a mitad del arrastre. |
+| `F2` no renombra el archivo elegido con el ratón | Un clic abre el archivo y el teclado pasa a su ventana. `F2` solo lo atendía el árbol con el foco, así que llegaba a `rename_tab` y renombraba la pestaña. |
 | Modelos con error 404 | `parse_models` (`src/ai/models.rs`) no filtra. El 2026-12-22, 91 de los 487 modelos que devuelve OpenRouter son `:batch`. |
 
 ---
@@ -127,6 +129,8 @@ Los textos de la interfaz van en inglés, como en el resto de la app.
 41. **Volver al árbol y regresar** conserva texto, opciones, resultados y posición. El árbol conserva su filtro, selección y posición.
 42. **`Ctrl+Alt+F`** y su acción no cambian.
 
+El renombrado se añadió durante la revisión (puntos 90 a 93, en la sección Q).
+
 #### I. Stats
 
 43. **Tres secciones:** **Overview**, **Commands** y **AI**.
@@ -209,6 +213,29 @@ Los textos de la interfaz van en inglés, como en el resto de la app.
 78. `schemas/config.schema.json` regenerado.
 79. `docs/ROADMAP.md` y `docs/SPEC-PLAN.md`: la 39 pasa a hecha.
 80. Website: `website/src/config/release.ts` después de publicar el tag.
+
+#### P. Ventanas independientes
+
+Añadido a petición del usuario durante la revisión.
+
+81. **Cambio de monitor:** la ventana conserva su tamaño mientras se arrastra y toma el del monitor nuevo al soltarla, como la principal.
+82. **Acoplar solo al soltar** sobre «Drop here to dock» (Windows). Quedarse quieta encima, cambiar su tamaño o moverla con un atajo no la acopla. En Linux y macOS, que no avisan del final del arrastre, sigue bastando con parar un momento.
+83. **Barra de título de xlr8** en lugar de la gris del sistema: icono y título, volver a la ventana principal, minimizar, maximizar y cerrar. En macOS se usan los botones del sistema dentro de la barra.
+84. **Sin bordes:** el contenido llega a los lados. Solo quedan la línea bajo el título y la que separa el contenido del input.
+85. **Una sola cabecera:** la del panel desaparece y sus acciones pasan a la barra.
+86. **Misma barra** para terminales, archivos, diffs, SQL, API y el panel de herramientas.
+87. **Cerrar** la devuelve a la ventana principal; no se pierde nada.
+88. **Clic derecho** en la barra abre el menú de la sesión y doble clic la maximiza.
+89. **`window.decorations: "native"`** conserva la barra del sistema.
+
+#### Q. Files: renombrar con `F2`
+
+Añadido a petición del usuario durante la revisión.
+
+90. **`F2` renombra el archivo elegido con el ratón:** el que está bajo el puntero o, si no hay ninguno, el elegido en el árbol cuando es el que se está viendo. En cualquier otro caso `F2` sigue renombrando la pestaña.
+91. **Campo de texto completo** al renombrar y al crear archivos o carpetas: cursor y selección con el ratón, doble clic elige la palabra y triple clic todo, `Shift` amplía, `Ctrl+←/→` va por palabras y `Ctrl+Backspace`/`Ctrl+Delete` las borran.
+92. **Copiar, cortar, pegar, elegir todo, deshacer y rehacer** con sus atajos. Lo pegado se queda en una línea.
+93. **Clic derecho**, `Shift+F10` o la tecla Menú abren Cut, Copy, Paste y Select all sin perder la selección.
 
 ### Fuera de alcance
 
@@ -331,6 +358,8 @@ pub enum MenuTone {
 18. **Stats, diseño** (puntos 44 a 49): rejilla, anillo, medidor y minigráfico; después cada sección.
 19. **Medición final** y, si algo empeora, corregirlo antes de seguir.
 20. **Cierre** (puntos 77 a 80).
+21. **Ventanas independientes** (puntos 81 a 89).
+22. **Renombrar en Files** (puntos 90 a 93): `InlineEdit` pasa a usar `InputEditor`.
 
 ---
 
@@ -404,6 +433,22 @@ pub enum MenuTone {
 - [x] Los logos de editores ocupan la misma caja óptica, con un 5 % de tolerancia en su lado mayor. (comprobación en `scripts/brands.py`)
 - [x] Los logos se ven nítidos y legibles a 100, 150 y 200 % en tema claro y oscuro.
 
+### Ventanas independientes
+
+- [x] Al cruzar tres veces entre un monitor al 100 % y otro al 125 %, la ventana no cambia de tamaño hasta el final. Antes cambiaba en cada cruce.
+- [x] Quieta 1,2 s sobre la zona de acople no se acopla; al soltarla ahí, sí.
+- [x] La barra es la de xlr8 y sus partes no se pisan. (test) Minimizar, maximizar, restaurar, cerrar y volver funcionan.
+- [x] No hay más líneas que la de debajo del título y la de encima del input, en tema claro y oscuro.
+- [ ] Arrastre con un ratón real entre monitores. **Pendiente:** se comprobó moviendo la ventana por programa, no a mano.
+- [ ] Linux y macOS. **Pendiente:** prueba a mano en `docs/manual-tests.md`.
+
+### Renombrar en Files
+
+- [x] Tras un clic en un archivo, `F2` abre su campo con el nombre elegido sin la extensión, aunque el puntero ya no esté encima.
+- [x] El campo copia, corta, pega en una línea, deshace y elige todo. (test)
+- [x] El ratón coloca el cursor, selecciona al arrastrar y elige con doble y triple clic. (test)
+- [x] El menú del clic derecho conserva la selección y sus acciones funcionan.
+
 ### SQL
 
 - [x] El icono de la pestaña es una base de datos y su alto dibujado no pasa del mayor de las otras pestañas.
@@ -441,6 +486,14 @@ Seis ejecuciones alternadas frente a la v1.13.1, en la misma máquina y por medi
 - **Sí:** botón flotante para bajar al final.
 - **Sí:** icono de apagado para cerrar la página. **No:** una X, que ya detiene la carga.
 - **Sí:** en SQL, filas como Files, iconos por tipo, estado visible y logos de los motores.
+
+- **Sí:** ventanas independientes sin marco y con la barra de xlr8.
+- **Sí:** `F2` renombra el archivo elegido con el ratón.
+
+**Tomadas al añadir las secciones P y Q:**
+
+- **Sí:** reutilizar `InputEditor` en el campo de Files. **No:** ampliar su editor propio, que repetía parte de lo mismo.
+- **Sí:** que el archivo bajo el puntero gane a `rename_tab`. **No:** mirar solo el elegido en el árbol: con el foco en una terminal, `F2` cambiaría un archivo que no se está mirando.
 
 **Propuestas, se confirman al aprobar la spec:**
 
@@ -589,6 +642,8 @@ El logo de SQLite es la pluma sin el nombre, tomada de devicon: el logo de svgl 
 - **Cifra principal de Stats:** si no cabe en su módulo, usa el tamaño de las demás en lugar de cortarse.
 - **`website/src/config/release.ts`** (punto 80) sigue en 1.13.1 hasta que se publique el tag.
 
+- **Secciones P y Q:** se añadieron con la spec ya en `Implementado`, durante la revisión y antes de publicar la v1.14.0.
+
 ### Comprobación de los criterios
 
 Los marcados «(test)» pasan en la suite. Los visuales se miraron en Windows con un perfil aparte, al 100 %, en los temas xlr8 Dark y xlr8 Light:
@@ -598,3 +653,5 @@ Los marcados «(test)» pasan en la suite. Los visuales se miraron en Windows co
 - **Icono de SQL:** alto 0,896 em; el mayor de las otras pestañas es 0,900.
 - **Logos:** revisados a 16, 24 y 32 px sobre fondo oscuro y claro.
 - **Acciones del panel SQL:** cubiertas por los tests de la SPEC 37 y, a mano, abrir una conexión SQLite. No se probó con un servidor PostgreSQL.
+- **Ventanas independientes:** en tres cruces, 0 cambios de tamaño frente a 3 antes, y el paso más lento baja de 24 a 5 ms. Al soltar pasa de 615×867 a 769×1084. Vistas la terminal, un archivo y el panel de herramientas; SQL y API no se miraron en su propia ventana.
+- **Renombrar en Files:** visto con clic, `F2`, selección con el ratón, cortar, pegar y elegir todo desde el menú, guardar y crear un archivo. Con el foco en una terminal, `F2` renombra la pestaña. Los atajos de teclado del campo los cubre el test. `F2` con el puntero sobre otro archivo no se vio en la app: la prueba no mueve el ratón real.

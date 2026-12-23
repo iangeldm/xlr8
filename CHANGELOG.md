@@ -26,11 +26,16 @@ A calmer terminal, an input that closes your quotes, Stats as an instrument pane
 - **Files:** a button in the header opens the project search, and an arrow or `Esc` goes back to the tree. Both keep their state. `Ctrl+Alt+F` is the same.
 - **Move to Trash** is red text without a fill, so only **Delete Permanently** is a red strip.
 - **SQL panel:** rows like those of Files, an icon per kind of object and a database icon for the tab.
+- **Windows of their own** have xlr8's title bar, with minimize, maximize and close, instead of the system's gray one. The content reaches the edges, without a border: the only lines left are the one under the title and the one above the input.
+- **Naming a file in Files** (rename, new file, new folder) is a full text field: select with the mouse or `Shift`, double click a word, copy, cut, paste, undo, move by word, and a right-click menu.
 - The empty states of the side panels are centered under their header.
 - The text of the commit message box has the size of its hint.
 
 ### Fixed
 
+- `F2` renames the file you clicked in Files. A click opens the file and moves the keyboard to it, so `F2` renamed the tab instead. With the pointer over another file, it renames that one.
+- Dragging a window of its own to a monitor with another scale no longer makes it jump between two sizes: it takes its new size when you let go.
+- A window of its own held still over the main one is no longer docked in the middle of the drag, only when you let go. Resizing it or moving it with a shortcut never docks it (Windows).
 - The terminal no longer jumps back after scrolling up: the view stays on the same line while output arrives, also with a full history, in blocks and in classic mode.
 - A line wider than the input scrolls sideways, so the cursor and what you type are always in view. The wheel scrolls an input taller than its limit.
 - OpenRouter: the `:batch` models, which fail with a 404, are no longer offered. If one is configured, Settings and the commit button say so and offer the model that works.

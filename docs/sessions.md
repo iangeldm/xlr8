@@ -286,10 +286,21 @@ anywhere, another monitor too; it works as in the main window (its shortcuts,
 search, history search and context menus included). The palette, Settings,
 Stats and the session menus open in the main window, which comes to the front.
 
-It comes back with the same button («Return to the main window»), with its own
-close button, or by dragging it onto the main window: while it moves, a «Drop
-here to dock» zone shows in the middle of the terminals, and letting go with
-its title bar over it docks it. Choosing a detached session in the main
+Its title bar is xlr8's own: what it shows at the left; the button that brings
+it back, minimize, maximize and close at the right. Drag it to move the window,
+double click it to maximize and right click it for the session menu. The
+content reaches the edges, with no border around it. With
+`window.decorations: "native"` the system's title bar is over it; on macOS the
+traffic lights are in it.
+
+Between monitors with different scales the window keeps its size while you drag
+it and takes the one of the new monitor when you let go (Windows).
+
+It comes back with the button in its title bar («Return to the main window»),
+with its close button, or by dragging it onto the main window: while it moves, a
+«Drop here to dock» zone shows in the middle of the terminals, and letting go
+with its title bar over it docks it. On Linux and macOS, which do not tell when
+a drag ends, resting there for a moment is enough. Choosing a detached session in the main
 window's list brings its window to the front.
 
 The main window always keeps one window of its own; the built-in browser

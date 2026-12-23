@@ -39,7 +39,7 @@ Pasos en [`manual-tests.md`](manual-tests.md).
 
 ## 39 · Mejoras de interfaz y de funciones
 
-Hecho en la [SPEC 39](../specs/39-mejoras-de-interfaz-y-de-funciones.md). Solo quedan las pruebas a mano en Linux y macOS de **Close page** y del menú de la carpeta ([`manual-tests.md`](manual-tests.md)).
+Hecho en la [SPEC 39](../specs/39-mejoras-de-interfaz-y-de-funciones.md). Solo quedan las pruebas a mano en Linux y macOS de **Close page**, del menú de la carpeta y de las ventanas independientes ([`manual-tests.md`](manual-tests.md)).
 
 ## 40 · Edición en los diffs
 
