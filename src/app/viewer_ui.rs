@@ -1225,9 +1225,11 @@ impl App {
 
     /// Shows or hides the values of the focused `.env` (v1.10.0).
     pub(super) fn env_toggle_values(&mut self) -> bool {
-        let done = self
-            .active_file_view_mut()
-            .is_some_and(FileView::toggle_hidden);
+        let done = match self.active_tab_mut().map(|t| &mut t.view) {
+            Some(TabView::Diff(diff)) => diff.toggle_hidden(),
+            Some(view) => view.file_mut().is_some_and(FileView::toggle_hidden),
+            None => false,
+        };
         if done {
             self.schedule_redraw();
         }
@@ -1556,14 +1558,15 @@ impl App {
         }
         // The values of a `.env`: the preview's key, and while they hide
         // Ctrl+V too (there is nothing to paste into).
-        let hidden = self.active_file_view().is_some_and(|v| v.hidden_values);
+        let diff = self.active_tab().is_some_and(|t| t.view.diff().is_some());
+        let hidden = self.active_tab().is_some_and(|t| t.view.hides_values());
         let paste = primary
             && !mods.alt()
             && matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("v"));
         if (self.is_preview_key(event, mods) || (hidden && paste)) && self.env_toggle_values() {
             return true;
         }
-        if hidden && event.logical_key == Key::Named(NamedKey::Escape) {
+        if hidden && !diff && event.logical_key == Key::Named(NamedKey::Escape) {
             return true;
         }
         // Image/code of an SVG or preview/code of a Markdown file; only a
@@ -1586,7 +1589,6 @@ impl App {
                 return true;
             }
             // The pictures of a diff: the layout, then their keys.
-            let diff = self.active_tab().is_some_and(|t| t.view.diff().is_some());
             if diff && self.diff_key(event, mods) {
                 self.schedule_redraw();
                 return true;
@@ -1878,7 +1880,7 @@ impl App {
             .active_tab()
             .and_then(|t| t.view.diff())
             .is_some_and(DiffView::showing_image);
-        if self.active_file_view().is_some_and(|v| v.hidden_values) || pictures {
+        if self.active_tab().is_some_and(|t| t.view.hides_values()) || pictures {
             return;
         }
         let seed = self

@@ -132,6 +132,14 @@ impl TabView {
         }
     }
 
+    /// Whether it shows a `.env` with its values hidden.
+    pub fn hides_values(&self) -> bool {
+        match self {
+            TabView::Diff(view) => view.hidden_values,
+            view => view.file().is_some_and(|v| v.hidden_values),
+        }
+    }
+
     pub fn diff(&self) -> Option<&DiffView> {
         match self {
             TabView::Diff(view) => Some(view),
@@ -2340,10 +2348,15 @@ pub fn render_viewer(
                 in_memory: view.texts,
                 read_only: false,
                 media: view.showing_image(),
-                searchable: !view.showing_image(),
+                searchable: !view.showing_image() && !view.hidden_values,
                 preview: view
                     .drawing_source()
-                    .map(|showing_lines| PreviewToggle::SvgDiff { showing_lines }),
+                    .map(|showing_lines| PreviewToggle::SvgDiff { showing_lines })
+                    .or_else(|| {
+                        view.holds_values().then_some(PreviewToggle::Env {
+                            hidden: view.hidden_values,
+                        })
+                    }),
                 details: None,
             };
             render_header(&mut p, &info, params, ui, hits, header);

@@ -164,6 +164,35 @@ pub struct DiffView {
     pub texts: bool,
     /// Both versions of an image, SVG or PDF.
     pub media: Option<Box<DiffMedia>>,
+    /// The values of a `.env` are drawn as dots, on both sides.
+    pub hidden_values: bool,
+    /// The lines of each side with their values hidden, while they are.
+    hidden: Option<HiddenSides>,
+}
+
+/// Both sides of a `.env` with its values hidden.
+#[derive(Debug)]
+struct HiddenSides {
+    old: Vec<String>,
+    new: Vec<String>,
+}
+
+/// Line `n` (1-based) of a side, as it is drawn.
+fn side_line<'a>(
+    model: &'a DiffModel,
+    hidden: Option<&'a HiddenSides>,
+    new_side: bool,
+    n: u32,
+) -> &'a str {
+    match hidden {
+        Some(sides) => {
+            let lines = if new_side { &sides.new } else { &sides.old };
+            let line = (n as usize).checked_sub(1).and_then(|i| lines.get(i));
+            line.map_or("", String::as_str)
+        }
+        None if new_side => model.new_line(n),
+        None => model.old_line(n),
+    }
 }
 
 /// What a hunk changes (the color of its scrollbar mark).
@@ -183,7 +212,12 @@ impl DiffView {
         mode: DiffMode,
         request: u64,
     ) -> Self {
+        use crate::project::env::opens_hidden;
+        let old = old_path.as_deref().map(std::path::Path::new);
+        let hidden_values = opens_hidden(&path) || old.is_some_and(opens_hidden);
         Self {
+            hidden_values,
+            hidden: None,
             path,
             repo_root,
             rel,
@@ -303,16 +337,9 @@ impl DiffView {
     pub fn apply(&mut self, result: Result<DiffModel, OpenError>) {
         match result {
             Ok(model) => {
-                let widest = |text: &str, starts: &[u32]| {
-                    (1..=starts.len() as u32)
-                        .map(|n| document::display_columns(line_text(text, starts, n)))
-                        .max()
-                        .unwrap_or(0)
-                };
-                self.max_columns = widest(&model.old_text, &model.old_starts)
-                    .max(widest(&model.new_text, &model.new_starts));
                 self.model = Some(model);
                 self.error = None;
+                self.sync_hidden();
                 self.rebuild();
                 if let Some(line) = self.pending_line.take() {
                     let row = self.row_of_new_line(line, self.shown);
@@ -327,6 +354,51 @@ impl DiffView {
                 self.error = Some(err);
             }
         }
+    }
+
+    /// What the lines are drawn as, and how wide they are.
+    fn sync_hidden(&mut self) {
+        let Some(model) = &self.model else {
+            return;
+        };
+        let hide = |text: &str, starts: &[u32]| {
+            let lines = (1..=starts.len() as u32).map(|n| line_text(text, starts, n));
+            crate::project::env::hidden_lines(lines)
+        };
+        self.hidden = self.hidden_values.then(|| HiddenSides {
+            old: hide(&model.old_text, &model.old_starts),
+            new: hide(&model.new_text, &model.new_starts),
+        });
+        let widest = |new_side: bool, count: usize| {
+            (1..=count as u32)
+                .map(|n| side_line(model, self.hidden.as_ref(), new_side, n))
+                .map(document::display_columns)
+                .max()
+                .unwrap_or(0)
+        };
+        self.max_columns =
+            widest(false, model.old_starts.len()).max(widest(true, model.new_starts.len()));
+    }
+
+    /// Whether either name of the file is a `.env` with real values.
+    pub fn holds_values(&self) -> bool {
+        use crate::project::env::holds_values;
+        let old = self.old_path.as_deref().map(std::path::Path::new);
+        !self.texts && (holds_values(&self.path) || old.is_some_and(holds_values))
+    }
+
+    /// Shows or hides the values of a `.env`; `false` for any other file.
+    pub fn toggle_hidden(&mut self) -> bool {
+        if !self.holds_values() {
+            return false;
+        }
+        self.hidden_values = !self.hidden_values;
+        // What was found would tell the values.
+        self.search = None;
+        self.scroll_x = 0.0;
+        self.sync_hidden();
+        self.rebuild();
+        true
     }
 
     /// Rows of the model with the opened folds unfolded, and the search
@@ -390,10 +462,11 @@ impl DiffView {
         let mut row_of_line = HashMap::new();
         for (i, row) in rows.iter().enumerate() {
             starts.push(text.len() as u32);
+            let hidden = self.hidden.as_ref();
             let line = match (row.kind, row.old_line, row.new_line) {
                 (DiffRowKind::Folded { .. }, _, _) => "",
-                (DiffRowKind::Deleted, Some(o), _) => model.old_line(o),
-                (_, _, Some(n)) => model.new_line(n),
+                (DiffRowKind::Deleted, Some(o), _) => side_line(model, hidden, false, o),
+                (_, _, Some(n)) => side_line(model, hidden, true, n),
                 _ => "",
             };
             text.push_str(line);
@@ -593,6 +666,7 @@ pub(super) fn render_diff_body(
         return;
     };
     let search = view.search.take();
+    let hidden = view.hidden.take();
     let code = params.code;
     p.base(body, rgba(code.colors.background, 1.0), body);
     let line_h = view.layout.line_h;
@@ -663,7 +737,8 @@ pub(super) fn render_diff_body(
                 } else {
                     &mut view.hl_old
                 };
-                paint_cell(p, &code, hl, &geo, &model, &cell, matches, y);
+                let texts = (&model, hidden.as_ref());
+                paint_cell(p, &code, hl, &geo, texts, &cell, matches, y);
             }
         }
         DiffLayout::SideBySide => {
@@ -745,7 +820,8 @@ pub(super) fn render_diff_body(
                     } else {
                         &mut view.hl_old
                     };
-                    paint_cell(p, &code, hl, &geo, &model, &cell, matches, y);
+                    let texts = (&model, hidden.as_ref());
+                    paint_cell(p, &code, hl, &geo, texts, &cell, matches, y);
                 }
             }
         }
@@ -764,6 +840,7 @@ pub(super) fn render_diff_body(
     }
     view.model = Some(model);
     view.search = search;
+    view.hidden = hidden;
 }
 
 /// Where one line of the diff is painted.
@@ -810,7 +887,7 @@ fn paint_cell(
     code: &ResolvedCodeTheme,
     hl: &mut HighlightCache,
     geo: &Geo,
-    model: &DiffModel,
+    (model, hidden): (&DiffModel, Option<&HiddenSides>),
     cell: &Cell,
     search: Option<(&ViewerSearch, u32)>,
     y: f32,
@@ -861,13 +938,11 @@ fn paint_cell(
     let Some(n) = number else {
         return;
     };
-    let line = if cell.new_side {
-        model.new_line(n)
-    } else {
-        model.old_line(n)
-    };
+    let line = side_line(model, hidden, cell.new_side, n);
     let origin = cell.text_x - geo.scroll_x;
-    for &(a, b) in &row.words {
+    // The part of a hidden value that changed, and its colors, tell of it.
+    let words = if hidden.is_some() { &[] } else { &*row.words };
+    for &(a, b) in words {
         let from = document::column_of_byte(line, a as usize);
         let to = document::column_of_byte(line, b as usize);
         let x0 = origin + from as f32 * char_w;
@@ -901,7 +976,10 @@ fn paint_cell(
             );
         }
     }
-    let spans = hl.get(n - 1).unwrap_or(&[]);
+    let spans = match hidden {
+        Some(_) => &[],
+        None => hl.get(n - 1).unwrap_or(&[]),
+    };
     for run in painted_runs(line, spans, col0, cols) {
         if run.text.trim_end().is_empty() {
             continue;
@@ -1130,6 +1208,55 @@ mod tests {
     use super::*;
     use crate::files::diff::compute;
     use crate::media::RasterFormat;
+
+    #[test]
+    fn the_values_of_an_env_stay_hidden() {
+        let (old, new) = ("A=hunter2\nB=1\n", "A=hunter3 and more\nB=1\nC=hunter2\n");
+        let open = |path: &str, old_path: Option<&str>, mode| {
+            let mut v = DiffView::new(
+                PathBuf::from("/r").join(path),
+                PathBuf::from("/r"),
+                path.into(),
+                old_path.map(str::to_owned),
+                mode,
+                0,
+            );
+            v.apply(Ok(compute(path, old_path, mode, old, new)));
+            v
+        };
+        let drawn = |v: &DiffView| {
+            let model = v.model.as_ref().expect("a model");
+            let side = |new_side, count: u32| {
+                (1..=count)
+                    .map(|n| side_line(model, v.hidden.as_ref(), new_side, n))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            let found = v.search_text.as_ref().map_or("", |(text, _)| text);
+            format!("{}\n{}\n{found}", side(false, 2), side(true, 3))
+        };
+        let hash = crate::files::diff::CommitId::new("abcd1234").expect("a hash");
+        for mode in [
+            DiffMode::All,
+            DiffMode::Unstaged,
+            DiffMode::Staged,
+            DiffMode::Stash { index: 0 },
+            DiffMode::Commit { hash },
+        ] {
+            let mut v = open(".env", None, mode);
+            assert!(v.hidden_values && !drawn(&v).contains("hunter"), "{mode:?}");
+            assert!(drawn(&v).contains("A=") && v.rows.len() == 4);
+            let narrow = v.max_columns;
+            v.search = Some(ViewerSearch::default());
+            assert!(v.toggle_hidden() && drawn(&v).contains("hunter3"));
+            assert!(v.search.is_none() && v.max_columns > narrow);
+            assert!(v.toggle_hidden() && !drawn(&v).contains("hunter"));
+        }
+        // Its old name was a `.env`: so are its old values.
+        assert!(open("env.txt", Some(".env"), DiffMode::All).hidden_values);
+        let mut plain = open(".env.example", None, DiffMode::All);
+        assert!(!plain.toggle_hidden() && drawn(&plain).contains("hunter3"));
+    }
 
     #[test]
     fn a_picture_that_did_not_change_is_not_read_again() {
