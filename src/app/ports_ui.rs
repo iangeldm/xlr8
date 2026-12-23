@@ -12,7 +12,7 @@ use super::{App, Prompt};
 use crate::event::{TabId, UserEvent};
 use crate::ports::{PROBE_RETRIES, PROBE_RETRY_EVERY, PortProber, PortScanner, Probe};
 use crate::ui::browser_menu::{BrowserMenu, openable, port_url};
-use crate::ui::state::{TopbarAction, WidgetId};
+use crate::ui::state::WidgetId;
 use crate::ui::toast::ToastKind;
 
 /// How long after a resize a URL printed again is taken as the console's
@@ -168,10 +168,7 @@ impl App {
     /// Opens the Browser menu under its button (`field`: with the port
     /// field selected) and checks its ports again.
     pub(super) fn open_browser_menu(&mut self, field: bool) {
-        let anchor = self
-            .ui_state
-            .rect_of(WidgetId::TopbarAction(TopbarAction::Tools))
-            .unwrap_or_default();
+        let anchor = self.ui_state.rect_of(WidgetId::AppMenu).unwrap_or_default();
         let urls = self.active_tab().map_or(0, |t| t.ports.urls.len());
         self.prompt = Prompt::BrowserMenu(BrowserMenu::new(anchor, urls, field));
         if let Some(id) = self.tabs.active_id() {

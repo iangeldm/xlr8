@@ -179,6 +179,8 @@ pub enum Action {
     SelectRowEnd,
     SelectScreenTop,
     SelectScreenBottom,
+    /// The menu of `xlr8`, at the left of the title bar (SPEC 40).
+    AppMenu,
 }
 
 impl Action {
@@ -224,7 +226,7 @@ impl Action {
     }
 
     /// Total number of actions.
-    pub const COUNT: usize = 97;
+    pub const COUNT: usize = 98;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -325,6 +327,7 @@ impl Action {
         Action::SelectRowEnd,
         Action::SelectScreenTop,
         Action::SelectScreenBottom,
+        Action::AppMenu,
     ];
 
     /// Name in `config.json`.
@@ -427,6 +430,7 @@ impl Action {
             Action::SelectRowEnd => "select_row_end",
             Action::SelectScreenTop => "select_screen_top",
             Action::SelectScreenBottom => "select_screen_bottom",
+            Action::AppMenu => "app_menu",
         }
     }
 
@@ -525,6 +529,7 @@ impl Action {
             Action::SelectRowEnd => "Select: To End of Row",
             Action::SelectScreenTop => "Select: To Top of Screen",
             Action::SelectScreenBottom => "Select: To Bottom of Screen",
+            Action::AppMenu => "App Menu",
             Action::RemoteStop => "Stop Remote",
             Action::ToggleProjectPanel => "Project: Open Panel",
             Action::FindInProject => "Find in Project",
@@ -991,6 +996,8 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         Some((named(NamedKey::ArrowRight), edge_select)),
         Some((named(NamedKey::ArrowUp), edge_select)),
         Some((named(NamedKey::ArrowDown), edge_select)),
+        // app_menu.
+        None,
     ]
 }
 
@@ -1527,8 +1534,9 @@ mod tests {
             // viewer_* actions (SPEC 23); nor remote_stop (SPEC 29); nor
             // editor_word_wrap (v1.10.0); nor reset_layout (SPEC 35); nor
             // toggle_sql_panel (SPEC 37). sql_run and sql_run_all are the
-            // query window's own map. Nor editor_edit_color (SPEC 40).
-            let unbound = 37;
+            // query window's own map. Nor editor_edit_color and app_menu
+            // (SPEC 40).
+            let unbound = 38;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

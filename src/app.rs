@@ -90,10 +90,11 @@ use crate::ui::settings::worker::SettingsJob;
 use crate::ui::settings::worker::SettingsWorker;
 use crate::ui::settings::{Outcome, PageContext, SettingsAction, SettingsState, render_settings};
 use crate::ui::sidebar::{self, SidebarParams, SidebarSection, SidebarState, SidebarTabItem};
-use crate::ui::state::{FADE_ANIM_DURATION, TopbarAction, UiState, WidgetId};
+use crate::ui::state::{FADE_ANIM_DURATION, UiState, WidgetId};
 
 mod ai_ui;
 mod api_ui;
+mod app_menu;
 mod bench_api_ui;
 mod bench_remote_ui;
 mod bench_ssh_ui;
@@ -497,6 +498,8 @@ pub struct App {
     editor_recent_saves: std::collections::HashMap<PathBuf, Instant>,
     /// Close action waiting for in-flight editor saves to succeed.
     editor_after_save: Option<viewer_ui::AfterSave>,
+    /// The app's menu, if open (SPEC 40).
+    app_menu: Option<crate::ui::context_menu::ContextMenu<app_menu::AppMenuAction>>,
     /// The terminal's selection the keys are extending (SPEC 40).
     key_selection: Option<KeySelection>,
     /// The hunk to stage once its diff is back (SPEC 40).
@@ -626,10 +629,8 @@ const PENDING_TAB_TIMEOUT: Duration = Duration::from_secs(2);
 /// Cached static tooltip labels for the top-bar navigation buttons, rebuilt
 /// only when `config.keybindings` changes.
 struct NavTooltips {
+    app_menu: String,
     sessions: String,
-    tools: String,
-    stats: String,
-    settings: String,
     scroll_bottom: String,
     project_search: String,
 }
@@ -642,10 +643,8 @@ impl NavTooltips {
                 None => name.to_owned(),
             };
         Self {
+            app_menu: label(Action::AppMenu, "Menu"),
             sessions: label(Action::ToggleSidebar, "Sessions"),
-            tools: label(Action::TogglePanel, "Tools"),
-            stats: label(Action::OpenStats, "Stats"),
-            settings: label(Action::OpenSettings, "Settings"),
             scroll_bottom: label(Action::ScrollBottom, "Scroll to bottom"),
             project_search: label(Action::FindInProject, "Search in project"),
         }
@@ -1134,6 +1133,7 @@ impl App {
             editor_saves: std::collections::HashMap::new(),
             editor_recent_saves: std::collections::HashMap::new(),
             editor_after_save: None,
+            app_menu: None,
             key_selection: None,
             hunk_to_stage: None,
             shutdown: crate::shutdown::ShutdownState::Running,
@@ -3185,6 +3185,10 @@ impl App {
         if let Some(renderer) = &mut self.renderer {
             renderer.note_activity(Instant::now());
         }
+        if self.app_menu.is_some() {
+            self.app_menu_key(event, event_loop);
+            return;
+        }
         if self.panel_shortcut(event, event_loop) || self.files_rename_key(event) {
             return;
         }
@@ -4290,6 +4294,13 @@ impl App {
             .ui_state
             .on_cursor_move([position.x as f32, position.y as f32], now);
         self.on_viewer_hover_move([position.x as f32, position.y as f32], now);
+        if let Some(menu) = &mut self.app_menu
+            && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
+            && menu.selected != usize::from(idx)
+        {
+            menu.select(usize::from(idx));
+            self.schedule_redraw();
+        }
         if let Prompt::ContextMenu(menu) = &mut self.prompt
             && let Some(WidgetId::ContextMenuItem(idx)) = self.ui_state.hovered
             && menu.menu.selected != usize::from(idx)
@@ -4539,6 +4550,10 @@ impl App {
                     }
                 }
             }
+            return;
+        }
+        if pressed && self.app_menu.is_some() {
+            self.app_menu_press(pos, button == MouseButton::Left, event_loop);
             return;
         }
         // Remote (SPEC 29), before Settings takes the clicks: a phone pairs
@@ -5417,12 +5432,7 @@ impl App {
                             WidgetId::WindowButton(button) => {
                                 self.window_button(button, event_loop);
                             }
-                            WidgetId::TopbarAction(TopbarAction::Sessions) => {
-                                self.toggle_panel(SidebarSection::Sessions);
-                            }
-                            WidgetId::TopbarAction(TopbarAction::Tools) => {
-                                self.toggle_tools_panel();
-                            }
+                            WidgetId::AppMenu => self.toggle_app_menu(),
                             WidgetId::ToolsTab(tab)
                                 if self.solo_tools()
                                     && matches!(
@@ -5446,14 +5456,6 @@ impl App {
                                     self.browser_button();
                                 } else {
                                     self.open_tools(tab);
-                                }
-                            }
-                            WidgetId::TopbarAction(TopbarAction::Stats) => {
-                                if matches!(self.prompt, Prompt::Stats(_)) {
-                                    self.prompt = Prompt::None;
-                                    self.schedule_redraw();
-                                } else {
-                                    self.perform(Action::OpenStats, event_loop);
                                 }
                             }
                             WidgetId::Pane(id, part) => self.pane_click(id, part),
@@ -5544,25 +5546,6 @@ impl App {
                             WidgetId::DiffModeSelect(mode) => self.set_diff_mode(mode),
                             WidgetId::DiffFold(row) => self.expand_diff_fold(row),
                             WidgetId::DiffHunk(hunk, action) => self.scm_hunk_action(hunk, action),
-                            WidgetId::TopbarAction(TopbarAction::Settings) => {
-                                if self.settings_ui.is_some() {
-                                    self.close_settings();
-                                } else {
-                                    self.perform(Action::OpenSettings, event_loop);
-                                }
-                            }
-
-                            WidgetId::TopbarAction(TopbarAction::Remote) => {
-                                if self
-                                    .settings_ui
-                                    .as_ref()
-                                    .is_some_and(|s| s.page == SettingsPage::Remote)
-                                {
-                                    self.close_settings();
-                                } else {
-                                    self.open_settings(SettingsPage::Remote);
-                                }
-                            }
                             WidgetId::UpdateButton => self.ask_to_update(),
                             WidgetId::Browser(part) => self.browser_click(part),
                             WidgetId::Float(kind, part) => self.float_click(kind, part),
@@ -7268,6 +7251,10 @@ impl App {
             Action::NewTabWithProfile => {
                 let anchor = self.ui_state.rect_of(WidgetId::NewTabMenu);
                 self.open_profile_menu(anchor);
+                true
+            }
+            Action::AppMenu => {
+                self.toggle_app_menu();
                 true
             }
             Action::OpenPalette => {
@@ -9249,63 +9236,6 @@ impl App {
                 }
                 let sidebar_sections = self.sidebar_sections();
                 let update_label = self.update_label();
-                // The top bar's navigation (v0.16.0).
-                let nav_buttons = {
-                    use crate::ui::topbar::NavButton;
-                    let mut nav = Vec::with_capacity(5);
-                    if self.layout_mode != LayoutMode::Tabs {
-                        nav.push(NavButton {
-                            action: TopbarAction::Sessions,
-                            icon: Icon::SquareTerminal,
-                            tooltip: self.nav_tooltips.sessions.clone(),
-                            active: self.panel_visible(SidebarSection::Sessions),
-                            badge: 0,
-                            live: false,
-                        });
-                    }
-                    nav.push(NavButton {
-                        action: TopbarAction::Tools,
-                        icon: Icon::PanelRight,
-                        tooltip: self.nav_tooltips.tools.clone(),
-                        active: self.tools_visible(),
-                        badge: 0,
-                        live: false,
-                    });
-                    nav.push(NavButton {
-                        action: TopbarAction::Stats,
-                        icon: Icon::BarChart,
-                        tooltip: self.nav_tooltips.stats.clone(),
-                        active: matches!(self.prompt, Prompt::Stats(_)),
-                        badge: 0,
-                        live: false,
-                    });
-                    let on_remote = self
-                        .settings_ui
-                        .as_ref()
-                        .is_some_and(|s| s.page == SettingsPage::Remote);
-                    nav.push(NavButton {
-                        action: TopbarAction::Remote,
-                        icon: Icon::Smartphone,
-                        // Never the device's name: the color says it.
-                        tooltip: if remote_name.is_some() {
-                            "Remote · connected".to_owned()
-                        } else {
-                            "Remote".to_owned()
-                        },
-                        active: on_remote,
-                        badge: 0,
-                        live: remote_name.is_some(),
-                    });
-                    nav.push(NavButton {
-                        action: TopbarAction::Settings,
-                        icon: Icon::Settings,
-                        tooltip: self.nav_tooltips.settings.clone(),
-                        active: self.settings_ui.is_some() && !on_remote,
-                        badge: 0,
-                        live: false,
-                    });
-                    nav
-                };
                 let (left_panels, right_panels) = {
                     use crate::ui::dock::DockSide;
                     let window_w = surface_w as f32 / ui_scale.max(0.1);
@@ -10663,7 +10593,9 @@ impl App {
                         .map(|d| d.x - d.grab),
                     now,
                     window_buttons,
-                    nav: &nav_buttons,
+                    menu_open: self.app_menu.is_some(),
+                    remote_live: remote_name.is_some(),
+                    menu_tip: &self.nav_tooltips.app_menu,
                     update: update_label.as_deref(),
                 };
                 #[cfg(windows)]
@@ -11794,6 +11726,22 @@ impl App {
                         viewport,
                         dialog,
                     );
+                }
+                if let Some(menu) = &mut self.app_menu {
+                    self.ui_draw.finish_layer();
+                    let from = self.ui_draw.mark();
+                    crate::ui::context_menu::render_context_menu(
+                        menu,
+                        &self.ui_state,
+                        &self.settings.theme,
+                        viewport,
+                        ui_scale,
+                        renderer,
+                        &mut self.text_cache,
+                        &mut self.ui_draw,
+                        &mut hits,
+                    );
+                    overlay_drawn = Some((OverlayKind::ContextMenu, from, self.ui_draw.mark()));
                 }
                 self.overlay_motion.frame(
                     overlay_drawn,

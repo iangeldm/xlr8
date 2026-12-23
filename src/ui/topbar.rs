@@ -1,7 +1,7 @@
-//! Unified window top bar: sidebar toggle button, horizontal tab strip (with
-//! profile icon, title, inline rename, background activity indicator, close
-//! button, drag-to-reorder and horizontal overflow scroll), split `+` / `▾`
-//! new-tab button, action buttons (Files, Browser, Settings), and macOS
+//! Unified window top bar: `xlr8`, which opens the app's menu (SPEC 40), and
+//! what is in use; horizontal tab strip (with profile icon, title, inline
+//! rename, background activity indicator, close button, drag-to-reorder and
+//! horizontal overflow scroll), split `+` / `▾` new-tab button, and macOS
 //! transparent titlebar integration. With custom decorations (SPEC 12) it
 //! is the window's title bar: the window buttons sit at its right and a
 //! free drag zone is always kept right of `+`.
@@ -26,7 +26,7 @@ use super::design::{
 use super::icons::Icon;
 use super::layout::{Align, Padding, Rect, Row, rgba};
 use super::primitives::{RectInstance, UiDrawList};
-use super::state::{HitRegion, TopbarAction, UiState, WidgetId};
+use super::state::{HitRegion, UiState, WidgetId};
 use super::text::{ShapedText, TextCache};
 use super::widgets::{self, Painter};
 
@@ -170,22 +170,6 @@ fn compute_tab_width(avail_w: f32, count: usize, gap: f32, scale: f32) -> f32 {
     equal.clamp(min_w, max_w)
 }
 
-/// A navigation button of the top bar (v0.16.0): the side panels, Stats,
-/// the browser and settings.
-pub struct NavButton {
-    pub action: TopbarAction,
-    pub icon: Icon,
-    /// Tooltip, with the shortcut when there is one.
-    pub tooltip: String,
-    /// Its panel or view is open: drawn selected.
-    pub active: bool,
-    /// A count at its top right (changed files, listening servers); none
-    /// with 0.
-    pub badge: usize,
-    /// Something is connected through it: the icon is drawn in `accent`.
-    pub live: bool,
-}
-
 /// Parameters controlling top bar layout and animation state.
 pub struct TopbarParams<'a> {
     pub title: &'a str,
@@ -198,9 +182,12 @@ pub struct TopbarParams<'a> {
     pub now: Instant,
     /// `Some` with custom decorations: draw the window buttons.
     pub window_buttons: Option<WindowButtons>,
-    /// The navigation buttons, left to right; the last one (Settings) is
-    /// set apart by a divider.
-    pub nav: &'a [NavButton],
+    /// The app's menu is open.
+    pub menu_open: bool,
+    /// A phone is connected: a dot by `xlr8` (SPEC 40).
+    pub remote_live: bool,
+    /// Tooltip of `xlr8`.
+    pub menu_tip: &'a str,
     /// The label of the update button, when there is a newer release.
     pub update: Option<&'a str>,
 }
@@ -212,6 +199,53 @@ pub struct WindowButtons {
     /// Hover of the maximize button reported by the OS (Windows snap
     /// layouts, where it is non-client).
     pub max_hovered: bool,
+}
+
+/// `xlr8`, which opens the app's menu (SPEC 40).
+#[allow(clippy::too_many_arguments)]
+fn app_button(
+    params: &TopbarParams<'_>,
+    ui_state: &UiState,
+    theme: &Theme,
+    scale: f32,
+    renderer: &mut Renderer,
+    text_cache: &mut TextCache,
+    out: &mut UiDrawList,
+    hits: &mut Vec<HitRegion>,
+    row: &mut Row,
+    bar: Rect,
+) {
+    let mut p = Painter::new(renderer, text_cache, out, theme, scale);
+    let t = *p.tokens();
+    let name = p.styled("xlr8", BODY_MEDIUM, None);
+    let pad = p.s(SPACE[3]);
+    let dot = p.s(ACTIVITY_DOT);
+    let dot_w = if params.remote_live { dot + pad } else { 0.0 };
+    let slot = row.next(name.width + pad * 2.0 + dot_w, p.s(metric_control_h()));
+    let id = WidgetId::AppMenu;
+    let radius = p.s(radius_md());
+    if params.menu_open {
+        p.rect(slot, rgba(t.accent_soft, 1.0), None, radius, bar);
+    }
+    let hover = ui_state.hover_t(id, params.now);
+    if hover > 0.001 {
+        let fill = p.hover_fill(hover);
+        p.rect(slot, fill, None, radius, bar);
+    }
+    let fg = rgba(theme.foreground, 1.0);
+    p.emit_centered_y(&name, slot.x + pad, slot.y, slot.h, fg, bar);
+    if params.remote_live {
+        let y = slot.y + ((slot.h - dot) * 0.5).floor();
+        let at = Rect::new(slot.right() - pad - dot, y, dot, dot);
+        p.rect(at, rgba(t.accent, 1.0), None, dot * 0.5, bar);
+    }
+    hits.push(HitRegion {
+        id,
+        rect: slot,
+        cursor: CursorIcon::Pointer,
+        tooltip: (!params.menu_open).then(|| params.menu_tip.to_owned()),
+        enabled: true,
+    });
 }
 
 /// Renders the unified top bar into `out`, updates `tab_layout` and appends
@@ -268,53 +302,9 @@ pub fn render_topbar(
     let gap = (SPACE[2] * scale).round();
     let mut row = Row::new(inner, gap, Align::Center);
 
-    let btn_size = (metric_control_h() * scale).round().min(inner.h);
-    let icon_size = (ICON_MD * scale).round();
-    let radius = (radius_md() * scale).round();
-
-    // Right: the navigation buttons, laid out right to left; Settings is
-    // set apart by a divider.
-    let nav_icon = (ICON_MD * scale).round();
-    for (i, nav) in params.nav.iter().enumerate().rev() {
-        let slot = row.next_right(btn_size, btn_size);
-        let id = WidgetId::TopbarAction(nav.action);
-        let mut p = Painter::new(renderer, text_cache, out, theme, scale);
-        let tint = nav.live.then(|| rgba(p.tokens().accent, 1.0));
-        widgets::tinted_bar_button(
-            &mut p,
-            ui_state,
-            hits,
-            slot,
-            nav.icon,
-            nav_icon,
-            id,
-            nav.active,
-            tint,
-            Some(nav.tooltip.clone()),
-            bar,
-        );
-        if nav.badge > 0 {
-            let t = *p.tokens();
-            let text = if nav.badge > 99 {
-                "99+".to_owned()
-            } else {
-                nav.badge.to_string()
-            };
-            let shaped = p.styled(&text, super::design::CAPTION, None);
-            let h = (slot.h * 0.5).round().max(1.0);
-            let w = (shaped.width + p.s(4.0)).max(h).ceil();
-            let badge = Rect::new(slot.right() - w + p.s(4.0), slot.y - p.s(2.0), w, h);
-            p.rect(badge, rgba(t.accent, 1.0), None, h * 0.5, bar);
-            let x = badge.x + (badge.w - shaped.width) * 0.5;
-            p.emit_centered_y(&shaped, x, badge.y, badge.h, rgba(t.on_accent, 1.0), bar);
-        }
-        if i + 1 == params.nav.len() && params.nav.len() > 1 {
-            // Settings stands apart from the panels.
-            row.next_right(border_h * 4.0, btn_size);
-        }
-    }
-    let _ = radius;
-    let _ = icon_size;
+    app_button(
+        params, ui_state, theme, scale, renderer, text_cache, out, hits, &mut row, bar,
+    );
 
     // A newer release: see-through yellow, so it is noticed and not loud.
     if let Some(label) = params.update {
@@ -372,27 +362,22 @@ pub fn render_topbar(
 
     // Title view (when tabs are hidden or fading out).
     if tab_alpha < 0.99 {
-        let title_alpha = 1.0 - tab_alpha;
-        let font_size =
-            (BODY_MEDIUM.size * crate::ui::design::shape().text_scale() * scale).round();
-        let shaped = text_cache
-            .shape(
-                renderer.fonts_mut(),
-                params.title,
-                BODY_MEDIUM.font,
-                font_size,
-                BODY_MEDIUM.weight,
-                Some(center.w),
-            )
-            .clone();
-        let ty = center.y + ((center.h - shaped.height) * 0.5).floor();
-        renderer.emit_ui_text(
-            &shaped,
-            [center.x + (SPACE[2] * scale).round(), ty],
-            rgba(theme.foreground, title_alpha),
-            center.clip_array(),
-            out,
+        // `/ Claude Code`: free to drag the window from (SPEC 40).
+        let alpha = 1.0 - tab_alpha;
+        let mut p = Painter::new(renderer, text_cache, out, theme, scale);
+        let muted = p.tokens().text_muted;
+        let slash = p.styled("/", BODY, None);
+        p.emit_centered_y(
+            &slash,
+            center.x,
+            center.y,
+            center.h,
+            rgba(muted, 0.7 * alpha),
+            center,
         );
+        let x = center.x + slash.width + p.s(SPACE[3]);
+        let title = p.styled(params.title, BODY, Some((center.right() - x).max(0.0)));
+        p.emit_centered_y(&title, x, center.y, center.h, rgba(muted, alpha), center);
     }
 
     // Horizontal tab strip + split `+` / `▾` button (when visible or fading in).

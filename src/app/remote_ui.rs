@@ -58,6 +58,8 @@ pub enum RemoteAsk {
     Indicator,
     /// Installing a newer release (v1.7.1), which restarts xlr8.
     Update,
+    /// About xlr8 (SPEC 40).
+    About,
 }
 
 /// The indicator's buttons.
@@ -783,6 +785,10 @@ impl App {
         };
         if purpose == RemoteAsk::Update {
             self.answer_update(button, event_loop);
+            return;
+        }
+        if purpose == RemoteAsk::About {
+            self.answer_about(button);
             return;
         }
         if purpose == RemoteAsk::Indicator {

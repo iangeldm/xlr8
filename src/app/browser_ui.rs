@@ -540,6 +540,11 @@ impl App {
         {
             return true;
         }
+        if let Some(menu) = &self.app_menu
+            && !menu.rect.intersect(page).is_empty()
+        {
+            return true;
+        }
         let menu = match &self.prompt {
             Prompt::Palette(_)
             | Prompt::RemoteConfirm(_)

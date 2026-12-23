@@ -3,6 +3,8 @@
 //! navigation (`↑`/`↓`/`Home`/`End`, `Enter`, `Esc`) and hover selection.
 //! What each item does is the caller's `A`.
 
+use std::borrow::Cow;
+
 use crate::config::theme::Theme;
 use crate::renderer::Renderer;
 
@@ -36,7 +38,9 @@ pub struct MenuItem<A> {
     /// A hairline above this item (it starts a group).
     pub separator: bool,
     /// Optional shortcut hint drawn muted on the right.
-    pub shortcut: Option<&'static str>,
+    pub shortcut: Option<Cow<'static, str>>,
+    /// What it shows is open: a check mark before the shortcut.
+    pub checked: bool,
     /// Disabled items render muted and cannot be selected or activated.
     pub enabled: bool,
     /// It deletes or closes something: red icon and text, and white on red
@@ -52,6 +56,7 @@ impl<A> MenuItem<A> {
             action,
             separator: false,
             shortcut: None,
+            checked: false,
             enabled: true,
             danger: false,
         }
@@ -79,7 +84,19 @@ impl<A> MenuItem<A> {
 
     /// Adds a right-aligned shortcut hint (e.g. `"F2"`).
     pub fn shortcut(mut self, hint: &'static str) -> Self {
-        self.shortcut = Some(hint);
+        self.shortcut = Some(Cow::Borrowed(hint));
+        self
+    }
+
+    /// The hint of a configurable shortcut, if it has one.
+    pub fn shortcut_of(mut self, hint: Option<String>) -> Self {
+        self.shortcut = hint.map(Cow::Owned);
+        self
+    }
+
+    /// Marks what the item opens as open.
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
         self
     }
 
@@ -195,8 +212,10 @@ pub fn render_context_menu<A: Copy>(
     for item in &menu.items {
         let hint = item
             .shortcut
+            .as_deref()
             .map_or(0.0, |hint| p.styled(hint, CAPTION, None).width + row_pad);
-        label_w = label_w.max(p.styled(&item.label, BODY, None).width + hint);
+        let mark = if item.checked { icon_px + row_pad } else { 0.0 };
+        label_w = label_w.max(p.styled(&item.label, BODY, None).width + hint + mark);
     }
     let width = (label_w + icon_px + row_pad * 3.0 + pad * 2.0)
         .clamp(p.s(MENU_W), p.s(MENU_W) * 1.4)
@@ -262,7 +281,7 @@ pub fn render_context_menu<A: Copy>(
         }
         let x = row.x + row_pad * 2.0 + icon_px;
         let mut right = row.right() - row_pad;
-        if let Some(hint) = item.shortcut {
+        if let Some(hint) = item.shortcut.as_deref() {
             let shaped = p.styled(hint, CAPTION, None);
             right -= shaped.width;
             p.emit_centered_y(
@@ -277,6 +296,12 @@ pub fn render_context_menu<A: Copy>(
                 },
                 rect,
             );
+            right -= row_pad;
+        }
+        if item.checked {
+            right -= icon_px;
+            let slot = Rect::new(right, row.y, icon_px, row.h);
+            p.icon(Icon::Check, slot, icon_px, rgba(t.accent, alpha), rect);
             right -= row_pad;
         }
         let w = (right - x).max(0.0);

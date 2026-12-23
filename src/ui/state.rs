@@ -22,19 +22,6 @@ pub const HOVER_ANIM_DURATION: Duration = super::anim::FAST;
 /// Duration of tooltip/toast fade transitions.
 pub const FADE_ANIM_DURATION: Duration = Duration::from_millis(150);
 
-/// Action buttons on the right of the top bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)] // Used by top bar in Step 6.
-pub enum TopbarAction {
-    Sessions,
-    /// The tools panel: Changes, Files and Browser (v0.17.0).
-    Tools,
-    Stats,
-    /// The Remote page, from its own button.
-    Remote,
-    Settings,
-}
-
 /// The buttons of the bar of a disconnected SSH tab (SPEC 36).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SshButton {
@@ -61,7 +48,8 @@ pub enum WidgetId {
     Api(super::api::ApiWidget),
     #[cfg(feature = "sql")]
     Sql(super::sql::SqlWidget),
-    TopbarAction(TopbarAction),
+    /// `xlr8`, at the left of the top bar (SPEC 40).
+    AppMenu,
     /// `Get started` of the welcome screen (SPEC 12).
     WelcomeStart,
     /// Minimize, maximize/restore or close of the custom title bar.
@@ -623,10 +611,10 @@ mod tests {
         let mut ui = UiState::new();
         let now = Instant::now();
         ui.set_hits_for_test(vec![region(
-            WidgetId::TopbarAction(TopbarAction::Settings),
+            WidgetId::AppMenu,
             Rect::new(10.0, 4.0, 26.0, 26.0),
             false,
-            Some("Settings — coming soon"),
+            Some("Not yet"),
         )]);
 
         let out = ui.on_cursor_move([20.0, 12.0], now);

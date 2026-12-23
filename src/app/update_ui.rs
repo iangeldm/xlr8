@@ -17,6 +17,8 @@ const UPDATE: u8 = 1;
 pub(super) struct UpdateState {
     release: Option<Release>,
     downloading: bool,
+    /// The user asked for a check that has not answered yet.
+    checking: bool,
 }
 
 impl App {
@@ -39,6 +41,21 @@ impl App {
         } else {
             format!("New update v{}", release.version)
         })
+    }
+
+    /// «Check for Updates» of the app's menu: works with `updates.check` off.
+    pub(super) fn check_for_updates(&mut self) {
+        if self.update.release.is_some() {
+            self.ask_to_update();
+            return;
+        }
+        if self.update.checking {
+            return;
+        }
+        let proxy = self.proxy.clone();
+        self.update.checking = update::spawn_check(move |event| {
+            let _ = proxy.send_event(UserEvent::Update(event));
+        });
     }
 
     pub(super) fn ask_to_update(&mut self) {
@@ -95,6 +112,23 @@ impl App {
     pub(super) fn on_update_event(&mut self, event: UpdateEvent, event_loop: &ActiveEventLoop) {
         match event {
             UpdateEvent::Available(release) => self.update.release = Some(*release),
+            UpdateEvent::Checked(release) => {
+                self.update.checking = false;
+                match release {
+                    Some(release) => {
+                        self.update.release = Some(*release);
+                        // Whatever was opened meanwhile stays; the title
+                        // bar's button is there.
+                        if matches!(self.prompt, Prompt::None) {
+                            self.ask_to_update();
+                        }
+                    }
+                    None => self.push_toast(
+                        ToastKind::Info,
+                        format!("xlr8 v{} is up to date", env!("CARGO_PKG_VERSION")),
+                    ),
+                }
+            }
             UpdateEvent::Ready(mut installer) => match installer.spawn() {
                 // The script waits for this process: close as usual, which
                 // saves the session.
@@ -110,6 +144,7 @@ impl App {
             },
             UpdateEvent::Failed(why) => {
                 self.update.downloading = false;
+                self.update.checking = false;
                 self.push_toast(ToastKind::Error, why);
             }
         }

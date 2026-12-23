@@ -63,6 +63,8 @@ pub struct Release {
 #[derive(Debug)]
 pub enum UpdateEvent {
     Available(Box<Release>),
+    /// The answer to [`spawn_check`]: a newer release, or none.
+    Checked(Option<Box<Release>>),
     /// Downloaded and verified: starting this replaces xlr8 once it closes.
     Ready(Box<Command>),
     Failed(String),
@@ -196,6 +198,29 @@ pub fn spawn_checker(sink: impl Fn(UpdateEvent) + Send + 'static) {
     if let Err(err) = spawned {
         log::warn!("cannot start the update check: {err}");
     }
+}
+
+/// Looks for a newer release now, because the user asked.
+pub fn spawn_check(sink: impl Fn(UpdateEvent) + Send + 'static) -> bool {
+    let spawned = thread::Builder::new()
+        .name("update-check-now".into())
+        .spawn(move || {
+            sink(match get(LATEST) {
+                Ok(body) => UpdateEvent::Checked(
+                    parse_release(
+                        &String::from_utf8_lossy(&body),
+                        env!("CARGO_PKG_VERSION"),
+                        &this_install(),
+                    )
+                    .map(Box::new),
+                ),
+                Err(why) => UpdateEvent::Failed(why),
+            });
+        });
+    if let Err(err) = &spawned {
+        log::warn!("cannot start the update check: {err}");
+    }
+    spawned.is_ok()
 }
 
 /// Downloads `release` into `dir` and prepares the script that installs it.
