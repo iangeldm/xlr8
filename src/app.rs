@@ -9477,20 +9477,16 @@ impl App {
                             );
                             {
                                 let showing_image = view.showing_image();
-                                let md_scroll = view
-                                    .file()
-                                    .filter(|f| f.showing_markdown())
-                                    .and_then(|f| f.markdown.as_ref())
-                                    .map(|md| {
-                                        (
-                                            md.body,
-                                            ScrollMetrics {
-                                                content: md.total_height.max(md.body.h),
-                                                view: md.body.h,
-                                                offset: md.scroll_y,
-                                            },
-                                        )
-                                    });
+                                let md_scroll = view.markdown().map(|md| {
+                                    (
+                                        view.layout().body,
+                                        ScrollMetrics {
+                                            content: md.total_height.max(md.body.h),
+                                            view: md.body.h,
+                                            offset: md.scroll_y,
+                                        },
+                                    )
+                                });
                                 let layout = view.layout();
                                 let mut p = Painter::new(
                                     renderer,
@@ -9499,7 +9495,8 @@ impl App {
                                     &self.settings.theme,
                                     ui_scale,
                                 );
-                                if let Some(diff) = view.diff().filter(|_| !showing_image) {
+                                let drawn = showing_image || md_scroll.is_some();
+                                if let Some(diff) = view.diff().filter(|_| !drawn) {
                                     crate::ui::viewer::diff::render_hunk_marks(
                                         &mut p,
                                         diff,

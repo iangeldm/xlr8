@@ -155,13 +155,17 @@ impl DiffView {
         self.editor.as_deref().filter(|_| self.live)
     }
 
-    /// The editor while it has the keyboard.
+    /// The editor while it has the keyboard: not under a preview.
     pub fn edited(&self) -> Option<&FileView> {
-        self.live_editor().filter(|_| self.editing)
+        self.live_editor().filter(|_| self.has_keyboard())
+    }
+
+    fn has_keyboard(&self) -> bool {
+        self.live && self.editing && self.preview.is_none()
     }
 
     pub fn edited_mut(&mut self) -> Option<&mut FileView> {
-        let editing = self.live && self.editing;
+        let editing = self.has_keyboard();
         self.editor.as_deref_mut().filter(|_| editing)
     }
 
@@ -382,7 +386,7 @@ impl DiffView {
     /// Gives the keyboard to the new side. `at`: on this line of the file
     /// (from 0); else on the first change on screen.
     pub fn start_editing(&mut self, at: Option<usize>) -> bool {
-        if !self.live || self.hidden_values || self.showing_image() {
+        if !self.live || self.hidden_values || self.showing_image() || self.preview.is_some() {
             return false;
         }
         let line = at.unwrap_or_else(|| self.first_change());
@@ -661,6 +665,20 @@ mod tests {
         assert!(v.model.as_ref().unwrap().unchanged());
         assert!(v.edited().is_some());
         type_text(&mut v, "y");
+    }
+
+    #[test]
+    fn a_preview_takes_the_keyboard_and_gives_it_back() {
+        let (mut v, _) = view();
+        assert!(v.start_editing(Some(20)));
+        let scroll = v.scroll();
+        v.preview = Some(Box::new(super::super::diff_md::DiffPreview::new([1, 2])));
+        assert!(v.edited().is_none() && v.edited_mut().is_none());
+        assert!(!v.start_editing(None));
+        v.preview = None;
+        assert_eq!(buffer(&mut v).cursor.line, 20);
+        assert_eq!(v.scroll(), scroll);
+        assert!(v.edited().is_some());
     }
 
     #[test]

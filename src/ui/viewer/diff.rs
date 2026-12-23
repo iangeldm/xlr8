@@ -164,6 +164,8 @@ pub struct DiffView {
     pub texts: bool,
     /// Both versions of an image, SVG or PDF.
     pub media: Option<Box<DiffMedia>>,
+    /// Both versions of a Markdown file, while they show drawn.
+    pub preview: Option<Box<super::diff_md::DiffPreview>>,
     /// The values of a `.env` are drawn as dots, on both sides.
     pub hidden_values: bool,
     /// The lines of each side with their values hidden, while they are.
@@ -273,6 +275,7 @@ impl DiffView {
             hunks: Vec::new(),
             texts: false,
             media: None,
+            preview: None,
         }
     }
 

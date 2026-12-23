@@ -20,12 +20,14 @@ use crate::files::diff::{
 use crate::files::document::OpenError;
 use crate::files::highlight::{HighlightRequest, HighlightWorker};
 use crate::input::Mods;
+use crate::markdown::worker::MarkdownWorker;
 use crate::media::MediaKind;
 use crate::scm::patch::HunkAction;
 use crate::tabs::Tab;
 use crate::ui::anim::AnimKey;
 use crate::ui::toast::ToastKind;
 use crate::ui::viewer::code::modeled_range;
+use crate::ui::viewer::diff_md::DiffPreview;
 use crate::ui::viewer::{DiffLayout, DiffView, FileView, TabView};
 
 /// The lines of `view` that show in `rows` and are not highlighted yet.
@@ -107,12 +109,22 @@ impl App {
     /// «Hunk i / N» of the active diff (SPEC 13 step 17).
     pub(super) fn diff_hunk_label(&self) -> Option<String> {
         let diff = self.active_tab()?.view.diff()?;
-        diff.hunk_label().filter(|_| !diff.showing_image())
+        diff.hunk_label()
+            .filter(|_| !diff.showing_image() && diff.preview.is_none())
     }
 
     /// `F7`/`]` (next) and `Shift+F7`/`[` (previous): the hunk's first
     /// change with its context above.
     pub(super) fn jump_hunk(&mut self, forward: bool) {
+        if self.markdown_preview_active() {
+            let diff = self.active_tab().and_then(|t| t.view.diff());
+            let target = diff.and_then(|d| d.preview_target(forward));
+            if let (Some(y), Some(md)) = (target, self.active_markdown_mut()) {
+                md.scroll_to(y);
+                self.schedule_redraw();
+            }
+            return;
+        }
         let target = self
             .active_tab()
             .and_then(|t| t.view.diff())
@@ -173,6 +185,78 @@ impl App {
             let top = diff.scroll().max(0.0) as usize;
             let line = diff.live_editor().map(|e| e.line_at(top).0);
             diff.start_editing(line)
+        }
+    }
+
+    /// Shows the versions of the changed Markdown file drawn, or its lines
+    /// again, where they were (SPEC 40). `false`: it has none.
+    pub(super) fn diff_toggle_preview(&mut self) -> bool {
+        let Some(i) = self.tabs.active_index() else {
+            return false;
+        };
+        let next = self.viewer_request;
+        let Some(diff) = self.active_tab_mut().and_then(|t| t.view.diff_mut()) else {
+            return false;
+        };
+        if let Some(preview) = diff.preview.take() {
+            self.forget_diff_preview(*preview);
+            self.schedule_redraw();
+            return true;
+        }
+        if !diff.is_markdown() {
+            return false;
+        }
+        diff.search = None;
+        if let Some(editor) = &mut diff.editor {
+            editor.goto = None;
+            editor.completion = None;
+        }
+        let top = diff.top_new_line();
+        let mut preview = Box::new(DiffPreview::new([next + 1, next + 2]));
+        if top > 1 {
+            preview.active_mut().scroll_to_source_line(top - 1, 1.0);
+        }
+        diff.preview = Some(preview);
+        self.viewer_request += 2;
+        self.viewer_dragging = false;
+        self.sync_diff_preview(i);
+        self.schedule_redraw();
+        true
+    }
+
+    /// Frees what the preview of a diff holds.
+    pub(super) fn forget_diff_preview(&mut self, mut preview: DiffPreview) {
+        if let Some(worker) = &self.markdown_worker {
+            for doc in preview.docs {
+                worker.cancel(doc);
+            }
+        }
+        let images = preview.sides.iter_mut().flat_map(|s| s.release_caches());
+        if let Some(renderer) = &mut self.renderer {
+            for id in images {
+                renderer.free_image(id);
+            }
+        }
+    }
+
+    /// Parses the sides of the diff in tab `i` that are not as its preview
+    /// has them.
+    fn sync_diff_preview(&mut self, i: usize) {
+        let Some(diff) = self.tabs.tabs_mut()[i].view.diff_mut() else {
+            return;
+        };
+        let (Some(preview), Some(model)) = (&mut diff.preview, &diff.model) else {
+            return;
+        };
+        let texts = [&model.old_text, &model.new_text];
+        let jobs = preview.update(texts, &model.rows_inline);
+        let is_mdx = crate::markdown::is_mdx_path(&diff.path);
+        let proxy = &self.proxy;
+        let worker = self
+            .markdown_worker
+            .get_or_insert_with(|| MarkdownWorker::spawn(proxy.clone()));
+        for (doc, version, text) in jobs {
+            worker.parse(doc, version, text, is_mdx, true);
         }
     }
 
@@ -517,6 +601,7 @@ impl App {
             return;
         }
         let moved = view.scroll() != scroll;
+        let previews = view.preview.is_some();
         let viewer_request = &mut self.viewer_request;
         let opens_media = view.apply_media(media.map(|m| *m), || {
             *viewer_request += 1;
@@ -598,6 +683,9 @@ impl App {
         }
         for (doc, source, kind) in opens_media {
             self.request_media(doc, source, kind);
+        }
+        if previews {
+            self.sync_diff_preview(i);
         }
         self.stage_waiting_hunk(tab_id);
         self.schedule_redraw();

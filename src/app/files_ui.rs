@@ -1411,10 +1411,7 @@ impl App {
             FileMenuAction::CopyText => self.viewer_copy_or_line(menu.line),
             FileMenuAction::MarkdownCopy => self.viewer_copy_or_line(None),
             FileMenuAction::MarkdownSelectAll => {
-                if let Some(md) = self
-                    .active_file_view_mut()
-                    .and_then(|v| v.markdown.as_mut())
-                {
+                if let Some(md) = self.active_markdown_mut() {
                     md.select_all();
                     self.schedule_redraw();
                 }

@@ -26,6 +26,7 @@ use crate::ui::icons::Icon;
 use crate::ui::layout::Rect;
 use crate::ui::toast::ToastKind;
 use crate::ui::viewer::code::modeled_range;
+use crate::ui::viewer::markdown::MarkdownPreview;
 use crate::ui::viewer::{
     DiffView, EditorTabDrag, EditorWindow, FileView, HIGHLIGHT_DEBOUNCE, LOCAL_LINT_DEBOUNCE,
     OnChange, TabView, TextRange, ViewerAction, ViewerSearch,
@@ -532,12 +533,17 @@ impl App {
             TabView::Sql(w) => w.editor.highlight.reset().into_iter().collect(),
             TabView::Terminal => Vec::new(),
         };
+        if let TabView::Diff(diff) = &mut view
+            && let Some(preview) = diff.preview.take()
+        {
+            self.forget_diff_preview(*preview);
+        }
         let md_images: Vec<crate::media::ImageId> = match &view {
             TabView::File(ed) => ed
                 .tabs
                 .iter()
                 .filter_map(|v| v.markdown.as_ref())
-                .flat_map(crate::ui::viewer::markdown::MarkdownPreview::image_ids)
+                .flat_map(MarkdownPreview::image_ids)
                 .collect(),
             _ => Vec::new(),
         };
@@ -830,11 +836,8 @@ impl App {
 
     /// The scrollbar moved the view to `offset` pixels.
     pub(super) fn viewer_set_offset(&mut self, offset: f32) {
-        if let Some(view) = self.active_file_view_mut()
-            && view.showing_markdown()
-            && let Some(md) = view.markdown.as_mut()
-        {
-            md.scroll_y = offset.clamp(0.0, md.max_scroll());
+        if let Some(md) = self.active_markdown_mut() {
+            md.scroll_to(offset);
             self.schedule_redraw();
             return;
         }
@@ -1300,15 +1303,15 @@ impl App {
             self.pdf_copy();
             return;
         }
-        let Some(view) = self.active_file_view() else {
-            return;
-        };
-        if view.showing_markdown() {
-            if let Some(text) = view.markdown.as_ref().and_then(|md| md.selected_text()) {
+        if let Some(md) = self.active_markdown() {
+            if let Some(text) = md.selected_text() {
                 self.clipboard.store(ClipboardKind::Clipboard, text);
             }
             return;
         }
+        let Some(view) = self.active_file_view() else {
+            return;
+        };
         if view.hidden_values {
             return;
         }
@@ -1328,22 +1331,26 @@ impl App {
             self.open_media_menu(pos);
             return;
         }
-        let is_md = self
-            .active_file_view()
-            .is_some_and(FileView::showing_markdown);
-        if is_md {
-            let Some(view) = self.active_file_view() else {
-                return;
-            };
-            let Some(md) = view.markdown.as_ref() else {
-                return;
-            };
+        if let Some(diff) = self.active_tab_mut().and_then(|t| t.view.diff_mut())
+            && let Some(preview) = &mut diff.preview
+        {
+            preview.aim(pos);
+        }
+        if let Some(md) = self.active_markdown() {
             if !md.body.contains(pos[0], pos[1]) {
                 return;
             }
             let has_sel = md.has_selection();
             let link = md.link_at(pos);
-            let (path, relative) = (view.path.clone(), view.relative.clone());
+            let view = self.active_tab().map(|t| &t.view);
+            let (path, relative) = match view {
+                Some(TabView::Diff(diff)) => (diff.path.clone(), diff.rel.clone()),
+                Some(view) => match view.file() {
+                    Some(file) => (file.path.clone(), file.relative.clone()),
+                    None => return,
+                },
+                None => return,
+            };
             let name = self.editor_name();
             let copy_hint = if cfg!(target_os = "macos") {
                 "Cmd+C"
@@ -1638,6 +1645,9 @@ impl App {
             return true;
         }
         if self.markdown_preview_active() {
+            if diff && self.diff_key(event, mods) {
+                return true;
+            }
             return self.markdown_key(event, primary);
         }
         if self.media_active() {
@@ -4623,14 +4633,35 @@ impl App {
 
     /// Whether the focused file tab is a loaded Markdown file (`.md`, `.markdown`, `.mdx`).
     pub(super) fn markdown_file_active(&self) -> bool {
-        self.active_file_view()
-            .is_some_and(|v| v.is_markdown() && v.is_loaded())
+        self.active_tab().is_some_and(|tab| match &tab.view {
+            TabView::Diff(diff) => diff.is_markdown() || diff.preview.is_some(),
+            view => view
+                .file()
+                .is_some_and(|v| v.is_markdown() && v.is_loaded()),
+        })
+    }
+
+    /// The Markdown preview on screen in the focused window.
+    pub(super) fn active_markdown(&self) -> Option<&MarkdownPreview> {
+        self.active_tab().and_then(|t| t.view.markdown())
+    }
+
+    pub(super) fn active_markdown_mut(&mut self) -> Option<&mut MarkdownPreview> {
+        self.active_tab_mut().and_then(|t| t.view.markdown_mut())
+    }
+
+    /// The same one, on the side of the diff under `pos`.
+    fn markdown_at(&mut self, pos: [f32; 2]) -> Option<&mut MarkdownPreview> {
+        let view = &mut self.active_tab_mut()?.view;
+        if let TabView::Diff(diff) = view {
+            diff.preview.as_mut()?.aim(pos);
+        }
+        view.markdown_mut()
     }
 
     /// Whether the focused file tab is currently displaying the Markdown preview.
     pub(super) fn markdown_preview_active(&self) -> bool {
-        self.active_file_view()
-            .is_some_and(FileView::showing_markdown)
+        self.active_markdown().is_some()
     }
 
     /// Opens Live Preview in the integrated browser (or system browser fallback)
@@ -4650,6 +4681,9 @@ impl App {
     /// Toggles the focused Markdown tab between its code editor and rendered
     /// preview (`Ctrl+Shift+V` / «Preview / Code» button, SPEC 24).
     pub(super) fn markdown_toggle_preview(&mut self) -> bool {
+        if self.active_tab().is_some_and(|t| t.view.diff().is_some()) {
+            return self.diff_toggle_preview();
+        }
         let scale = self.effective_ui_scale();
         let mut parse_job: Option<(u64, u64, std::sync::Arc<str>, bool)> = None;
         let mut cancel_doc: Option<u64> = None;
@@ -4747,12 +4781,8 @@ impl App {
     pub(super) fn on_snippet_highlighted(&mut self, key: u64, lines: Vec<Vec<StyledSpan>>) {
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
-            for view in tab.view.file_views_mut() {
-                if let Some(md) = view.markdown.as_mut()
-                    && md.set_snippet_highlight(key, lines.clone())
-                {
-                    updated = true;
-                }
+            for md in tab.view.markdowns_mut() {
+                updated |= md.set_snippet_highlight(key, lines.clone());
             }
         }
         if updated {
@@ -4768,12 +4798,8 @@ impl App {
     ) {
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
-            for view in tab.view.file_views_mut() {
-                if let Some(md) = view.markdown.as_mut()
-                    && md.set_image_ready(&key, result.clone())
-                {
-                    updated = true;
-                }
+            for md in tab.view.markdowns_mut() {
+                updated |= md.set_image_ready(&key, result.clone());
             }
         }
         if updated {
@@ -4789,12 +4815,8 @@ impl App {
     ) {
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
-            for view in tab.view.file_views_mut() {
-                if let Some(md) = view.markdown.as_mut()
-                    && md.set_diagram_ready(hash, result.clone())
-                {
-                    updated = true;
-                }
+            for md in tab.view.markdowns_mut() {
+                updated |= md.set_diagram_ready(hash, result.clone());
             }
         }
         if updated {
@@ -4811,10 +4833,8 @@ impl App {
         let mut remote_images = Vec::new();
         let mut diagrams = Vec::new();
         for tab in self.tabs.tabs_mut() {
-            for view in tab.view.file_views_mut() {
-                if view.showing_markdown()
-                    && let Some(md) = view.markdown.as_mut()
-                {
+            for md in tab.view.markdowns_mut() {
+                if md.active {
                     snippets.extend(md.take_pending_snippets());
                     local_images.extend(md.take_pending_local_images());
                     remote_images.extend(md.take_pending_remote_images());
@@ -4892,6 +4912,19 @@ impl App {
         let scale = self.effective_ui_scale();
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
+            if let TabView::Diff(diff) = &mut tab.view
+                && let Some(preview) = &mut diff.preview
+                && let Some(side) = preview.side_of(doc, document.version)
+            {
+                let orphaned = side.set_doc(document.clone(), scale);
+                if let Some(renderer) = &mut self.renderer {
+                    for id in orphaned {
+                        renderer.free_image(id);
+                    }
+                }
+                updated = true;
+                continue;
+            }
             for view in tab.view.file_views_mut() {
                 if view.doc_id != Some(doc) {
                     continue;
@@ -4924,13 +4957,7 @@ impl App {
     fn markdown_wheel(&mut self, delta: MouseScrollDelta, x: f32, y: f32) -> bool {
         let scale = self.effective_ui_scale();
         let shift = Mods::from_winit(&self.modifiers).shift();
-        let Some(view) = self.active_file_view_mut() else {
-            return false;
-        };
-        if !view.showing_markdown() {
-            return false;
-        }
-        let Some(md) = view.markdown.as_mut() else {
+        let Some(md) = self.markdown_at([x, y]) else {
             return false;
         };
         if !md.body.contains(x, y) {
@@ -4967,9 +4994,7 @@ impl App {
         let mut copied_code: Option<String> = None;
         let shift = Mods::from_winit(&self.modifiers).shift();
         let now = Instant::now();
-        if let Some(view) = self.active_file_view_mut()
-            && let Some(md) = view.markdown.as_mut()
-        {
+        if let Some(md) = self.markdown_at(pos) {
             md.pending_link = None;
             if let Some(code) = md.try_copy_code_at(pos) {
                 copied_code = Some(code);
@@ -5032,15 +5057,11 @@ impl App {
     /// Left mouse release after a press inside the Markdown preview: opens a
     /// pending link only if the pointer did not drag and no text was selected.
     pub(super) fn markdown_release(&mut self, pos: [f32; 2]) {
-        let link = self
-            .active_file_view_mut()
-            .filter(|v| v.showing_markdown())
-            .and_then(|v| v.markdown.as_mut())
-            .and_then(|md| {
-                let (href, down) = md.pending_link.take()?;
-                let moved = (pos[0] - down[0]).hypot(pos[1] - down[1]);
-                (moved <= 4.0 && !md.has_selection()).then_some(href)
-            });
+        let link = self.active_markdown_mut().and_then(|md| {
+            let (href, down) = md.pending_link.take()?;
+            let moved = (pos[0] - down[0]).hypot(pos[1] - down[1]);
+            (moved <= 4.0 && !md.has_selection()).then_some(href)
+        });
         if let Some(href) = link {
             self.open_markdown_link(&href);
         }
@@ -5058,16 +5079,14 @@ impl App {
         }
         if trimmed.starts_with('#') {
             let scale = self.effective_ui_scale();
-            if let Some(md) = self
-                .active_file_view_mut()
-                .and_then(|v| v.markdown.as_mut())
-            {
+            if let Some(md) = self.active_markdown_mut() {
                 md.scroll_to_anchor(trimmed, scale);
             }
             self.schedule_redraw();
             return;
         }
-        let Some(base_path) = self.active_file_view().map(|v| v.path.clone()) else {
+        let base_path = self.active_tab().and_then(|t| t.view.path());
+        let Some(base_path) = base_path.map(std::path::Path::to_path_buf) else {
             return;
         };
         let Some((target, fragment)) =
@@ -5110,13 +5129,10 @@ impl App {
     /// Pointer drag while selecting text in the Markdown preview.
     fn markdown_drag(&mut self, pos: [f32; 2]) -> bool {
         let scale = self.effective_ui_scale();
-        let Some(view) = self.active_file_view_mut() else {
-            return false;
-        };
-        if !view.showing_markdown() {
-            return false;
-        }
-        if let Some(md) = view.markdown.as_mut() {
+        {
+            let Some(md) = self.active_markdown_mut() else {
+                return false;
+            };
             if let Some((_, down)) = &md.pending_link
                 && (pos[0] - down[0]).hypot(pos[1] - down[1]) > 4.0
             {
@@ -5145,20 +5161,13 @@ impl App {
         if primary {
             match &event.logical_key {
                 Key::Character(c) if c.eq_ignore_ascii_case("c") => {
-                    if let Some(text) = self
-                        .active_file_view()
-                        .and_then(|v| v.markdown.as_ref())
-                        .and_then(|md| md.selected_text())
-                    {
+                    if let Some(text) = self.active_markdown().and_then(|md| md.selected_text()) {
                         self.clipboard.store(ClipboardKind::Clipboard, text);
                     }
                     return true;
                 }
                 Key::Character(c) if c.eq_ignore_ascii_case("a") => {
-                    if let Some(md) = self
-                        .active_file_view_mut()
-                        .and_then(|v| v.markdown.as_mut())
-                    {
+                    if let Some(md) = self.active_markdown_mut() {
                         md.select_all();
                         self.schedule_redraw();
                     }
@@ -5168,10 +5177,7 @@ impl App {
             }
         }
         let scale = self.effective_ui_scale();
-        let Some(view) = self.active_file_view_mut() else {
-            return false;
-        };
-        let Some(md) = view.markdown.as_mut() else {
+        let Some(md) = self.active_markdown_mut() else {
             return false;
         };
         let step = (48.0 * scale).round();

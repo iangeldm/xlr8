@@ -13,6 +13,7 @@ pub mod complete;
 pub mod details;
 pub mod diff;
 pub mod diff_edit;
+pub mod diff_md;
 pub mod markdown;
 mod md_layout;
 pub mod media;
@@ -153,6 +154,35 @@ impl TabView {
         match self {
             TabView::Diff(view) => view.showing_image(),
             view => view.file().is_some_and(FileView::showing_image),
+        }
+    }
+
+    /// The Markdown preview that has the keyboard, if it shows one.
+    pub fn markdown(&self) -> Option<&markdown::MarkdownPreview> {
+        match self {
+            TabView::Diff(diff) => Some(diff.preview.as_ref()?.active()),
+            view => view.file()?.markdown.as_ref().filter(|md| md.active),
+        }
+    }
+
+    pub fn markdown_mut(&mut self) -> Option<&mut markdown::MarkdownPreview> {
+        match self {
+            TabView::Diff(diff) => Some(diff.preview.as_mut()?.active_mut()),
+            view => view.file_mut()?.markdown.as_mut().filter(|md| md.active),
+        }
+    }
+
+    /// Every preview it has, on screen or not.
+    pub fn markdowns_mut(&mut self) -> Vec<&mut markdown::MarkdownPreview> {
+        match self {
+            TabView::Diff(diff) => {
+                let sides = diff.preview.as_mut().map(|p| p.sides.iter_mut());
+                sides.into_iter().flatten().collect()
+            }
+            view => {
+                let files = view.file_views_mut().iter_mut();
+                files.filter_map(|v| v.markdown.as_mut()).collect()
+            }
         }
     }
 
@@ -2394,13 +2424,18 @@ pub fn render_viewer(
                 open_file: (view.is_read_only() && !view.texts)
                     .then(|| view.model.as_ref().is_some_and(|m| m.on_disk)),
                 media: view.showing_image(),
-                searchable: !view.showing_image() && !view.hidden_values,
+                searchable: !view.showing_image() && !view.hidden_values && view.preview.is_none(),
                 preview: view
                     .drawing_source()
                     .map(|showing_lines| PreviewToggle::SvgDiff { showing_lines })
                     .or_else(|| {
                         view.holds_values().then_some(PreviewToggle::Env {
                             hidden: view.hidden_values,
+                        })
+                    })
+                    .or_else(|| {
+                        view.is_markdown().then_some(PreviewToggle::Markdown {
+                            showing_preview: view.preview.is_some(),
                         })
                     }),
                 details: None,
@@ -2441,6 +2476,12 @@ pub fn render_viewer(
                 render_banner(&mut p, color, message, &[], ui, hits, banner);
                 view.layout.body = body;
                 view.layout.text = body;
+            }
+            if view.preview.is_some() {
+                view.layout.body = body;
+                view.layout.text = body;
+                diff_md::render(&mut p, view, params, ui, hits, body);
+                return;
             }
             if view.model.as_ref().is_some_and(|m| m.unchanged())
                 && view.rows.len() <= 1
@@ -2825,6 +2866,9 @@ fn render_header(
             PreviewToggle::SvgDiff {
                 showing_lines: false,
             } => (Icon::GitCompare, "Show line diff"),
+            PreviewToggle::Markdown {
+                showing_preview: true,
+            } if info.diff.is_some() => (Icon::GitCompare, "Show line diff"),
             PreviewToggle::Markdown { showing_preview } => (
                 if showing_preview {
                     Icon::FileCode

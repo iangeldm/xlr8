@@ -40,6 +40,14 @@ pub const MAX_READING_WIDTH: f32 = 860.0;
 const PAD_X: f32 = 24.0;
 /// Logical vertical padding at the top and bottom of the document.
 const PAD_Y: f32 = 20.0;
+/// How much of a block is above the top of the view.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Above {
+    Px(f32),
+    /// Of its height, whatever it turns out to be.
+    Part(f32),
+}
+
 /// Character position inside the laid-out Markdown preview for text selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MdPos {
@@ -131,7 +139,12 @@ pub struct MarkdownPreview {
     block_spans: Vec<(f32, f32)>,
     /// Block to keep in its place on the next frame, and how far its top is
     /// above the one of the view. By default, the one at the top.
-    target: Option<(usize, f32)>,
+    target: Option<(usize, Above)>,
+    /// Source lines to mark, from 0: what changes in a diff. An empty range
+    /// is where lines are gone.
+    pub marks: Vec<std::ops::Range<u32>>,
+    /// It is the new side of that diff.
+    pub is_new_side: bool,
     /// Recently copied code `(block, button, copied_at)` for brief «Copied» feedback.
     pub copied_code: Option<(usize, usize, Instant)>,
     /// Images, highlights and diagrams, with what is asked of the workers.
@@ -158,7 +171,10 @@ impl MarkdownPreview {
             && !document.blocks.is_empty()
         {
             let line = block.source_lines.0;
-            self.target = Some((find_block_for_line(&document.blocks, line), above));
+            self.target = Some((
+                find_block_for_line(&document.blocks, line),
+                Above::Px(above),
+            ));
         }
         let has_mermaid = doc_has_mermaid(&document.blocks);
         let mut remote = HashSet::new();
@@ -243,6 +259,64 @@ impl MarkdownPreview {
         Some((idx, self.scroll_y - self.block_spans[idx].0))
     }
 
+    /// The source line at the top of the view, with its fraction, and how
+    /// far above the block the top is.
+    pub fn top_position(&self) -> Option<(f32, f32)> {
+        let (idx, above) = self.top_block()?;
+        let (first, last) = self.doc.as_ref()?.blocks.get(idx)?.source_lines;
+        if above <= 0.0 {
+            return Some((first as f32, above));
+        }
+        let (top, bottom) = self.block_spans[idx];
+        let part = above / (bottom - top).max(1.0);
+        Some((first as f32 + part * (last - first + 1) as f32, 0.0))
+    }
+
+    /// Puts there the line of another version of the document.
+    pub fn put_at_top(&mut self, line: f32, above: f32) {
+        let Some(doc) = self.doc.as_ref().filter(|d| !d.blocks.is_empty()) else {
+            return;
+        };
+        let after = doc
+            .blocks
+            .partition_point(|b| b.source_lines.0 as f32 <= line);
+        let idx = after.saturating_sub(1);
+        let (first, last) = doc.blocks[idx].source_lines;
+        let part = (line - first as f32) / (last - first + 1) as f32;
+        let above = if part > 0.0 {
+            Above::Part(part.min(1.0))
+        } else {
+            Above::Px(above)
+        };
+        self.target = Some((idx, above));
+    }
+
+    fn is_marked(&self, block: &MdBlock) -> bool {
+        let (first, last) = block.source_lines;
+        self.marks.iter().any(|mark| {
+            if mark.is_empty() {
+                first < mark.start && mark.start <= last
+            } else {
+                first < mark.end && mark.start <= last
+            }
+        })
+    }
+
+    /// Where the view goes to show each run of marked blocks.
+    pub fn marked_tops(&self) -> Vec<f32> {
+        let blocks = self.doc.iter().flat_map(|d| &d.blocks);
+        let mut was_marked = false;
+        let mut tops = Vec::new();
+        for (block, (top, _)) in blocks.zip(&self.block_spans) {
+            let marked = self.is_marked(block);
+            if marked && !was_marked {
+                tops.push((top - self.body.h * 0.2).clamp(0.0, self.max_scroll()));
+            }
+            was_marked = marked;
+        }
+        tops
+    }
+
     /// Puts the start of a block at the top of the view.
     fn scroll_to_block(&mut self, blocks: &[MdBlock], target: usize, scale: f32) {
         let y = if self.block_spans.len() == blocks.len() {
@@ -258,7 +332,7 @@ impl MarkdownPreview {
         let pad = (PAD_Y * scale).round();
         self.scroll_y = (y - pad).max(0.0);
         // What is above can turn out to be taller.
-        self.target = Some((target, -pad));
+        self.target = Some((target, Above::Px(-pad)));
     }
 
     /// Returns the 0-based source line of the block currently at the top of
@@ -992,7 +1066,9 @@ pub(crate) fn render(
 
     // The block at the top stays where it is, whatever the ones above turn
     // out to be; then others can come into view.
-    let anchor = preview.target.take().or_else(|| preview.top_block());
+    let top_block = || preview.top_block().map(|(i, px)| (i, Above::Px(px)));
+    let anchor = preview.target.or_else(top_block);
+    preview.target = None;
     let mut near = (usize::MAX, 0);
     for _ in 0..4 {
         let view = (preview.scroll_y, preview.scroll_y + body.h);
@@ -1031,7 +1107,10 @@ pub(crate) fn render(
         if let Some((idx, above)) = anchor
             && let Some(&(top, bottom)) = preview.block_spans.get(idx)
         {
-            preview.scroll_y = top + above.min(bottom - top);
+            preview.scroll_y = match above {
+                Above::Px(px) => top + px.min(bottom - top),
+                Above::Part(part) => top + (part * (bottom - top)).round(),
+            };
         }
         preview.scroll_y = preview.scroll_y.clamp(0.0, preview.max_scroll());
         let moved = (preview.scroll_y - view.0).abs();
@@ -1058,6 +1137,23 @@ pub(crate) fn render(
             body
         };
         let block_rect = Rect::new(col_x, screen_y, col_w, bottom - top);
+        if !preview.marks.is_empty() && doc.blocks.get(idx).is_some_and(|b| preview.is_marked(b)) {
+            let color = if preview.is_new_side {
+                tokens.git_added
+            } else {
+                tokens.git_deleted
+            };
+            let out = p.s(5.0).round();
+            let mark = Rect::new(
+                col_x - out * 2.0,
+                screen_y - out,
+                col_w + out * 4.0,
+                block_rect.h + out * 2.0,
+            );
+            p.rect(mark, rgba(color, 0.1), None, 0.0, body);
+            let strip = Rect::new(mark.x, mark.y, p.s(3.0).round().max(2.0), mark.h);
+            p.rect(strip, rgba(color, 1.0), None, 0.0, body);
+        }
         let block_hovered = ui
             .cursor_pos
             .is_some_and(|[mx, my]| block_rect.contains(mx, my));
@@ -1851,7 +1947,7 @@ mod tests {
 
         // Text above the heading that was at the top.
         preview.set_doc(doc("New\n\n![Pic](pic.png)\n\n# Below\n\ntext\n"), 1.0);
-        assert_eq!(preview.target, Some((1, 10.0)));
+        assert_eq!(preview.target, Some((1, Above::Px(10.0))));
     }
 
     #[test]
