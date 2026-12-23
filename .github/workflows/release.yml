@@ -243,8 +243,16 @@ jobs:
 
           ln -s /Applications dist/dmg-root/Applications
 
+          # hdiutil's own estimate of the volume can be too small for the
+          # universal binary ("No space left on device"): the contents plus
+          # room to spare. UDZO compresses the free space away.
+          df -h .
+          size_mb=$(( $(du -sm dist/dmg-root | cut -f1) * 3 / 2 + 64 ))
+          echo "volume size: ${size_mb} MB"
+
           for attempt in 1 2 3 4 5; do
             if hdiutil create \
+              -size "${size_mb}m" \
               -volname "xlr8 ${tag}" \
               -srcfolder dist/dmg-root \
               -ov \
