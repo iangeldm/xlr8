@@ -5124,7 +5124,7 @@ impl App {
             && button == MouseButton::Right
             && matches!(
                 self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id),
-                Some(WidgetId::ViewerText | WidgetId::ViewerImage)
+                Some(WidgetId::ViewerText | WidgetId::ViewerTip(_) | WidgetId::ViewerImage)
             )
         {
             self.open_viewer_menu(pos);
@@ -5308,7 +5308,9 @@ impl App {
                         #[cfg(feature = "sql")]
                         Some(WidgetId::Sql(widget)) => self.sql_press(widget, pos),
                         Some(WidgetId::Project(hit)) => self.project_drag_start(hit),
-                        Some(WidgetId::ViewerText | WidgetId::ViewerImage) => {
+                        Some(
+                            WidgetId::ViewerText | WidgetId::ViewerTip(_) | WidgetId::ViewerImage,
+                        ) => {
                             self.api_focus_editor(pos);
                             #[cfg(feature = "sql")]
                             self.sql_focus_editor(pos);

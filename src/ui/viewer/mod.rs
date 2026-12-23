@@ -14,6 +14,7 @@ pub mod details;
 pub mod diff;
 pub mod diff_edit;
 pub mod markdown;
+mod md_layout;
 pub mod media;
 pub mod pdf;
 pub mod pdf_text;

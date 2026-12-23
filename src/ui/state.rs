@@ -275,6 +275,8 @@ pub enum WidgetId {
     EditorFold(u32),
     /// The text of the file viewer (selection, context menu).
     ViewerText,
+    /// A part of it with something to say on hover: a broken image.
+    ViewerTip(u16),
     /// An image in the viewer: drags it (SPEC 23).
     ViewerImage,
     /// A row of the details panel, its copy button and its map button.

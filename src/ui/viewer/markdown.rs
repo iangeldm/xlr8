@@ -1,9 +1,9 @@
 //! Markdown preview state, virtualized block layout and renderer (SPEC 24).
 //!
-//! Layout (word wrapping and text shaping) is computed lazily per block and
-//! cached by `(block_index, column_width_px)`. Only blocks inside the visible
-//! viewport plus a one-screen margin are laid out; distant blocks use a fast
-//! height estimate until scrolled near.
+//! Layout (`md_layout`) is computed lazily per block and cached by
+//! `(block_index, column_width_px)`. Only blocks inside the visible viewport
+//! plus a one-screen margin are laid out; distant blocks use a fast height
+//! estimate until scrolled near.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -14,17 +14,25 @@ use std::time::{Duration, Instant};
 use crate::config::MarkdownConfig;
 use crate::config::code_theme::ResolvedCodeTheme;
 use crate::files::highlight::{StyledSpan, SyntaxColor};
-use crate::markdown::mermaid::{MermaidThemeColors, diagram_hash};
+use crate::markdown::mermaid::MermaidThemeColors;
 use crate::markdown::{
-    AlertKind, Align, ImageKey, ImageRef, ImageSrc, Inline, MdBlock, MdBlockKind, MdDocument,
+    ImageKey, ImageSrc, Inline, MdBlock, MdBlockKind, MdCell, MdDocument, MdImage,
 };
 use crate::media::{DecodedImage, ImageId};
 use crate::ui::design::{BODY, CAPTION, radius_sm};
-use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
-use crate::ui::state::{HitRegion, UiState};
-use crate::ui::text::{ShapedText, UiFont};
+use crate::ui::state::{HitRegion, UiState, WidgetId};
+use crate::ui::text::UiFont;
 use crate::ui::widgets::Painter;
+
+use super::md_layout::{
+    Assets, BlockDecoration, BlockLayout, DecorColor, LayoutRun, Pill, RunColor, Setup,
+    estimate_block_height, layout_block,
+};
+#[cfg(test)]
+use super::md_layout::{LayoutLine, snippet_key};
+#[cfg(test)]
+use crate::ui::text::ShapedText;
 
 /// Maximum logical width of the centered reading column (~860 px per SPEC 24).
 pub const MAX_READING_WIDTH: f32 = 860.0;
@@ -32,11 +40,6 @@ pub const MAX_READING_WIDTH: f32 = 860.0;
 const PAD_X: f32 = 24.0;
 /// Logical vertical padding at the top and bottom of the document.
 const PAD_Y: f32 = 20.0;
-/// Base prose font size in logical pixels.
-const BASE_FONT_SIZE: f32 = 14.5;
-/// Line height multiplier for prose.
-const LINE_HEIGHT_RATIO: f32 = 1.55;
-
 /// Character position inside the laid-out Markdown preview for text selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MdPos {
@@ -52,16 +55,27 @@ pub enum ImageSlot {
     /// Decoding or download is in flight.
     Pending,
     /// Decoded RGBA pixels waiting for GPU upload on the next paint.
-    Decoded { id: ImageId, image: DecodedImage },
-    /// Uploaded to the GPU renderer and ready to draw.
+    Decoded { id: ImageId, image: MdImage },
+    /// Uploaded to the GPU renderer and ready to draw. Its own size, not the
+    /// one of its pixels.
     Ready {
         id: ImageId,
         width: u32,
         height: u32,
     },
     /// Failed to load or decode.
-    #[allow(dead_code)]
     Failed(String),
+}
+
+impl ImageSlot {
+    /// The size it has if the document does not say another.
+    pub fn natural(&self) -> Option<(u32, u32)> {
+        match self {
+            Self::Decoded { image, .. } => Some(image.natural),
+            Self::Ready { width, height, .. } => Some((*width, *height)),
+            Self::Pending | Self::Failed(_) => None,
+        }
+    }
 }
 
 /// Lifecycle state of a Mermaid diagram rendered off the UI thread.
@@ -102,8 +116,8 @@ pub struct MarkdownPreview {
     pub layout_cache: HashMap<(usize, u32), BlockLayout>,
     /// Theme + scale fingerprint; changing either drops `layout_cache`.
     pub layout_theme_key: u64,
-    /// Expanded `<details>` block indices.
-    pub open_details: BTreeSet<usize>,
+    /// `<details>` opened or closed by hand, by source line.
+    pub toggled_details: BTreeSet<u32>,
     /// Horizontal scroll offset (physical pixels) for wide tables keyed by block index.
     pub table_scroll: HashMap<usize, f32>,
     /// Active text selection `(anchor, head)` in preview coordinates.
@@ -115,25 +129,15 @@ pub struct MarkdownPreview {
     /// Cached `(y_top, y_bottom)` of each top-level block from the last frame
     /// (in document-space physical pixels).
     block_spans: Vec<(f32, f32)>,
-    /// Syntax highlights for fenced code blocks keyed by `snippet_key(lang, text)`.
-    /// `None` means a request is in flight on `highlight-worker`.
-    pub code_highlights: HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
-    /// Newly discovered code snippets queued for `highlight-worker` during render.
-    pub pending_snippets: Vec<(u64, String, Arc<str>)>,
-    /// Recently copied code block `(block_idx, copied_at)` for brief «Copied» feedback.
-    pub copied_code: Option<(usize, Instant)>,
-    /// Loaded/pending images keyed by resolved [`ImageKey`].
-    pub images: HashMap<ImageKey, ImageSlot>,
-    /// Newly discovered local images queued for `media-worker` during render.
-    pub pending_local_images: Vec<(ImageKey, PathBuf, u32)>,
-    /// Newly discovered remote images queued for `md-fetch` during render.
-    pub pending_remote_images: Vec<(ImageKey, String, u32)>,
-    /// Rendered/pending Mermaid diagrams keyed by `diagram_hash(source, theme)`.
-    pub diagrams: HashMap<u64, DiagramSlot>,
-    /// Newly discovered Mermaid diagrams queued for `mermaid-worker` during render.
-    pub pending_diagrams: Vec<(u64, Arc<str>, MermaidThemeColors, u32)>,
-    /// Mermaid block indices toggled by the user to display source code.
-    pub mermaid_show_code: BTreeSet<usize>,
+    /// Block to keep in its place on the next frame, and how far its top is
+    /// above the one of the view. By default, the one at the top.
+    target: Option<(usize, f32)>,
+    /// Recently copied code `(block, button, copied_at)` for brief «Copied» feedback.
+    pub copied_code: Option<(usize, usize, Instant)>,
+    /// Images, highlights and diagrams, with what is asked of the workers.
+    pub assets: Assets,
+    /// Mermaid blocks toggled by the user to display source code, by source line.
+    pub mermaid_show_code: BTreeSet<u32>,
     /// Link pressed on mouse-down, opened on mouse-up if not dragged.
     pub pending_link: Option<(String, [f32; 2])>,
     /// Multi-click tracking `(at, pos, click_count)` for double/triple click.
@@ -146,14 +150,38 @@ impl MarkdownPreview {
     /// the caller must free on the renderer.
     pub fn set_doc(&mut self, document: Arc<MdDocument>, scale: f32) -> Vec<ImageId> {
         self.doc_version = document.version;
+        // The same line stays at the top while the text changes.
+        if self.target.is_none()
+            && let Some(old) = &self.doc
+            && let Some((idx, above)) = self.top_block()
+            && let Some(block) = old.blocks.get(idx)
+            && !document.blocks.is_empty()
+        {
+            let line = block.source_lines.0;
+            self.target = Some((find_block_for_line(&document.blocks, line), above));
+        }
         let has_mermaid = doc_has_mermaid(&document.blocks);
-        let mut referenced_remote = HashSet::new();
-        collect_doc_remote_urls(&document.blocks, &mut referenced_remote);
+        let mut remote = HashSet::new();
+        let mut has_local = false;
+        crate::markdown::walk_blocks(&document.blocks, &mut |inline| {
+            if let Inline::Image(img) = inline {
+                for src in [Some(&img.src), img.dark.as_ref(), img.light.as_ref()] {
+                    match src {
+                        Some(ImageSrc::Remote(url)) => {
+                            remote.insert(url.clone());
+                        }
+                        Some(ImageSrc::Local(_)) => has_local = true,
+                        None => {}
+                    }
+                }
+            }
+        });
         let mut freed = Vec::new();
-        self.images.retain(|key, slot| {
+        self.assets.images.retain(|key, slot| {
             let keep = match key {
-                ImageKey::Remote(url) => referenced_remote.contains(url.as_str()),
-                ImageKey::Local(_) => doc_has_any_image(&document.blocks),
+                ImageKey::Remote(url) => remote.contains(url.as_str()),
+                ImageKey::Local(_) => has_local,
+                ImageKey::Emoji(..) => true,
             };
             if !keep && let ImageSlot::Decoded { id, .. } | ImageSlot::Ready { id, .. } = slot {
                 freed.push(*id);
@@ -161,7 +189,7 @@ impl MarkdownPreview {
             keep
         });
         if !has_mermaid {
-            for (_, slot) in self.diagrams.drain() {
+            for (_, slot) in self.assets.diagrams.drain() {
                 if let DiagramSlot::Decoded { id, .. } | DiagramSlot::Ready { id, .. } = slot {
                     freed.push(id);
                 }
@@ -186,13 +214,7 @@ impl MarkdownPreview {
         let freed = self.image_ids();
         self.layout_cache.clear();
         self.block_spans.clear();
-        self.code_highlights.clear();
-        self.images.clear();
-        self.diagrams.clear();
-        self.pending_snippets.clear();
-        self.pending_local_images.clear();
-        self.pending_remote_images.clear();
-        self.pending_diagrams.clear();
+        self.assets = Assets::default();
         freed
     }
 
@@ -203,12 +225,40 @@ impl MarkdownPreview {
 
     /// Scrolls vertically by `dy_px` physical pixels, clamped to document bounds.
     pub fn scroll_by(&mut self, dy_px: f32) {
-        self.scroll_y = (self.scroll_y + dy_px).clamp(0.0, self.max_scroll());
+        self.scroll_to(self.scroll_y + dy_px);
     }
 
     /// Scrolls vertically to `y_px` physical pixels, clamped to document bounds.
     pub fn scroll_to(&mut self, y_px: f32) {
         self.scroll_y = y_px.clamp(0.0, self.max_scroll());
+        self.target = None;
+    }
+
+    /// The block at the top of the view, and how much of it is above.
+    fn top_block(&self) -> Option<(usize, f32)> {
+        let idx = self
+            .block_spans
+            .iter()
+            .position(|&(_, bottom)| bottom > self.scroll_y)?;
+        Some((idx, self.scroll_y - self.block_spans[idx].0))
+    }
+
+    /// Puts the start of a block at the top of the view.
+    fn scroll_to_block(&mut self, blocks: &[MdBlock], target: usize, scale: f32) {
+        let y = if self.block_spans.len() == blocks.len() {
+            self.block_spans[target].0
+        } else {
+            let gap = block_gap(scale);
+            blocks[..target]
+                .iter()
+                .fold((PAD_Y * scale).round(), |y, block| {
+                    y + estimate_block_height(block, scale) + gap
+                })
+        };
+        let pad = (PAD_Y * scale).round();
+        self.scroll_y = (y - pad).max(0.0);
+        // What is above can turn out to be taller.
+        self.target = Some((target, -pad));
     }
 
     /// Returns the 0-based source line of the block currently at the top of
@@ -244,66 +294,55 @@ impl MarkdownPreview {
             self.scroll_y = 0.0;
             return;
         }
-        let target_idx = find_block_for_line(&doc.blocks, line);
-        if self.block_spans.len() == doc.blocks.len() {
-            let y = self.block_spans[target_idx].0;
-            self.scroll_y = (y - (PAD_Y * scale).round()).max(0.0);
-            return;
+        let doc = Arc::clone(doc);
+        let target = find_block_for_line(&doc.blocks, line);
+        self.scroll_to_block(&doc.blocks, target, scale);
+    }
+
+    /// The laid out block under a point of the window, and where in it.
+    fn at(&self, pos: [f32; 2]) -> Option<(usize, &BlockLayout, [f32; 2])> {
+        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
+            return None;
         }
-        let mut y = (PAD_Y * scale).round();
-        let gap = block_gap(scale);
-        for block in &doc.blocks[..target_idx] {
-            y += estimate_block_height(block, scale) + gap;
-        }
-        self.scroll_y = (y - (PAD_Y * scale).round()).max(0.0);
+        let doc_y = pos[1] - self.body.y + self.scroll_y;
+        let idx = self
+            .block_spans
+            .iter()
+            .position(|&(top, bottom)| doc_y >= top && doc_y <= bottom)?;
+        let layout = self.layout_cache.get(&(idx, self.col_w_px))?;
+        let scroll_x = self.table_scroll.get(&idx).copied().unwrap_or(0.0);
+        let x = pos[0] - self.col_x + scroll_x;
+        Some((idx, layout, [x, doc_y - self.block_spans[idx].0]))
     }
 
     /// Handles a left click at screen position `pos`. Returns `true` if a
     /// `<details>` header was toggled (so no text selection should start).
     pub fn try_toggle_details_at(&mut self, pos: [f32; 2]) -> bool {
-        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
+        let Some((idx, layout, [x, y])) = self.at(pos) else {
+            return false;
+        };
+        let hit = layout.details.iter().find(|(r, _)| r.contains(x, y));
+        let Some(&(_, line)) = hit else {
+            return false;
+        };
+        if self.link_at(pos).is_some() {
             return false;
         }
-        let doc_y = pos[1] - self.body.y + self.scroll_y;
-        let Some(idx) = self.block_at_doc_y(doc_y) else {
-            return false;
-        };
-        let Some(layout) = self.layout_cache.get(&(idx, self.col_w_px)) else {
-            return false;
-        };
-        let Some(header_h) = layout.details_header_h else {
-            return false;
-        };
-        let block_top = self.block_spans[idx].0;
-        if doc_y >= block_top
-            && doc_y <= block_top + header_h
-            && pos[0] >= self.col_x
-            && pos[0] <= self.col_x + self.col_w_px as f32
-        {
-            if !self.open_details.remove(&idx) {
-                self.open_details.insert(idx);
-            }
-            self.layout_cache.remove(&(idx, self.col_w_px));
-            self.selection = None;
-            return true;
+        if !self.toggled_details.remove(&line) {
+            self.toggled_details.insert(line);
         }
-        false
+        self.layout_cache.remove(&(idx, self.col_w_px));
+        self.selection = None;
+        true
     }
 
     /// Scrolls a wide table under screen point `(x, y)` horizontally by `dx_px`.
     /// Returns `true` if a scrollable table consumed the delta.
     pub fn scroll_table_at(&mut self, x: f32, y: f32, dx_px: f32) -> bool {
-        if !self.body.contains(x, y) || self.col_w_px == 0 || dx_px == 0.0 {
-            return false;
-        }
-        let doc_y = y - self.body.y + self.scroll_y;
-        let Some(idx) = self.block_at_doc_y(doc_y) else {
-            return false;
-        };
-        let Some(layout) = self.layout_cache.get(&(idx, self.col_w_px)) else {
-            return false;
-        };
-        let Some(table_w) = layout.table_scroll_width else {
+        let Some((idx, Some(table_w))) = self
+            .at([x, y])
+            .map(|(idx, layout, _)| (idx, layout.scroll_width))
+        else {
             return false;
         };
         let max_x = (table_w - self.col_w_px as f32).max(0.0);
@@ -620,39 +659,39 @@ impl MarkdownPreview {
     /// Stores highlighted lines for a fenced code snippet and invalidates any
     /// cached block layout that used that snippet. Returns `true` if updated.
     pub fn set_snippet_highlight(&mut self, key: u64, lines: Vec<Vec<StyledSpan>>) -> bool {
-        if !self.code_highlights.contains_key(&key) {
+        if !self.assets.code_highlights.contains_key(&key) {
             return false;
         }
-        self.code_highlights.insert(key, Some(lines));
+        self.assets.code_highlights.insert(key, Some(lines));
         self.layout_cache
-            .retain(|_, layout| layout.code_snippet_key != Some(key));
+            .retain(|_, layout| !layout.snippets.contains(&key));
         true
     }
 
     /// Drains newly queued fenced code snippets to send to `highlight-worker`.
     pub fn take_pending_snippets(&mut self) -> Vec<(u64, String, Arc<str>)> {
-        std::mem::take(&mut self.pending_snippets)
+        std::mem::take(&mut self.assets.pending_snippets)
     }
 
     /// Drains newly queued local images to send to `media-worker`.
     pub fn take_pending_local_images(&mut self) -> Vec<(ImageKey, PathBuf, u32)> {
-        std::mem::take(&mut self.pending_local_images)
+        std::mem::take(&mut self.assets.pending_local_images)
     }
 
     /// Drains newly queued remote images to send to `md-fetch`.
     pub fn take_pending_remote_images(&mut self) -> Vec<(ImageKey, String, u32)> {
-        std::mem::take(&mut self.pending_remote_images)
+        std::mem::take(&mut self.assets.pending_remote_images)
     }
 
     /// Drains newly queued Mermaid diagrams to send to `mermaid-worker`.
     pub fn take_pending_diagrams(&mut self) -> Vec<(u64, Arc<str>, MermaidThemeColors, u32)> {
-        std::mem::take(&mut self.pending_diagrams)
+        std::mem::take(&mut self.assets.pending_diagrams)
     }
 
     /// Receives a rendered Mermaid diagram from `mermaid-worker` and invalidates
     /// affected block layouts. Returns `true` if this preview referenced `hash`.
     pub fn set_diagram_ready(&mut self, hash: u64, result: Result<DecodedImage, String>) -> bool {
-        if !self.diagrams.contains_key(&hash) {
+        if !self.assets.diagrams.contains_key(&hash) {
             return false;
         }
         let slot = match result {
@@ -662,109 +701,59 @@ impl MarkdownPreview {
             },
             Err(err) => DiagramSlot::Failed(err),
         };
-        self.diagrams.insert(hash, slot);
+        self.assets.diagrams.insert(hash, slot);
         self.layout_cache
-            .retain(|_, layout| layout.mermaid_hash != Some(hash));
+            .retain(|_, layout| !layout.diagrams.contains(&hash));
         true
     }
 
     /// If `pos` clicks a Mermaid block's «Code» / «Diagram» toggle button,
     /// switches its mode and invalidates that block's layout.
     pub fn try_toggle_mermaid_at(&mut self, pos: [f32; 2]) -> bool {
-        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
+        let Some((idx, layout, [x, y])) = self.at(pos) else {
             return false;
+        };
+        let hit = layout.toggles.iter().find(|(r, ..)| r.contains(x, y));
+        let Some(&(_, _, line)) = hit else {
+            return false;
+        };
+        if !self.mermaid_show_code.remove(&line) {
+            self.mermaid_show_code.insert(line);
         }
-        let doc_y = pos[1] - self.body.y + self.scroll_y;
-        let Some(idx) = self.block_at_doc_y(doc_y) else {
-            return false;
-        };
-        let Some(layout) = self.layout_cache.get(&(idx, self.col_w_px)) else {
-            return false;
-        };
-        let Some((btn_rel, _)) = layout.mermaid_toggle else {
-            return false;
-        };
-        let block_top = self.block_spans[idx].0;
-        let screen_btn = Rect::new(
-            self.col_x + btn_rel.x,
-            self.body.y + block_top - self.scroll_y + btn_rel.y,
-            btn_rel.w,
-            btn_rel.h,
-        );
-        if screen_btn.contains(pos[0], pos[1]) {
-            if !self.mermaid_show_code.remove(&idx) {
-                self.mermaid_show_code.insert(idx);
-            }
-            self.layout_cache.remove(&(idx, self.col_w_px));
-            return true;
-        }
-        false
+        self.layout_cache.remove(&(idx, self.col_w_px));
+        true
     }
 
     /// All GPU texture ids currently owned by this preview (for cleanup on close).
     pub fn image_ids(&self) -> Vec<ImageId> {
-        let img_ids = self.images.values().filter_map(|slot| match *slot {
+        let img_ids = self.assets.images.values().filter_map(|slot| match *slot {
             ImageSlot::Decoded { id, .. } | ImageSlot::Ready { id, .. } => Some(id),
             ImageSlot::Pending | ImageSlot::Failed(_) => None,
         });
-        let diag_ids = self.diagrams.values().filter_map(|slot| match *slot {
-            DiagramSlot::Decoded { id, .. } | DiagramSlot::Ready { id, .. } => Some(id),
-            DiagramSlot::Pending | DiagramSlot::Failed(_) => None,
-        });
+        let diag_ids = self
+            .assets
+            .diagrams
+            .values()
+            .filter_map(|slot| match *slot {
+                DiagramSlot::Decoded { id, .. } | DiagramSlot::Ready { id, .. } => Some(id),
+                DiagramSlot::Pending | DiagramSlot::Failed(_) => None,
+            });
         img_ids.chain(diag_ids).collect()
     }
 
-    /// Receives a decoded local or remote image, compensates `scroll_y` when
-    /// an image above the viewport changes height, and invalidates affected
-    /// block layouts. Returns `true` if this preview referenced `key`.
-    pub fn set_image_ready(
-        &mut self,
-        key: &ImageKey,
-        result: Result<DecodedImage, String>,
-        scale: f32,
-    ) -> bool {
-        if !self.images.contains_key(key) {
+    /// Receives a decoded local or remote image and invalidates the blocks
+    /// with it. Returns `true` if this preview referenced `key`.
+    pub fn set_image_ready(&mut self, key: &ImageKey, result: Result<MdImage, String>) -> bool {
+        let Some(slot) = self.assets.images.get_mut(key) else {
             return false;
-        }
-        let new_slot = match result {
+        };
+        *slot = match result {
             Ok(image) => ImageSlot::Decoded {
                 id: ImageId::next(),
                 image,
             },
             Err(err) => ImageSlot::Failed(err),
         };
-        let new_dims = match &new_slot {
-            ImageSlot::Decoded { image, .. } => Some((image.width, image.height)),
-            _ => None,
-        };
-        self.images.insert(key.clone(), new_slot);
-
-        // Compensate scroll_y if an image block above the current viewport top
-        // changed height so the visible reading block does not jump.
-        if let (Some(doc), Some((nw, nh))) = (&self.doc, new_dims)
-            && self.col_w_px > 0
-            && self.block_spans.len() == doc.blocks.len()
-        {
-            let col_w = self.col_w_px as f32;
-            let mut delta_y = 0.0f32;
-            for (idx, block) in doc.blocks.iter().enumerate() {
-                if self.block_spans[idx].0 >= self.scroll_y {
-                    break;
-                }
-                if let MdBlockKind::Image(img) = &block.kind
-                    && let Some(layout) = self.layout_cache.get(&(idx, self.col_w_px))
-                    && layout.image_keys.contains(key)
-                {
-                    let old_h = self.block_spans[idx].1 - self.block_spans[idx].0;
-                    let (_, new_h) = compute_image_display_size(img, nw, nh, col_w, scale);
-                    delta_y += new_h - old_h;
-                }
-            }
-            if delta_y.abs() > 0.5 {
-                self.scroll_y = (self.scroll_y + delta_y).max(0.0);
-            }
-        }
-
         self.layout_cache
             .retain(|_, layout| !layout.image_keys.contains(key));
         true
@@ -773,54 +762,26 @@ impl MarkdownPreview {
     /// If `pos` clicks a code block's «Copy» button, records brief feedback
     /// and returns the code text to copy.
     pub fn try_copy_code_at(&mut self, pos: [f32; 2]) -> Option<String> {
-        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
-            return None;
-        }
-        let doc_y = pos[1] - self.body.y + self.scroll_y;
-        let idx = self.block_at_doc_y(doc_y)?;
-        let layout = self.layout_cache.get(&(idx, self.col_w_px))?;
-        let (btn_rel, text) = layout.code_copy.as_ref()?;
-        let block_top = self.block_spans[idx].0;
-        let screen_btn = Rect::new(
-            self.col_x + btn_rel.x,
-            self.body.y + block_top - self.scroll_y + btn_rel.y,
-            btn_rel.w,
-            btn_rel.h,
-        );
-        if screen_btn.contains(pos[0], pos[1]) {
-            self.copied_code = Some((idx, Instant::now()));
-            return Some(text.to_string());
-        }
-        None
+        let (idx, layout, [x, y]) = self.at(pos)?;
+        let button = layout.copies.iter().position(|(r, _)| r.contains(x, y))?;
+        let text = layout.copies[button].1.to_string();
+        self.copied_code = Some((idx, button, Instant::now()));
+        Some(text)
     }
 
     /// Returns the link target (`href`) under screen point `pos`, if any.
     pub fn link_at(&self, pos: [f32; 2]) -> Option<String> {
-        if !self.body.contains(pos[0], pos[1]) || self.col_w_px == 0 {
-            return None;
+        let (_, layout, [x, y]) = self.at(pos)?;
+        if let Some((_, href)) = layout.links.iter().find(|(r, _)| r.contains(x, y)) {
+            return Some(href.to_string());
         }
-        let doc_y = pos[1] - self.body.y + self.scroll_y;
-        let idx = self.block_at_doc_y(doc_y)?;
-        let layout = self.layout_cache.get(&(idx, self.col_w_px))?;
-        let block_top = self.block_spans[idx].0;
-        let rel_y = doc_y - block_top;
-        let scroll_x = self.table_scroll.get(&idx).copied().unwrap_or(0.0);
-        let rel_x = pos[0] - self.col_x + scroll_x;
-
-        for line in &layout.lines {
-            if rel_y < line.y || rel_y > line.y + line.height {
-                continue;
-            }
-            for run in &line.runs {
-                if let Some(href) = &run.href
-                    && rel_x >= run.x
-                    && rel_x <= run.x + run.shaped.width
-                {
-                    return Some(href.clone());
-                }
-            }
-        }
-        None
+        layout
+            .lines
+            .iter()
+            .filter(|line| y >= line.y && y <= line.y + line.height)
+            .flat_map(|line| &line.runs)
+            .find(|run| run.href.is_some() && x >= run.x && x <= run.x + run.shaped.width)
+            .and_then(|run| run.href.as_deref().map(str::to_owned))
     }
 
     /// Scrolls the preview to an in-document `#anchor` (heading slug,
@@ -835,46 +796,18 @@ impl MarkdownPreview {
             return true;
         };
 
-        let target_idx = if let Some(label) = anchor.strip_prefix("fn-") {
-            doc.blocks.iter().position(
-                |b| matches!(&b.kind, MdBlockKind::FootnoteDef { label: l, .. } if l == label),
-            )
-        } else if let Some(label) = anchor.strip_prefix("fnref-") {
-            doc.blocks
-                .iter()
-                .position(|b| block_has_footnote_ref(b, label))
-        } else {
-            let slug = crate::markdown::parse::slugify(anchor);
-            doc.headings
-                .iter()
-                .find(|(id, _)| id == anchor || id.eq_ignore_ascii_case(anchor) || *id == slug)
-                .map(|(_, idx)| *idx)
-        };
-
-        let Some(idx) = target_idx else {
+        let doc = Arc::clone(doc);
+        let slug = crate::markdown::parse::slugify(anchor);
+        let name = anchor.strip_prefix("user-content-").unwrap_or(anchor);
+        let target = doc
+            .headings
+            .iter()
+            .find(|(id, _)| id == name || id.eq_ignore_ascii_case(name) || *id == slug);
+        let Some(&(_, idx)) = target else {
             return false;
         };
-        if self.block_spans.len() == doc.blocks.len() {
-            let y = self.block_spans[idx].0;
-            self.scroll_y = (y - (PAD_Y * scale).round()).max(0.0);
-        } else {
-            let mut y = (PAD_Y * scale).round();
-            let gap = block_gap(scale);
-            for block in &doc.blocks[..idx] {
-                y += estimate_block_height(block, scale) + gap;
-            }
-            self.scroll_y = (y - (PAD_Y * scale).round()).max(0.0);
-        }
+        self.scroll_to_block(&doc.blocks, idx, scale);
         true
-    }
-
-    fn block_at_doc_y(&self, doc_y: f32) -> Option<usize> {
-        for (idx, &(top, bottom)) in self.block_spans.iter().enumerate() {
-            if doc_y >= top && doc_y <= bottom {
-                return Some(idx);
-            }
-        }
-        None
     }
 
     fn nearest_laid_out_block(&self, doc_y: f32) -> Option<usize> {
@@ -923,7 +856,7 @@ pub fn resolve_relative_link(
     if raw_path.is_empty() {
         return None;
     }
-    let decoded = raw_path.replace("%20", " ");
+    let decoded = crate::markdown::percent_decode(raw_path);
     let candidate = std::path::Path::new(&decoded);
     let joined = if candidate.is_absolute() {
         candidate.to_path_buf()
@@ -936,7 +869,7 @@ pub fn resolve_relative_link(
     Some((normalize_path(&joined), fragment))
 }
 
-fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
+pub(super) fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
     use std::path::Component;
     let mut out = std::path::PathBuf::new();
     for comp in path.components() {
@@ -949,42 +882,6 @@ fn normalize_path(path: &std::path::Path) -> std::path::PathBuf {
         }
     }
     out
-}
-
-fn block_has_footnote_ref(block: &MdBlock, label: &str) -> bool {
-    match &block.kind {
-        MdBlockKind::Paragraph(inlines) | MdBlockKind::Heading { inlines, .. } => {
-            inlines_have_footnote_ref(inlines, label)
-        }
-        MdBlockKind::Quote(bs) | MdBlockKind::Alert { blocks: bs, .. } => {
-            bs.iter().any(|b| block_has_footnote_ref(b, label))
-        }
-        MdBlockKind::List { items, .. } => items
-            .iter()
-            .any(|it| it.blocks.iter().any(|b| block_has_footnote_ref(b, label))),
-        MdBlockKind::Table { head, rows, .. } => {
-            head.iter().any(|c| inlines_have_footnote_ref(c, label))
-                || rows
-                    .iter()
-                    .any(|r| r.iter().any(|c| inlines_have_footnote_ref(c, label)))
-        }
-        MdBlockKind::Details { summary, blocks } => {
-            inlines_have_footnote_ref(summary, label)
-                || blocks.iter().any(|b| block_has_footnote_ref(b, label))
-        }
-        _ => false,
-    }
-}
-
-fn inlines_have_footnote_ref(inlines: &[Inline], label: &str) -> bool {
-    inlines.iter().any(|inline| match inline {
-        Inline::FootnoteRef(l) => l == label,
-        Inline::Strong(c)
-        | Inline::Emphasis(c)
-        | Inline::Strike(c)
-        | Inline::Link { children: c, .. } => inlines_have_footnote_ref(c, label),
-        _ => false,
-    })
 }
 
 /// Finds the block index whose `source_lines` contains `line`, or the nearest
@@ -1004,140 +901,8 @@ pub fn find_block_for_line(blocks: &[MdBlock], line: u32) -> usize {
     blocks.len() - 1
 }
 
-/// Color role for block decorations resolved from the app or code theme at paint time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DecorColor {
-    Border,
-    Surface,
-    SurfaceElevated,
-    Accent,
-    Success,
-    Warning,
-    Error,
-    QuoteBar,
-    CodeBg,
-}
-
-/// Geometric decoration positioned relative to `(col_x, block_y)`.
-#[derive(Debug, Clone)]
-pub enum BlockDecoration {
-    Rect {
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-        fill: Option<(DecorColor, f32)>,
-        border: Option<(DecorColor, f32)>,
-        radius: f32,
-    },
-    Rule {
-        x: f32,
-        y: f32,
-        w: f32,
-        color: DecorColor,
-    },
-    Bullet {
-        x: f32,
-        y: f32,
-        size: f32,
-        filled: bool,
-    },
-    Checkbox {
-        x: f32,
-        y: f32,
-        size: f32,
-        checked: bool,
-    },
-    Image {
-        key: ImageKey,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-    },
-    Diagram {
-        hash: u64,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-    },
-}
-
-/// Cached layout for a single top-level block at a specific column width.
-#[derive(Debug, Clone)]
-pub struct BlockLayout {
-    pub height: f32,
-    pub lines: Vec<LayoutLine>,
-    pub decorations: Vec<BlockDecoration>,
-    /// Set for wide tables that exceed `col_w` and can scroll horizontally.
-    pub table_scroll_width: Option<f32>,
-    /// Set for `<details>` blocks: height of the clickable `<summary>` bar.
-    pub details_header_h: Option<f32>,
-    /// Set for fenced code blocks: snippet hash waiting on `highlight-worker`.
-    pub code_snippet_key: Option<u64>,
-    /// Set for fenced code blocks: relative rect of the «Copy» button and text to copy.
-    pub code_copy: Option<(Rect, Arc<str>)>,
-    /// Resolved image keys referenced by this block (for layout invalidation).
-    pub image_keys: Vec<ImageKey>,
-    /// Set for Mermaid blocks: hash of `(source, theme)` waiting on `mermaid-worker`.
-    pub mermaid_hash: Option<u64>,
-    /// Set for Mermaid blocks: `(button_rect, showing_code)` for «Code» / «Diagram» toggle.
-    pub mermaid_toggle: Option<(Rect, bool)>,
-}
-
-/// One wrapped visual line inside a [`BlockLayout`].
-#[derive(Debug, Clone)]
-pub struct LayoutLine {
-    /// Y offset from the top of the block (physical pixels).
-    pub y: f32,
-    /// Height of this line (physical pixels).
-    pub height: f32,
-    pub runs: Vec<LayoutRun>,
-}
-
-/// Color role of a text run, resolved from the app or code theme at paint time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RunColor {
-    Body,
-    Muted,
-    Accent,
-    Success,
-    Warning,
-    Error,
-    Code,
-    Syntax(SyntaxColor),
-}
-
-/// One shaped inline fragment positioned inside a [`LayoutLine`].
-#[derive(Debug, Clone)]
-pub struct LayoutRun {
-    pub x: f32,
-    pub text: String,
-    pub shaped: ShapedText,
-    pub color: RunColor,
-    pub underline: bool,
-    pub strike: bool,
-    pub code_bg: bool,
-    #[allow(dead_code)]
-    pub href: Option<String>,
-}
-
-#[derive(Debug, Clone)]
-struct InlineAtom {
-    text: String,
-    font: UiFont,
-    weight: u16,
-    color: RunColor,
-    underline: bool,
-    strike: bool,
-    code_bg: bool,
-    href: Option<String>,
-    line_break: bool,
-}
-
 fn block_gap(scale: f32) -> f32 {
-    (12.0 * scale).round()
+    (14.0 * scale).round()
 }
 
 fn hash_rgb(rgb: crate::config::theme::Rgb, h: &mut impl Hasher) {
@@ -1156,14 +921,6 @@ fn theme_fingerprint(p: &Painter<'_>, config: MarkdownConfig) -> u64 {
     p.scale.to_bits().hash(&mut hasher);
     config.remote_images.hash(&mut hasher);
     config.mermaid.hash(&mut hasher);
-    hasher.finish()
-}
-
-/// Stable hash key for a fenced code snippet (`lang` + `text`).
-pub fn snippet_key(lang: Option<&str>, text: &str) -> u64 {
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    lang.unwrap_or("").to_ascii_lowercase().hash(&mut hasher);
-    text.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -1221,1719 +978,145 @@ pub(crate) fn render(
     preview.col_w_px = col_w_px;
 
     let gap = block_gap(p.scale);
-    let view_top = preview.scroll_y;
-    let view_bottom = preview.scroll_y + body.h;
-    let margin_top = (view_top - body.h).max(0.0);
-    let margin_bottom = view_bottom + body.h;
-
     let norm_sel = preview
         .selection
         .filter(|(a, b)| a != b)
         .map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
 
-    preview.block_spans.clear();
-    preview.block_spans.reserve(doc.blocks.len());
-
-    let copied_block = preview
+    preview
         .copied_code
-        .and_then(|(idx, at)| (at.elapsed() < Duration::from_millis(1500)).then_some(idx));
-    if copied_block.is_none() {
-        preview.copied_code = None;
-    }
+        .take_if(|(.., at)| at.elapsed() >= Duration::from_millis(1500));
+    let copied = preview.copied_code.map(|(idx, button, _)| (idx, button));
 
     let mermaid_colors = MermaidThemeColors::from_theme(p.theme, &tokens);
 
-    let mut y = pad_y;
-    let mut first_near = usize::MAX;
-    let mut last_near = 0usize;
-    let mut evicted_blocks: Vec<usize> = Vec::new();
-    for (idx, block) in doc.blocks.iter().enumerate() {
-        let est_h = preview
-            .layout_cache
-            .get(&(idx, col_w_px))
-            .map_or_else(|| estimate_block_height(block, p.scale), |l| l.height);
-        let near_viewport = (y + est_h) >= margin_top && y <= margin_bottom;
-
-        let height = if near_viewport {
-            first_near = first_near.min(idx);
-            last_near = last_near.max(idx);
-            let is_open = preview.open_details.contains(&idx);
-            let show_mermaid_code = preview.mermaid_show_code.contains(&idx);
-            if !preview.layout_cache.contains_key(&(idx, col_w_px)) {
-                let built = layout_block(
-                    p,
-                    block,
-                    col_w,
-                    is_open,
-                    show_mermaid_code,
-                    base_dir,
-                    config,
-                    &mermaid_colors,
-                    &mut preview.code_highlights,
-                    &mut preview.pending_snippets,
-                    &mut preview.images,
-                    &mut preview.pending_local_images,
-                    &mut preview.pending_remote_images,
-                    &mut preview.diagrams,
-                    &mut preview.pending_diagrams,
-                );
-                preview.layout_cache.insert((idx, col_w_px), built);
+    // The block at the top stays where it is, whatever the ones above turn
+    // out to be; then others can come into view.
+    let anchor = preview.target.take().or_else(|| preview.top_block());
+    let mut near = (usize::MAX, 0);
+    for _ in 0..4 {
+        let view = (preview.scroll_y, preview.scroll_y + body.h);
+        let mut spans = Vec::with_capacity(doc.blocks.len());
+        let mut y = pad_y;
+        near = (usize::MAX, 0);
+        for (idx, block) in doc.blocks.iter().enumerate() {
+            let key = (idx, col_w_px);
+            let mut height = preview
+                .layout_cache
+                .get(&key)
+                .map_or_else(|| estimate_block_height(block, p.scale), |l| l.height);
+            if y + height >= view.0 - body.h && y <= view.1 + body.h {
+                near = (near.0.min(idx), idx);
+                height = preview
+                    .layout_cache
+                    .entry(key)
+                    .or_insert_with(|| {
+                        let setup = Setup {
+                            base_dir,
+                            config,
+                            mermaid_colors: &mermaid_colors,
+                            toggled_details: &preview.toggled_details,
+                            mermaid_code: &preview.mermaid_show_code,
+                            col_w,
+                        };
+                        layout_block(p, &mut preview.assets, &setup, block)
+                    })
+                    .height;
             }
-            let layout = &preview.layout_cache[&(idx, col_w_px)];
-            let h = layout.height;
-            if (y + h) >= view_top && y <= view_bottom {
-                let screen_y = body.y + y - preview.scroll_y;
-                let scroll_x = preview.table_scroll.get(&idx).copied().unwrap_or(0.0);
-                let block_clip = if layout.table_scroll_width.is_some() {
-                    Rect::new(col_x, body.y, col_w, body.h).intersect(body)
-                } else {
-                    body
-                };
-                let block_rect = Rect::new(col_x, screen_y, col_w, h);
-                let block_hovered = ui
-                    .cursor_pos
-                    .is_some_and(|[mx, my]| block_rect.contains(mx, my));
-                if paint_block(
-                    p,
-                    layout,
-                    idx,
-                    col_x - scroll_x,
-                    screen_y,
-                    code_theme,
-                    &mut preview.images,
-                    &mut preview.diagrams,
-                    norm_sel,
-                    block_hovered,
-                    copied_block == Some(idx),
-                    block_clip,
-                ) {
-                    evicted_blocks.push(idx);
-                }
-                // Subtle horizontal scrollbar indicator under wide scrolled tables.
-                if let Some(table_w) = layout.table_scroll_width
-                    && table_w > col_w + 1.0
-                {
-                    let bar_h = p.s(3.0).max(2.0);
-                    let bar_y = screen_y + h - bar_h;
-                    let ratio = (col_w / table_w).clamp(0.1, 1.0);
-                    let thumb_w = (col_w * ratio).max(p.s(24.0));
-                    let max_sx = (table_w - col_w).max(1.0);
-                    let thumb_x = col_x + (col_w - thumb_w) * (scroll_x / max_sx).clamp(0.0, 1.0);
-                    p.rect(
-                        Rect::new(thumb_x, bar_y, thumb_w, bar_h),
-                        rgba(tokens.text_muted, 0.35),
-                        None,
-                        bar_h * 0.5,
-                        body,
-                    );
-                }
-            }
-            h
-        } else {
-            est_h
-        };
-
-        preview.block_spans.push((y, y + height));
-        y += height + gap;
+            spans.push((y, y + height));
+            y += height + gap;
+        }
+        preview.block_spans = spans;
+        preview.total_height = (y - gap + pad_y).max(0.0);
+        if let Some((idx, above)) = anchor
+            && let Some(&(top, bottom)) = preview.block_spans.get(idx)
+        {
+            preview.scroll_y = top + above.min(bottom - top);
+        }
+        preview.scroll_y = preview.scroll_y.clamp(0.0, preview.max_scroll());
+        let moved = (preview.scroll_y - view.0).abs();
+        if moved < body.h {
+            break;
+        }
     }
 
-    preview.total_height = (y - gap + pad_y).max(0.0);
-    preview.scroll_y = preview.scroll_y.clamp(0.0, preview.max_scroll());
+    let view = (preview.scroll_y, preview.scroll_y + body.h);
+    let mut evicted_blocks: Vec<usize> = Vec::new();
+    let mut tips = 0;
+    for (idx, &(top, bottom)) in preview.block_spans.iter().enumerate() {
+        if bottom < view.0 || top > view.1 {
+            continue;
+        }
+        let Some(layout) = preview.layout_cache.get(&(idx, col_w_px)) else {
+            continue;
+        };
+        let screen_y = body.y + top - preview.scroll_y;
+        let scroll_x = preview.table_scroll.get(&idx).copied().unwrap_or(0.0);
+        let block_clip = if layout.scroll_width.is_some() {
+            Rect::new(col_x, body.y, col_w, body.h).intersect(body)
+        } else {
+            body
+        };
+        let block_rect = Rect::new(col_x, screen_y, col_w, bottom - top);
+        let block_hovered = ui
+            .cursor_pos
+            .is_some_and(|[mx, my]| block_rect.contains(mx, my));
+        if paint_block(
+            p,
+            layout,
+            idx,
+            [col_x - scroll_x, screen_y],
+            code_theme,
+            &mut preview.assets,
+            norm_sel,
+            block_hovered,
+            copied.and_then(|(block, button)| (block == idx).then_some(button)),
+            block_clip,
+        ) {
+            evicted_blocks.push(idx);
+        }
+        for (rect, tip) in &layout.tips {
+            let rect = Rect::new(col_x - scroll_x + rect.x, screen_y + rect.y, rect.w, rect.h);
+            hits.push(HitRegion {
+                id: WidgetId::ViewerTip(tips),
+                rect: rect.intersect(block_clip),
+                cursor: winit::window::CursorIcon::Text,
+                tooltip: Some(tip.to_string()),
+                enabled: true,
+            });
+            tips = tips.saturating_add(1);
+        }
+        // Subtle horizontal scrollbar indicator under wide scrolled tables.
+        if let Some(table_w) = layout.scroll_width {
+            let bar_h = p.s(3.0).max(2.0);
+            let ratio = (col_w / table_w).clamp(0.1, 1.0);
+            let thumb_w = (col_w * ratio).max(p.s(24.0));
+            let max_sx = (table_w - col_w).max(1.0);
+            let thumb_x = col_x + (col_w - thumb_w) * (scroll_x / max_sx).clamp(0.0, 1.0);
+            p.rect(
+                Rect::new(
+                    thumb_x,
+                    body.y + bottom - preview.scroll_y - bar_h,
+                    thumb_w,
+                    bar_h,
+                ),
+                rgba(tokens.text_muted, 0.35),
+                None,
+                bar_h * 0.5,
+                body,
+            );
+        }
+    }
+
     // Bound layout_cache to the active column width and a window around the
     // visible blocks so long documents do not grow heap usage unboundedly.
-    if first_near != usize::MAX {
-        let lo = first_near.saturating_sub(32);
-        let hi = last_near.saturating_add(32);
-        preview
-            .layout_cache
-            .retain(|&(b, w), _| w == col_w_px && b >= lo && b <= hi);
-    } else {
-        preview.layout_cache.retain(|&(_, w), _| w == col_w_px);
-    }
+    let near = near.0.saturating_sub(32)..=near.1.saturating_add(32);
+    preview
+        .layout_cache
+        .retain(|&(b, w), _| w == col_w_px && near.contains(&b));
     for idx in evicted_blocks {
         preview.layout_cache.remove(&(idx, col_w_px));
     }
-}
-
-/// Fast height estimate for off-screen blocks that have not been laid out yet.
-fn estimate_block_height(block: &MdBlock, scale: f32) -> f32 {
-    let lines = (block.source_lines.1.saturating_sub(block.source_lines.0) + 1) as f32;
-    let line_h = (BASE_FONT_SIZE * LINE_HEIGHT_RATIO * scale).round();
-    match &block.kind {
-        MdBlockKind::Heading { level, .. } => {
-            let size = heading_font_size(*level);
-            (size * 1.45 * scale).round()
-                + if *level <= 2 {
-                    (8.0 * scale).round()
-                } else {
-                    0.0
-                }
-        }
-        MdBlockKind::Rule => (16.0 * scale).round(),
-        MdBlockKind::Image(img) => img
-            .height
-            .map_or((180.0 * scale).round(), |h| (h * scale).round()),
-        MdBlockKind::Mermaid { .. } => (220.0 * scale).round(),
-        MdBlockKind::Code { .. } => (lines * line_h + 24.0 * scale).round(),
-        MdBlockKind::Table { rows, .. } => {
-            ((rows.len() as f32 + 1.0) * (line_h + 12.0 * scale)).round()
-        }
-        MdBlockKind::Details { .. } => (32.0 * scale).round(),
-        _ => (lines * line_h).max(line_h),
-    }
-}
-
-fn heading_font_size(level: u8) -> f32 {
-    match level {
-        1 => 26.0,
-        2 => 21.0,
-        3 => 17.5,
-        4 => 15.5,
-        5 => 14.0,
-        _ => 13.0,
-    }
-}
-
-struct LayoutCtx<'a> {
-    lines: Vec<LayoutLine>,
-    decorations: Vec<BlockDecoration>,
-    table_scroll_width: Option<f32>,
-    details_header_h: Option<f32>,
-    code_snippet_key: Option<u64>,
-    code_copy: Option<(Rect, Arc<str>)>,
-    image_keys: Vec<ImageKey>,
-    mermaid_hash: Option<u64>,
-    mermaid_toggle: Option<(Rect, bool)>,
-    base_dir: Option<&'a Path>,
-    remote_images_enabled: bool,
-    mermaid_enabled: bool,
-    mermaid_show_code: bool,
-    mermaid_colors: &'a MermaidThemeColors,
-    code_highlights: &'a mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
-    pending_snippets: &'a mut Vec<(u64, String, Arc<str>)>,
-    images: &'a mut HashMap<ImageKey, ImageSlot>,
-    pending_local_images: &'a mut Vec<(ImageKey, PathBuf, u32)>,
-    pending_remote_images: &'a mut Vec<(ImageKey, String, u32)>,
-    diagrams: &'a mut HashMap<u64, DiagramSlot>,
-    pending_diagrams: &'a mut Vec<(u64, Arc<str>, MermaidThemeColors, u32)>,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn layout_block(
-    p: &mut Painter<'_>,
-    block: &MdBlock,
-    col_w: f32,
-    details_open: bool,
-    mermaid_show_code: bool,
-    base_dir: Option<&Path>,
-    config: MarkdownConfig,
-    mermaid_colors: &MermaidThemeColors,
-    code_highlights: &mut HashMap<u64, Option<Vec<Vec<StyledSpan>>>>,
-    pending_snippets: &mut Vec<(u64, String, Arc<str>)>,
-    images: &mut HashMap<ImageKey, ImageSlot>,
-    pending_local_images: &mut Vec<(ImageKey, PathBuf, u32)>,
-    pending_remote_images: &mut Vec<(ImageKey, String, u32)>,
-    diagrams: &mut HashMap<u64, DiagramSlot>,
-    pending_diagrams: &mut Vec<(u64, Arc<str>, MermaidThemeColors, u32)>,
-) -> BlockLayout {
-    let mut ctx = LayoutCtx {
-        lines: Vec::new(),
-        decorations: Vec::new(),
-        table_scroll_width: None,
-        details_header_h: None,
-        code_snippet_key: None,
-        code_copy: None,
-        image_keys: Vec::new(),
-        mermaid_hash: None,
-        mermaid_toggle: None,
-        base_dir,
-        remote_images_enabled: config.remote_images,
-        mermaid_enabled: config.mermaid,
-        mermaid_show_code,
-        mermaid_colors,
-        code_highlights,
-        pending_snippets,
-        images,
-        pending_local_images,
-        pending_remote_images,
-        diagrams,
-        pending_diagrams,
-    };
-    let height = layout_block_into(p, block, 0.0, 0.0, col_w, 0, details_open, &mut ctx);
-    BlockLayout {
-        height,
-        lines: ctx.lines,
-        decorations: ctx.decorations,
-        table_scroll_width: ctx.table_scroll_width,
-        details_header_h: ctx.details_header_h,
-        code_snippet_key: ctx.code_snippet_key,
-        code_copy: ctx.code_copy,
-        image_keys: ctx.image_keys,
-        mermaid_hash: ctx.mermaid_hash,
-        mermaid_toggle: ctx.mermaid_toggle,
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn layout_block_into(
-    p: &mut Painter<'_>,
-    block: &MdBlock,
-    x_off: f32,
-    y_off: f32,
-    avail_w: f32,
-    list_depth: usize,
-    details_open: bool,
-    ctx: &mut LayoutCtx<'_>,
-) -> f32 {
-    match &block.kind {
-        MdBlockKind::Heading { level, inlines, .. } => {
-            let size = heading_font_size(*level);
-            let top_pad = if *level <= 2 { p.s(8.0) } else { p.s(4.0) };
-            let mut atoms = Vec::new();
-            flatten_inlines(inlines, 700, RunColor::Body, false, false, None, &mut atoms);
-            let (mut lines, text_h) = wrap_atoms(p, &atoms, size, avail_w);
-            offset_lines(&mut lines, x_off, y_off + top_pad);
-            ctx.lines.extend(lines);
-            if *level <= 2 {
-                let rule_y = y_off + top_pad + text_h + p.s(6.0);
-                ctx.decorations.push(BlockDecoration::Rule {
-                    x: x_off,
-                    y: rule_y,
-                    w: avail_w,
-                    color: DecorColor::Border,
-                });
-                top_pad + text_h + p.s(10.0)
-            } else {
-                top_pad + text_h
-            }
-        }
-        MdBlockKind::Paragraph(inlines) => {
-            let mut atoms = Vec::new();
-            flatten_inlines(inlines, 400, RunColor::Body, false, false, None, &mut atoms);
-            let (mut lines, h) = wrap_atoms(p, &atoms, BASE_FONT_SIZE, avail_w);
-            offset_lines(&mut lines, x_off, y_off);
-            ctx.lines.extend(lines);
-            h
-        }
-        MdBlockKind::Rule => {
-            ctx.decorations.push(BlockDecoration::Rule {
-                x: x_off,
-                y: y_off + p.s(8.0),
-                w: avail_w,
-                color: DecorColor::Border,
-            });
-            p.s(16.0)
-        }
-        MdBlockKind::Quote(blocks) => {
-            let bar_w = p.s(3.0).max(2.0);
-            let indent = p.s(16.0);
-            let pad_v = p.s(4.0);
-            let child_w = (avail_w - indent).max(p.s(80.0));
-            let gap = p.s(8.0);
-            let mut cy = pad_v;
-            for (i, child) in blocks.iter().enumerate() {
-                if i > 0 {
-                    cy += gap;
-                }
-                let start_len = ctx.lines.len();
-                let ch = layout_block_into(
-                    p,
-                    child,
-                    x_off + indent,
-                    y_off + cy,
-                    child_w,
-                    list_depth,
-                    false,
-                    ctx,
-                );
-                for line in &mut ctx.lines[start_len..] {
-                    for run in &mut line.runs {
-                        if run.color == RunColor::Body {
-                            run.color = RunColor::Muted;
-                        }
-                    }
-                }
-                cy += ch;
-            }
-            let total_h = (cy + pad_v).max(p.s(20.0));
-            ctx.decorations.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off,
-                w: bar_w,
-                h: total_h,
-                fill: Some((DecorColor::QuoteBar, 0.75)),
-                border: None,
-                radius: bar_w * 0.5,
-            });
-            total_h
-        }
-        MdBlockKind::Alert { kind, blocks } => {
-            let (accent_decor, accent_run, icon) = match kind {
-                AlertKind::Note => (DecorColor::Accent, RunColor::Accent, Icon::Info),
-                AlertKind::Tip => (DecorColor::Success, RunColor::Success, Icon::Success),
-                AlertKind::Important => (DecorColor::Accent, RunColor::Accent, Icon::AlertCircle),
-                AlertKind::Warning => (DecorColor::Warning, RunColor::Warning, Icon::Warning),
-                AlertKind::Caution => (DecorColor::Error, RunColor::Error, Icon::Error),
-            };
-            let bar_w = p.s(3.5).max(3.0);
-            let pad_x = p.s(14.0);
-            let pad_y = p.s(10.0);
-            let child_w = (avail_w - pad_x * 2.0 - bar_w).max(p.s(80.0));
-            let line_h = (BASE_FONT_SIZE * LINE_HEIGHT_RATIO * p.scale)
-                .round()
-                .max(14.0);
-
-            // Header row: Lucide icon + bold alert title.
-            let icon_str = icon.codepoint().to_string();
-            let shaped_icon = p.text(&icon_str, UiFont::Icon, BASE_FONT_SIZE, 400, None);
-            let title_str = kind.title().to_owned();
-            let shaped_title = p.text(&title_str, UiFont::Sans, BASE_FONT_SIZE, 700, None);
-            let icon_x = x_off + bar_w + pad_x;
-            let title_x = icon_x + shaped_icon.width + p.s(6.0);
-            ctx.lines.push(LayoutLine {
-                y: y_off + pad_y,
-                height: line_h,
-                runs: vec![
-                    LayoutRun {
-                        x: icon_x,
-                        text: String::new(),
-                        shaped: shaped_icon,
-                        color: accent_run,
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    },
-                    LayoutRun {
-                        x: title_x,
-                        text: title_str,
-                        shaped: shaped_title,
-                        color: accent_run,
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    },
-                ],
-            });
-
-            let mut cy = pad_y + line_h + p.s(6.0);
-            let gap = p.s(6.0);
-            for (i, child) in blocks.iter().enumerate() {
-                if i > 0 {
-                    cy += gap;
-                }
-                cy += layout_block_into(
-                    p,
-                    child,
-                    x_off + bar_w + pad_x,
-                    y_off + cy,
-                    child_w,
-                    list_depth,
-                    false,
-                    ctx,
-                );
-            }
-            let total_h = (cy + pad_y).max(line_h + pad_y * 2.0);
-            let radius = p.s(radius_sm());
-            ctx.decorations.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off,
-                w: avail_w,
-                h: total_h,
-                fill: Some((accent_decor, 0.09)),
-                border: Some((accent_decor, 0.30)),
-                radius,
-            });
-            ctx.decorations.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off,
-                w: bar_w,
-                h: total_h,
-                fill: Some((accent_decor, 0.95)),
-                border: None,
-                radius: bar_w * 0.5,
-            });
-            total_h
-        }
-        MdBlockKind::Code { lang, text } => {
-            let key = snippet_key(lang.as_deref(), text);
-            ctx.code_snippet_key = Some(key);
-            let highlighted = match ctx.code_highlights.get(&key) {
-                Some(Some(lines)) => Some(lines.clone()),
-                Some(None) => None,
-                None => {
-                    if let Some(l) = lang.as_ref().filter(|s| !s.is_empty()) {
-                        ctx.code_highlights.insert(key, None);
-                        ctx.pending_snippets
-                            .push((key, l.clone(), Arc::clone(text)));
-                    }
-                    None
-                }
-            };
-
-            let pad_x = p.s(12.0);
-            let pad_y = p.s(10.0);
-            let header_h = p.s(26.0);
-            let font_size = (BASE_FONT_SIZE - 1.5).max(11.5);
-            let line_h = (font_size * 1.48 * p.scale).round().max(14.0);
-            let radius = p.s(radius_sm());
-
-            // Header bar with language label on the left and hover «Copy» button on the right.
-            let label = lang.as_deref().unwrap_or("text");
-            let shaped_lang = p.text(label, UiFont::Mono, CAPTION.size, 500, None);
-            ctx.lines.push(LayoutLine {
-                y: y_off,
-                height: header_h,
-                runs: vec![LayoutRun {
-                    x: x_off + pad_x,
-                    text: label.to_owned(),
-                    shaped: shaped_lang,
-                    color: RunColor::Muted,
-                    underline: false,
-                    strike: false,
-                    code_bg: false,
-                    href: None,
-                }],
-            });
-
-            let btn_w = p.s(54.0);
-            let btn_h = p.s(20.0);
-            let btn_rect = Rect::new(
-                x_off + avail_w - btn_w - p.s(6.0),
-                y_off + ((header_h - btn_h) * 0.5).floor(),
-                btn_w,
-                btn_h,
-            );
-            ctx.code_copy = Some((btn_rect, Arc::clone(text)));
-
-            ctx.decorations.push(BlockDecoration::Rule {
-                x: x_off,
-                y: y_off + header_h,
-                w: avail_w,
-                color: DecorColor::Border,
-            });
-
-            let mut cy = header_h + pad_y;
-            let mut max_line_w = 0.0f32;
-            let code_lines: Vec<&str> = if text.is_empty() {
-                vec![""]
-            } else {
-                text.lines().collect()
-            };
-            for (li, raw_line) in code_lines.iter().enumerate() {
-                let spans = highlighted
-                    .as_ref()
-                    .and_then(|v| v.get(li))
-                    .map_or(&[][..], Vec::as_slice);
-                let mut runs = Vec::new();
-                let mut cx = x_off + pad_x;
-                for (seg, color, bold) in slice_highlighted_line(raw_line, spans) {
-                    if seg.is_empty() {
-                        continue;
-                    }
-                    let weight = if bold { 700 } else { 400 };
-                    let shaped = p.text(seg, UiFont::Mono, font_size, weight, None);
-                    let w = shaped.width;
-                    runs.push(LayoutRun {
-                        x: cx,
-                        text: seg.to_owned(),
-                        shaped,
-                        color: RunColor::Syntax(color),
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    });
-                    cx += w;
-                }
-                max_line_w = max_line_w.max((cx - x_off) + pad_x);
-                ctx.lines.push(LayoutLine {
-                    y: y_off + cy,
-                    height: line_h,
-                    runs,
-                });
-                cy += line_h;
-            }
-            let total_h = cy + pad_y;
-            if max_line_w > avail_w + 1.0 {
-                ctx.table_scroll_width = Some(max_line_w);
-            }
-            ctx.decorations.insert(
-                0,
-                BlockDecoration::Rect {
-                    x: x_off,
-                    y: y_off,
-                    w: avail_w.max(max_line_w),
-                    h: total_h,
-                    fill: Some((DecorColor::CodeBg, 1.0)),
-                    border: Some((DecorColor::Border, 0.7)),
-                    radius,
-                },
-            );
-            total_h
-        }
-        MdBlockKind::List { ordered, items } => {
-            let indent = p.s(24.0);
-            let child_w = (avail_w - indent).max(p.s(80.0));
-            let item_gap = p.s(4.0);
-            let line_h = (BASE_FONT_SIZE * LINE_HEIGHT_RATIO * p.scale)
-                .round()
-                .max(12.0);
-            let mut cy = 0.0f32;
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    cy += item_gap;
-                }
-                let marker_y = y_off + cy;
-                if let Some(checked) = item.task {
-                    let sz = p.s(13.0).max(10.0);
-                    ctx.decorations.push(BlockDecoration::Checkbox {
-                        x: x_off + p.s(4.0),
-                        y: marker_y + ((line_h - sz) * 0.5).floor(),
-                        size: sz,
-                        checked,
-                    });
-                } else if let Some(start) = ordered {
-                    let num = format!("{}.", start + i as u64);
-                    let shaped = p.text(&num, UiFont::Sans, BASE_FONT_SIZE, 500, None);
-                    let mx = (x_off + indent - p.s(6.0) - shaped.width).max(x_off);
-                    ctx.lines.push(LayoutLine {
-                        y: marker_y,
-                        height: line_h,
-                        runs: vec![LayoutRun {
-                            x: mx,
-                            text: num,
-                            shaped,
-                            color: RunColor::Muted,
-                            underline: false,
-                            strike: false,
-                            code_bg: false,
-                            href: None,
-                        }],
-                    });
-                } else {
-                    let sz = p.s(5.0).max(4.0);
-                    ctx.decorations.push(BlockDecoration::Bullet {
-                        x: x_off + p.s(8.0),
-                        y: marker_y + ((line_h - sz) * 0.5).floor(),
-                        size: sz,
-                        filled: list_depth == 0,
-                    });
-                }
-
-                let mut item_h = 0.0f32;
-                for (bi, child) in item.blocks.iter().enumerate() {
-                    if bi > 0 {
-                        item_h += item_gap;
-                    }
-                    let ch = layout_block_into(
-                        p,
-                        child,
-                        x_off + indent,
-                        y_off + cy + item_h,
-                        child_w,
-                        list_depth + 1,
-                        false,
-                        ctx,
-                    );
-                    item_h += ch;
-                }
-                cy += item_h.max(line_h);
-            }
-            cy
-        }
-        MdBlockKind::Table { align, head, rows } => layout_table(
-            p,
-            x_off,
-            y_off,
-            avail_w,
-            align,
-            head,
-            rows,
-            &mut ctx.lines,
-            &mut ctx.decorations,
-            &mut ctx.table_scroll_width,
-        ),
-        MdBlockKind::FootnoteDef { label, blocks } => {
-            let mut cy = p.s(6.0);
-            ctx.decorations.push(BlockDecoration::Rule {
-                x: x_off,
-                y: y_off,
-                w: (avail_w * 0.35).min(p.s(180.0)),
-                color: DecorColor::Border,
-            });
-            let prefix = format!("[{label}] ");
-            let shaped_prefix = p.text(&prefix, UiFont::Sans, CAPTION.size + 1.0, 600, None);
-            let indent = shaped_prefix.width + p.s(4.0);
-            let line_h = ((CAPTION.size + 1.0) * LINE_HEIGHT_RATIO * p.scale)
-                .round()
-                .max(12.0);
-            ctx.lines.push(LayoutLine {
-                y: y_off + cy,
-                height: line_h,
-                runs: vec![LayoutRun {
-                    x: x_off,
-                    text: prefix,
-                    shaped: shaped_prefix,
-                    color: RunColor::Accent,
-                    underline: false,
-                    strike: false,
-                    code_bg: false,
-                    href: Some(format!("#fnref-{label}")),
-                }],
-            });
-            let child_w = (avail_w - indent).max(p.s(80.0));
-            for (i, child) in blocks.iter().enumerate() {
-                if i > 0 {
-                    cy += p.s(4.0);
-                }
-                cy += layout_block_into(
-                    p,
-                    child,
-                    x_off + indent,
-                    y_off + cy,
-                    child_w,
-                    list_depth,
-                    false,
-                    ctx,
-                );
-            }
-            let back = " ↩".to_owned();
-            let shaped_back = p.text(&back, UiFont::Sans, CAPTION.size + 1.0, 500, None);
-            if let Some(last_line) = ctx.lines.last_mut() {
-                let bx = last_line
-                    .runs
-                    .last()
-                    .map_or(x_off + indent, |r| r.x + r.shaped.width);
-                last_line.runs.push(LayoutRun {
-                    x: bx,
-                    text: back,
-                    shaped: shaped_back,
-                    color: RunColor::Accent,
-                    underline: false,
-                    strike: false,
-                    code_bg: false,
-                    href: Some(format!("#fnref-{label}")),
-                });
-            }
-            cy.max(line_h)
-        }
-        MdBlockKind::Details { summary, blocks } => {
-            let pad_x = p.s(10.0);
-            let pad_y = p.s(6.0);
-            let radius = p.s(radius_sm());
-            let arrow = if details_open { "▾ " } else { "▸ " };
-            let mut atoms = vec![InlineAtom {
-                text: arrow.to_owned(),
-                font: UiFont::Sans,
-                weight: 700,
-                color: RunColor::Muted,
-                underline: false,
-                strike: false,
-                code_bg: false,
-                href: None,
-                line_break: false,
-            }];
-            flatten_inlines(summary, 600, RunColor::Body, false, false, None, &mut atoms);
-            let (mut sum_lines, sum_h) = wrap_atoms(
-                p,
-                &atoms,
-                BASE_FONT_SIZE,
-                (avail_w - pad_x * 2.0).max(p.s(60.0)),
-            );
-            let header_h = sum_h + pad_y * 2.0;
-            ctx.details_header_h = Some(header_h);
-
-            ctx.decorations.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off,
-                w: avail_w,
-                h: header_h,
-                fill: Some((DecorColor::Surface, 0.75)),
-                border: Some((DecorColor::Border, 0.7)),
-                radius,
-            });
-            offset_lines(&mut sum_lines, x_off + pad_x, y_off + pad_y);
-            ctx.lines.extend(sum_lines);
-
-            if !details_open {
-                return header_h;
-            }
-            let body_pad = p.s(12.0);
-            let gap = p.s(8.0);
-            let child_w = (avail_w - body_pad * 2.0).max(p.s(80.0));
-            let mut cy = header_h + p.s(8.0);
-            for (i, child) in blocks.iter().enumerate() {
-                if i > 0 {
-                    cy += gap;
-                }
-                cy += layout_block_into(
-                    p,
-                    child,
-                    x_off + body_pad,
-                    y_off + cy,
-                    child_w,
-                    list_depth,
-                    false,
-                    ctx,
-                );
-            }
-            let total_h = cy + p.s(6.0);
-            ctx.decorations.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off + header_h,
-                w: avail_w,
-                h: (total_h - header_h).max(0.0),
-                fill: Some((DecorColor::Surface, 0.3)),
-                border: Some((DecorColor::Border, 0.45)),
-                radius,
-            });
-            total_h
-        }
-        MdBlockKind::Html(raw) => {
-            let pad_x = p.s(10.0);
-            let pad_y = p.s(6.0);
-            let font_size = (BASE_FONT_SIZE * 0.85).max(11.0);
-            let line_h = (font_size * 1.4 * p.scale).round().max(12.0);
-            let inner_w = (avail_w - pad_x * 2.0).max(p.s(60.0));
-            let mut cy = pad_y;
-            for raw_line in raw.lines() {
-                let shaped = p.text(raw_line, UiFont::Mono, font_size, 400, Some(inner_w));
-                ctx.lines.push(LayoutLine {
-                    y: y_off + cy,
-                    height: line_h,
-                    runs: vec![LayoutRun {
-                        x: x_off + pad_x,
-                        text: raw_line.to_owned(),
-                        shaped,
-                        color: RunColor::Muted,
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    }],
-                });
-                cy += line_h;
-            }
-            let total_h = (cy + pad_y).max(line_h + pad_y * 2.0);
-            ctx.decorations.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off,
-                w: avail_w,
-                h: total_h,
-                fill: Some((DecorColor::Surface, 0.4)),
-                border: Some((DecorColor::Border, 0.4)),
-                radius: p.s(radius_sm()),
-            });
-            total_h
-        }
-        MdBlockKind::Mermaid { source } => {
-            layout_mermaid_block(p, source, x_off, y_off, avail_w, ctx)
-        }
-        MdBlockKind::Image(img) => layout_image_block(p, img, x_off, y_off, avail_w, ctx),
-    }
-}
-
-fn layout_mermaid_block(
-    p: &mut Painter<'_>,
-    source: &Arc<str>,
-    x_off: f32,
-    y_off: f32,
-    avail_w: f32,
-    ctx: &mut LayoutCtx<'_>,
-) -> f32 {
-    if !ctx.mermaid_enabled || ctx.mermaid_show_code {
-        let code_block = MdBlock {
-            kind: MdBlockKind::Code {
-                lang: Some("mermaid".to_owned()),
-                text: Arc::clone(source),
-            },
-            source_lines: (0, 0),
-        };
-        let h = layout_block_into(p, &code_block, x_off, y_off, avail_w, 0, false, ctx);
-        if ctx.mermaid_enabled {
-            let header_h = p.s(26.0);
-            let btn_w = p.s(64.0);
-            let btn_h = p.s(20.0);
-            let btn_rect = Rect::new(
-                x_off + avail_w - btn_w - p.s(66.0),
-                y_off + ((header_h - btn_h) * 0.5).floor(),
-                btn_w,
-                btn_h,
-            );
-            ctx.mermaid_toggle = Some((btn_rect, true));
-        }
-        return h;
-    }
-
-    let hash = diagram_hash(source, ctx.mermaid_colors);
-    ctx.mermaid_hash = Some(hash);
-
-    if let std::collections::hash_map::Entry::Vacant(e) = ctx.diagrams.entry(hash) {
-        let max_side = (avail_w.max(640.0) * 2.0).round() as u32;
-        e.insert(DiagramSlot::Pending);
-        ctx.pending_diagrams.push((
-            hash,
-            Arc::clone(source),
-            ctx.mermaid_colors.clone(),
-            max_side,
-        ));
-    }
-
-    match ctx.diagrams.get(&hash).cloned() {
-        Some(DiagramSlot::Failed(err)) => {
-            let code_block = MdBlock {
-                kind: MdBlockKind::Code {
-                    lang: Some("mermaid".to_owned()),
-                    text: Arc::clone(source),
-                },
-                source_lines: (0, 0),
-            };
-            let code_h = layout_block_into(p, &code_block, x_off, y_off, avail_w, 0, false, ctx);
-            let err_msg = format!("Mermaid: {err}");
-            let err_h = layout_muted_line(
-                p,
-                x_off + p.s(4.0),
-                y_off + code_h + p.s(4.0),
-                avail_w - p.s(8.0),
-                &err_msg,
-                &mut ctx.lines,
-            );
-            code_h + p.s(4.0) + err_h
-        }
-        Some(DiagramSlot::Decoded { image, .. }) => layout_mermaid_ready(
-            p,
-            hash,
-            image.width,
-            image.height,
-            x_off,
-            y_off,
-            avail_w,
-            ctx,
-        ),
-        Some(DiagramSlot::Ready { width, height, .. }) => {
-            layout_mermaid_ready(p, hash, width, height, x_off, y_off, avail_w, ctx)
-        }
-        Some(DiagramSlot::Pending) | None => {
-            let header_h = p.s(26.0);
-            let pad_x = p.s(12.0);
-            let pad_y = p.s(10.0);
-            let radius = p.s(radius_sm());
-            let shaped_lbl = p.text("mermaid", UiFont::Mono, CAPTION.size, 500, None);
-            ctx.lines.push(LayoutLine {
-                y: y_off,
-                height: header_h,
-                runs: vec![LayoutRun {
-                    x: x_off + pad_x,
-                    text: "mermaid".to_owned(),
-                    shaped: shaped_lbl,
-                    color: RunColor::Muted,
-                    underline: false,
-                    strike: false,
-                    code_bg: false,
-                    href: None,
-                }],
-            });
-            let btn_w = p.s(48.0);
-            let btn_h = p.s(20.0);
-            ctx.mermaid_toggle = Some((
-                Rect::new(
-                    x_off + avail_w - btn_w - p.s(6.0),
-                    y_off + ((header_h - btn_h) * 0.5).floor(),
-                    btn_w,
-                    btn_h,
-                ),
-                false,
-            ));
-            let msg_h = layout_muted_line(
-                p,
-                x_off + pad_x,
-                y_off + header_h + pad_y,
-                avail_w - pad_x * 2.0,
-                "Rendering Mermaid diagram…",
-                &mut ctx.lines,
-            );
-            let total_h = header_h + msg_h + pad_y * 2.0;
-            ctx.decorations.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off,
-                w: avail_w,
-                h: total_h,
-                fill: Some((DecorColor::Surface, 0.45)),
-                border: Some((DecorColor::Border, 0.7)),
-                radius,
-            });
-            total_h
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn layout_mermaid_ready(
-    p: &mut Painter<'_>,
-    hash: u64,
-    natural_w: u32,
-    natural_h: u32,
-    x_off: f32,
-    y_off: f32,
-    avail_w: f32,
-    ctx: &mut LayoutCtx<'_>,
-) -> f32 {
-    let header_h = p.s(26.0);
-    let pad_x = p.s(12.0);
-    let pad_y = p.s(12.0);
-    let radius = p.s(radius_sm());
-    let inner_w = (avail_w - pad_x * 2.0).max(64.0);
-
-    let mut w = ((natural_w.max(1) as f32) * 0.5 * p.scale).round();
-    let mut h = ((natural_h.max(1) as f32) * 0.5 * p.scale).round();
-    if w > inner_w {
-        let ratio = inner_w / w;
-        w = inner_w.floor();
-        h = (h * ratio).round().max(1.0);
-    }
-
-    let shaped_lbl = p.text("mermaid", UiFont::Mono, CAPTION.size, 500, None);
-    ctx.lines.push(LayoutLine {
-        y: y_off,
-        height: header_h,
-        runs: vec![LayoutRun {
-            x: x_off + pad_x,
-            text: "mermaid".to_owned(),
-            shaped: shaped_lbl,
-            color: RunColor::Muted,
-            underline: false,
-            strike: false,
-            code_bg: false,
-            href: None,
-        }],
-    });
-    let btn_w = p.s(48.0);
-    let btn_h = p.s(20.0);
-    ctx.mermaid_toggle = Some((
-        Rect::new(
-            x_off + avail_w - btn_w - p.s(6.0),
-            y_off + ((header_h - btn_h) * 0.5).floor(),
-            btn_w,
-            btn_h,
-        ),
-        false,
-    ));
-
-    let total_h = header_h + h + pad_y * 2.0;
-    ctx.decorations.push(BlockDecoration::Rect {
-        x: x_off,
-        y: y_off,
-        w: avail_w,
-        h: total_h,
-        fill: Some((DecorColor::Surface, 0.35)),
-        border: Some((DecorColor::Border, 0.7)),
-        radius,
-    });
-    ctx.decorations.push(BlockDecoration::Rule {
-        x: x_off,
-        y: y_off + header_h,
-        w: avail_w,
-        color: DecorColor::Border,
-    });
-    let dx = x_off + pad_x + ((inner_w - w) * 0.5).max(0.0).floor();
-    ctx.decorations.push(BlockDecoration::Diagram {
-        hash,
-        x: dx,
-        y: y_off + header_h + pad_y,
-        w,
-        h,
-    });
-    total_h
-}
-
-/// Resolves an [`ImageSrc`] against the Markdown file's directory into a stable [`ImageKey`].
-fn resolve_image_key(src: &ImageSrc, base_dir: Option<&Path>) -> ImageKey {
-    match src {
-        ImageSrc::Remote(url) => ImageKey::Remote(url.clone()),
-        ImageSrc::Local(rel) => {
-            let decoded = rel.to_string_lossy().replace("%20", " ");
-            let p = Path::new(&decoded);
-            let full = if p.is_absolute() {
-                p.to_path_buf()
-            } else if let Some(dir) = base_dir {
-                dir.join(p)
-            } else {
-                p.to_path_buf()
-            };
-            ImageKey::Local(normalize_path(&full))
-        }
-    }
-}
-
-/// Computes `(display_w, display_h)` in physical pixels for an image given its
-/// natural pixel size, optional HTML `width`/`height` hints, column width, and UI scale.
-pub fn compute_image_display_size(
-    img: &ImageRef,
-    natural_w: u32,
-    natural_h: u32,
-    avail_w: f32,
-    scale: f32,
-) -> (f32, f32) {
-    let nw = (natural_w.max(1) as f32) * scale.clamp(1.0, 2.0);
-    let nh = (natural_h.max(1) as f32) * scale.clamp(1.0, 2.0);
-    let aspect = (natural_w.max(1) as f32) / (natural_h.max(1) as f32);
-    let (mut w, mut h) = match (img.width, img.height) {
-        (Some(ew), Some(eh)) => ((ew * scale).round(), (eh * scale).round()),
-        (Some(ew), None) => {
-            let w = (ew * scale).round();
-            (w, (w / aspect).round().max(1.0))
-        }
-        (None, Some(eh)) => {
-            let h = (eh * scale).round();
-            ((h * aspect).round().max(1.0), h)
-        }
-        (None, None) => (nw.round(), nh.round()),
-    };
-    if w > avail_w && avail_w > 0.0 {
-        let ratio = avail_w / w;
-        w = avail_w.floor();
-        h = (h * ratio).round().max(1.0);
-    }
-    (w.max(1.0), h.max(1.0))
-}
-
-fn layout_image_block(
-    p: &mut Painter<'_>,
-    img: &ImageRef,
-    x_off: f32,
-    y_off: f32,
-    avail_w: f32,
-    ctx: &mut LayoutCtx<'_>,
-) -> f32 {
-    let key = resolve_image_key(&img.src, ctx.base_dir);
-    // When `markdown.remote_images` is false, remote images render as clickable
-    // links with their alt text and make zero network requests (SPEC 24).
-    if let ImageKey::Remote(url) = &key
-        && !ctx.remote_images_enabled
-    {
-        let label = if img.alt.is_empty() {
-            url.clone()
-        } else {
-            img.alt.clone()
-        };
-        let atoms = vec![InlineAtom {
-            text: label,
-            font: UiFont::Sans,
-            weight: 400,
-            color: RunColor::Accent,
-            underline: true,
-            strike: false,
-            code_bg: false,
-            href: Some(url.clone()),
-            line_break: false,
-        }];
-        let (mut lines, h) = wrap_atoms(p, &atoms, BASE_FONT_SIZE, avail_w);
-        offset_lines(&mut lines, x_off, y_off);
-        ctx.lines.extend(lines);
-        return h;
-    }
-
-    ctx.image_keys.push(key.clone());
-
-    if !ctx.images.contains_key(&key) {
-        let max_side = (avail_w.max(512.0) * 2.0).round() as u32;
-        match &key {
-            ImageKey::Local(path) => {
-                ctx.images.insert(key.clone(), ImageSlot::Pending);
-                ctx.pending_local_images
-                    .push((key.clone(), path.clone(), max_side));
-            }
-            ImageKey::Remote(url) => {
-                ctx.images.insert(key.clone(), ImageSlot::Pending);
-                ctx.pending_remote_images
-                    .push((key.clone(), url.clone(), max_side));
-            }
-        }
-    }
-
-    match ctx.images.get(&key).cloned() {
-        Some(ImageSlot::Decoded { image, .. }) => {
-            let (w, h) =
-                compute_image_display_size(img, image.width, image.height, avail_w, p.scale);
-            let x = if img.center {
-                x_off + ((avail_w - w) * 0.5).max(0.0).floor()
-            } else {
-                x_off
-            };
-            ctx.decorations.push(BlockDecoration::Image {
-                key,
-                x,
-                y: y_off,
-                w,
-                h,
-            });
-            h
-        }
-        Some(ImageSlot::Ready { width, height, .. }) => {
-            let (w, h) = compute_image_display_size(img, width, height, avail_w, p.scale);
-            let x = if img.center {
-                x_off + ((avail_w - w) * 0.5).max(0.0).floor()
-            } else {
-                x_off
-            };
-            ctx.decorations.push(BlockDecoration::Image {
-                key,
-                x,
-                y: y_off,
-                w,
-                h,
-            });
-            h
-        }
-        Some(ImageSlot::Failed(_)) => {
-            // Broken image fallback: warning icon + alt text (or source path/URL).
-            let label = if !img.alt.is_empty() {
-                img.alt.clone()
-            } else {
-                match &img.src {
-                    ImageSrc::Local(lp) => lp.display().to_string(),
-                    ImageSrc::Remote(u) => u.clone(),
-                }
-            };
-            let pad_x = p.s(10.0);
-            let pad_y = p.s(6.0);
-            let line_h = (CAPTION.size * 1.5 * p.scale).round().max(16.0);
-            let icon_str = Icon::Warning.codepoint().to_string();
-            let shaped_icon = p.text(&icon_str, UiFont::Icon, CAPTION.size + 1.0, 400, None);
-            let shaped_text = p.text(
-                &label,
-                UiFont::Sans,
-                CAPTION.size + 1.0,
-                400,
-                Some((avail_w - pad_x * 2.0 - shaped_icon.width - p.s(6.0)).max(40.0)),
-            );
-            let box_w =
-                (shaped_icon.width + p.s(6.0) + shaped_text.width + pad_x * 2.0).min(avail_w);
-            let box_h = line_h + pad_y * 2.0;
-            let bx = if img.center {
-                x_off + ((avail_w - box_w) * 0.5).max(0.0).floor()
-            } else {
-                x_off
-            };
-            ctx.decorations.push(BlockDecoration::Rect {
-                x: bx,
-                y: y_off,
-                w: box_w,
-                h: box_h,
-                fill: Some((DecorColor::Surface, 0.55)),
-                border: Some((DecorColor::Border, 0.7)),
-                radius: p.s(radius_sm()),
-            });
-            ctx.lines.push(LayoutLine {
-                y: y_off + pad_y,
-                height: line_h,
-                runs: vec![
-                    LayoutRun {
-                        x: bx + pad_x,
-                        text: String::new(),
-                        shaped: shaped_icon,
-                        color: RunColor::Warning,
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    },
-                    LayoutRun {
-                        x: bx + pad_x + p.s(18.0),
-                        text: label,
-                        shaped: shaped_text,
-                        color: RunColor::Muted,
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    },
-                ],
-            });
-            box_h
-        }
-        Some(ImageSlot::Pending) | None => {
-            // Reserve explicit width/height if given, else a compact 1-line placeholder.
-            let label = if img.alt.is_empty() {
-                "Loading image…".to_owned()
-            } else {
-                img.alt.clone()
-            };
-            if let (Some(ew), Some(eh)) = (img.width, img.height) {
-                let w = (ew * p.scale).round().min(avail_w).max(24.0);
-                let h = (eh * p.scale).round().max(24.0);
-                let bx = if img.center {
-                    x_off + ((avail_w - w) * 0.5).max(0.0).floor()
-                } else {
-                    x_off
-                };
-                ctx.decorations.push(BlockDecoration::Rect {
-                    x: bx,
-                    y: y_off,
-                    w,
-                    h,
-                    fill: Some((DecorColor::Surface, 0.45)),
-                    border: Some((DecorColor::Border, 0.5)),
-                    radius: p.s(radius_sm()),
-                });
-                let shaped = p.text(
-                    &label,
-                    UiFont::Sans,
-                    CAPTION.size,
-                    400,
-                    Some((w - p.s(8.0)).max(16.0)),
-                );
-                let tx = bx + ((w - shaped.width) * 0.5).max(p.s(4.0)).floor();
-                let line_h = shaped.height.max(14.0);
-                ctx.lines.push(LayoutLine {
-                    y: y_off + ((h - line_h) * 0.5).max(0.0).floor(),
-                    height: line_h,
-                    runs: vec![LayoutRun {
-                        x: tx,
-                        text: label,
-                        shaped,
-                        color: RunColor::Muted,
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    }],
-                });
-                h
-            } else {
-                layout_muted_line(p, x_off, y_off, avail_w, &label, &mut ctx.lines)
-            }
-        }
-    }
-}
-
-/// Splits a code line into `(slice, SyntaxColor, bold)` segments from sorted
-/// [`StyledSpan`]s, filling gaps with `SyntaxColor::Plain`.
-fn slice_highlighted_line<'a>(
-    line: &'a str,
-    spans: &[StyledSpan],
-) -> Vec<(&'a str, SyntaxColor, bool)> {
-    let mut out = Vec::new();
-    let len = line.len();
-    let mut pos = 0usize;
-    for span in spans {
-        let s = (span.byte_start as usize).min(len);
-        let e = (span.byte_end as usize).min(len);
-        if s > pos && line.is_char_boundary(pos) && line.is_char_boundary(s) {
-            out.push((&line[pos..s], SyntaxColor::Plain, false));
-        }
-        if e > s && line.is_char_boundary(s) && line.is_char_boundary(e) {
-            out.push((&line[s..e], span.color, span.bold));
-            pos = e;
-        }
-    }
-    if pos < len && line.is_char_boundary(pos) {
-        out.push((&line[pos..], SyntaxColor::Plain, false));
-    }
-    out
-}
-
-#[allow(clippy::too_many_arguments)]
-fn layout_table(
-    p: &mut Painter<'_>,
-    x_off: f32,
-    y_off: f32,
-    avail_w: f32,
-    align: &[Align],
-    head: &[Vec<Inline>],
-    rows: &[Vec<Vec<Inline>>],
-    out_lines: &mut Vec<LayoutLine>,
-    out_decor: &mut Vec<BlockDecoration>,
-    out_table_w: &mut Option<f32>,
-) -> f32 {
-    let col_count = head.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
-    if col_count == 0 {
-        return 0.0;
-    }
-
-    let cell_pad_x = p.s(10.0);
-    let cell_pad_y = p.s(6.0);
-    let min_col_w = p.s(72.0);
-    let max_col_w = p.s(320.0);
-    let font_size = (BASE_FONT_SIZE - 0.5).max(12.0);
-
-    // Estimate natural width per column.
-    let mut col_widths = vec![min_col_w; col_count];
-    for (ci, cell) in head.iter().enumerate() {
-        let w = measure_inlines_width(p, cell, font_size, 700) + cell_pad_x * 2.0;
-        col_widths[ci] = col_widths[ci].max(w).min(max_col_w);
-    }
-    for row in rows {
-        for (ci, cell) in row.iter().enumerate().take(col_count) {
-            let w = measure_inlines_width(p, cell, font_size, 400) + cell_pad_x * 2.0;
-            col_widths[ci] = col_widths[ci].max(w).min(max_col_w);
-        }
-    }
-
-    let total_w: f32 = col_widths.iter().sum();
-    let table_w = if total_w < avail_w {
-        // Keep natural table width (capped to avail_w) without over-stretching tiny tables.
-        total_w
-    } else {
-        *out_table_w = Some(total_w);
-        total_w
-    };
-
-    let mut cy = 0.0f32;
-    let all_rows = std::iter::once((true, head)).chain(rows.iter().map(|r| (false, r.as_slice())));
-
-    for (row_idx, (is_head, cells)) in all_rows.enumerate() {
-        let mut cell_layouts: Vec<(Vec<LayoutLine>, f32)> = Vec::with_capacity(col_count);
-        let mut row_h = (font_size * LINE_HEIGHT_RATIO * p.scale).round() + cell_pad_y * 2.0;
-        for (ci, &col_w) in col_widths.iter().enumerate().take(col_count) {
-            let cw = (col_w - cell_pad_x * 2.0).max(p.s(32.0));
-            let cell = cells.get(ci).map_or(&[][..], Vec::as_slice);
-            let mut atoms = Vec::new();
-            flatten_inlines(
-                cell,
-                if is_head { 700 } else { 400 },
-                RunColor::Body,
-                false,
-                false,
-                None,
-                &mut atoms,
-            );
-            let (lines, h) = wrap_atoms(p, &atoms, font_size, cw);
-            row_h = row_h.max(h + cell_pad_y * 2.0);
-            cell_layouts.push((lines, cw));
-        }
-
-        if is_head {
-            out_decor.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off + cy,
-                w: table_w,
-                h: row_h,
-                fill: Some((DecorColor::SurfaceElevated, 0.85)),
-                border: None,
-                radius: 0.0,
-            });
-        } else if row_idx % 2 == 0 {
-            out_decor.push(BlockDecoration::Rect {
-                x: x_off,
-                y: y_off + cy,
-                w: table_w,
-                h: row_h,
-                fill: Some((DecorColor::Surface, 0.35)),
-                border: None,
-                radius: 0.0,
-            });
-        }
-
-        let mut cx = x_off;
-        for (ci, (mut lines, inner_w)) in cell_layouts.into_iter().enumerate() {
-            let col_align = align.get(ci).copied().unwrap_or(Align::None);
-            for line in &mut lines {
-                let line_w = line.runs.last().map_or(0.0, |r| r.x + r.shaped.width);
-                let align_shift = match col_align {
-                    Align::Center => ((inner_w - line_w) * 0.5).max(0.0).floor(),
-                    Align::Right => (inner_w - line_w).max(0.0).floor(),
-                    Align::Left | Align::None => 0.0,
-                };
-                line.y += y_off + cy + cell_pad_y;
-                for run in &mut line.runs {
-                    run.x += cx + cell_pad_x + align_shift;
-                }
-            }
-            out_lines.extend(lines);
-            cx += col_widths[ci];
-        }
-
-        // Row bottom hairline.
-        out_decor.push(BlockDecoration::Rule {
-            x: x_off,
-            y: y_off + cy + row_h,
-            w: table_w,
-            color: DecorColor::Border,
-        });
-        cy += row_h;
-    }
-
-    // Outer table border.
-    out_decor.push(BlockDecoration::Rect {
-        x: x_off,
-        y: y_off,
-        w: table_w,
-        h: cy,
-        fill: None,
-        border: Some((DecorColor::Border, 0.7)),
-        radius: p.s(radius_sm()),
-    });
-
-    if out_table_w.is_some() {
-        cy + p.s(6.0)
-    } else {
-        cy
-    }
-}
-
-fn measure_inlines_width(p: &mut Painter<'_>, inlines: &[Inline], size: f32, weight: u16) -> f32 {
-    let text = crate::markdown::parse::plain_text(inlines);
-    if text.is_empty() {
-        return 0.0;
-    }
-    p.text(&text, UiFont::Sans, size, weight, None).width
-}
-
-fn layout_muted_line(
-    p: &mut Painter<'_>,
-    x_off: f32,
-    y_off: f32,
-    avail_w: f32,
-    text: &str,
-    out_lines: &mut Vec<LayoutLine>,
-) -> f32 {
-    let atoms = vec![InlineAtom {
-        text: text.to_owned(),
-        font: UiFont::Sans,
-        weight: 400,
-        color: RunColor::Muted,
-        underline: false,
-        strike: false,
-        code_bg: false,
-        href: None,
-        line_break: false,
-    }];
-    let (mut lines, h) = wrap_atoms(p, &atoms, CAPTION.size + 1.0, avail_w);
-    offset_lines(&mut lines, x_off, y_off);
-    out_lines.extend(lines);
-    h
-}
-
-fn offset_lines(lines: &mut [LayoutLine], dx: f32, dy: f32) {
-    for line in lines {
-        line.y += dy;
-        for run in &mut line.runs {
-            run.x += dx;
-        }
-    }
-}
-
-fn flatten_inlines(
-    inlines: &[Inline],
-    weight: u16,
-    color: RunColor,
-    underline: bool,
-    strike: bool,
-    href: Option<&str>,
-    out: &mut Vec<InlineAtom>,
-) {
-    for inline in inlines {
-        match inline {
-            Inline::Text(text) => {
-                for piece in split_wrappable(text) {
-                    out.push(InlineAtom {
-                        text: piece.to_owned(),
-                        font: UiFont::Sans,
-                        weight,
-                        color,
-                        underline,
-                        strike,
-                        code_bg: false,
-                        href: href.map(str::to_owned),
-                        line_break: false,
-                    });
-                }
-            }
-            Inline::Strong(children) => {
-                flatten_inlines(children, 700, color, underline, strike, href, out);
-            }
-            Inline::Emphasis(children) => {
-                let em_weight = if weight >= 700 { 700 } else { 500 };
-                flatten_inlines(children, em_weight, color, underline, strike, href, out);
-            }
-            Inline::Strike(children) => {
-                flatten_inlines(
-                    children,
-                    weight,
-                    RunColor::Muted,
-                    underline,
-                    true,
-                    href,
-                    out,
-                );
-            }
-            Inline::Code(code) => {
-                out.push(InlineAtom {
-                    text: code.clone(),
-                    font: UiFont::Mono,
-                    weight: 400,
-                    color: RunColor::Code,
-                    underline: false,
-                    strike,
-                    code_bg: true,
-                    href: href.map(str::to_owned),
-                    line_break: false,
-                });
-            }
-            Inline::Link {
-                href: link_href,
-                children,
-            } => {
-                flatten_inlines(
-                    children,
-                    weight,
-                    RunColor::Accent,
-                    true,
-                    strike,
-                    Some(link_href.as_str()),
-                    out,
-                );
-            }
-            Inline::Image(img) => {
-                let alt = if img.alt.is_empty() {
-                    "[image]".to_owned()
-                } else {
-                    format!("[{}]", img.alt)
-                };
-                out.push(InlineAtom {
-                    text: alt,
-                    font: UiFont::Sans,
-                    weight: 400,
-                    color: RunColor::Muted,
-                    underline: false,
-                    strike: false,
-                    code_bg: false,
-                    href: href.map(str::to_owned),
-                    line_break: false,
-                });
-            }
-            Inline::FootnoteRef(label) => {
-                out.push(InlineAtom {
-                    text: format!("[{label}]"),
-                    font: UiFont::Sans,
-                    weight: 600,
-                    color: RunColor::Accent,
-                    underline: false,
-                    strike: false,
-                    code_bg: false,
-                    href: Some(format!("#fn-{label}")),
-                    line_break: false,
-                });
-            }
-            Inline::LineBreak => {
-                out.push(InlineAtom {
-                    text: String::new(),
-                    font: UiFont::Sans,
-                    weight,
-                    color,
-                    underline: false,
-                    strike: false,
-                    code_bg: false,
-                    href: None,
-                    line_break: true,
-                });
-            }
-        }
-    }
-}
-
-fn split_wrappable(text: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut start = 0;
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_whitespace() {
-            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-                i += 1;
-            }
-            parts.push(&text[start..i]);
-            start = i;
-        } else {
-            i += 1;
-        }
-    }
-    if start < text.len() {
-        parts.push(&text[start..]);
-    }
-    parts
-}
-
-fn wrap_atoms(
-    p: &mut Painter<'_>,
-    atoms: &[InlineAtom],
-    font_size: f32,
-    max_w: f32,
-) -> (Vec<LayoutLine>, f32) {
-    let line_h = (font_size * LINE_HEIGHT_RATIO * p.scale).round().max(12.0);
-    let code_pad_x = p.s(4.0);
-    let mut lines = Vec::new();
-    let mut cur_runs = Vec::new();
-    let mut cur_x = 0.0f32;
-    let mut cur_y = 0.0f32;
-
-    for atom in atoms {
-        if atom.line_break {
-            lines.push(LayoutLine {
-                y: cur_y,
-                height: line_h,
-                runs: std::mem::take(&mut cur_runs),
-            });
-            cur_x = 0.0;
-            cur_y += line_h;
-            continue;
-        }
-        if atom.text.is_empty() {
-            continue;
-        }
-        let atom_size = if atom.code_bg {
-            (font_size * 0.9).max(11.0)
-        } else {
-            font_size
-        };
-        let shaped = p.text(&atom.text, atom.font, atom_size, atom.weight, None);
-        let extra = if atom.code_bg { code_pad_x * 2.0 } else { 0.0 };
-        let run_w = shaped.width + extra;
-
-        if cur_x > 0.0 && cur_x + run_w > max_w {
-            lines.push(LayoutLine {
-                y: cur_y,
-                height: line_h,
-                runs: std::mem::take(&mut cur_runs),
-            });
-            cur_x = 0.0;
-            cur_y += line_h;
-            if atom.text.trim().is_empty() {
-                continue;
-            }
-        }
-
-        let draw_x = if atom.code_bg {
-            cur_x + code_pad_x
-        } else {
-            cur_x
-        };
-        cur_runs.push(LayoutRun {
-            x: draw_x,
-            text: atom.text.clone(),
-            shaped,
-            color: atom.color,
-            underline: atom.underline,
-            strike: atom.strike,
-            code_bg: atom.code_bg,
-            href: atom.href.clone(),
-        });
-        cur_x += run_w;
-    }
-
-    if !cur_runs.is_empty() || lines.is_empty() {
-        lines.push(LayoutLine {
-            y: cur_y,
-            height: line_h,
-            runs: cur_runs,
-        });
-        cur_y += line_h;
-    }
-
-    (lines, cur_y)
 }
 
 fn resolve_decor_color(
@@ -2946,12 +1129,11 @@ fn resolve_decor_color(
     let rgb = match color {
         DecorColor::Border => t.border,
         DecorColor::Surface => t.surface,
-        DecorColor::SurfaceElevated => t.surface_elevated,
         DecorColor::Accent => t.accent,
         DecorColor::Success => t.success,
         DecorColor::Warning => t.warning,
         DecorColor::Error => t.error,
-        DecorColor::QuoteBar => t.border,
+        DecorColor::Important => p.theme.ansi.magenta,
         DecorColor::CodeBg => code_theme.colors.background,
     };
     rgba(rgb, alpha)
@@ -2962,189 +1144,148 @@ fn syntax_rgb(code_theme: &ResolvedCodeTheme, color: SyntaxColor) -> crate::conf
     super::code::resolve_color(&colors.syntax, color, colors.foreground)
 }
 
+/// What to draw an image with, uploading it the first time. `None` while it
+/// is not there; `evicted` if its texture had to leave and has to be made
+/// again.
+fn image_texture(
+    p: &mut Painter<'_>,
+    images: &mut HashMap<ImageKey, ImageSlot>,
+    key: &ImageKey,
+    evicted: &mut bool,
+) -> Option<ImageId> {
+    let slot = images.get_mut(key)?;
+    match slot {
+        ImageSlot::Decoded { id, image } => {
+            let id = *id;
+            let (width, height) = image.natural;
+            let uploaded = p.renderer.upload_image(id, &image.image);
+            *slot = if uploaded {
+                ImageSlot::Ready { id, width, height }
+            } else {
+                ImageSlot::Failed("Image exceeds GPU texture limit".to_owned())
+            };
+            uploaded.then_some(id)
+        }
+        ImageSlot::Ready { id, .. } if p.renderer.has_image(*id) => Some(*id),
+        ImageSlot::Ready { .. } => {
+            images.remove(key);
+            *evicted = true;
+            None
+        }
+        ImageSlot::Pending | ImageSlot::Failed(_) => None,
+    }
+}
+
+fn diagram_texture(
+    p: &mut Painter<'_>,
+    diagrams: &mut HashMap<u64, DiagramSlot>,
+    hash: u64,
+    evicted: &mut bool,
+) -> Option<ImageId> {
+    let slot = diagrams.get_mut(&hash)?;
+    match slot {
+        DiagramSlot::Decoded { id, image } => {
+            let id = *id;
+            let (width, height) = (image.width, image.height);
+            let uploaded = p.renderer.upload_image(id, image);
+            *slot = if uploaded {
+                DiagramSlot::Ready { id, width, height }
+            } else {
+                DiagramSlot::Failed("Diagram exceeds GPU texture limit".to_owned())
+            };
+            uploaded.then_some(id)
+        }
+        DiagramSlot::Ready { id, .. } if p.renderer.has_image(*id) => Some(*id),
+        DiagramSlot::Ready { .. } => {
+            diagrams.remove(&hash);
+            *evicted = true;
+            None
+        }
+        DiagramSlot::Pending | DiagramSlot::Failed(_) => None,
+    }
+}
+
+/// Draws a laid out block with its corner at `origin`. Returns whether it
+/// has to be laid out again.
 #[allow(clippy::too_many_arguments)]
 fn paint_block(
     p: &mut Painter<'_>,
     layout: &BlockLayout,
     block_idx: usize,
-    origin_x: f32,
-    block_y: f32,
+    origin: [f32; 2],
     code_theme: &ResolvedCodeTheme,
-    images: &mut HashMap<ImageKey, ImageSlot>,
-    diagrams: &mut HashMap<u64, DiagramSlot>,
+    assets: &mut Assets,
     selection: Option<(MdPos, MdPos)>,
     block_hovered: bool,
-    copied: bool,
+    copied: Option<usize>,
     clip: Rect,
 ) -> bool {
     let mut evicted = false;
     let tokens = *p.tokens();
     let hairline = p.hairline();
-    let code_pad_x = p.s(3.0);
-    let code_pad_y = p.s(1.0);
     let radius = p.s(radius_sm());
+    let [origin_x, block_y] = origin;
+    let on_screen = |r: &Rect| Rect::new(origin_x + r.x, block_y + r.y, r.w, r.h);
+    let is_seen = |r: &Rect| r.bottom() >= clip.y && r.y <= clip.bottom();
 
-    // 1. Paint block decorations (backgrounds, borders, rules, bullets, checkboxes, images).
+    // 1. Backgrounds, borders, rules, bullets, checkboxes and images.
     for decor in &layout.decorations {
+        let rect = match decor {
+            BlockDecoration::Rule { x, y, w } => Rect::new(*x, *y, *w, hairline),
+            BlockDecoration::Rect { rect, .. }
+            | BlockDecoration::Bullet { rect, .. }
+            | BlockDecoration::Checkbox { rect, .. }
+            | BlockDecoration::Image { rect, .. }
+            | BlockDecoration::Diagram { rect, .. } => *rect,
+        };
+        let rect = on_screen(&rect);
+        if !is_seen(&rect) {
+            continue;
+        }
         match decor {
-            &BlockDecoration::Rect {
-                x,
-                y,
-                w,
-                h,
+            BlockDecoration::Rect {
                 fill,
                 border,
-                radius: r,
+                radius,
+                ..
             } => {
-                let rect = Rect::new(origin_x + x, block_y + y, w, h);
-                if rect.bottom() < clip.y || rect.y > clip.bottom() {
-                    continue;
-                }
-                let fill_c =
-                    fill.map_or([0.0; 4], |(c, a)| resolve_decor_color(p, code_theme, c, a));
-                let border_c = border.map(|(c, a)| resolve_decor_color(p, code_theme, c, a));
-                p.rect(rect, fill_c, border_c, r, clip);
+                let color = |(c, a)| resolve_decor_color(p, code_theme, c, a);
+                let (fill, border) = (fill.map_or([0.0; 4], color), border.map(color));
+                p.rect(rect, fill, border, *radius, clip);
             }
-            &BlockDecoration::Rule { x, y, w, color } => {
-                let ry = (block_y + y).round();
-                if ry < clip.y || ry > clip.bottom() {
-                    continue;
-                }
-                p.rect(
-                    Rect::new(origin_x + x, ry, w, hairline),
-                    resolve_decor_color(p, code_theme, color, 0.8),
-                    None,
-                    0.0,
-                    clip,
-                );
+            BlockDecoration::Rule { .. } => {
+                let rect = Rect::new(rect.x, rect.y.round(), rect.w, rect.h);
+                p.rect(rect, rgba(tokens.border, 0.8), None, 0.0, clip);
             }
-            &BlockDecoration::Bullet { x, y, size, filled } => {
-                let rect = Rect::new(origin_x + x, block_y + y, size, size);
-                if rect.bottom() < clip.y || rect.y > clip.bottom() {
-                    continue;
-                }
-                if filled {
-                    p.rect(rect, rgba(tokens.text_muted, 0.9), None, size * 0.5, clip);
-                } else {
-                    p.rect(
-                        rect,
-                        [0.0; 4],
-                        Some(rgba(tokens.text_muted, 0.9)),
-                        size * 0.5,
-                        clip,
-                    );
-                }
+            BlockDecoration::Bullet { depth, .. } => {
+                let color = rgba(p.theme.foreground, 0.9);
+                let (fill, border, radius) = match depth {
+                    0 => (color, None, rect.w * 0.5),
+                    1 => ([0.0; 4], Some(color), rect.w * 0.5),
+                    _ => (color, None, 0.0),
+                };
+                p.rect(rect, fill, border, radius, clip);
             }
-            &BlockDecoration::Checkbox {
-                x,
-                y,
-                size,
-                checked,
-            } => {
-                let rect = Rect::new(origin_x + x, block_y + y, size, size);
-                if rect.bottom() < clip.y || rect.y > clip.bottom() {
-                    continue;
-                }
+            BlockDecoration::Checkbox { checked, .. } => {
                 let r = p.s(3.0).max(2.0);
-                if checked {
+                if *checked {
                     p.rect(rect, rgba(tokens.accent, 0.9), None, r, clip);
                     let check = p.text("✓", UiFont::Sans, 10.0, 700, None);
                     let cx = rect.x + ((rect.w - check.width) * 0.5).floor();
                     let cy = rect.y + ((rect.h - check.height) * 0.5).floor();
                     p.emit(&check, cx, cy, rgba(p.theme.background, 1.0), clip);
                 } else {
-                    p.rect(
-                        rect,
-                        rgba(tokens.surface, 0.6),
-                        Some(rgba(tokens.border, 0.95)),
-                        r,
-                        clip,
-                    );
+                    let border = Some(rgba(tokens.border, 0.95));
+                    p.rect(rect, rgba(tokens.surface, 0.6), border, r, clip);
                 }
             }
-            BlockDecoration::Image { key, x, y, w, h } => {
-                let rect = Rect::new(origin_x + *x, block_y + *y, *w, *h);
-                if rect.bottom() < clip.y || rect.y > clip.bottom() {
-                    continue;
-                }
-                let id = match images.get_mut(key) {
-                    Some(slot @ ImageSlot::Decoded { .. }) => {
-                        let old = std::mem::replace(slot, ImageSlot::Pending);
-                        if let ImageSlot::Decoded { id, image } = old {
-                            let (iw, ih) = (image.width, image.height);
-                            if p.renderer.upload_image(id, &image) {
-                                *slot = ImageSlot::Ready {
-                                    id,
-                                    width: iw,
-                                    height: ih,
-                                };
-                                Some(id)
-                            } else {
-                                *slot =
-                                    ImageSlot::Failed("Image exceeds GPU texture limit".to_owned());
-                                None
-                            }
-                        } else {
-                            None
-                        }
+            BlockDecoration::Image { .. } | BlockDecoration::Diagram { .. } => {
+                let id = match decor {
+                    BlockDecoration::Image { key, .. } => {
+                        image_texture(p, &mut assets.images, key, &mut evicted)
                     }
-                    Some(ImageSlot::Ready { id, .. }) => {
-                        if p.renderer.has_image(*id) {
-                            Some(*id)
-                        } else {
-                            images.remove(key);
-                            evicted = true;
-                            None
-                        }
-                    }
-                    _ => None,
-                };
-                if let Some(id) = id {
-                    p.out.push_image(
-                        id,
-                        [rect.x.round(), rect.y.round()],
-                        [rect.w.round(), rect.h.round()],
-                        clip.clip_array(),
-                        false,
-                        [0.0, 0.0],
-                    );
-                }
-            }
-            &BlockDecoration::Diagram { hash, x, y, w, h } => {
-                let rect = Rect::new(origin_x + x, block_y + y, w, h);
-                if rect.bottom() < clip.y || rect.y > clip.bottom() {
-                    continue;
-                }
-                let id = match diagrams.get_mut(&hash) {
-                    Some(slot @ DiagramSlot::Decoded { .. }) => {
-                        let old = std::mem::replace(slot, DiagramSlot::Pending);
-                        if let DiagramSlot::Decoded { id, image } = old {
-                            let (iw, ih) = (image.width, image.height);
-                            if p.renderer.upload_image(id, &image) {
-                                *slot = DiagramSlot::Ready {
-                                    id,
-                                    width: iw,
-                                    height: ih,
-                                };
-                                Some(id)
-                            } else {
-                                *slot = DiagramSlot::Failed(
-                                    "Diagram exceeds GPU texture limit".to_owned(),
-                                );
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    }
-                    Some(DiagramSlot::Ready { id, .. }) => {
-                        if p.renderer.has_image(*id) {
-                            Some(*id)
-                        } else {
-                            diagrams.remove(&hash);
-                            evicted = true;
-                            None
-                        }
+                    BlockDecoration::Diagram { hash, .. } => {
+                        diagram_texture(p, &mut assets.diagrams, *hash, &mut evicted)
                     }
                     _ => None,
                 };
@@ -3162,7 +1303,8 @@ fn paint_block(
         }
     }
 
-    // 2. Paint text lines, selection highlights, inline code pills, and underlines.
+    // 2. Text lines, selection highlights, boxes around keys and code, and underlines.
+    let pad = p.s(4.0).round();
     for (line_idx, line) in layout.lines.iter().enumerate() {
         let ly = block_y + line.y;
         if ly + line.height < clip.y || ly > clip.bottom() {
@@ -3170,21 +1312,22 @@ fn paint_block(
         }
         for (run_idx, run) in line.runs.iter().enumerate() {
             let rx = origin_x + run.x;
-            let ty = ly + ((line.height - run.shaped.height) * 0.5).floor();
-            if run.code_bg {
-                let bg = Rect::new(
-                    rx - code_pad_x,
-                    ty - code_pad_y,
-                    run.shaped.width + code_pad_x * 2.0,
-                    run.shaped.height + code_pad_y * 2.0,
+            let ty = ly + ((line.height - run.shaped.height) * 0.5).floor() + run.dy;
+            if run.pill != Pill::None {
+                let rect = Rect::new(
+                    rx - pad,
+                    ty,
+                    run.shaped.width + pad * 2.0,
+                    run.shaped.height,
                 );
-                p.rect(
-                    bg,
-                    rgba(tokens.surface, 0.9),
-                    Some(rgba(tokens.border, 0.6)),
-                    radius,
-                    clip,
-                );
+                let is_key = run.pill == Pill::Key;
+                let border = Some(rgba(tokens.border, if is_key { 1.0 } else { 0.5 }));
+                if is_key {
+                    // Its edge, below.
+                    let edge = Rect::new(rect.x, rect.y + hairline, rect.w, rect.h);
+                    p.rect(edge, rgba(tokens.border, 1.0), border, radius, clip);
+                }
+                p.rect(rect, rgba(tokens.surface, 1.0), border, radius, clip);
             }
 
             if let Some((start, end)) = selection
@@ -3200,93 +1343,59 @@ fn paint_block(
                 );
             }
 
-            let fg = p.theme.foreground;
             let color = match run.color {
-                RunColor::Body => rgba(fg, 1.0),
-                RunColor::Muted => rgba(tokens.text_muted, 1.0),
-                RunColor::Accent => rgba(tokens.accent, 1.0),
-                RunColor::Success => rgba(tokens.success, 1.0),
-                RunColor::Warning => rgba(tokens.warning, 1.0),
-                RunColor::Error => rgba(tokens.error, 1.0),
-                RunColor::Code => rgba(fg, 0.95),
-                RunColor::Syntax(sc) => rgba(syntax_rgb(code_theme, sc), 1.0),
+                RunColor::Body => p.theme.foreground,
+                RunColor::Muted => tokens.text_muted,
+                RunColor::Accent => tokens.accent,
+                RunColor::Success => tokens.success,
+                RunColor::Important => p.theme.ansi.magenta,
+                RunColor::Warning => tokens.warning,
+                RunColor::Error => tokens.error,
+                RunColor::Code => p.theme.foreground,
+                RunColor::Syntax(sc) => syntax_rgb(code_theme, sc),
             };
+            let color = rgba(color, 1.0);
             p.emit(&run.shaped, rx, ty, color, clip);
-            if run.underline {
-                let uy = (ty + run.shaped.height - hairline).round();
-                p.rect(
-                    Rect::new(rx, uy, run.shaped.width, hairline),
-                    color,
-                    None,
-                    0.0,
-                    clip,
-                );
-            }
-            if run.strike {
-                let sy = (ty + run.shaped.height * 0.52).round();
-                p.rect(
-                    Rect::new(rx, sy, run.shaped.width, hairline),
-                    color,
-                    None,
-                    0.0,
-                    clip,
-                );
+            let lines = [
+                (run.underline, run.shaped.height - hairline),
+                (run.strike, run.shaped.height * 0.55),
+            ];
+            for (_, down) in lines.into_iter().filter(|(is_on, _)| *is_on) {
+                let rect = Rect::new(rx, (ty + down).round(), run.shaped.width, hairline);
+                p.rect(rect, color, None, 0.0, clip);
             }
         }
     }
 
-    // 3. Hover-visible «Copy» button on fenced code blocks.
-    if (block_hovered || copied)
-        && let Some((btn_rel, _)) = &layout.code_copy
-    {
-        let btn = Rect::new(
-            origin_x + btn_rel.x,
-            block_y + btn_rel.y,
-            btn_rel.w,
-            btn_rel.h,
-        );
-        if btn.bottom() >= clip.y && btn.y <= clip.bottom() {
-            let (label, fg_c) = if copied {
-                ("Copied", rgba(tokens.success, 1.0))
-            } else {
-                ("Copy", rgba(tokens.text_muted, 1.0))
-            };
-            p.rect(
-                btn,
-                rgba(tokens.surface_elevated, 0.95),
-                Some(rgba(tokens.border, 0.8)),
-                p.s(radius_sm()),
-                clip,
-            );
-            let shaped = p.text(label, UiFont::Sans, CAPTION.size, 500, None);
-            let tx = btn.x + ((btn.w - shaped.width) * 0.5).floor();
-            let ty = btn.y + ((btn.h - shaped.height) * 0.5).floor();
-            p.emit(&shaped, tx, ty, fg_c, clip);
+    // 3. «Copy» on fenced code, with the pointer over the block, and «Code» /
+    // «Diagram» on Mermaid.
+    let copies = layout.copies.iter().enumerate().filter_map(|(i, (r, _))| {
+        if copied == Some(i) {
+            Some((r, "Copied", tokens.success))
+        } else {
+            block_hovered.then_some((r, "Copy", tokens.text_muted))
         }
-    }
-
-    // 4. «Code» / «Diagram» toggle button on Mermaid blocks.
-    if let Some((btn_rel, showing_code)) = layout.mermaid_toggle {
-        let btn = Rect::new(
-            origin_x + btn_rel.x,
-            block_y + btn_rel.y,
-            btn_rel.w,
-            btn_rel.h,
-        );
-        if btn.bottom() >= clip.y && btn.y <= clip.bottom() {
-            let label = if showing_code { "Diagram" } else { "Code" };
-            p.rect(
-                btn,
-                rgba(tokens.surface_elevated, 0.95),
-                Some(rgba(tokens.border, 0.8)),
-                p.s(radius_sm()),
-                clip,
-            );
-            let shaped = p.text(label, UiFont::Sans, CAPTION.size, 500, None);
-            let tx = btn.x + ((btn.w - shaped.width) * 0.5).floor();
-            let ty = btn.y + ((btn.h - shaped.height) * 0.5).floor();
-            p.emit(&shaped, tx, ty, rgba(tokens.text_muted, 1.0), clip);
+    });
+    let toggles = layout.toggles.iter().map(|(r, shows_code, _)| {
+        let label = if *shows_code { "Diagram" } else { "Code" };
+        (r, label, tokens.text_muted)
+    });
+    for (rect, label, color) in copies.chain(toggles) {
+        let button = on_screen(rect);
+        if !is_seen(&button) {
+            continue;
         }
+        let border = Some(rgba(tokens.border, 0.8));
+        p.rect(
+            button,
+            rgba(tokens.surface_elevated, 0.95),
+            border,
+            radius,
+            clip,
+        );
+        let shaped = p.text(label, UiFont::Sans, CAPTION.size, 500, None);
+        let x = button.x + ((button.w - shaped.width) * 0.5).floor();
+        p.emit_centered_y(&shaped, x, button.y, button.h, rgba(color, 1.0), clip);
     }
     evicted
 }
@@ -3299,97 +1408,11 @@ fn doc_has_mermaid(blocks: &[MdBlock]) -> bool {
         | MdBlockKind::Details { blocks: inner, .. }
         | MdBlockKind::FootnoteDef { blocks: inner, .. } => doc_has_mermaid(inner),
         MdBlockKind::List { items, .. } => items.iter().any(|i| doc_has_mermaid(&i.blocks)),
-        _ => false,
-    })
-}
-
-fn doc_has_any_image(blocks: &[MdBlock]) -> bool {
-    blocks.iter().any(|b| match &b.kind {
-        MdBlockKind::Image(_) => true,
-        MdBlockKind::Heading { inlines, .. } | MdBlockKind::Paragraph(inlines) => {
-            inlines_have_image(inlines)
-        }
-        MdBlockKind::Quote(inner)
-        | MdBlockKind::Alert { blocks: inner, .. }
-        | MdBlockKind::FootnoteDef { blocks: inner, .. } => doc_has_any_image(inner),
-        MdBlockKind::Details { summary, blocks } => {
-            inlines_have_image(summary) || doc_has_any_image(blocks)
-        }
-        MdBlockKind::List { items, .. } => items.iter().any(|i| doc_has_any_image(&i.blocks)),
-        MdBlockKind::Table { head, rows, .. } => {
-            head.iter().any(|c| inlines_have_image(c))
-                || rows.iter().any(|r| r.iter().any(|c| inlines_have_image(c)))
+        MdBlockKind::Table { rows, .. } => {
+            rows.iter().flatten().any(|c| doc_has_mermaid(&c.blocks))
         }
         _ => false,
     })
-}
-
-fn inlines_have_image(inlines: &[Inline]) -> bool {
-    inlines.iter().any(|i| match i {
-        Inline::Image(_) => true,
-        Inline::Strong(c)
-        | Inline::Emphasis(c)
-        | Inline::Strike(c)
-        | Inline::Link { children: c, .. } => inlines_have_image(c),
-        _ => false,
-    })
-}
-
-fn collect_doc_remote_urls(blocks: &[MdBlock], out: &mut HashSet<String>) {
-    for b in blocks {
-        match &b.kind {
-            MdBlockKind::Image(img) => {
-                if let ImageSrc::Remote(url) = &img.src {
-                    out.insert(url.clone());
-                }
-            }
-            MdBlockKind::Heading { inlines, .. } | MdBlockKind::Paragraph(inlines) => {
-                collect_inline_remote_urls(inlines, out);
-            }
-            MdBlockKind::Quote(inner)
-            | MdBlockKind::Alert { blocks: inner, .. }
-            | MdBlockKind::FootnoteDef { blocks: inner, .. } => {
-                collect_doc_remote_urls(inner, out);
-            }
-            MdBlockKind::Details { summary, blocks } => {
-                collect_inline_remote_urls(summary, out);
-                collect_doc_remote_urls(blocks, out);
-            }
-            MdBlockKind::List { items, .. } => {
-                for item in items {
-                    collect_doc_remote_urls(&item.blocks, out);
-                }
-            }
-            MdBlockKind::Table { head, rows, .. } => {
-                for cell in head {
-                    collect_inline_remote_urls(cell, out);
-                }
-                for row in rows {
-                    for cell in row {
-                        collect_inline_remote_urls(cell, out);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn collect_inline_remote_urls(inlines: &[Inline], out: &mut HashSet<String>) {
-    for i in inlines {
-        match i {
-            Inline::Image(img) => {
-                if let ImageSrc::Remote(url) = &img.src {
-                    out.insert(url.clone());
-                }
-            }
-            Inline::Strong(c)
-            | Inline::Emphasis(c)
-            | Inline::Strike(c)
-            | Inline::Link { children: c, .. } => collect_inline_remote_urls(c, out),
-            _ => {}
-        }
-    }
 }
 
 /// X offset (relative to `run.x`) of character `char_idx` using shaped glyph
@@ -3455,7 +1478,9 @@ fn block_plain_text(block: &MdBlock) -> String {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n"),
-        MdBlockKind::Details { summary, blocks } => {
+        MdBlockKind::Details {
+            summary, blocks, ..
+        } => {
             let mut parts = Vec::new();
             let s = inlines_plain_text(summary);
             if !s.is_empty() {
@@ -3482,12 +1507,12 @@ fn block_plain_text(block: &MdBlock) -> String {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
             .join("\n"),
-        MdBlockKind::Table { head, rows, .. } => {
+        MdBlockKind::Table { head, rows } => {
             let mut lines = Vec::new();
             if !head.is_empty() {
                 lines.push(
                     head.iter()
-                        .map(|cell| inlines_plain_text(cell))
+                        .map(cell_plain_text)
                         .collect::<Vec<_>>()
                         .join("\t"),
                 );
@@ -3495,17 +1520,20 @@ fn block_plain_text(block: &MdBlock) -> String {
             for row in rows {
                 lines.push(
                     row.iter()
-                        .map(|cell| inlines_plain_text(cell))
+                        .map(cell_plain_text)
                         .collect::<Vec<_>>()
                         .join("\t"),
                 );
             }
             lines.join("\n")
         }
-        MdBlockKind::Image(img) => img.alt.clone(),
-        MdBlockKind::Html(raw) => raw.clone(),
         MdBlockKind::Rule => String::new(),
     }
+}
+
+fn cell_plain_text(cell: &MdCell) -> String {
+    let blocks = cell.blocks.iter().map(block_plain_text);
+    blocks.collect::<Vec<_>>().join(" ")
 }
 
 fn inlines_plain_text(inlines: &[Inline]) -> String {
@@ -3513,10 +1541,6 @@ fn inlines_plain_text(inlines: &[Inline]) -> String {
     for inline in inlines {
         match inline {
             Inline::Text(t) | Inline::Code(t) => out.push_str(t),
-            Inline::Strong(c)
-            | Inline::Emphasis(c)
-            | Inline::Strike(c)
-            | Inline::Link { children: c, .. } => out.push_str(&inlines_plain_text(c)),
             Inline::Image(img) => out.push_str(&img.alt),
             Inline::FootnoteRef(label) => {
                 out.push('[');
@@ -3524,6 +1548,7 @@ fn inlines_plain_text(inlines: &[Inline]) -> String {
                 out.push(']');
             }
             Inline::LineBreak => out.push('\n'),
+            _ => out.push_str(&inlines_plain_text(inline.children())),
         }
     }
     out
@@ -3628,18 +1653,12 @@ mod tests {
             BlockLayout {
                 height: 40.0,
                 lines: Vec::new(),
-                decorations: Vec::new(),
-                table_scroll_width: None,
-                details_header_h: Some(32.0),
-                code_snippet_key: None,
-                code_copy: None,
-                image_keys: Vec::new(),
-                mermaid_hash: None,
-                mermaid_toggle: None,
+                details: vec![(Rect::new(0.0, 0.0, 700.0, 32.0), 7)],
+                ..Default::default()
             },
         );
         assert!(preview.try_toggle_details_at([100.0, 35.0]));
-        assert!(preview.open_details.contains(&0));
+        assert!(preview.toggled_details.contains(&7));
         assert!(!preview.layout_cache.contains_key(&(0, 700)));
     }
 
@@ -3663,36 +1682,11 @@ mod tests {
                     y: 0.0,
                     height: 20.0,
                     runs: vec![
-                        LayoutRun {
-                            x: 0.0,
-                            text: "Hello ".to_owned(),
-                            shaped: dummy(40.0),
-                            color: RunColor::Body,
-                            underline: false,
-                            strike: false,
-                            code_bg: false,
-                            href: None,
-                        },
-                        LayoutRun {
-                            x: 40.0,
-                            text: "world".to_owned(),
-                            shaped: dummy(40.0),
-                            color: RunColor::Body,
-                            underline: false,
-                            strike: false,
-                            code_bg: false,
-                            href: None,
-                        },
+                        LayoutRun::new(0.0, "Hello ", dummy(40.0), RunColor::Body),
+                        LayoutRun::new(40.0, "world", dummy(40.0), RunColor::Body),
                     ],
                 }],
-                decorations: Vec::new(),
-                table_scroll_width: None,
-                details_header_h: None,
-                code_snippet_key: None,
-                code_copy: None,
-                image_keys: Vec::new(),
-                mermaid_hash: None,
-                mermaid_toggle: None,
+                ..Default::default()
             },
         );
         preview.layout_cache.insert(
@@ -3702,25 +1696,14 @@ mod tests {
                 lines: vec![LayoutLine {
                     y: 0.0,
                     height: 20.0,
-                    runs: vec![LayoutRun {
-                        x: 0.0,
-                        text: "Second block".to_owned(),
-                        shaped: dummy(80.0),
-                        color: RunColor::Body,
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    }],
+                    runs: vec![LayoutRun::new(
+                        0.0,
+                        "Second block",
+                        dummy(80.0),
+                        RunColor::Body,
+                    )],
                 }],
-                decorations: Vec::new(),
-                table_scroll_width: None,
-                details_header_h: None,
-                code_snippet_key: None,
-                code_copy: None,
-                image_keys: Vec::new(),
-                mermaid_hash: None,
-                mermaid_toggle: None,
+                ..Default::default()
             },
         );
         preview.selection = Some((
@@ -3754,20 +1737,15 @@ mod tests {
             block_spans: vec![(20.0, 100.0)],
             ..Default::default()
         };
-        preview.code_highlights.insert(key, None);
+        preview.assets.code_highlights.insert(key, None);
         preview.layout_cache.insert(
             (0, 700),
             BlockLayout {
                 height: 80.0,
                 lines: Vec::new(),
-                decorations: Vec::new(),
-                table_scroll_width: None,
-                details_header_h: None,
-                code_snippet_key: Some(key),
-                code_copy: Some((Rect::new(640.0, 4.0, 54.0, 20.0), Arc::from("fn main() {}"))),
-                image_keys: Vec::new(),
-                mermaid_hash: None,
-                mermaid_toggle: None,
+                snippets: vec![key],
+                copies: vec![(Rect::new(640.0, 4.0, 54.0, 20.0), Arc::from("fn main() {}"))],
+                ..Default::default()
             },
         );
         // Click inside the «Copy» button.
@@ -3829,70 +1807,51 @@ mod tests {
     }
 
     #[test]
-    fn image_display_size_and_scroll_compensation() {
-        let img = ImageRef {
-            src: ImageSrc::Local(PathBuf::from("logo.png")),
-            alt: "Logo".to_owned(),
-            width: Some(120.0),
-            height: None,
-            center: true,
-        };
-        // Aspect-preserving width=120 on a 240x120 image -> 120x60 at scale 1.0.
-        assert_eq!(
-            compute_image_display_size(&img, 240, 120, 800.0, 1.0),
-            (120.0, 60.0)
-        );
-        // Clamped to column width if wider than avail_w.
-        let wide = ImageRef {
-            src: ImageSrc::Local(PathBuf::from("wide.png")),
-            alt: String::new(),
-            width: None,
-            height: None,
-            center: false,
-        };
-        assert_eq!(
-            compute_image_display_size(&wide, 1600, 800, 800.0, 1.0),
-            (800.0, 400.0)
-        );
-
-        // Scroll compensation when an image above scroll_y grows from 24px -> 200px.
-        let md = "![Pic](pic.png)\n\n# Below\n";
-        let doc = Arc::new(parse_markdown(md, 1, false));
-        let key = ImageKey::Local(PathBuf::from("pic.png"));
+    fn what_changes_above_does_not_move_what_is_read() {
+        let doc = |md: &str| Arc::new(parse_markdown(md, 1, false));
         let mut preview = MarkdownPreview {
             active: true,
             body: Rect::new(0.0, 0.0, 800.0, 400.0),
             col_w_px: 700,
-            scroll_y: 100.0,
             ..Default::default()
         };
-        preview.set_doc(doc, 1.0);
-        preview.block_spans = vec![(20.0, 44.0), (56.0, 96.0)];
-        preview.images.insert(key.clone(), ImageSlot::Pending);
-        preview.layout_cache.insert(
-            (0, 700),
-            BlockLayout {
-                height: 24.0,
-                lines: Vec::new(),
-                decorations: Vec::new(),
-                table_scroll_width: None,
-                details_header_h: None,
-                code_snippet_key: None,
-                code_copy: None,
-                image_keys: vec![key.clone()],
-                mermaid_hash: None,
-                mermaid_toggle: None,
+        preview.set_doc(doc("![Pic](pic.png)\n\n# Below\n\ntext\n"), 1.0);
+        preview.block_spans = vec![(20.0, 44.0), (56.0, 96.0), (110.0, 130.0)];
+        preview.scroll_y = 66.0;
+        assert_eq!(preview.top_block(), Some((1, 10.0)));
+
+        // An image arrives: only its block is laid out again.
+        let key = ImageKey::Local(PathBuf::from("pic.png"));
+        let slot = ImageSlot::Pending;
+        preview.assets.images.insert(key.clone(), slot);
+        for idx in 0..2 {
+            let image_keys = if idx == 0 {
+                vec![key.clone()]
+            } else {
+                Vec::new()
+            };
+            let layout = BlockLayout {
+                image_keys,
+                ..Default::default()
+            };
+            preview.layout_cache.insert((idx, 700), layout);
+        }
+        let image = MdImage {
+            image: DecodedImage {
+                width: 400,
+                height: 200,
+                pixels: Arc::from([]),
             },
-        );
-        let decoded = DecodedImage {
-            width: 400,
-            height: 200,
-            pixels: Arc::from([]),
+            natural: (200, 100),
         };
-        assert!(preview.set_image_ready(&key, Ok(decoded), 1.0));
-        // scroll_y should increase by (200 - 24) = 176px -> 276px.
-        assert!((preview.scroll_y - 276.0).abs() < 1.0);
-        assert!(!preview.layout_cache.contains_key(&(0, 700)));
+        assert!(preview.set_image_ready(&key, Ok(image)));
+        assert_eq!(preview.assets.images[&key].natural(), Some((200, 100)));
+        assert_eq!(preview.layout_cache.len(), 1);
+        assert!(!preview.set_image_ready(&ImageKey::Remote(String::new()), Err(String::new())));
+
+        // Text above the heading that was at the top.
+        preview.set_doc(doc("New\n\n![Pic](pic.png)\n\n# Below\n\ntext\n"), 1.0);
+        assert_eq!(preview.target, Some((1, 10.0)));
     }
 
     #[test]
@@ -3909,21 +1868,17 @@ mod tests {
                 size_px: 14.0,
             })
             .collect();
-        let run = LayoutRun {
-            x: 10.0,
-            text: "iiiiMMMM".to_owned(),
-            shaped: ShapedText {
+        let run = LayoutRun::new(
+            10.0,
+            "iiiiMMMM",
+            ShapedText {
                 width: 60.0,
                 height: 16.0,
                 glyphs: glyphs.into(),
                 truncated: false,
             },
-            color: RunColor::Body,
-            underline: false,
-            strike: false,
-            code_bg: false,
-            href: None,
-        };
+            RunColor::Body,
+        );
         // Character 4 ('M') starts at x=12.0 relative to run.x=10.0 -> 22.0.
         assert_eq!(char_x_in_run(&run, 4), 12.0);
         assert_eq!(char_idx_at_x(&run, 10.0 + 13.0), 4);
@@ -3981,30 +1936,19 @@ mod tests {
                 lines: vec![LayoutLine {
                     y: 0.0,
                     height: 20.0,
-                    runs: vec![LayoutRun {
-                        x: 0.0,
-                        text: "hello world".to_owned(),
-                        shaped: ShapedText {
+                    runs: vec![LayoutRun::new(
+                        0.0,
+                        "hello world",
+                        ShapedText {
                             width: 110.0,
                             height: 20.0,
                             glyphs: Arc::from([]),
                             truncated: false,
                         },
-                        color: RunColor::Body,
-                        underline: false,
-                        strike: false,
-                        code_bg: false,
-                        href: None,
-                    }],
+                        RunColor::Body,
+                    )],
                 }],
-                decorations: Vec::new(),
-                table_scroll_width: None,
-                details_header_h: None,
-                code_snippet_key: None,
-                code_copy: None,
-                image_keys: Vec::new(),
-                mermaid_hash: None,
-                mermaid_toggle: None,
+                ..Default::default()
             },
         );
         let at_world = MdPos {
@@ -4025,7 +1969,7 @@ mod tests {
         let img1 = ImageId::next();
         let img2 = ImageId::next();
         let diag1 = ImageId::next();
-        preview.images.insert(
+        preview.assets.images.insert(
             ImageKey::Remote("https://example.com/keep.png".into()),
             ImageSlot::Ready {
                 id: img1,
@@ -4033,7 +1977,7 @@ mod tests {
                 height: 10,
             },
         );
-        preview.images.insert(
+        preview.assets.images.insert(
             ImageKey::Remote("https://example.com/drop.png".into()),
             ImageSlot::Ready {
                 id: img2,
@@ -4041,7 +1985,7 @@ mod tests {
                 height: 10,
             },
         );
-        preview.diagrams.insert(
+        preview.assets.diagrams.insert(
             42,
             DiagramSlot::Ready {
                 id: diag1,
@@ -4061,8 +2005,8 @@ mod tests {
 
         let remaining = preview.release_caches();
         assert_eq!(remaining, vec![img1]);
-        assert!(preview.images.is_empty());
-        assert!(preview.diagrams.is_empty());
+        assert!(preview.assets.images.is_empty());
+        assert!(preview.assets.diagrams.is_empty());
         assert!(preview.layout_cache.is_empty());
     }
 }

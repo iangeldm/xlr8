@@ -15,6 +15,7 @@ use super::details::{self, FileDetails, MediaDetails};
 use super::{DecodedImage, MediaContent, MediaKind, MediaSource, pdf, raster, svg};
 use crate::event::UserEvent;
 use crate::files::document::{DocId, HARD_CAP};
+use crate::markdown::MdImage;
 use crate::renderer::VRAM_BUDGET;
 use crate::ui::toast::ToastKind;
 
@@ -291,12 +292,12 @@ impl MediaWorker {
                                 Ok(source) => {
                                     let fonts = fonts.get_or_insert_with(svg::system_fonts);
                                     svg::rasterize(&source, 2.0, fonts, cap, VRAM_BUDGET)
-                                        .map(|(img, _)| img)
+                                        .map(|(image, natural)| MdImage { image, natural })
                                 }
                                 Err(err) => Err(err.to_string()),
                             }
                         } else {
-                            raster::load_first_frame(&path, cap, VRAM_BUDGET)
+                            raster::load_first_frame(&path, cap, VRAM_BUDGET).map(MdImage::from)
                         };
                         emit(UserEvent::MarkdownImageReady { key, result });
                     }

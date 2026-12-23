@@ -4764,14 +4764,13 @@ impl App {
     pub(super) fn on_markdown_image_ready(
         &mut self,
         key: crate::markdown::ImageKey,
-        result: Result<crate::media::DecodedImage, String>,
+        result: Result<crate::markdown::MdImage, String>,
     ) {
-        let scale = self.effective_ui_scale();
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
             for view in tab.view.file_views_mut() {
                 if let Some(md) = view.markdown.as_mut()
-                    && md.set_image_ready(&key, result.clone(), scale)
+                    && md.set_image_ready(&key, result.clone())
                 {
                     updated = true;
                 }
@@ -4849,7 +4848,10 @@ impl App {
                 });
             }
         }
-        if !remote_images.is_empty() && self.settings.config.markdown.remote_images {
+        if !self.settings.config.markdown.remote_images {
+            remote_images.retain(|(_, url, _)| crate::markdown::is_data_url(url));
+        }
+        if !remote_images.is_empty() {
             let proxy = &self.proxy;
             let fetcher = self.md_fetcher.get_or_insert_with(|| {
                 crate::markdown::fetch::RemoteImageFetcher::spawn(proxy.clone())

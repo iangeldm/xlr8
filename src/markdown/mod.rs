@@ -6,7 +6,9 @@
 
 #![allow(dead_code)]
 
+mod emoji;
 pub mod fetch;
+mod html;
 pub mod mermaid;
 pub mod parse;
 pub mod worker;
@@ -30,6 +32,8 @@ pub struct MdBlock {
     pub kind: MdBlockKind,
     /// 0-based inclusive `(start_line, end_line)` in the editor buffer.
     pub source_lines: (u32, u32),
+    /// Where its lines go, from an `align` of the HTML around it.
+    pub align: Align,
 }
 
 /// Kind of block-level Markdown element.
@@ -58,12 +62,13 @@ pub enum MdBlockKind {
         items: Vec<ListItem>,
     },
     Table {
-        align: Vec<Align>,
-        head: Vec<Vec<Inline>>,
-        rows: Vec<Vec<Vec<Inline>>>,
+        /// Empty if it has none.
+        head: Vec<MdCell>,
+        rows: Vec<Vec<MdCell>>,
     },
-    Image(ImageRef),
     Details {
+        /// Starts open (`<details open>`).
+        open: bool,
         summary: Vec<Inline>,
         blocks: Vec<MdBlock>,
     },
@@ -72,8 +77,6 @@ pub enum MdBlockKind {
         label: String,
         blocks: Vec<MdBlock>,
     },
-    /// Unsupported raw HTML shown as muted text.
-    Html(String),
 }
 
 /// GitHub-style alert callout kinds (`> [!NOTE]`, etc.).
@@ -121,9 +124,17 @@ pub struct ListItem {
     pub blocks: Vec<MdBlock>,
 }
 
-/// Column alignment in a GFM table.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A cell of a table.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MdCell {
+    pub blocks: Vec<MdBlock>,
+    pub align: Align,
+}
+
+/// Horizontal alignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Align {
+    #[default]
     None,
     Left,
     Center,
@@ -137,21 +148,147 @@ pub enum Inline {
     Strong(Vec<Inline>),
     Emphasis(Vec<Inline>),
     Strike(Vec<Inline>),
+    /// `<ins>`: underlined.
+    Inserted(Vec<Inline>),
+    Sub(Vec<Inline>),
+    Sup(Vec<Inline>),
+    /// `<kbd>`: a key.
+    Kbd(Vec<Inline>),
     Code(String),
-    Link { href: String, children: Vec<Inline> },
+    Link {
+        href: String,
+        children: Vec<Inline>,
+    },
     Image(ImageRef),
     FootnoteRef(String),
     LineBreak,
+}
+
+impl Inline {
+    /// What is inside it.
+    pub fn children(&self) -> &[Inline] {
+        match self {
+            Self::Strong(c)
+            | Self::Emphasis(c)
+            | Self::Strike(c)
+            | Self::Inserted(c)
+            | Self::Sub(c)
+            | Self::Sup(c)
+            | Self::Kbd(c)
+            | Self::Link { children: c, .. } => c,
+            Self::Text(_)
+            | Self::Code(_)
+            | Self::Image(_)
+            | Self::FootnoteRef(_)
+            | Self::LineBreak => &[],
+        }
+    }
+}
+
+/// Calls `see` with every inline of `inlines`, the ones inside others too.
+pub fn walk_inlines(inlines: &[Inline], see: &mut dyn FnMut(&Inline)) {
+    for inline in inlines {
+        see(inline);
+        walk_inlines(inline.children(), see);
+    }
+}
+
+/// Calls `see` with every inline of `blocks`.
+pub fn walk_blocks(blocks: &[MdBlock], see: &mut dyn FnMut(&Inline)) {
+    for block in blocks {
+        match &block.kind {
+            MdBlockKind::Heading { inlines, .. } | MdBlockKind::Paragraph(inlines) => {
+                walk_inlines(inlines, see);
+            }
+            MdBlockKind::Quote(blocks)
+            | MdBlockKind::Alert { blocks, .. }
+            | MdBlockKind::FootnoteDef { blocks, .. } => walk_blocks(blocks, see),
+            MdBlockKind::Details {
+                summary, blocks, ..
+            } => {
+                walk_inlines(summary, see);
+                walk_blocks(blocks, see);
+            }
+            MdBlockKind::List { items, .. } => {
+                for item in items {
+                    walk_blocks(&item.blocks, see);
+                }
+            }
+            MdBlockKind::Table { head, rows } => {
+                for cell in head.iter().chain(rows.iter().flatten()) {
+                    walk_blocks(&cell.blocks, see);
+                }
+            }
+            MdBlockKind::Code { .. } | MdBlockKind::Mermaid { .. } | MdBlockKind::Rule => {}
+        }
+    }
+}
+
+/// A size of the `width` or `height` of an image.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Length {
+    Px(f32),
+    /// Of the space there is.
+    Percent(f32),
 }
 
 /// Reference to a local or remote image.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImageRef {
     pub src: ImageSrc,
+    /// In its place with a dark theme, and with a light one (`<picture>`).
+    pub dark: Option<ImageSrc>,
+    pub light: Option<ImageSrc>,
+    /// Shown only with a dark theme (`Some(true)`) or a light one
+    /// (`#gh-dark-mode-only`, `#gh-light-mode-only`).
+    pub only_dark: Option<bool>,
     pub alt: String,
-    pub width: Option<f32>,
-    pub height: Option<f32>,
-    pub center: bool,
+    pub width: Option<Length>,
+    pub height: Option<Length>,
+    /// `align="left"` or `"right"`: the text goes around it.
+    pub float: Align,
+    /// `align="middle"`: the text is at the middle of its height.
+    pub middle: bool,
+}
+
+impl ImageRef {
+    pub fn new(src: ImageSrc, alt: String) -> Self {
+        Self {
+            src,
+            dark: None,
+            light: None,
+            only_dark: None,
+            alt,
+            width: None,
+            height: None,
+            float: Align::None,
+            middle: false,
+        }
+    }
+
+    /// The image for a dark or a light theme; `None` if it has none there.
+    pub fn source(&self, dark: bool) -> Option<&ImageSrc> {
+        if self.only_dark.is_some_and(|only| only != dark) {
+            return None;
+        }
+        let own = if dark { &self.dark } else { &self.light };
+        Some(own.as_ref().unwrap_or(&self.src))
+    }
+}
+
+/// An image of a document, decoded.
+#[derive(Debug, Clone)]
+pub struct MdImage {
+    pub image: crate::media::DecodedImage,
+    /// Its size in the page's pixels: a drawing is decoded larger.
+    pub natural: (u32, u32),
+}
+
+impl From<crate::media::DecodedImage> for MdImage {
+    fn from(image: crate::media::DecodedImage) -> Self {
+        let natural = (image.width, image.height);
+        Self { image, natural }
+    }
 }
 
 /// Cache key for a local or remote image referenced by a Markdown document.
@@ -159,6 +296,8 @@ pub struct ImageRef {
 pub enum ImageKey {
     Local(PathBuf),
     Remote(String),
+    /// One drawn by its font, at a size in pixels.
+    Emoji(String, u32),
 }
 
 /// Source location of an image referenced by Markdown or HTML `<img>`.
@@ -169,16 +308,58 @@ pub enum ImageSrc {
 }
 
 impl ImageSrc {
-    /// Classifies an image URL/path string as remote (`http://` / `https://`)
-    /// or local.
+    /// The image at `raw`. A file of a GitHub page (`/blob/`) is the file
+    /// itself, and `data:` goes with the remote ones: it is decoded the same
+    /// way, without a request.
     pub fn from_raw(raw: &str) -> Self {
-        let trimmed = raw.trim();
-        if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-            Self::Remote(trimmed.to_owned())
+        let raw = raw.trim();
+        let scheme = |s: &str| {
+            raw.get(..s.len())
+                .is_some_and(|head| head.eq_ignore_ascii_case(s))
+        };
+        if let Some(path) = raw.strip_prefix("//") {
+            return Self::Remote(format!("https://{path}"));
+        }
+        if scheme("https://github.com/") {
+            let url = raw.split(['?', '#']).next().unwrap_or(raw);
+            return Self::Remote(if url.contains("/blob/") {
+                url.replacen("/blob/", "/raw/", 1)
+            } else {
+                raw.to_owned()
+            });
+        }
+        if scheme("http://") || scheme("https://") || scheme("data:") {
+            return Self::Remote(raw.to_owned());
+        }
+        let path = raw.split(['?', '#']).next().unwrap_or(raw);
+        Self::Local(PathBuf::from(percent_decode(path)))
+    }
+}
+
+/// Whether the image is in its own address, with no request to make.
+pub fn is_data_url(url: &str) -> bool {
+    url.get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("data:"))
+}
+
+/// `text` with its `%20` resolved; as it is if they are not UTF-8.
+pub fn percent_decode(text: &str) -> String {
+    let mut out = Vec::with_capacity(text.len());
+    let mut bytes = text.bytes();
+    while let Some(b) = bytes.next() {
+        let mut ahead = bytes.clone();
+        let digit = |b: Option<u8>| char::from(b?).to_digit(16);
+        if b == b'%'
+            && let Some(high) = digit(ahead.next())
+            && let Some(low) = digit(ahead.next())
+        {
+            out.push((high * 16 + low) as u8);
+            bytes = ahead;
         } else {
-            Self::Local(PathBuf::from(trimmed))
+            out.push(b);
         }
     }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
 }
 
 /// Returns `true` for `.md`, `.markdown` and `.mdx` paths (case-insensitive).
@@ -196,4 +377,44 @@ pub fn is_mdx_path(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("mdx"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn where_an_image_is() {
+        let remote = |url: &str| ImageSrc::Remote(url.to_owned());
+        let local = |path: &str| ImageSrc::Local(PathBuf::from(path));
+        for (raw, src) in [
+            (
+                "https://github.com/o/r/blob/main/a.png?raw=true",
+                remote("https://github.com/o/r/raw/main/a.png"),
+            ),
+            ("//img.dev/a.svg", remote("https://img.dev/a.svg")),
+            ("HTTPS://img.dev/a", remote("HTTPS://img.dev/a")),
+            (
+                "data:image/png;base64,AA",
+                remote("data:image/png;base64,AA"),
+            ),
+            ("docs/a%20b.png?raw=true", local("docs/a b.png")),
+            ("/assets/a.png#x", local("/assets/a.png")),
+            ("100%.png", local("100%.png")),
+        ] {
+            assert_eq!(ImageSrc::from_raw(raw), src, "{raw}");
+        }
+    }
+
+    #[test]
+    fn the_image_of_a_theme() {
+        let src = |s: &str| ImageSrc::Remote(s.to_owned());
+        let mut img = ImageRef::new(src("a"), String::new());
+        assert_eq!(img.source(true), Some(&src("a")));
+        img.dark = Some(src("d"));
+        assert_eq!(img.source(true), Some(&src("d")));
+        assert_eq!(img.source(false), Some(&src("a")));
+        img.only_dark = Some(true);
+        assert_eq!(img.source(false), None);
+    }
 }

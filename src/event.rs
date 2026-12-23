@@ -390,7 +390,7 @@ pub enum UserEvent {
     /// `media-worker` or `md-fetch` finished decoding an image for Markdown preview (SPEC 24).
     MarkdownImageReady {
         key: crate::markdown::ImageKey,
-        result: Result<crate::media::DecodedImage, String>,
+        result: Result<crate::markdown::MdImage, String>,
     },
     /// `mermaid-worker` finished rendering a Mermaid diagram for Markdown preview (SPEC 24).
     MermaidRendered {

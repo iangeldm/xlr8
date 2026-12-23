@@ -19,6 +19,7 @@ use super::CellMetrics;
 use super::atlas::{AtlasEntry, GlyphAtlas, GlyphBitmap};
 use super::drawing::{self, DrawMetrics};
 use crate::config::FontConfig;
+use crate::media::DecodedImage;
 
 /// Font settings from `config.json`: family, size in logical pixels (scaled
 /// by the window scale factor), line height and weights.
@@ -421,6 +422,25 @@ impl FontSet {
                 alpha: &alpha,
             },
         )
+    }
+
+    /// A glyph with colors of its own, an emoji, as premultiplied pixels.
+    /// `None` if the face has only its shape.
+    pub fn color_glyph(
+        &mut self,
+        font_id: fontdb::ID,
+        glyph_id: u16,
+        size_px: f32,
+    ) -> Option<DecodedImage> {
+        let flags = CacheKeyFlags::empty();
+        let (key, _, _) = CacheKey::new(font_id, glyph_id, size_px, (0.0, 0.0), flags);
+        let image = self.swash.get_image_uncached(&mut self.system, key)?;
+        let (width, height) = (image.placement.width, image.placement.height);
+        (image.content == SwashContent::Color && width > 0 && height > 0).then(|| DecodedImage {
+            width,
+            height,
+            pixels: image.data.into(),
+        })
     }
 
     /// Switches to new font settings without scanning the installed fonts

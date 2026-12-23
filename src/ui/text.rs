@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use cosmic_text::fontdb::{self, Family, Weight};
+use cosmic_text::fontdb::{self, Family, Style, Weight};
 use cosmic_text::{Attrs, Buffer, Metrics, Shaping, Wrap};
 
 use crate::renderer::FontSet;
@@ -23,6 +23,8 @@ const EVICT_BATCH: usize = MAX_CACHE_ENTRIES / 4;
 pub enum UiFont {
     /// System sans-serif font (`Family::SansSerif`).
     Sans,
+    /// The same, in italics.
+    Italic,
     /// User's configured terminal monospace font.
     Mono,
     /// Embedded Lucide icon font (`assets/icons/lucide-subset.ttf`).
@@ -266,18 +268,23 @@ fn shape_line(
     let size_px = size_px.max(1.0);
     let line_height = match font {
         UiFont::Icon => size_px.round().max(1.0),
-        UiFont::Sans | UiFont::Mono | UiFont::Preview => (size_px * 1.3).round().max(size_px),
+        UiFont::Sans | UiFont::Italic | UiFont::Mono | UiFont::Preview => {
+            (size_px * 1.3).round().max(size_px)
+        }
     };
     let mono_family = match font {
         UiFont::Preview => fonts.preview_family().to_owned(),
         _ => fonts.primary_family().to_owned(),
     };
     let family = match font {
-        UiFont::Sans => Family::SansSerif,
+        UiFont::Sans | UiFont::Italic => Family::SansSerif,
         UiFont::Mono | UiFont::Preview => Family::Name(&mono_family),
         UiFont::Icon => Family::Name(ICON_FAMILY),
     };
-    let attrs = Attrs::new().family(family).weight(Weight(weight));
+    let mut attrs = Attrs::new().family(family).weight(Weight(weight));
+    if font == UiFont::Italic {
+        attrs = attrs.style(Style::Italic);
+    }
     let full = shape_raw(fonts, text, &attrs, size_px, line_height);
 
     let Some(max_w) = max_width else {

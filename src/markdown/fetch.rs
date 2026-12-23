@@ -13,10 +13,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD_NO_PAD;
 use image::imageops::{self, FilterType};
 use winit::event_loop::EventLoopProxy;
 
-use super::ImageKey;
+use super::{ImageKey, MdImage};
 use crate::event::UserEvent;
 use crate::media::{DecodedImage, svg};
 use crate::renderer::VRAM_BUDGET;
@@ -43,7 +45,7 @@ pub struct ImageLruCache {
 
 #[derive(Debug, Clone)]
 struct CacheEntry {
-    image: DecodedImage,
+    image: MdImage,
     bytes: usize,
     last_used: u64,
 }
@@ -59,7 +61,7 @@ impl ImageLruCache {
     }
 
     /// Returns a cached image and refreshes its recency stamp.
-    pub fn get(&mut self, url: &str) -> Option<DecodedImage> {
+    pub fn get(&mut self, url: &str) -> Option<MdImage> {
         let entry = self.entries.get_mut(url)?;
         self.clock = self.clock.wrapping_add(1);
         entry.last_used = self.clock;
@@ -69,8 +71,8 @@ impl ImageLruCache {
     /// Inserts `image` for `url`, evicting least-recently-used entries until
     /// total bytes fit within `cap_bytes`. Images larger than `cap_bytes` are
     /// not cached.
-    pub fn insert(&mut self, url: String, image: DecodedImage) {
-        let bytes = image.pixels.len().max(1);
+    pub fn insert(&mut self, url: String, image: MdImage) {
+        let bytes = image.image.pixels.len().max(1);
         if bytes > self.cap_bytes {
             return;
         }
@@ -154,7 +156,7 @@ impl RemoteImageFetcher {
 
     /// Requests a remote image; if already present in the 64 MB session LRU
     /// cache, returns it immediately without waking the network worker.
-    pub fn fetch_or_cached(&self, url: String, max_side: u32) -> Option<DecodedImage> {
+    pub fn fetch_or_cached(&self, url: String, max_side: u32) -> Option<MdImage> {
         if let Ok(mut guard) = self.cache.lock()
             && let Some(hit) = guard.get(&url)
         {
@@ -260,7 +262,7 @@ pub fn download_and_decode(
     max_side: u32,
     timeout: Duration,
     max_bytes: usize,
-) -> Result<DecodedImage, String> {
+) -> Result<MdImage, String> {
     let agent = ureq::AgentBuilder::new().timeout(timeout).build();
     download_and_decode_with(&agent, url, max_side, max_bytes)
 }
@@ -270,15 +272,25 @@ fn download_and_decode_with(
     url: &str,
     max_side: u32,
     max_bytes: usize,
-) -> Result<DecodedImage, String> {
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
+) -> Result<MdImage, String> {
+    if let Some(data) = strip_scheme(url, "data:") {
+        let (content_type, bytes) = data_bytes(data)?;
+        return decode(bytes, content_type.contains("svg"), max_side);
+    }
+    if strip_scheme(url, "http://")
+        .or_else(|| strip_scheme(url, "https://"))
+        .is_none()
+    {
         return Err("Unsupported URL scheme".to_owned());
     }
     let resp = agent
         .get(url)
         .set("User-Agent", "xlr8-markdown-preview")
         .call()
-        .map_err(|e| format!("HTTP error: {e}"))?;
+        .map_err(|e| match e {
+            ureq::Error::Status(code, _) => format!("The server answered {code}"),
+            ureq::Error::Transport(e) => format!("No answer from the server: {}", e.kind()),
+        })?;
 
     if let Some(len_hdr) = resp.header("Content-Length")
         && let Ok(len) = len_hdr.parse::<usize>()
@@ -307,14 +319,39 @@ fn download_and_decode_with(
         || url
             .split('?')
             .next()
-            .is_some_and(|p| p.to_ascii_lowercase().ends_with(".svg"))
-        || sniff_svg(&bytes);
+            .is_some_and(|p| p.to_ascii_lowercase().ends_with(".svg"));
+    decode(bytes, looks_svg, max_side)
+}
 
-    if looks_svg {
+fn strip_scheme<'a>(url: &'a str, scheme: &str) -> Option<&'a str> {
+    let head = url.get(..scheme.len())?;
+    head.eq_ignore_ascii_case(scheme)
+        .then(|| &url[scheme.len()..])
+}
+
+/// The type and the content of a `data:` address, without its scheme.
+fn data_bytes(data: &str) -> Result<(String, Vec<u8>), String> {
+    let (header, body) = data.split_once(',').ok_or("Incomplete data: address")?;
+    let header = header.to_ascii_lowercase();
+    let body = super::percent_decode(body);
+    let bytes = if header.ends_with(";base64") {
+        let body: String = body.split_ascii_whitespace().collect();
+        STANDARD_NO_PAD
+            .decode(body.trim_end_matches('='))
+            .map_err(|_| "Broken data: address")?
+    } else {
+        body.into_bytes()
+    };
+    Ok((header, bytes))
+}
+
+fn decode(bytes: Vec<u8>, is_svg: bool, max_side: u32) -> Result<MdImage, String> {
+    if is_svg || sniff_svg(&bytes) {
         let source =
             String::from_utf8(bytes).map_err(|_| "SVG response is not valid UTF-8".to_owned())?;
         let fonts = svg::system_fonts();
-        svg::rasterize(&source, 2.0, &fonts, max_side.max(64), VRAM_BUDGET).map(|(img, _)| img)
+        svg::rasterize(&source, 2.0, &fonts, max_side.max(64), VRAM_BUDGET)
+            .map(|(image, natural)| MdImage { image, natural })
     } else {
         decode_raster_bytes(&bytes, max_side.max(64))
     }
@@ -329,10 +366,11 @@ fn sniff_svg(bytes: &[u8]) -> bool {
     lower.contains("<svg")
 }
 
-fn decode_raster_bytes(bytes: &[u8], max_side: u32) -> Result<DecodedImage, String> {
+fn decode_raster_bytes(bytes: &[u8], max_side: u32) -> Result<MdImage, String> {
     let dyn_img = image::load_from_memory(bytes).map_err(|e| format!("Decode error: {e}"))?;
     let mut rgba = dyn_img.to_rgba8();
-    let (w, h) = rgba.dimensions();
+    let natural = rgba.dimensions();
+    let (w, h) = natural;
     if w > max_side || h > max_side {
         let scale = (max_side as f32 / w.max(h) as f32).min(1.0);
         let nw = ((w as f32 * scale).round() as u32).max(1);
@@ -349,10 +387,13 @@ fn decode_raster_bytes(bytes: &[u8], max_side: u32) -> Result<DecodedImage, Stri
         }
     }
     let (w, h) = rgba.dimensions();
-    Ok(DecodedImage {
-        width: w,
-        height: h,
-        pixels: rgba.into_raw().into(),
+    Ok(MdImage {
+        image: DecodedImage {
+            width: w,
+            height: h,
+            pixels: rgba.into_raw().into(),
+        },
+        natural,
     })
 }
 
@@ -362,12 +403,24 @@ mod tests {
     use std::io::Write;
     use std::net::TcpListener;
 
-    fn dummy_img(bytes: usize) -> DecodedImage {
-        DecodedImage {
+    fn dummy_img(bytes: usize) -> MdImage {
+        MdImage::from(DecodedImage {
             width: 1,
             height: (bytes / 4).max(1) as u32,
             pixels: vec![255u8; bytes].into(),
-        }
+        })
+    }
+
+    #[test]
+    fn data_addresses_need_no_request() {
+        let open = |url: &str| download_and_decode(url, 512, Duration::from_millis(1), 1024);
+        let gif = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+        assert_eq!(open(gif).expect("gif").natural, (1, 1));
+        let svg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='4'%3E%3C/svg%3E";
+        let svg = open(svg).expect("svg");
+        assert_eq!((svg.natural, svg.image.width), ((8, 4), 16));
+        assert!(open("data:image/png;base64").is_err());
+        assert!(open("ftp://a.b/c.png").is_err());
     }
 
     #[test]
@@ -507,10 +560,11 @@ mod tests {
         let _ = handle.join();
 
         let png = results.get(&url_png).unwrap().as_ref().expect("png ok");
-        assert_eq!((png.width, png.height), (2, 2));
+        assert_eq!((png.image.width, png.natural), (2, (2, 2)));
 
         let svg_img = results.get(&url_svg).unwrap().as_ref().expect("svg ok");
-        assert!(svg_img.width > 0 && svg_img.height > 0);
+        // Drawn larger than it says it is.
+        assert_eq!((svg_img.image.width, svg_img.natural), (160, (80, 20)));
 
         assert!(results.get(&url_big).unwrap().is_err());
         assert!(results.get(&url_404).unwrap().is_err());
