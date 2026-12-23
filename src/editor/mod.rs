@@ -986,13 +986,13 @@ pub(crate) fn next_char_boundary(s: &str, byte: usize) -> usize {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CharClass {
+pub(crate) enum CharClass {
     Whitespace,
     Word,
     Punct,
 }
 
-fn classify_char(c: char) -> CharClass {
+pub(crate) fn classify_char(c: char) -> CharClass {
     if c.is_whitespace() {
         CharClass::Whitespace
     } else if c.is_alphanumeric() || c == '_' {

@@ -12,6 +12,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use crate::config::{ConfigWarning, KeybindingsConfig};
 use crate::input::Mods;
+use crate::key_select::SelectStep;
 
 /// What a shortcut does instead of sending the key to the PTY.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -169,6 +170,15 @@ pub enum Action {
     SqlRunAll,
     /// The SQL tab of the tools panel; no default combination.
     ToggleSqlPanel,
+    /// Selecting in the terminal with the keyboard (SPEC 40).
+    SelectWordLeft,
+    SelectWordRight,
+    SelectRowUp,
+    SelectRowDown,
+    SelectRowStart,
+    SelectRowEnd,
+    SelectScreenTop,
+    SelectScreenBottom,
 }
 
 impl Action {
@@ -198,8 +208,23 @@ impl Action {
         )
     }
 
+    /// How a `select_*` action extends the terminal's selection.
+    pub fn extends(self) -> Option<SelectStep> {
+        Some(match self {
+            Action::SelectWordLeft => SelectStep::WordLeft,
+            Action::SelectWordRight => SelectStep::WordRight,
+            Action::SelectRowUp => SelectStep::RowUp,
+            Action::SelectRowDown => SelectStep::RowDown,
+            Action::SelectRowStart => SelectStep::RowStart,
+            Action::SelectRowEnd => SelectStep::RowEnd,
+            Action::SelectScreenTop => SelectStep::ScreenTop,
+            Action::SelectScreenBottom => SelectStep::ScreenBottom,
+            _ => return None,
+        })
+    }
+
     /// Total number of actions.
-    pub const COUNT: usize = 89;
+    pub const COUNT: usize = 97;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -292,6 +317,14 @@ impl Action {
         Action::SqlRun,
         Action::SqlRunAll,
         Action::ToggleSqlPanel,
+        Action::SelectWordLeft,
+        Action::SelectWordRight,
+        Action::SelectRowUp,
+        Action::SelectRowDown,
+        Action::SelectRowStart,
+        Action::SelectRowEnd,
+        Action::SelectScreenTop,
+        Action::SelectScreenBottom,
     ];
 
     /// Name in `config.json`.
@@ -386,6 +419,14 @@ impl Action {
             Action::SqlRun => "sql_run",
             Action::SqlRunAll => "sql_run_all",
             Action::ToggleSqlPanel => "toggle_sql_panel",
+            Action::SelectWordLeft => "select_word_left",
+            Action::SelectWordRight => "select_word_right",
+            Action::SelectRowUp => "select_row_up",
+            Action::SelectRowDown => "select_row_down",
+            Action::SelectRowStart => "select_row_start",
+            Action::SelectRowEnd => "select_row_end",
+            Action::SelectScreenTop => "select_screen_top",
+            Action::SelectScreenBottom => "select_screen_bottom",
         }
     }
 
@@ -476,6 +517,14 @@ impl Action {
             Action::SqlRun => "SQL: Run",
             Action::SqlRunAll => "SQL: Run All",
             Action::ToggleSqlPanel => "SQL: Open Panel",
+            Action::SelectWordLeft => "Select: Word Left",
+            Action::SelectWordRight => "Select: Word Right",
+            Action::SelectRowUp => "Select: Row Up",
+            Action::SelectRowDown => "Select: Row Down",
+            Action::SelectRowStart => "Select: To Start of Row",
+            Action::SelectRowEnd => "Select: To End of Row",
+            Action::SelectScreenTop => "Select: To Top of Screen",
+            Action::SelectScreenBottom => "Select: To Bottom of Screen",
             Action::RemoteStop => "Stop Remote",
             Action::ToggleProjectPanel => "Project: Open Panel",
             Action::FindInProject => "Find in Project",
@@ -784,6 +833,13 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
                 (named(NamedKey::F2), ModMask::NONE),
             ),
         };
+    let (word_select, edge_select) = match platform {
+        Platform::Macos => (
+            ModMask::ALT.with(ModMask::SHIFT),
+            ModMask::CMD.with(ModMask::SHIFT),
+        ),
+        Platform::Windows | Platform::Linux => (ctrl_shift, ModMask::ALT.with(ModMask::SHIFT)),
+    };
     [
         // SPEC 03/04
         Some((ch('c'), primary)),
@@ -925,6 +981,16 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         Some((named(NamedKey::Enter), primary_single)),
         Some((named(NamedKey::Enter), secondary)),
         None,
+        // SPEC 40: select_*, with Ctrl+Shift and Alt+Shift (Option+Shift and
+        // Cmd+Shift on macOS).
+        Some((named(NamedKey::ArrowLeft), word_select)),
+        Some((named(NamedKey::ArrowRight), word_select)),
+        Some((named(NamedKey::ArrowUp), word_select)),
+        Some((named(NamedKey::ArrowDown), word_select)),
+        Some((named(NamedKey::ArrowLeft), edge_select)),
+        Some((named(NamedKey::ArrowRight), edge_select)),
+        Some((named(NamedKey::ArrowUp), edge_select)),
+        Some((named(NamedKey::ArrowDown), edge_select)),
     ]
 }
 

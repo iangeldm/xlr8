@@ -33,6 +33,7 @@ mod files;
 mod git;
 mod history;
 mod input;
+mod key_select;
 mod links;
 mod lint;
 mod localtime;

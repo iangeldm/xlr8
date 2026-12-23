@@ -18,6 +18,7 @@ use winit::window::{CursorIcon, Window, WindowId};
 use crate::app_state::AppState;
 use crate::bench::{self, BENCH_BYTES, BenchKey, BenchKind, BenchReport, FrameStats};
 use crate::input::reach::Reach;
+use crate::key_select::{KeySelection, SelectStep};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
@@ -496,6 +497,8 @@ pub struct App {
     editor_recent_saves: std::collections::HashMap<PathBuf, Instant>,
     /// Close action waiting for in-flight editor saves to succeed.
     editor_after_save: Option<viewer_ui::AfterSave>,
+    /// The terminal's selection the keys are extending (SPEC 40).
+    key_selection: Option<KeySelection>,
     /// The hunk to stage once its diff is back (SPEC 40).
     hunk_to_stage: Option<diff_ui::HunkAt>,
     /// Expanded folders of the roots shown before, most recent first
@@ -1131,6 +1134,7 @@ impl App {
             editor_saves: std::collections::HashMap::new(),
             editor_recent_saves: std::collections::HashMap::new(),
             editor_after_save: None,
+            key_selection: None,
             hunk_to_stage: None,
             shutdown: crate::shutdown::ShutdownState::Running,
             closing_records: std::collections::HashSet::new(),
@@ -3267,6 +3271,16 @@ impl App {
             return;
         };
         let session = &tab.session;
+        // `Esc` ends a selection made with the keys; the program does not get
+        // it.
+        if event.state == ElementState::Pressed
+            && event.logical_key == Key::Named(NamedKey::Escape)
+            && self.key_selection.take().is_some_and(|s| s.tab == tab.id)
+            && session.term().lock().selection.take().is_some()
+        {
+            self.schedule_redraw();
+            return;
+        }
         let Some(mut bytes) = key_to_bytes(event, &self.modifiers, &session.keyboard_mode()) else {
             return;
         };
@@ -3289,6 +3303,7 @@ impl App {
         // win32/kitty mode) returns to the bottom and clears the selection,
         // so Ctrl+C on a forgotten selection interrupts instead of copying.
         if event.state == ElementState::Pressed && !is_modifier_key(&event.logical_key) {
+            self.key_selection = None;
             if session.term().lock().selection.take().is_some() {
                 self.schedule_redraw();
             }
@@ -5780,6 +5795,7 @@ impl App {
         let Some((point, side)) = self.pointer.cell else {
             return;
         };
+        self.key_selection = None;
         let mods = Mods::from_winit(&self.modifiers);
         let clicks = self.pointer.clicks.click(Instant::now(), point);
         let Some(session) = self.active_session() else {
@@ -6230,6 +6246,31 @@ impl App {
         if clear {
             self.schedule_redraw();
         }
+        true
+    }
+
+    /// A `select_*` shortcut. The input editor has its own selection, and an
+    /// open file takes no key of the terminal.
+    fn extend_selection(&mut self, how: SelectStep) -> bool {
+        if self.viewer_active() || self.keyboard_to_app() {
+            return true;
+        }
+        if self.active_input_mode() == InputMode::Editor {
+            return false;
+        }
+        let blocks = self.blocks_view_active();
+        let Some(tab) = self.tabs.active() else {
+            return true;
+        };
+        let mut term = tab.session.term().lock();
+        let selected = KeySelection::extend(self.key_selection, tab.id, &mut term, how);
+        let scroll = selected.scroll_to_show(&term);
+        drop(term);
+        self.key_selection = Some(selected);
+        if scroll != 0 && !blocks {
+            self.scroll_viewport(Scroll::Delta(scroll));
+        }
+        self.schedule_redraw();
         true
     }
 
@@ -6920,6 +6961,16 @@ impl App {
                 self.clipboard.load(ClipboardKind::Clipboard, target);
                 true
             }
+            Action::SelectWordLeft
+            | Action::SelectWordRight
+            | Action::SelectRowUp
+            | Action::SelectRowDown
+            | Action::SelectRowStart
+            | Action::SelectRowEnd
+            | Action::SelectScreenTop
+            | Action::SelectScreenBottom => action
+                .extends()
+                .is_none_or(|how| self.extend_selection(how)),
             Action::OpenSearch => {
                 let Some(tab) = self.tabs.active_mut() else {
                     return true;
