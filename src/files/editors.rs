@@ -680,6 +680,7 @@ mod tests {
     }
 
     /// A new folder of its own in the temporary one.
+    #[cfg(windows)]
     fn temp_root(name: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
