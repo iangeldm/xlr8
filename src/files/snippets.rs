@@ -253,6 +253,8 @@ pub fn builtin_snippets() -> Vec<(&'static str, UserSnippet)> {
 pub struct SnippetIndex {
     by_language: HashMap<String, Vec<SnippetEntry>>,
     single_char_triggers: HashMap<String, Vec<char>>,
+    /// `code_editor.snippets.enabled`.
+    enabled: bool,
 }
 
 impl SnippetIndex {
@@ -325,7 +327,12 @@ impl SnippetIndex {
         Self {
             by_language: merged,
             single_char_triggers,
+            enabled: true,
         }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
     }
 
     /// True if `ch` is an exact 1-character snippet prefix for `language` (or `*`).

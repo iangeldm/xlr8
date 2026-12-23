@@ -647,6 +647,45 @@ mod tests {
     }
 
     #[test]
+    fn lorem_is_one_step_and_the_users_own_wins() {
+        let index = |enabled, user: &str| {
+            let user = serde_json::from_str(user).expect("snippets");
+            SnippetIndex::build(enabled, &user)
+        };
+        let popup = |v: &mut FileView, snippets: &SnippetIndex| {
+            v.suggest_local(&SuggestOptions {
+                snippets,
+                words: true,
+                asked: false,
+            });
+        };
+        let mut v = view("<p>lorem10", 0, 10);
+        popup(&mut v, &index(true, "{}"));
+        let row = v.completion.as_ref().unwrap().candidates[0].clone();
+        assert_eq!((row.word.as_str(), row.badge), ("lorem10", "Snip"));
+        let words = row.documentation.expect("its text");
+        assert_eq!(words.split(' ').count(), 10);
+        v.accept_completion(0, OPTS, 7, Instant::now());
+        assert_eq!(text(&v), format!("<p>{words}"));
+        undo(&mut v);
+        assert_eq!(text(&v), "<p>lorem10");
+
+        for typed in ["lorem0", "lorem1001"] {
+            let mut v = view(typed, 0, typed.len());
+            popup(&mut v, &index(true, "{}"));
+            assert!(v.completion.is_none(), "{typed}");
+        }
+        let mut v = view("lorem", 0, 5);
+        popup(&mut v, &index(false, "{}"));
+        assert!(v.completion.is_none());
+        let own = r#"{ "*": [{ "prefix": "lorem", "body": "mine" }] }"#;
+        popup(&mut v, &index(true, own));
+        let rows = &v.completion.as_ref().unwrap().candidates;
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].insert_text.as_deref(), Some("mine"));
+    }
+
+    #[test]
     fn what_is_imported_is_not_imported_again() {
         let file = "import { copyToClipboard } from '@/libs/clipboard';\n\ncopyTo";
         let mut v = view(file, 2, 6);

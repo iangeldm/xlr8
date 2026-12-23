@@ -13,6 +13,7 @@ pub mod editors;
 pub mod fold;
 pub mod highlight;
 pub mod indent;
+pub mod lorem;
 pub mod ops;
 pub mod reveal;
 pub mod snippets;

@@ -10,12 +10,17 @@ use crate::files::complete::EditorCompletionPopup;
 use super::super::design::{CAPTION, Elevation, MONO, SPACE, metric_row_compact_h, radius_md};
 use super::super::layout::{Rect, rgba};
 use super::super::state::{HitRegion, UiState, WidgetId};
-use super::super::widgets::Painter;
+use super::super::widgets::{Painter, wrapped};
 use super::code::column_of_byte_tab;
 use super::{FileView, ViewerParams};
 
 /// Maximum number of candidate rows shown at once in the editor popup.
 pub const EDITOR_COMPLETION_MAX_VISIBLE: usize = 8;
+
+/// Width and lines of the preview of a snippet.
+const PREVIEW_W: f32 = 300.0;
+const PREVIEW_LINES: usize = 12;
+const PREVIEW_CHARS: usize = PREVIEW_LINES * 60;
 
 /// Shown while the language server starts (SPEC 40).
 const LOADING_TYPES: &str = "Loading types\u{2026}";
@@ -172,11 +177,56 @@ pub(super) fn render_completion_popup(
         });
     }
 
+    // What a snippet of xlr8's would write.
+    if let Some(cand) = popup.candidates.get(popup.selected)
+        && cand.is_snippet
+        && cand.entry.is_none()
+        && let Some(text) = &cand.documentation
+    {
+        render_preview(p, text, rect, body);
+    }
+
     if view.lsp_starting {
         let ry = rect.y + pad_y + visible_rows as f32 * row_h;
         let shaped = p.styled(LOADING_TYPES, CAPTION, None);
         let x = rect.x + p.s(SPACE[1]) + pad_x;
         p.emit_centered_y(&shaped, x, ry, row_h, muted, rect);
+    }
+}
+
+/// Draws `text` in a card beside the popup at `popup`, where there is room.
+fn render_preview(p: &mut Painter, text: &str, popup: Rect, body: Rect) {
+    let gap = p.s(SPACE[1]);
+    let pad = p.s(SPACE[3]);
+    let room = |w: f32| w.min(p.s(PREVIEW_W));
+    let (right, left) = (
+        room(body.right() - popup.right() - gap * 2.0),
+        room(popup.x - body.x - gap * 2.0),
+    );
+    let w = right.max(left).floor();
+    if w < p.s(PREVIEW_W) * 0.5 {
+        return;
+    }
+    // Only what can show: a `lorem1000` is long to lay out.
+    let shown = text.char_indices().nth(PREVIEW_CHARS);
+    let text = shown.map_or(text, |(at, _)| &text[..at]);
+    let mut lines = wrapped(p, text, CAPTION, w - pad * 2.0);
+    lines.truncate(PREVIEW_LINES);
+    let row_h = p.s(17.0);
+    let h = lines.len() as f32 * row_h + pad * 2.0;
+    let x = if right >= left {
+        popup.right() + gap
+    } else {
+        popup.x - gap - w
+    };
+    let y = popup.y.min(body.bottom() - h).max(body.y);
+    let rect = Rect::new(x.floor(), y.floor(), w, h.ceil());
+    let style = p.design.elevation(Elevation::Floating);
+    p.floating_surface(rect, &style, p.s(radius_md()), body);
+    let color = rgba(p.tokens().text_muted, 0.9);
+    for (i, line) in lines.iter().enumerate() {
+        let y = rect.y + pad + i as f32 * row_h;
+        p.emit_centered_y(line, rect.x + pad, y, row_h, color, rect);
     }
 }
 

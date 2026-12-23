@@ -756,13 +756,14 @@ pub fn single_char_snippet_trigger<'a>(
     Some((start, &line[start..end]))
 }
 
-/// The snippets that complete `prefix`, as rows of the popup.
+/// The snippets that complete `prefix`, `lorem` among them, as rows of the
+/// popup.
 pub fn snippet_candidates(
     snippets: &super::snippets::SnippetIndex,
     language: &str,
     prefix: &str,
 ) -> Vec<WordCandidate> {
-    snippets
+    let mut rows: Vec<WordCandidate> = snippets
         .candidates(language, prefix)
         .into_iter()
         .map(|s| {
@@ -772,7 +773,17 @@ pub fn snippet_candidates(
                 s.body_text.clone(),
             )
         })
-        .collect()
+        .collect();
+    if snippets.is_enabled()
+        && let Some((name, text)) = super::lorem::expand(prefix)
+        // One of the user's with that name wins.
+        && !rows.iter().any(|r| r.word == name)
+    {
+        let mut row = WordCandidate::snippet_item(name, String::new(), text.clone());
+        row.documentation = Some(text);
+        rows.push(row);
+    }
+    rows
 }
 
 /// Combines per-language snippets and local word completions into a single

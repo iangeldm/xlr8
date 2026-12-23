@@ -1228,7 +1228,12 @@ fn centered_top(area: Rect, h: f32) -> f32 {
 }
 
 /// `text` in lines of at most `max_w`, broken between words.
-fn wrapped(p: &mut Painter, text: &str, style: TypeStyle, max_w: f32) -> Vec<ShapedText> {
+pub(super) fn wrapped(
+    p: &mut Painter,
+    text: &str,
+    style: TypeStyle,
+    max_w: f32,
+) -> Vec<ShapedText> {
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
