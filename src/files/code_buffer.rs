@@ -1188,23 +1188,29 @@ impl CodeBuffer {
             let prev_ok =
                 !is_quote || prev_ch.is_none_or(|c| !c.is_alphanumeric() && c != '_' && c != '\\');
             if next_ok && prev_ok {
-                let mut pair = String::with_capacity(2);
-                pair.push(ch);
-                pair.push(close);
-                let target_col = self.cursor.byte_col + ch.len_utf8();
-                let target_line = self.cursor.line;
-                let line = self.replace_span(self.cursor, self.cursor, &pair, false);
-                self.cursor = CursorPos::new(target_line, target_col);
-                // Keep undo cursor_after in sync with the middle of the pair.
-                if let Some(top) = self.undo.last_mut() {
-                    top.cursor_after = self.cursor;
-                }
-                return Some(line);
+                let mut open = [0u8; 4];
+                let mut shut = [0u8; 4];
+                return Some(
+                    self.insert_around(ch.encode_utf8(&mut open), close.encode_utf8(&mut shut)),
+                );
             }
         }
 
         let mut buf = [0u8; 4];
         self.insert_text(ch.encode_utf8(&mut buf))
+    }
+
+    /// Inserts `before` and `after`, one line each, with the cursor between
+    /// them, as one undo step.
+    pub fn insert_around(&mut self, before: &str, after: &str) -> usize {
+        let at = self.cursor;
+        let line = self.replace_span(at, at, &format!("{before}{after}"), false);
+        self.cursor = CursorPos::new(at.line, at.byte_col + before.len());
+        // Undoing and redoing comes back to the middle.
+        if let Some(top) = self.undo.last_mut() {
+            top.cursor_after = self.cursor;
+        }
+        line
     }
 
     /// Backspace: deletes selection, deletes an empty auto-closed pair
@@ -1293,6 +1299,15 @@ impl CodeBuffer {
     /// whitespace, adds one level after `{`, `[`, `(`, `:`, and splits
     /// matching `{|}` / `[|]` / `(|)` onto three lines.
     pub fn insert_newline(&mut self, opts: EditOptions) -> usize {
+        self.newline(opts, false)
+    }
+
+    /// `Enter` between two tags: as between two braces.
+    pub fn insert_newline_between_tags(&mut self, opts: EditOptions) -> usize {
+        self.newline(opts, true)
+    }
+
+    fn newline(&mut self, opts: EditOptions, between_tags: bool) -> usize {
         let (start, end) = self.selection().unwrap_or((self.cursor, self.cursor));
         let line_before = &self.lines[start.line][..start.byte_col];
         let line_after = &self.lines[end.line][end.byte_col..];
@@ -1302,11 +1317,12 @@ impl CodeBuffer {
             .collect();
         let prev_non_ws = line_before.trim_end().chars().next_back();
         let next_non_ws = line_after.trim_start().chars().next();
-        let opens_block = matches!(prev_non_ws, Some('{' | '[' | '(' | ':'));
-        let between_pair = matches!(
-            (prev_non_ws, next_non_ws),
-            (Some('{'), Some('}')) | (Some('['), Some(']')) | (Some('('), Some(')'))
-        );
+        let opens_block = between_tags || matches!(prev_non_ws, Some('{' | '[' | '(' | ':'));
+        let between_pair = between_tags
+            || matches!(
+                (prev_non_ws, next_non_ws),
+                (Some('{'), Some('}')) | (Some('['), Some(']')) | (Some('('), Some(')'))
+            );
 
         let extra = if opens_block {
             opts.indent_unit()

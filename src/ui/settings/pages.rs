@@ -276,6 +276,7 @@ fn render_files(
                 "code_editor.tab_size",
                 "code_editor.insert_spaces",
                 "code_editor.auto_close_brackets",
+                "code_editor.auto_close_tags",
                 "code_editor.auto_save",
                 "code_editor.auto_save_delay_ms",
                 "code_editor.trim_trailing_whitespace",

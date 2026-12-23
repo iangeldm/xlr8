@@ -230,6 +230,7 @@
         "tab_size": 4,
         "insert_spaces": true,
         "auto_close_brackets": true,
+        "auto_close_tags": true,
         "auto_save": false,
         "auto_save_delay_ms": 1000,
         "trim_trailing_whitespace": false,
@@ -1296,6 +1297,11 @@
         "auto_close_brackets": {
           "type": "boolean",
           "description": "Automatically insert matching closing brackets and quotes while typing.",
+          "default": true
+        },
+        "auto_close_tags": {
+          "type": "boolean",
+          "description": "Add the closing tag while typing HTML, Astro, JSX and MDX.",
           "default": true
         },
         "auto_save": {

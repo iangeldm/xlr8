@@ -2514,11 +2514,10 @@ impl App {
                 true
             }
             Key::Named(NamedKey::Enter) if !mods.ctrl() && !mods.alt() && !mods.super_key() => {
-                if let Some(edited) = self
-                    .active_file_view_mut()
-                    .and_then(|v| v.buffer.as_mut())
-                    .map(|b| b.insert_newline(opts))
-                {
+                if let Some(edited) = self.active_file_view_mut().and_then(|v| {
+                    let buf = v.buffer.as_mut()?;
+                    Some(crate::files::markup::insert_newline(buf, &v.path, opts))
+                }) {
                     self.note_active_buffer_edited(edited);
                 }
                 true
@@ -2661,11 +2660,13 @@ impl App {
     /// Types `typed` at the cursor of the active editor, as the keyboard does.
     pub(super) fn editor_type_text(&mut self, typed: &str) {
         let opts = self.editor_options();
+        let close_tags = self.settings.config.code_editor.auto_close_tags;
         let mut chars = typed.chars();
         let edited = if let (Some(ch), None) = (chars.next(), chars.next()) {
-            self.active_file_view_mut()
-                .and_then(|v| v.buffer.as_mut())
-                .and_then(|b| b.type_char(ch, opts))
+            self.active_file_view_mut().and_then(|v| {
+                let buf = v.buffer.as_mut()?;
+                crate::files::markup::type_char(buf, ch, &v.path, opts, close_tags)
+            })
         } else {
             self.active_file_view_mut()
                 .and_then(|v| v.buffer.as_mut())

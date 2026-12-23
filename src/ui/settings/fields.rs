@@ -688,6 +688,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "code_editor.auto_close_tags",
+        page: Files,
+        label: "Auto-close tags",
+        help: "Add the closing tag while typing HTML, Astro, JSX and MDX.",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "code_editor.auto_save",
         page: Files,
         label: "Auto-save",

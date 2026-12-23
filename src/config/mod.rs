@@ -889,6 +889,8 @@ pub struct CodeEditorConfig {
     pub insert_spaces: bool,
     /// Automatically insert matching closing brackets and quotes while typing.
     pub auto_close_brackets: bool,
+    /// Add the closing tag while typing HTML, Astro, JSX and MDX.
+    pub auto_close_tags: bool,
     /// Automatically save modified files after typing pauses.
     pub auto_save: bool,
     /// Milliseconds to wait after the last edit before auto-saving (clamped to 300..=10000).
@@ -1034,6 +1036,7 @@ impl Default for CodeEditorConfig {
             tab_size: 4,
             insert_spaces: true,
             auto_close_brackets: true,
+            auto_close_tags: true,
             auto_save: false,
             auto_save_delay_ms: 1000,
             trim_trailing_whitespace: false,
@@ -1882,6 +1885,7 @@ pub fn parse_config(
                     "tab_size",
                     "insert_spaces",
                     "auto_close_brackets",
+                    "auto_close_tags",
                     "auto_save",
                     "auto_save_delay_ms",
                     "trim_trailing_whitespace",
@@ -1951,6 +1955,12 @@ pub fn parse_config(
                     "auto_close_brackets",
                     p,
                     d.code_editor.auto_close_brackets,
+                ),
+                auto_close_tags: r.boolean(
+                    obj,
+                    "auto_close_tags",
+                    p,
+                    d.code_editor.auto_close_tags,
                 ),
                 auto_save: r.boolean(obj, "auto_save", p, d.code_editor.auto_save),
                 auto_save_delay_ms: r.int(
@@ -4583,6 +4593,7 @@ mod tests {
         assert_eq!(cfg.code_editor.tab_size, 4);
         assert!(cfg.code_editor.insert_spaces);
         assert!(cfg.code_editor.auto_close_brackets);
+        assert!(cfg.code_editor.auto_close_tags);
         assert!(!cfg.code_editor.auto_save);
         assert_eq!(cfg.code_editor.auto_save_delay_ms, 1000);
         assert!(!cfg.code_editor.trim_trailing_whitespace);

@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use super::code_buffer::CursorPos;
+use super::code_buffer::{CodeBuffer, CursorPos, EditOptions};
 
 /// Lines read before the cursor, and after it to find a closing tag.
 const WINDOW_LINES: usize = 400;
@@ -43,6 +43,46 @@ impl Dialect {
 
     pub fn is_void(name: &str) -> bool {
         VOID.iter().any(|v| v.eq_ignore_ascii_case(name))
+    }
+}
+
+/// Types `ch` in the file at `path`, with the closing tag it brings when
+/// `close_tags`, as one undo step.
+pub fn type_char(
+    buf: &mut CodeBuffer,
+    ch: char,
+    path: &Path,
+    opts: EditOptions,
+    close_tags: bool,
+) -> Option<usize> {
+    close_tags
+        .then(|| type_with_close(buf, ch, path))
+        .flatten()
+        .or_else(|| buf.type_char(ch, opts))
+}
+
+/// `None` when `ch` is a character like any other.
+fn type_with_close(buf: &mut CodeBuffer, ch: char, path: &Path) -> Option<usize> {
+    if !matches!(ch, '>' | '/') || buf.selection().is_some() {
+        return None;
+    }
+    let window = Window::around(&buf.lines, buf.cursor, path)?;
+    if ch == '>' {
+        let close = window.close_for_gt()?;
+        return Some(buf.insert_around(">", &close));
+    }
+    let name = window.close_for_slash()?;
+    Some(buf.insert_around(&format!("/{name}"), ""))
+}
+
+/// `Enter`: a line of its own between an opening tag and its closing one.
+pub fn insert_newline(buf: &mut CodeBuffer, path: &Path, opts: EditOptions) -> usize {
+    let between = buf.selection().is_none()
+        && Window::around(&buf.lines, buf.cursor, path).is_some_and(|w| w.between_tags());
+    if between {
+        buf.insert_newline_between_tags(opts)
+    } else {
+        buf.insert_newline(opts)
     }
 }
 
@@ -105,10 +145,6 @@ impl Window {
                 .is_some_and(|e| e.eq_ignore_ascii_case("mdx")),
             from_start: first == 0,
         })
-    }
-
-    pub fn dialect(&self) -> Dialect {
-        self.dialect
     }
 
     pub fn place(&self) -> Place<'_> {
@@ -985,6 +1021,38 @@ mod tests {
         assert_eq!(slash("a.astro", "<style>a{}<|").as_deref(), Some("style>"));
         assert_eq!(slash("a.html", "a<|"), None);
         assert_eq!(slash("a.tsx", "a <|"), None);
+    }
+
+    #[test]
+    fn a_closing_tag_is_undone_with_what_was_typed() {
+        let path = Path::new("a.tsx");
+        let opts = EditOptions::default();
+        let mut buf = CodeBuffer::from_str_with_meta("return <h1", None);
+        buf.cursor = CursorPos::new(0, 10);
+        assert!(type_with_close(&mut buf, '>', path).is_some());
+        assert_eq!(buf.lines, ["return <h1></h1>"]);
+        assert_eq!(buf.cursor, CursorPos::new(0, 11));
+        insert_newline(&mut buf, path, opts);
+        assert_eq!(buf.lines, ["return <h1>", "    ", "</h1>"]);
+        assert_eq!(buf.cursor, CursorPos::new(1, 4));
+        buf.undo();
+        buf.undo();
+        assert_eq!(buf.lines, ["return <h1"]);
+        buf.redo();
+        assert_eq!(buf.cursor, CursorPos::new(0, 11));
+
+        let mut buf = CodeBuffer::from_str_with_meta("<ul><li>a<", None);
+        buf.cursor = CursorPos::new(0, 10);
+        assert!(type_with_close(&mut buf, '/', Path::new("a.html")).is_some());
+        assert_eq!(buf.lines, ["<ul><li>a</li>"]);
+        assert_eq!(buf.cursor, CursorPos::new(0, 14));
+        buf.undo();
+        assert_eq!(buf.lines, ["<ul><li>a<"]);
+        // With the option off, only what was typed.
+        assert!(type_char(&mut buf, '/', Path::new("a.html"), opts, false).is_some());
+        assert_eq!(buf.lines, ["<ul><li>a</"]);
+        // Code types as always.
+        assert_eq!(type_with_close(&mut buf, '>', Path::new("a.ts")), None);
     }
 
     #[test]
