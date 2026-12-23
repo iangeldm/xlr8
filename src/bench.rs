@@ -238,6 +238,9 @@ pub struct BenchReport {
     /// `--bench typing` only (SPEC 40): the same in the code editor.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub code: Option<CodeTypingReport>,
+    /// `--bench typing` only (SPEC 40): the same in an editable diff.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diff: Option<DiffTypingReport>,
     /// `--bench files` only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<FilesBenchReport>,
@@ -386,6 +389,17 @@ pub struct CodeTypingReport {
     /// Frames and CPU of 10 s without touching anything.
     pub idle_redraws: u32,
     pub idle_cpu_pct: f64,
+}
+
+/// The same typed in the editable diff of that file, `10 s` idle included.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct DiffTypingReport {
+    #[serde(flatten)]
+    pub typing: CodeTypingReport,
+    /// Diffs that arrived between keys, and the longest that taking one in
+    /// and drawing it took.
+    pub arrivals: usize,
+    pub arrival_ms_max: f64,
 }
 
 /// The project the code phase of `--bench typing` opens, removed on drop.

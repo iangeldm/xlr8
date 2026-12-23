@@ -2102,4 +2102,302 @@ mod tests {
         );
         assert!(ts_hover_ok, "TypeScript LSP did not return hover info");
     }
+
+    /// A manager with real servers, asked as the editor asks it.
+    struct Live {
+        tx: Sender<ManagerMsg>,
+        events: mpsc::Receiver<LspEvent>,
+        next: u64,
+        failed: Vec<String>,
+        /// Every message about a file, as its diagnostics come unasked.
+        told: Vec<(PathBuf, String)>,
+    }
+
+    /// A document whose text had `§x` where something is asked.
+    struct LiveDoc {
+        path: PathBuf,
+        marks: HashMap<char, LspPosition>,
+    }
+
+    impl Live {
+        fn new() -> Self {
+            let (ev_tx, events) = mpsc::channel::<LspEvent>();
+            let (tx, rx) = mpsc::channel::<ManagerMsg>();
+            let self_tx = tx.clone();
+            thread::spawn(move || {
+                let mut core = ManagerCore::new(LspConfig::default(), self_tx, move |ev| {
+                    let _ = ev_tx.send(ev);
+                });
+                core.run(rx);
+            });
+            Self {
+                tx,
+                events,
+                next: 0,
+                failed: Vec::new(),
+                told: Vec::new(),
+            }
+        }
+
+        fn send(&self, cmd: LspCommand) {
+            let _ = self.tx.send(ManagerMsg::Cmd(cmd));
+        }
+
+        fn open(&self, path: PathBuf, marked: &str) -> LiveDoc {
+            let mut marks = HashMap::new();
+            let mut text = String::new();
+            let mut chars = marked.chars();
+            while let Some(c) = chars.next() {
+                if c != '§' {
+                    text.push(c);
+                    continue;
+                }
+                let line = text.matches('\n').count() as u32;
+                let start = text.rfind('\n').map_or(0, |i| i + 1);
+                let character = text[start..].encode_utf16().count() as u32;
+                marks.insert(chars.next().unwrap(), LspPosition { line, character });
+            }
+            self.send(LspCommand::DidOpen {
+                path: path.clone(),
+                version: 0,
+                text,
+            });
+            LiveDoc { path, marks }
+        }
+
+        /// Asks again until `ok` or 40 s pass: a project takes time to load.
+        fn until(
+            &mut self,
+            what: &str,
+            cmd: impl Fn(u64) -> Option<LspCommand>,
+            ok: impl Fn(&LspEvent) -> bool,
+        ) {
+            let end = Instant::now() + Duration::from_secs(40);
+            while Instant::now() < end {
+                self.next += 1;
+                if let Some(cmd) = cmd(self.next) {
+                    self.send(cmd);
+                }
+                let again = Instant::now() + Duration::from_secs(3);
+                while let Ok(event) = self
+                    .events
+                    .recv_timeout(again.saturating_duration_since(Instant::now()))
+                {
+                    if let LspEvent::Diagnostics {
+                        path, diagnostics, ..
+                    } = &event
+                    {
+                        let messages = diagnostics.iter().map(|d| d.message.clone());
+                        self.told.extend(messages.map(|m| (path.clone(), m)));
+                    }
+                    if ok(&event) {
+                        eprintln!("ok      {what}");
+                        return;
+                    }
+                }
+            }
+            eprintln!("FAILED  {what}");
+            self.failed.push(what.to_owned());
+        }
+
+        fn hover(&mut self, doc: &LiveDoc, mark: char, says: &str) {
+            let (path, pos) = (&doc.path, doc.marks[&mark]);
+            self.until(
+                &format!("hover {says} in {}", path.display()),
+                |request_id| {
+                    Some(LspCommand::Hover {
+                        path: path.clone(),
+                        request_id,
+                        doc_version: 0,
+                        pos,
+                        line: 0,
+                        byte_col: 0,
+                    })
+                },
+                |event| {
+                    matches!(event, LspEvent::Hover { path: p, info: Some(info), .. }
+                        if p == path && info.contents.contains(says))
+                },
+            );
+        }
+
+        fn completes(&mut self, doc: &LiveDoc, mark: char, label: &str) {
+            let (path, pos) = (&doc.path, doc.marks[&mark]);
+            self.until(
+                &format!("completion {label} in {}", path.display()),
+                |request_id| {
+                    Some(LspCommand::Completion {
+                        path: path.clone(),
+                        request_id,
+                        doc_version: 0,
+                        pos,
+                        trigger_char: None,
+                    })
+                },
+                |event| {
+                    matches!(event, LspEvent::Completion { path: p, items, .. }
+                        if p == path && items.iter().any(|i| i.label.trim_end_matches('?') == label))
+                },
+            );
+        }
+
+        fn defined_in(&mut self, doc: &LiveDoc, mark: char, file: &str) {
+            let (path, pos) = (&doc.path, doc.marks[&mark]);
+            self.until(
+                &format!("definition in {file} from {}", path.display()),
+                |request_id| {
+                    Some(LspCommand::Definition {
+                        path: path.clone(),
+                        request_id,
+                        pos,
+                    })
+                },
+                |event| {
+                    matches!(event, LspEvent::Definition { path: p, locations, .. }
+                        if p == path && locations.iter().any(|l| l.uri.ends_with(file)))
+                },
+            );
+        }
+
+        fn signature(&mut self, doc: &LiveDoc, mark: char, says: &str) {
+            let (path, pos) = (&doc.path, doc.marks[&mark]);
+            self.until(
+                &format!("signature in {}", path.display()),
+                |request_id| {
+                    Some(LspCommand::SignatureHelp {
+                        path: path.clone(),
+                        request_id,
+                        doc_version: 0,
+                        pos,
+                        trigger_char: Some("(".to_owned()),
+                    })
+                },
+                |event| {
+                    matches!(event, LspEvent::SignatureHelp { path: p, info: Some(info), .. }
+                        if p == path && info.label.contains(says))
+                },
+            );
+        }
+
+        /// The diagnostic of a name that is not imported, and its fix.
+        fn imports(&mut self, doc: &LiveDoc, mark: char, name: &str) {
+            let (path, pos) = (&doc.path, doc.marks[&mark]);
+            self.until(
+                &format!("quick fix of {name} in {}", path.display()),
+                |request_id| {
+                    Some(LspCommand::CodeAction {
+                        path: path.clone(),
+                        request_id,
+                        range: LspRange {
+                            start: pos,
+                            end: pos,
+                        },
+                    })
+                },
+                |event| {
+                    matches!(event, LspEvent::CodeActions { path: p, actions, .. }
+                        if p == path && actions.iter().any(|a| a.title.contains("import")
+                            && !a.edits.is_empty()))
+                },
+            );
+            let what = format!("diagnostic of {name} in {}", path.display());
+            if !self.told.iter().any(|(p, m)| p == path && m.contains(name)) {
+                self.failed.push(what);
+            }
+        }
+    }
+
+    /// The acceptance criteria of SPEC 40 on `website/`, whose dependencies
+    /// must be installed. Nothing of it is written to.
+    #[test]
+    #[ignore = "live: needs the installed TS and Astro language servers"]
+    fn live_types_in_ts_tsx_jsx_and_astro() {
+        let src = std::env::current_dir().unwrap().join("website").join("src");
+        let mut live = Live::new();
+
+        let body = "\nconst done = copyToClipboard(§s\"a\");\ndone.§mthen(() => 0);\n\
+                    export const p§hrobe = [1];\nis§iStorageAvailable(localStorage);\n";
+        let import = "import { copyTo§dClipboard } from \"@/libs/clipboard\";\n";
+        let ts = live.open(src.join("libs").join("dom.ts"), &format!("{import}{body}"));
+        let tsx = live.open(
+            src.join("features/landingpage/components/ThemePlayground.tsx"),
+            &format!("{import}{body}export const View = () => <button on§cClick={{() => 1}} />;\n"),
+        );
+        for doc in [&ts, &tsx] {
+            live.imports(doc, 'i', "isStorageAvailable");
+            live.hover(doc, 'h', "number[]");
+            live.completes(doc, 'm', "then");
+            live.defined_in(doc, 'd', "clipboard.ts");
+            live.signature(doc, 's', "text: string");
+        }
+        live.hover(&tsx, 'c', "MouseEvent");
+
+        let astro = live.open(
+            src.join("components").join("seo").join("JsonLd.astro"),
+            "---\nimport { copyTo§dClipboard } from \"@/libs/clipboard\";\n\
+             import BaseHead from \"@/components/seo/BaseHead.astro\";\n\
+             interface Props { id: string }\nconst { i§pd } = Astro.props;\n\
+             const done = copyToClipboard(§s\"a\");\ndone.§mthen(() => 0);\n\
+             is§iStorageAvailable(localStorage);\n---\n\
+             <p>{i§ed.length}</p>\n<BaseHead no§kindex />\n\
+             <script>\nconst no§nde = document.createElement(\"a\");\nnode.§xhref;\n</script>\n\
+             <style>\np { col§yor: red; }\n</style>\n",
+        );
+        live.imports(&astro, 'i', "isStorageAvailable");
+        live.hover(&astro, 'p', "string");
+        live.hover(&astro, 'e', "string");
+        live.hover(&astro, 'k', "boolean");
+        live.completes(&astro, 'm', "then");
+        live.defined_in(&astro, 'd', "clipboard.ts");
+        live.signature(&astro, 's', "text: string");
+        live.hover(&astro, 'n', "HTMLAnchorElement");
+        live.completes(&astro, 'x', "href");
+        live.completes(&astro, 'y', "color");
+
+        // An alias of `jsconfig.json`, and a file that appears later.
+        let root = std::env::temp_dir().join(format!("xlr8-live-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("src").join("libs")).unwrap();
+        let write = |name: &str, text: &str| std::fs::write(root.join(name), text).unwrap();
+        write(
+            "jsconfig.json",
+            r#"{ "compilerOptions": { "checkJs": true, "jsx": "preserve", "baseUrl": ".",
+                "paths": { "@/*": ["./src/*"] } }, "include": ["src"] }"#,
+        );
+        write("package.json", "{}");
+        write(
+            "src/libs/clip.js",
+            "/** @param {string} text */\nexport function copyText(text) { return [text]; }\n\
+             export function pasteText() { return 1; }\n",
+        );
+        write("src/App.jsx", "");
+        let jsx = live.open(
+            root.join("src").join("App.jsx"),
+            "import { copy§dText } from \"@/libs/clip\";\nimport { late } from \"@/libs/late\";\n\
+             export const pr§hobe = copyText(§s\"a\");\nprobe.§mmap(String);\n\
+             paste§iText();\nexport const l§later = late;\n",
+        );
+        live.imports(&jsx, 'i', "pasteText");
+        live.hover(&jsx, 'h', "string[]");
+        live.completes(&jsx, 'm', "map");
+        live.defined_in(&jsx, 'd', "clip.js");
+        live.signature(&jsx, 's', "text: string");
+        write("src/libs/late.js", "export const late = \"now\";\n");
+        live.send(LspCommand::WatchedFilesChanged {
+            events: vec![(
+                root.join("src").join("libs").join("late.js"),
+                FileChangeType::Created,
+            )],
+        });
+        live.hover(&jsx, 'l', "now");
+
+        live.send(LspCommand::Shutdown);
+        // The server holds the folder until it ends.
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&root).is_ok() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        assert!(live.failed.is_empty(), "{:#?}", live.failed);
+    }
 }

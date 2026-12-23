@@ -2585,7 +2585,7 @@ impl App {
         };
         match typing.phase {
             TypingPhase::CodeOpen | TypingPhase::Code | TypingPhase::CodeIdle => {
-                self.bench_code_frame(now);
+                self.bench_code_frame(now, frame);
             }
             TypingPhase::WaitEditor => {
                 if mode == InputMode::Editor {
@@ -2739,6 +2739,7 @@ impl App {
                 .as_ref()
                 .map_or(0.0, |t| bench::ms(t.classic.p99())),
             code: run.typing.as_ref().and_then(|t| t.code.report()),
+            diff: run.typing.as_ref().and_then(|t| t.code.diff_report()),
             files: run
                 .files
                 .as_ref()

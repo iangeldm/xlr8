@@ -570,6 +570,18 @@ impl App {
         media: Option<Box<MediaVersions>>,
     ) {
         self.bench_files_diff_ready();
+        let started = Instant::now();
+        self.take_diff(request, version, result, media);
+        self.bench_code_diff_arrived(started.elapsed());
+    }
+
+    fn take_diff(
+        &mut self,
+        request: u64,
+        version: Option<u64>,
+        result: Result<DiffModel, OpenError>,
+        media: Option<Box<MediaVersions>>,
+    ) {
         let active = self.tabs.active_index();
         let Some((i, tab)) = self
             .tabs
