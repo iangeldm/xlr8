@@ -361,9 +361,7 @@ impl App {
         let Some(diff) = diff.filter(|d| d.shows_file() && d.editor.is_none()) else {
             return;
         };
-        // A picture has nothing to edit.
-        let kind = MediaKind::detect(&diff.path, &[]);
-        if kind.is_some_and(|kind| kind != MediaKind::Svg) {
+        if !has_lines(&diff.path) {
             return;
         }
         let (path, rel) = (diff.path.clone(), diff.rel.clone());
@@ -856,6 +854,12 @@ impl App {
     }
 }
 
+/// Whether a file of this name is edited as text: a picture or a PDF is not,
+/// an SVG is.
+fn has_lines(path: &std::path::Path) -> bool {
+    MediaKind::detect(path, &[]).is_none_or(|kind| kind == MediaKind::Svg)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
@@ -951,6 +955,16 @@ mod tests {
             buffer.undo();
             assert_eq!(buffer.lines.join("\n"), before);
             assert_eq!(buffer.is_dirty(), typed_before);
+        }
+    }
+
+    #[test]
+    fn pictures_have_no_lines_to_edit_but_an_svg_does() {
+        for name in ["a.rs", "a.svg", "Makefile", ".env"] {
+            assert!(has_lines(Path::new(name)), "{name}");
+        }
+        for name in ["a.png", "a.jpg", "a.pdf"] {
+            assert!(!has_lines(Path::new(name)), "{name}");
         }
     }
 }

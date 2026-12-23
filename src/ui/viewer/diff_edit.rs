@@ -694,4 +694,99 @@ mod tests {
         v.drop_editor();
         assert!(v.is_read_only() && !v.start_editing(None));
     }
+
+    /// The file was read again after `text` was written by another program.
+    fn read_again(v: &mut DiffView, text: &str) -> bool {
+        let mut doc = from_text(3, std::path::Path::new("f.txt"), text.to_owned());
+        doc.plain = false;
+        v.editor.as_mut().unwrap().apply_loaded(Ok(doc));
+        v.file_loaded()
+    }
+
+    #[test]
+    fn another_program_changes_the_file() {
+        use crate::files::code_buffer::ExternalFileState;
+
+        // Without changes of ours, the diff is of the new text.
+        let (mut v, old) = view();
+        let theirs = old.replace("line 9\n", "line nine\n");
+        read_again(&mut v, &theirs);
+        assert_eq!(buffer(&mut v).external_state, ExternalFileState::Synced);
+        assert!(!v.editor.as_ref().unwrap().is_dirty());
+        assert_eq!(buffer(&mut v).lines[8], "line nine");
+        assert_eq!(buffer(&mut v).lines[4], "line 5");
+
+        // With them, nothing is lost: the strip asks.
+        let (mut v, _) = view();
+        buffer(&mut v).cursor = CursorPos::new(4, 0);
+        type_text(&mut v, "mine ");
+        read_again(&mut v, &theirs);
+        assert_eq!(
+            buffer(&mut v).external_state,
+            ExternalFileState::ChangedOnDisk
+        );
+        assert_eq!(buffer(&mut v).lines[4], "mine line five");
+        assert!(v.live, "it is still edited in the diff");
+    }
+
+    #[test]
+    fn each_kind_of_file_is_edited_or_not() {
+        let open = |old: &str, new: &str, old_path: Option<&str>| {
+            let path = std::path::PathBuf::from("f.txt");
+            let mut v = DiffView::new(
+                path.clone(),
+                ".".into(),
+                "f.txt".into(),
+                old_path.map(str::to_owned),
+                DiffMode::Unstaged,
+                1,
+            );
+            v.set_editor(FileView::new(path, "f.txt".into(), 2));
+            v.apply(
+                Ok(compute("f.txt", old_path, DiffMode::Unstaged, old, new)),
+                None,
+            );
+            v
+        };
+        let read = |v: &mut DiffView, text: &str, plain: bool| {
+            let mut doc = from_text(2, std::path::Path::new("f.txt"), text.to_owned());
+            doc.plain = plain;
+            v.editor.as_mut().unwrap().apply_loaded(Ok(doc));
+            v.file_loaded();
+        };
+
+        // Untracked: the old side is empty.
+        let mut v = open("", "new\n", None);
+        read(&mut v, "new\n", false);
+        assert!(v.live && !v.is_read_only() && !v.has_no_text());
+
+        // Renamed: under its new name.
+        let mut v = open("a\n", "b\n", Some("old.txt"));
+        read(&mut v, "b\n", false);
+        assert!(v.live && !v.is_read_only());
+        assert_eq!(v.editor.as_ref().unwrap().relative, "f.txt");
+
+        // In conflict: its marks are text, and no hunk is staged alone.
+        let marks = "<<<<<<< ours\na\n=======\nb\n>>>>>>> theirs\n";
+        let mut v = open("a\n", marks, None);
+        assert!(v.has_hunk_buttons());
+        v.conflicted = true;
+        read(&mut v, marks, false);
+        assert!(v.live && !v.is_read_only());
+        assert!(!v.has_hunk_buttons());
+
+        // Too large for the editor.
+        let mut v = open("a\n", "b\n", None);
+        read(&mut v, "b\n", true);
+        assert!(v.has_no_text() && !v.live);
+
+        // Deleted, or the folder of a submodule: there is no file to read.
+        let mut v = open("a\n", "", None);
+        let gone = crate::files::document::OpenError::Io("not found".to_owned());
+        let editor = v.editor.as_mut().unwrap();
+        editor.apply_loaded(Err(gone));
+        assert!(!v.file_loaded() && v.has_no_text());
+        v.drop_editor();
+        assert!(v.is_read_only());
+    }
 }

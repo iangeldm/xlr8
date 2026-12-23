@@ -217,26 +217,13 @@ impl App {
         path: &'a std::path::Path,
         request: u64,
     ) -> impl Iterator<Item = &'a mut FileView> {
-        tabs.tabs_mut()
-            .iter_mut()
-            .flat_map(|t| t.view.file_views_mut())
-            .filter(move |v| v.path == path && v.request != request)
+        tabs.views_of(path).filter(move |v| v.request != request)
     }
 
     /// Whether another view than tab `index` of `pane` has its file open for
     /// editing: closing that tab loses nothing.
     pub(super) fn is_open_elsewhere(&self, pane: TabId, index: usize) -> bool {
-        let of = |t: &'_ crate::tabs::Tab, i: usize| (t.id, i) == (pane, index);
-        let views = || {
-            self.tabs.tabs().iter().flat_map(|t| {
-                let views = t.view.file_views().iter().enumerate();
-                views.map(move |(i, view)| (t, i, view))
-            })
-        };
-        let Some(path) = views().find(|(t, i, _)| of(t, *i)).map(|(_, _, v)| &v.path) else {
-            return false;
-        };
-        views().any(|(t, i, view)| !of(t, i) && view.path == *path && view.buffer.is_some())
+        self.tabs.is_open_elsewhere(pane, index)
     }
 
     /// Gives what changed in one view of `path` to the others, in this very
@@ -3743,14 +3730,7 @@ impl App {
     /// The files whose unsaved changes go with the pane `pane_id`: another
     /// window has none of them open.
     fn unsaved_in_pane(&self, pane_id: TabId) -> Vec<String> {
-        let views = self.tabs.get(pane_id).map(|t| t.view.file_views());
-        views
-            .unwrap_or_default()
-            .iter()
-            .enumerate()
-            .filter(|(i, v)| v.is_dirty() && !self.is_open_elsewhere(pane_id, *i))
-            .map(|(_, v)| v.file_name())
-            .collect()
+        self.tabs.unsaved_in_pane(pane_id)
     }
 
     /// Whether closing the pane `pane_id` would lose unsaved edits.

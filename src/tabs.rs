@@ -13,6 +13,7 @@ use crate::session::TermSession;
 use crate::shell::profiles::Profile;
 use crate::ui::brands::{self, Brand};
 use crate::ui::topbar;
+use crate::ui::viewer::FileView;
 
 /// Background indicator shown on inactive tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -236,6 +237,47 @@ impl<S> Default for TabManager<S> {
 }
 
 impl<S> TabManager<S> {
+    /// Every view that has the file `path`, in Files and in the diffs.
+    pub fn views_of<'a>(
+        &'a mut self,
+        path: &'a Path,
+    ) -> impl Iterator<Item = &'a mut FileView> + use<'a, S> {
+        self.tabs_mut()
+            .iter_mut()
+            .flat_map(|t| t.view.file_views_mut())
+            .filter(move |v| v.path == path)
+    }
+
+    /// Whether another view than number `index` of `pane` has its file open
+    /// for editing: closing that one loses nothing.
+    pub fn is_open_elsewhere(&self, pane: TabId, index: usize) -> bool {
+        let views = || {
+            self.tabs().iter().flat_map(|t| {
+                let views = t.view.file_views().iter().enumerate();
+                views.map(move |(i, view)| ((t.id, i), view))
+            })
+        };
+        let Some((_, closing)) = views().find(|(at, _)| *at == (pane, index)) else {
+            return false;
+        };
+        views().any(|(at, view)| {
+            at != (pane, index) && view.path == closing.path && view.buffer.is_some()
+        })
+    }
+
+    /// The names of the files whose unsaved changes go with `pane`: no other
+    /// window has them open.
+    pub fn unsaved_in_pane(&self, pane: TabId) -> Vec<String> {
+        let views = self.get(pane).map(|t| t.view.file_views());
+        views
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .filter(|(i, v)| v.is_dirty() && !self.is_open_elsewhere(pane, *i))
+            .map(|(_, v)| v.file_name())
+            .collect()
+    }
+
     pub fn new() -> Self {
         Self {
             tabs: Vec::new(),
@@ -670,5 +712,56 @@ mod tests {
         assert_eq!(mgr.get(a).unwrap().git_status, status);
         assert_eq!(mgr.get(b).unwrap().git_status, status);
         assert_eq!(mgr.get(c).unwrap().git_status, None);
+    }
+
+    #[test]
+    fn a_file_open_in_two_windows_is_closed_with_the_last_one() {
+        use crate::files::code_buffer::CodeBuffer;
+        use crate::files::diff::DiffMode;
+        use crate::ui::viewer::diff::DiffView;
+        use crate::ui::viewer::{EditorWindow, TabView};
+
+        let path = PathBuf::from("a.rs");
+        let open = |text: &CodeBuffer| {
+            let mut view = FileView::new(path.clone(), "a.rs".into(), 1);
+            view.buffer = Some(text.share());
+            view
+        };
+        let mut text = CodeBuffer::from_str_with_meta("one\n", None);
+        text.insert_text("typed");
+
+        fn find(mgr: &mut TabManager<()>, id: TabId) -> &mut Tab<()> {
+            mgr.tabs_mut().iter_mut().find(|t| t.id == id).unwrap()
+        }
+
+        let mut mgr = TabManager::<()>::new();
+        let diff = make_tab(&mut mgr, "diff", None);
+        let mut view = DiffView::new(
+            path.clone(),
+            ".".into(),
+            "a.rs".into(),
+            None,
+            DiffMode::All,
+            1,
+        );
+        view.set_editor(open(&text));
+        find(&mut mgr, diff).view = TabView::Diff(Box::new(view));
+        assert_eq!(mgr.unsaved_in_pane(diff), ["a.rs"], "closing it asks");
+        assert_eq!(mgr.views_of(&path).count(), 1);
+
+        // Also open in Files: nothing is lost, and its server keeps it.
+        let files = make_tab(&mut mgr, "files", None);
+        find(&mut mgr, files).view = TabView::File(Box::new(EditorWindow::single(open(&text))));
+        assert_eq!(mgr.views_of(&path).count(), 2);
+        assert!(mgr.unsaved_in_pane(diff).is_empty());
+        assert!(mgr.unsaved_in_pane(files).is_empty());
+
+        mgr.close(files);
+        assert_eq!(mgr.views_of(&path).count(), 1);
+        assert_eq!(mgr.unsaved_in_pane(diff), ["a.rs"]);
+        // Saved, or without changes, it never asks.
+        let view = mgr.views_of(&path).next().unwrap();
+        view.buffer = Some(CodeBuffer::from_str_with_meta("one\n", None));
+        assert!(mgr.unsaved_in_pane(diff).is_empty());
     }
 }

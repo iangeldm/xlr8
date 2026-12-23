@@ -351,8 +351,7 @@ impl DiffView {
         view
     }
 
-    /// The header's title: the path, or «old → new» for a rename.
-    /// Why the new side cannot be edited, unless it is still loading.
+    /// Whether the new side cannot be edited.
     pub fn is_read_only(&self) -> bool {
         !self.showing_image() && !(self.shows_file() && self.editor.is_some())
     }
@@ -362,6 +361,12 @@ impl DiffView {
         self.shows_file() && self.model.as_ref().is_some_and(|m| !m.on_disk)
     }
 
+    /// Whether its hunks are staged, unstaged and discarded one by one.
+    pub fn has_hunk_buttons(&self) -> bool {
+        matches!(self.mode, DiffMode::Unstaged | DiffMode::Staged) && !self.conflicted
+    }
+
+    /// The header's title: the path, or «old → new» for a rename.
     pub fn title(&self) -> String {
         let title = match &self.old_path {
             Some(old) => format!("{old} → {}", self.rel),
@@ -958,7 +963,7 @@ pub(super) fn render_diff_body(
         code::render_lines(p, editor, params, ui, hits, new_side, Some(frame));
     }
     // Hunk buttons on top of the text (SPEC 17): Unstaged and Staged only.
-    if matches!(view.mode, DiffMode::Unstaged | DiffMode::Staged) && !view.conflicted {
+    if view.has_hunk_buttons() {
         let rows = view.hunk_rows();
         for (k, row) in rows.into_iter().enumerate() {
             if row < first || row >= first + count {

@@ -1055,6 +1055,10 @@ mod tests {
         // With the option off, only what was typed.
         assert!(type_char(&mut buf, '/', Path::new("a.html"), opts, false).is_some());
         assert_eq!(buf.lines, ["<ul><li>a</"]);
+        let mut buf = CodeBuffer::from_str_with_meta("<h1", None);
+        buf.cursor = CursorPos::new(0, 3);
+        type_char(&mut buf, '>', Path::new("a.html"), opts, false);
+        assert_eq!(buf.lines, ["<h1>"]);
         // Code types as always.
         assert_eq!(type_with_close(&mut buf, '>', Path::new("a.ts")), None);
     }
