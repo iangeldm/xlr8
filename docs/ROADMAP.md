@@ -49,6 +49,8 @@ Editar el archivo directamente en la ventana de diff, como en VS Code, para reto
 
 Inspección de todo el código para simplificar, quitar lo que no se usa y corregir errores, sin cambiar funciones, diseño ni experiencia de uso. Si algo hace la interfaz más rápida, mejor.
 
+Error visto al hacer la 40: los archivos `.jsx` se abren sin resaltado, porque ninguna gramática incluye esa extensión.
+
 ## 42 · Extensiones
 
 Una vista con icono en la barra superior para activar y desactivar las funciones opcionales, al estilo de VS Code. Todo viene incluido en el programa, sin descargas. Lo desactivado no aparece en la interfaz y no carga código propio, hilos ni memoria, así que desactivar mejora el rendimiento.
