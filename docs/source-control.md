@@ -55,13 +55,28 @@ Unstage, Discard, Copy path, Copy relative path, Reveal in file manager, Add to
 With the list focused: `↑`/`↓` (with `Shift` to extend), `Enter` opens the
 diff, `Space` stages or unstages, `Delete` discards, `Shift+F10` opens the menu.
 
+### Editing in a diff
+
+In **All** and **Unstaged** the new side is the file on disk, and you edit it there with the same [editor](editor.md) as in Files: completion, types, Quick Fixes, colors, formatting, undo and saving.
+
+- A click on the new side puts the cursor there; `Enter` goes to the first change in view. `Esc` goes back to reading, where `[` and `]` jump between hunks. `F7`, `Shift+F7` and `Alt+V` work in both.
+- The diff follows what you type a moment later, and your line stays at the same height.
+- `F12` to another file opens it in Files, and `Alt+←` comes back.
+- A new file and the lines of an SVG can be edited too. A file in conflict is edited as text, without buttons on its hunks. **Staged**, commits, stashes, deleted files, submodules and files over 5 MB or 100,000 lines are read-only, with **Open file** in the header.
+- Closing a diff with unsaved changes, or opening another in its place, asks **Save**, **Don't Save** or **Cancel**, unless the file is open elsewhere. Changes from outside follow the same rules as in Files.
+- A diff has no replace bar, Problems tray, folding of code or word wrap.
+
 ### Hunks
 
-In a diff window, the **Unstaged** view puts **Stage** and **Discard** on each
-hunk and the **Staged** view **Unstage**. xlr8 asks git for the same hunk
-(`git diff --diff-algorithm=patience -U3`) and applies it with `git apply`; if
-the file changed meanwhile, a toast says «Hunk changed, refreshing» and the
-diff is computed again.
+In a diff window, the **Unstaged** view puts **Stage** and **Discard** on each hunk and the **Staged** view **Unstage**.
+
+- **Stage** with unsaved changes saves the file first, without formatting it, and stages only that hunk. xlr8 asks git for the same hunk (`git diff --diff-algorithm=patience -U3`) and applies it with `git apply`; if the file changed meanwhile, a toast says «Hunk changed, refreshing» and the diff is computed again.
+- **Discard** is one more edit: the hunk goes back to its old text and `Ctrl+Z` recovers it. Without unsaved changes before, it also saves.
+- Stage and Discard of whole files, from the panel, act on the disk. If one has unsaved changes they ask first: **Save and Continue** or **Cancel**.
+
+### Markdown
+
+The diff of a `.md`, `.markdown` or `.mdx` file has a preview button; `Ctrl+Shift+V` (`Cmd+Shift+V`) does the same. Side by side shows both versions with a common scroll; inline, only the new one. The blocks that change have a stripe and a soft background, red in the old one and green in the new one, and `F7`, `]` and `[` jump between them. It works in every diff, and in an editable one it follows the unsaved text. Local images come from the disk.
 
 ### Images
 

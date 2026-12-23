@@ -50,13 +50,32 @@ in `config.json`.
 | `scroll_bottom` | `Shift+End` | `Shift+End` | Jump to bottom of scrollback |
 | `prev_block` | `Ctrl+Up` | `Cmd+Up` | Select and scroll to the previous command block |
 | `next_block` | `Ctrl+Down` | `Cmd+Down` | Select and scroll to the next command block |
+| `select_word_left` / `select_word_right` | `Ctrl+Shift+←` / `Ctrl+Shift+→` | `Option+Shift+←` / `Option+Shift+→` | Select the output by words, from the cursor. In a shell, a running program or a full-screen TUI |
+| `select_row_up` / `select_row_down` | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | `Option+Shift+↑` / `Option+Shift+↓` | The same, by rows |
+| `select_row_start` / `select_row_end` | `Alt+Shift+←` / `Alt+Shift+→` | `Cmd+Shift+←` / `Cmd+Shift+→` | The same, to the edge of the row |
+| `select_screen_top` / `select_screen_bottom` | `Alt+Shift+↑` / `Alt+Shift+↓` | `Cmd+Shift+↑` / `Cmd+Shift+↓` | The same, to the edge of the screen |
+
+That selection is xlr8's, to copy with `Ctrl+Shift+C`; `Esc` or typing removes it.
+A program that needs one of those keys gets it back with `null` in `keybindings`.
+
+### Delete by word and by line
+
+| Windows / Linux | macOS | What it does |
+| --- | --- | --- |
+| `Ctrl+Backspace` / `Ctrl+Del` | `Option+Backspace` / `Option+Del` | Delete a word |
+| `Alt+Backspace` | `Cmd+Backspace` | Delete to the start of the line; at the start, join it with the one above |
+| `Alt+Del` | `Cmd+Del` | Delete to the end of the line |
+
+They work in the input, the code editor and xlr8's text fields. In a terminal the
+line keys send what the program understands: `^U` and `^K`, or `Ctrl+Home` and
+`Ctrl+End` in PowerShell and `cmd.exe` on Windows.
 
 ### History & statistics
 
 | Action (`config.json`) | Windows / Linux | macOS | Description |
 | --- | --- | --- | --- |
 | `history_search` | `Ctrl+R` | `Ctrl+R` | Fuzzy search of the command history. Only in the input editor: in classic mode, TUIs or while a command runs, `Ctrl+R` goes to the shell/app |
-| `open_stats` | *(none)* | *(none)* | Open the usage statistics panel (also in the palette and at the foot of the sidebar) |
+| `open_stats` | *(none)* | *(none)* | Open the usage statistics panel (also in the palette and the menu of `xlr8`) |
 | `pause_history` | *(none)* | *(none)* | Pause / resume recording history and statistics for this session (palette) |
 | `clear_history` | *(none)* | *(none)* | Empty the history (palette, asks for a second `Enter`) |
 | `reset_stats` | *(none)* | *(none)* | Reset the usage statistics (palette, asks for a second `Enter`) |
@@ -97,7 +116,8 @@ Inside the panel (fixed keys):
 
 | Action (`config.json`) | Windows / Linux | macOS | Description |
 | --- | --- | --- | --- |
-| `open_settings` | `Ctrl+,` | `Cmd+,` | Open the settings screen (also in the palette and the top bar) |
+| `open_settings` | `Ctrl+,` | `Cmd+,` | Open the settings screen (also in the palette and the menu of `xlr8`) |
+| `app_menu` | — | — | Open the menu of `xlr8`, at the top left |
 
 ### Files, code editor & diff
 
@@ -119,6 +139,7 @@ Inside the panel (fixed keys):
 | `editor_format` | — | — | Format the active document via stdin/stdout (also `Shift+Alt+F` / `Shift+Option+F` inside the editor) |
 | `editor_run_linter` | — | — | Run the detected CLI linter on the active file (palette / Problems tray Refresh button) |
 | `editor_trigger_completion` | — | — | Open the local word-completion popup (also `Ctrl+Space` inside the editor) |
+| `editor_edit_color` | — | — | Open the palette on the color at the cursor |
 | `editor_fold` | `Ctrl+Shift+[` | `Cmd+Option+[` | Fold the innermost block around the cursor |
 | `editor_unfold` | `Ctrl+Shift+]` | `Cmd+Option+]` | Unfold the folded block at the cursor |
 | `editor_fold_all` | — | — | Fold every block (palette) |

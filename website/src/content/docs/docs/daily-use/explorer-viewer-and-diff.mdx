@@ -48,15 +48,30 @@ Opening a file from **Files** displays it in place of the terminal inside the sa
 - **Markdown in color:** bold, italic, strikethrough, code, links, quotes, lists and tables each have their color while you write.
 - **Selections** scroll the view when you drag past its edge.
 
+## Types, imports and tags
+
+- **Auto-imports:** after two letters the popup includes what your project and its dependencies export, with the module at the right. Accept one and its `import` goes in too, in one undo step. Already typed the name? `Ctrl+Space` on it offers to import it.
+- **Tags close themselves** in HTML, Astro, JSX and MDX: type `<div>` and get `</div>`, or `h1` and `Tab`. Generics such as `useState<string>()` stay as they are (`code_editor.auto_close_tags`).
+- **Attributes, events and values** in the dialect of each file: `class` and `onclick` in HTML and Astro, `className` and `onClick` in JSX. No language server needed.
+- **`lorem`** inserts 30 words of placeholder text and `lorem50`, exactly 50.
+- **Missing a language server?** A strip in the file offers **Install**. Nothing is downloaded before you press it.
+
+## Colors you can see and change
+
+A swatch shows each color before its value: in CSS, also `oklch()`, names and `var(--x)`; in other languages, inside strings and attributes, such as `bg-[#fff]`.
+
+Rest the pointer on it, or click the swatch, for the palette: saturation, brightness, hue and opacity, with the file changing as you move. Click the text to go from HEX to RGB, HSL or OKLCH. `Enter` keeps the change and `Esc` brings back the original. With the keyboard, **Editor: Edit Color**. Turn the swatches off with `code_editor.color_swatches`.
+
 ## `.env` files stay covered
 
 `.env` files with real values open with each value replaced by dots. The eye in the header or `Ctrl+Shift+V` shows and hides them; `Ctrl+V` shows them too, and pastes once they show. While covered, the file cannot be edited, copied or searched. Examples and templates open as usual.
 
-The **diff** of a `.env` tracked by git does show its values. Turn this off with `project.hide_env_values`.
+Every **diff** hides them too, on both sides, also in commits and stashes. Turn it off with `project.hide_env_values`.
 
 ## Markdown preview & HTML Live Preview (`Ctrl+Shift+V`)
 
 - **Markdown (`.md`, `.markdown`, `.mdx`):** press `Ctrl+Shift+V` (`Cmd+Shift+V` on macOS) or click **Preview / Code** to render GFM prose, GitHub alerts, tables, images, and pure-Rust Mermaid diagrams with a unified scrollbar, glyph-accurate proportional text selection (`Shift+click`, double/triple click, `Ctrl+A`/`Ctrl+C`), clickable links and `<details>`, hover **Copy** on code blocks, and a read-only right-click context menu.
+- **As on GitHub:** badges in one row, HTML mixed with Markdown, `<picture>` for your light or dark theme, `:rocket:` and images from the root of the repository. Scripts and styles never run. `markdown.remote_images: false` makes no request at all.
 - **HTML/CSS/JS (`.html`, `.htm`):** press `Ctrl+Shift+V` or click **Preview** to start xlr8's built-in pure-Rust Live Preview server on `127.0.0.1:0` with automatic SSE reload on save or disk changes inside the [integrated browser](/docs/daily-use/integrated-browser#htmlcssjs-live-preview-ctrlshiftv).
 
 ## Diff viewer
@@ -68,6 +83,19 @@ Opening a file from **Changes** (or choosing _Open diff_ from the context menu) 
 - **Word-level highlighting:** specific modified words within a line are highlighted with `ui.diff_added_word` / `ui.diff_deleted_word`, with syntax highlighting layered on top.
 - **Collapsible context and navigation:** unchanged regions collapse into clickable `⋯ N unchanged lines` rows. Use `F7` / `Shift+F7` or `]` / `[` to jump between hunks (also marked on the scrollbar). A header button toggles between the diff and the full file at the same line.
 - **Images, SVG and PDF:** the diff shows the versions before and after, or only the added or deleted one, also in commits and stashes. Both sides zoom and move together. `Ctrl+Shift+V` (`Cmd+Shift+V`) switches an SVG between its images and its lines.
+
+### Edit without leaving the diff
+
+In **All** and **Unstaged**, click the new side and type, or press `Enter` to go to the first change. You have the whole editor there: types, auto-imports, colors, formatting, undo and saving. `Esc` goes back to reading.
+
+- **The diff follows you** and your line does not move from its place.
+- **Stage** a hunk with unsaved changes and the file is saved first. **Discard** can be undone with `Ctrl+Z`.
+- **One content:** the same file open in Files changes at once, and shares its undo history.
+- **Read-only:** Staged, commits and stashes, with **Open file** to jump to the file on disk.
+
+### Preview Markdown in the diff
+
+The preview button, or `Ctrl+Shift+V`, draws both versions side by side with a common scroll, and marks the blocks that change. `F7` jumps between them.
 
 ### Fixed shortcuts inside the code and diff viewer
 

@@ -9,7 +9,7 @@ xlr8 includes a **native browser panel** powered by the operating system's own w
 
 ## Opening the browser
 
-- Click the **Browser** button in the top bar or press **`Ctrl+Shift+B`** (`Cmd+Shift+B` on macOS).
+- Click `xlr8` at the top left and choose **Browser**, or press **`Ctrl+Shift+B`** (`Cmd+Shift+B` on macOS).
 - If the active tab has a local server listening, the panel opens directly to that URL; otherwise, focus moves to the address bar.
 - **In the tools panel:** the browser is one of its tabs, beside the terminal. Drag the panel edge to resize it (at least `320 px` always stay for the terminal).
 - The panel state (open or closed, width, viewport, zoom, and URL) is automatically saved with your session.
@@ -21,7 +21,6 @@ When `browser.detect_ports` is enabled (`true` by default), the PTY reader scans
 - A `port-probe` thread verifies that a process is actually listening on that port (300 ms timeout, with up to 3 retries every 500 ms in case the server printed the URL before opening the socket).
 - When a command finishes, ports are re-verified and stopped servers disappear from the list.
 - All active local servers across all your tabs (with those from the active tab first) appear as **clickable chips** below the address bar and on the panel's home page.
-- The **Browser** button in the top bar shows the count of detected servers in the active tab.
 - **`Ctrl+click`** (`Cmd+click` on macOS) on a local URL in the terminal opens it directly in the panel; all other links continue opening in your system browser.
 
 <Aside

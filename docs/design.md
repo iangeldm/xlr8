@@ -85,9 +85,12 @@ stripe.
 
 ## Layout
 
-The top bar holds the tabs (when the Sessions panel is closed in `"both"`) and, at its
-right, the navigation: Sessions, Tools, Stats, Remote and, apart from them, Settings, each
-a square icon button drawn selected while its panel or view is open.
+The top bar starts with `xlr8`, which opens the menu of the app, followed by what is in use
+(`xlr8 / Claude Code`) or, when the Sessions panel is closed in `"both"`, by the tabs. Its
+rows have an icon, a name and the configured shortcut, and mark the panels that are open; a
+dot on `xlr8` tells that a device is connected to Remote. At its right only the update button
+and those of the window are left. In every menu, what deletes is red text and icon, and a red
+strip with white text while pointed at.
 Sessions and the tools are side panels (`src/ui/dock.rs`): each docks at the left or the
 right, or both merge in one. A header shows only its title or its tabs (icons, no text)
 and the buttons that create something; moving, floating, merging and closing are in its

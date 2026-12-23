@@ -11,17 +11,21 @@ All primary shortcuts in xlr8 have platform-specific defaults designed to avoid 
 
 ### Clipboard, Search, and Scrolling
 
-| Action in `config.json` | Windows / Linux  | macOS            | Description                                                                                             |
-| ----------------------- | ---------------- | ---------------- | ------------------------------------------------------------------------------------------------------- |
-| `copy`                  | `ctrl+shift+c`   | `cmd+c`          | Copy selection to the clipboard.                                                                        |
-| `paste`                 | `ctrl+shift+v`   | `cmd+v`          | Paste from the clipboard.                                                                               |
-| `copy_or_interrupt`     | `ctrl+c`         | _(disabled)_     | Copies if there is a selection; otherwise sends `^C` to the PTY.                                        |
-| `paste_or_literal`      | `ctrl+v`         | _(disabled)_     | Pastes text from the clipboard; if it contains an image (no text), sends a literal `^V` to the program. |
-| `open_search`           | `ctrl+shift+f`   | `cmd+f`          | Open incremental search across the screen and scrollback.                                               |
-| `scroll_page_up`        | `shift+pageup`   | `shift+pageup`   | Scroll up one page (outside the alternate screen).                                                      |
-| `scroll_page_down`      | `shift+pagedown` | `shift+pagedown` | Scroll down one page (outside the alternate screen).                                                    |
-| `scroll_top`            | `shift+home`     | `shift+home`     | Jump to the top of the scrollback.                                                                      |
-| `scroll_bottom`         | `shift+end`      | `shift+end`      | Jump to the bottom of the scrollback.                                                                   |
+| Action in `config.json`         | Windows / Linux             | macOS                      | Description                                                                                             |
+| ------------------------------- | --------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `copy`                          | `ctrl+shift+c`              | `cmd+c`                    | Copy selection to the clipboard.                                                                        |
+| `paste`                         | `ctrl+shift+v`              | `cmd+v`                    | Paste from the clipboard.                                                                               |
+| `copy_or_interrupt`             | `ctrl+c`                    | _(disabled)_               | Copies if there is a selection; otherwise sends `^C` to the PTY.                                        |
+| `paste_or_literal`              | `ctrl+v`                    | _(disabled)_               | Pastes text from the clipboard; if it contains an image (no text), sends a literal `^V` to the program. |
+| `open_search`                   | `ctrl+shift+f`              | `cmd+f`                    | Open incremental search across the screen and scrollback.                                               |
+| `scroll_page_up`                | `shift+pageup`              | `shift+pageup`             | Scroll up one page (outside the alternate screen).                                                      |
+| `scroll_page_down`              | `shift+pagedown`            | `shift+pagedown`           | Scroll down one page (outside the alternate screen).                                                    |
+| `scroll_top`                    | `shift+home`                | `shift+home`               | Jump to the top of the scrollback.                                                                      |
+| `scroll_bottom`                 | `shift+end`                 | `shift+end`                | Jump to the bottom of the scrollback.                                                                   |
+| `select_word_left` / `_right`   | `ctrl+shift+left` / `right` | `alt+shift+left` / `right` | Select the output by words, from the cursor.                                                            |
+| `select_row_up` / `_down`       | `ctrl+shift+up` / `down`    | `alt+shift+up` / `down`    | The same, by rows.                                                                                      |
+| `select_row_start` / `_end`     | `alt+shift+left` / `right`  | `cmd+shift+left` / `right` | The same, to the edge of the row.                                                                       |
+| `select_screen_top` / `_bottom` | `alt+shift+up` / `down`     | `cmd+shift+up` / `down`    | The same, to the edge of the screen.                                                                    |
 
 ### Tabs, Panels, and Navigation
 
@@ -36,6 +40,7 @@ All primary shortcuts in xlr8 have platform-specific defaults designed to avoid 
 | `select_tab_9`                   | `ctrl+9`             | `cmd+9`            | Jump to the last tab.                                                                                                    |
 | `rename_tab`                     | `f2`                 | `cmd+shift+r`      | Rename the active tab inline; in Files, `F2` renames the file.                                                           |
 | `toggle_sidebar`                 | `ctrl+b`             | `cmd+b`            | Show/hide the **Sessions** panel, wherever the keyboard is (full-screen `tmux`, `vim`, `less` and similar keep the key). |
+| `app_menu`                       | _(unbound)_          | _(unbound)_        | Open the menu of `xlr8`, at the top left.                                                                                |
 | `toggle_panel`                   | `ctrl+alt+b`         | `cmd+alt+b`        | Show/hide the tools panel on its last tab.                                                                               |
 | `open_palette`                   | `ctrl+shift+p`       | `cmd+shift+p`      | Open the fuzzy command palette.                                                                                          |
 | `quick_open`                     | `ctrl+p`             | `cmd+p`            | Open the quick search in Files mode (wins over shells and full-screen apps).                                             |
@@ -82,6 +87,7 @@ All primary shortcuts in xlr8 have platform-specific defaults designed to avoid 
 | `open_changes`          | `ctrl+shift+x`  | `cmd+shift+x` | Show/hide the **Source Control** tab.                                                 |
 | `new_group`             | `ctrl+shift+g`  | `cmd+shift+g` | New group with one terminal.                                                          |
 | `editor_word_wrap`      | _(unbound)_     | _(unbound)_   | Word wrap on or off (`Alt+Z` inside the editor).                                      |
+| `editor_edit_color`     | _(unbound)_     | _(unbound)_   | Open the palette on the color at the cursor.                                          |
 | `open_in_editor`        | `ctrl+shift+o`  | `cmd+shift+o` | Open the visible file (at its current line) or active folder in your external editor. |
 | `open_browser`          | `ctrl+shift+b`  | `cmd+shift+b` | Show/hide the embedded browser panel (also works while focused inside the page).      |
 | `clear_saved_session`   | _(unbound)_     | _(unbound)_   | Delete `session.json` and saved `.ansi` files.                                        |

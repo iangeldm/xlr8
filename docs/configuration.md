@@ -7,7 +7,7 @@ JSON Schema so editors such as VS Code autocomplete and validate them.
 ## Settings screen
 
 Everything in this page can also be changed from the settings screen: `Ctrl+,`
-(`Cmd+,` on macOS), the `Settings` button of the top bar or `Settings` in the
+(`Cmd+,` on macOS), **Settings** in the menu of `xlr8` or `Settings` in the
 command palette. Each option shows its label, its help, its JSON key and, when it
 differs from the default, a `↺` button that resets it. A change writes only that
 key to `config.json` (keeping your other keys and their order; a value set back to
@@ -160,6 +160,8 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `code_editor.tab_size` | integer | `4` | 1–8 | Tab stop width in spaces. |
 | `code_editor.insert_spaces` | boolean | `true` | | Insert spaces when pressing Tab; `false` inserts a literal tab character. |
 | `code_editor.auto_close_brackets` | boolean | `true` | | Automatically insert matching closing brackets and quotes while typing. |
+| `code_editor.auto_close_tags` | boolean | `true` | | Add the closing tag while typing HTML, Astro, JSX and MDX. |
+| `code_editor.color_swatches` | boolean | `true` | | Show a swatch before each color written in the code. |
 | `code_editor.auto_save` | boolean | `false` | | Automatically save modified files after typing pauses. |
 | `code_editor.auto_save_delay_ms` | integer | `1000` | 300–10000 | Milliseconds to wait after the last edit before auto-saving. |
 | `code_editor.trim_trailing_whitespace` | boolean | `false` | | Remove trailing spaces and tabs from every line when saving. |
@@ -468,6 +470,12 @@ anything you leave out keeps its default. `null` disables a shortcut.
 | `scroll_page_down` | `shift+pagedown` | `shift+pagedown` |
 | `scroll_top` | `shift+home` | `shift+home` |
 | `scroll_bottom` | `shift+end` | `shift+end` |
+| `select_word_left`, `select_word_right` | `ctrl+shift+left`, `ctrl+shift+right` | `alt+shift+left`, `alt+shift+right` |
+| `select_row_up`, `select_row_down` | `ctrl+shift+up`, `ctrl+shift+down` | `alt+shift+up`, `alt+shift+down` |
+| `select_row_start`, `select_row_end` | `alt+shift+left`, `alt+shift+right` | `cmd+shift+left`, `cmd+shift+right` |
+| `select_screen_top`, `select_screen_bottom` | `alt+shift+up`, `alt+shift+down` | `cmd+shift+up`, `cmd+shift+down` |
+| `app_menu` | — | — |
+| `editor_edit_color` | — | — |
 | `new_tab` | `ctrl+shift+t` | `cmd+t` |
 | `new_tab_with_profile` | `ctrl+shift+n` | `cmd+shift+n` |
 | `close_tab` | `ctrl+shift+w` | `cmd+w` |
@@ -602,7 +610,7 @@ under continuous changes, and on exit):
 
 From the command palette: `Pause history` / `Resume history` (this session only),
 `Clear history` and `Reset statistics` (both ask for a second `Enter`), and
-`Stats` (also the top bar's Stats button) opens the Stats view, which takes the
+`Stats` (also in the menu of `xlr8`) opens the Stats view, which takes the
 terminal's place: **Overview**, **Commands** and **AI**, every value with its
 details on hover. `Tab` changes the section, `←`/`→` the tab of AI (**Usage**,
 **Models** and **Tasks**), and `Esc` closes it.

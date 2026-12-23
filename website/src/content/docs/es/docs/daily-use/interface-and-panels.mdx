@@ -11,13 +11,15 @@ xlr8 cuenta con su propio toolkit de interfaz nativo renderizado en GPU (`wgpu` 
 
 En **Windows y Linux**, xlr8 dibuja por defecto su propia barra de título personalizada (`window.decorations: "custom"`), con los controles de ventana, arrastre, redimensionado y soporte nativo de **Windows 11 Snap Layouts** y esquinas redondeadas. Si prefieres la barra del sistema operativo, cambia `window.decorations` a `"native"`. En **macOS**, xlr8 usa la barra de título transparente nativa con los botones del sistema.
 
-La barra superior muestra los botones de navegación:
+Arriba a la izquierda se lee `xlr8 / <lo que se usa>`, por ejemplo `xlr8 / Claude Code`. **Haz clic en `xlr8`** para abrir el menú de la app, con el icono y el atajo de cada opción:
 
-- **Sessions** (`Ctrl+B` / `Cmd+B`)
-- **Tools** (`Ctrl+Alt+B` / `Cmd+Option+B`): el panel con Files, Source Control, Project, API y Browser
-- **Stats**: la vista de estadísticas, en lugar de la terminal
-- **Remote**: tus terminales en el teléfono
-- **Settings** (`Ctrl+,` / `Cmd+,`)
+- **Settings** (`Ctrl+,` / `Cmd+,`) y **Command Palette**
+- **New Terminal** y **New Group**
+- **Sessions** (`Ctrl+B` / `Cmd+B`), **Tools Panel** (`Ctrl+Alt+B` / `Cmd+Option+B`), Files, Source Control, Project y Browser. Los abiertos llevan una marca
+- **Stats**, y **Remote** para tus terminales en el teléfono. Un punto en `xlr8` indica que hay un dispositivo conectado
+- **About**, actualizaciones, documentación y salir
+
+Muévete con las flechas y `Enter`. Para abrirlo con el teclado, asigna un atajo a la acción `app_menu` en **Settings › Keybindings**. Arrastra la ventana desde cualquier punto libre de la barra, también desde el texto junto a `xlr8`.
 
 Cada icono de xlr8 dice qué hace al señalarlo, con su atajo si lo tiene.
 

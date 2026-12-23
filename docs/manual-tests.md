@@ -54,7 +54,7 @@ Linux (once under X11 and once under Wayland) and macOS.
 Linux under X11 (needs `libwebkit2gtk-4.1`) and macOS. Start a local server
 first, for example `python3 -m http.server 8000`, in an xlr8 terminal.
 
-1. Press the Browser button of the top bar.
+1. Click `xlr8` at the top left and choose Browser.
    - **Expected:** the panel opens docked on the right with the server's page.
 2. Navigate to a folder link, then use back, forward and reload.
 3. Drag the panel's left edge.
@@ -150,3 +150,27 @@ Linux and macOS, with at least one editor installed.
 | System | Version | Date | Steps 1–3 | Notes |
 | --- | --- | --- | --- | --- |
 |  |  |  |  |  |
+
+## Keys, editor and diffs (v1.15.0)
+
+On each system, with its own keys ([shortcuts](shortcuts.md)):
+
+1. Type a line in PowerShell, bash and Claude Code, and press `Alt+Backspace`
+   (`Cmd+Backspace` on macOS), then `Alt+Del` in the middle of another.
+   - **Expected:** the first deletes to the start of the line, the second to its
+     end, in the three.
+2. With a program running, then in a full-screen TUI, select with `Ctrl+Shift` and
+   `Alt+Shift` plus the arrows, and copy.
+   - **Expected:** the selection starts at the cursor, and `Esc` removes it.
+3. Click `xlr8` at the top left. Move with the arrows, open each row.
+   - **Expected:** drag the window from the text at its right; it still moves.
+4. Open a changed file from Source Control, type in the new side, press **Stage**,
+   then **Discard** on another hunk and `Ctrl+Z`.
+   - **Expected:** only that hunk is staged, and the discarded one comes back.
+5. Rest the pointer on a color of a CSS file and change it, in a light and a dark
+   theme, at 100, 150 and 200 % of scale.
+   - **Expected:** swatch and palette are sharp and in place; `Esc` restores it.
+6. In a `.tsx` and an `.astro` file of a real project, with their servers
+   installed: `F12`, `Ctrl+Shift+I`, `Ctrl+.` on a name not imported, and accept
+   an auto-import.
+7. Preview the README of a project with badges, and its diff.

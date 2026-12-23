@@ -153,7 +153,7 @@ xlr8 draws the toolbar around it:
 `←` `→` `⟳` · address field · viewport · console · DevTools · system browser
 · close · close page
 
-- **Open it** with the top bar's **Browser** button or `Ctrl+Shift+B` /
+- **Open it** with **Browser** in the menu of `xlr8` or `Ctrl+Shift+B` /
   `Cmd+Shift+B`. If the active tab has a local server listening, the panel
   opens on it; otherwise the address field takes the keyboard. Press the
   shortcut again (also inside the page) to close it.

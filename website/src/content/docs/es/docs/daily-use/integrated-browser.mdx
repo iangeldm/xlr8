@@ -9,7 +9,7 @@ xlr8 incluye un **panel de navegador nativo** impulsado por el motor web del pro
 
 ## Abrir el navegador
 
-- Pulsa el botón **Browser** de la barra superior o el atajo **`Ctrl+Shift+B`** (`Cmd+Shift+B` en macOS).
+- Haz clic en `xlr8`, arriba a la izquierda, y elige **Browser**, o pulsa **`Ctrl+Shift+B`** (`Cmd+Shift+B` en macOS).
 - Si la pestaña activa tiene un servidor local escuchando, el panel se abre directamente en esa URL; en caso contrario, el foco pasa al campo de direcciones.
 - **En el panel de herramientas:** el navegador es una de sus pestañas, junto a la terminal. Arrastra el borde del panel para redimensionarlo (siempre quedan al menos `320 px` para la terminal).
 - El estado del panel (abierto o cerrado, ancho, viewport, zoom y URL) se guarda automáticamente con tu sesión.
@@ -21,7 +21,6 @@ Cuando `browser.detect_ports` está activo (`true` por defecto), el lector PTY a
 - Un hilo `port-probe` comprueba que realmente haya un proceso escuchando en ese puerto (timeout de 300 ms, con hasta 3 reintentos cada 500 ms por si el servidor imprimió la URL antes de abrir el socket).
 - Al terminar un comando, los puertos se re-verifican y los servidores detenidos desaparecen de la lista.
 - Todos los servidores locales activos de todas tus pestañas (con los de la pestaña activa primero) aparecen como **chips clicables** bajo la barra de direcciones y en la página de inicio del panel.
-- El botón **Browser** de la barra superior muestra el contador de servidores detectados en la pestaña activa.
 - Hacer **`Ctrl+click`** (`Cmd+click` en macOS) sobre una URL local en la terminal la abre directamente en el panel; el resto de enlaces siguen abriéndose en tu navegador del sistema.
 
 <Aside

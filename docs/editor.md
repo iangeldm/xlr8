@@ -19,6 +19,7 @@ xlr8 includes a lightweight, GPU-rendered multi-tab code editor and a full-featu
 - **Auto-indent & per-file indentation:** indentation is detected automatically from `.editorconfig` (walking up to `root = true`) or the file's content, falling back to `code_editor.tab_size` and `code_editor.insert_spaces` for empty or unindented files. `Enter` preserves line indentation (increasing after `{`, `(`, `[`, `:` and splitting `{|}` cleanly across lines); `Tab` / `Shift+Tab` indent and unindent single lines or multi-line selections. Clicking `Spaces: N` / `Tabs` in the footer cycles indentation (`Spaces: 2`, `4`, `8`, or `Tabs`) in memory for that tab without editing `config.json`.
 - **Comments:** `Ctrl+/` (`Cmd+/`) toggles language-appropriate line (`//`, `#`, `--`, `REM`) or block (`<!-- -->`, `/* */`, `{/* */}` in MDX) comments. Astro takes the style of the zone: `//` in frontmatter, scripts and expressions, `/* */` in `<style>`, `<!-- -->` in the markup.
 - **Line editing:** `Alt+↑` / `Alt+↓` move lines up or down; `Shift+Alt+↓` duplicates the active line or selected lines.
+- **Delete to the edge of the line:** `Alt+Backspace` deletes from the cursor to the start of the line, and at the start joins it with the one above; `Alt+Del` deletes to its end. `Ctrl+Backspace` and `Ctrl+Del` still delete a word, and `Alt+Shift+←/→` selects to the edge. On macOS `Cmd` works with lines and `Option` with words.
 - **Matching brackets:** highlights matching `()`, `[]`, and `{}` pairs adjacent to the cursor.
 - **Find & Replace:** `Ctrl+F` (`Cmd+F`) opens Find; `Ctrl+H` (`Cmd+Option+F`) or the chevron next to Find expands the Replace bar (`Enter` replaces the current match, `Ctrl+Alt+Enter` or `Replace All` replaces every match as a single undo step).
 - **Status footer:** shows the clickable diagnostic counter (`✕ N  ⚠ M`, plus `"Linting…"` / `"Formatting…"` while `lint-worker` is active), `Ln / Col` (plus selection count), indentation (`Spaces: N` / `Tabs: N`), line ending (`LF` / `CRLF`), encoding (`UTF-8` / `UTF-8 BOM`), and detected language.
@@ -34,6 +35,24 @@ xlr8 includes a lightweight, GPU-rendered multi-tab code editor and a full-featu
 - **Word wrap (`code_editor.word_wrap`, off by default):** long lines break after a word at the edge of the view and keep their indentation. `Alt+Z` (`Option+Z`) or **Editor: Toggle Word Wrap** switches it. Files and code views wrap; diffs do not.
 - **Markdown colors:** headings, bold, italic, strikethrough, inline code, links, quotes, lists, tables and code fences each have their color in the editor.
 - **More languages:** Astro, MDX and Prisma, plus `.mjs`, `.cjs`, `.mts`, `.cts`, `.jsonc`, `.json5`, `.code-workspace`, `.babelrc`, `.prettierrc`, `.eslintrc`, `.swcrc`, `bun.lock`, `tsconfig.*.json`, `jsconfig.json`, `.env*`, `.pcss`, `.postcss`, `.npmrc`, `.editorconfig`, `.gitattributes`, `Dockerfile.*` and `*.dockerfile`.
+
+## HTML, Astro and JSX
+
+In `.html`, `.htm`, `.astro`, `.tsx`, `.jsx` and `.mdx`, with no language server needed:
+
+- **Tags close themselves (`code_editor.auto_close_tags`, default `true`):** typing the `>` of `<div>` adds `</div>`, `</` completes the nearest open tag, and `Enter` between both opens an indented line. `<>` becomes `<>|</>` in JSX and Astro. Elements without content (`img`, `br`, `input`…), `<Comp />` and generics such as `useState<string>()` stay as they are. One `Ctrl+Z` takes back the character and its closing tag. `.ts` and `.js` never close tags.
+- **Tags by name:** `h1` and `Tab` leave `<h1>|</h1>`.
+- **Attributes, events and values** in the dialect of the file: `class` and `onclick` in HTML and Astro, `className` and `onClick` in JSX, `class:list`, `client:*` and the like only in Astro. `<input type="` offers its values. With a language server its types win, and the props of a component come only from it.
+
+## Lorem ipsum
+
+`lorem` inserts 30 words and `loremN` exactly N, from 1 to 1,000, in any editable file. The popup shows the text first. A snippet of yours called `lorem` replaces the one of 30 words; `code_editor.snippets.enabled: false` turns it off.
+
+## Colors
+
+- **Swatches (`code_editor.color_swatches`, default `true`):** a square with the color before each value. In CSS: hexadecimal, `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()`, names, and `var(--x)` when it is defined in the same file. In other languages, only inside strings and attributes, such as `bg-[#fff]`. Never in comments. A language server can add those that xlr8 does not know, such as the classes of Tailwind.
+- **Palette:** rest the pointer on a color, click its swatch or run **Editor: Edit Color**. Saturation and brightness, hue, opacity, and the original beside the new one. The file changes as you move. A click on the text goes through HEX, RGB, HSL and, in CSS, OKLCH. `Tab` and the arrows work too. `Enter` or moving away keeps the change, as one undo step; `Esc` brings back the original.
+- `var(--x)` has no palette: it shows its value and a link to its definition.
 
 ## Diagnostics, linters, formatting & word completion
 
@@ -58,13 +77,17 @@ All validation, external CLI linting, and formatting run off the UI thread on a 
 - **Unsaved confirmation:** closing a dirty tab, an editor pane with dirty tabs, or xlr8 itself asks `Save`, `Don't Save`, or `Cancel`.
 - **Read-only mode:** files larger than 5 MB or 100,000 lines (opened without highlighting) and the **Git Output** window open read-only with a `Read-only` badge in the header.
 
+## One file, one content
+
+A file open in several windows, or in Files and in a diff, has the same text, unsaved changes and undo history in all of them. Each view keeps its cursor, selection, scroll and folds. Saving one saves them all, and closing one does not ask while another is open.
+
 ## `.env` files
 
 Files with real values (`.env`, `.env.local`, `prod.env`, `.envrc`, `.dev.vars`…) open with each value replaced by eight dots, always the same number and color, so neither its length nor its type shows. `.env.example`, `.sample`, `.template` and similar open as usual.
 
 - The eye in the header or `Ctrl+Shift+V` shows and hides the values. `Ctrl+V` shows them too; once they show, it pastes.
 - While hidden, the file cannot be edited, copied or searched.
-- The **diff** of a `.env` tracked by git does show its values.
+- Every **diff** of a `.env` hides them too, on both sides, also staged, in commits and in stashes. You see which lines change, not what changes in them.
 - `project.hide_env_values: false` turns this off.
 
 ## Files panel CRUD, drag & drop, and colored icons
@@ -113,10 +136,12 @@ In any `.md`, `.markdown` or `.mdx` tab, press `Ctrl+Shift+V` (`Cmd+Shift+V` on 
 - **Live in-memory preview:** opens in code by default and remembers the chosen mode per tab in memory. Edits appear in the preview without saving, and toggling preserves your reading position (±1 block).
 - **GFM & typography:** headings (`h1`–`h6` with rules under `h1`/`h2`), paragraphs, bold, italic, strikethrough, inline code, nested lists, read-only task lists, aligned tables with horizontal scroll for wide tables, horizontal rules, footnotes with round-trip links, and collapsible `<details>`/`<summary>`. Prose uses the UI proportional font centered up to ~860 px with app-theme colors; fenced code blocks use your **code theme** (SPEC 22) highlighted on `highlight-worker` with a language label and a hover **Copy** button.
 - **GitHub alerts:** `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]` with icons and theme colors.
-- **HTML & MDX:** supports `<img>` (`width`, `height`, `alt`), `<br>`, `<p/div align="center">`, `<picture>`, and `<details>`/`<summary>`; unsupported HTML is shown dimmed. In `.mdx`, top-level `import`/`export` lines are omitted and JSX tags render as inline code.
+- **HTML as on GitHub:** headings, paragraphs, `div`, `center`, links, emphasis, `kbd`, `sub`, `sup`, `ins`, `del`, lists, quotes, tables, `pre`, `details` and `img`, mixed with Markdown, with `align` left, center and right. `<picture>` and `#gh-dark-mode-only` / `#gh-light-mode-only` follow the theme. `script`, `style`, `iframe` and comments are never drawn or run; an unknown tag shows its content. In `.mdx`, top-level `import`/`export` lines are left out and JSX tags show as code.
+- **Badges and emoji:** images of a paragraph share the line with the text, and one inside a link opens it. `:rocket:` and the other names of GitHub show in color.
 - **Links & selection:** `http(s)` links open via the built-in browser or system browser according to `browser`; `#anchors` scroll to headings and footnotes; relative paths open in a tab (directly in preview for Markdown). Drag to select text and press `Ctrl+C` to copy plain text.
-- **Images:** local images (including SVG) decode on `media-worker` with scroll compensation when late images arrive. Remote `http(s)` images and SVG badges load lazily on `md-fetch` only when scrolled near view (up to 4 concurrent, 10 s timeout, 20 MB cap, 64 MB session LRU cache, no cookies). Set `markdown.remote_images: false` to show remote images as links and disable network requests completely.
+- **Images:** local images (including SVG) decode on `media-worker` with scroll compensation when late images arrive. Addresses work as on GitHub: relative to the file, from the root of the repository with a leading `/`, `github.com/…/blob/…` and `data:`; sizes in pixels or percent. One that fails leaves its alternative text, with the reason in its tooltip. Remote `http(s)` images and SVG badges load lazily on `md-fetch` only when scrolled near view (up to 4 concurrent, 10 s timeout, 20 MB cap, 64 MB session LRU cache, no cookies). Set `markdown.remote_images: false` to show remote images as links and disable network requests completely.
 - **Mermaid diagrams:** ` ```mermaid ` blocks (`flowchart`/`graph`, `sequenceDiagram`, `classDiagram`, `stateDiagram`, and more) render in pure Rust (`mermaid-svg` + `resvg`) on `mermaid-worker` with colors derived from your app theme, a 2 s timeout, and a **Code** toggle per diagram. Set `markdown.mermaid: false` to keep them as highlighted code.
+- **In diffs:** the diff of a Markdown file has the same button; see [Source Control](source-control.md#markdown).
 - **Zero idle cost:** when no Markdown preview is visible, editing triggers no parsing, layout, downloads, or diagram renders, and the `md-fetch` and `mermaid-worker` threads are never spawned.
 
 ## Configuration
@@ -135,7 +160,10 @@ xlr8 includes a minimal, zero-async-runtime LSP client (`src/lsp/`) that starts 
 - **One-click Extensions manager (**Settings › Extensions**):** xlr8 does not bundle external runtimes or language servers in the binary so the app stays lightweight with zero idle overhead. Open **Settings › Extensions** to manually install or uninstall optional LSP servers (TypeScript/JS, Astro, HTML/CSS/JSON, Rust, Python, Go) and linters/formatters (Biome) into xlr8's managed data folder (`<data_dir>/extensions/`).
 - **Extensible:** add or override any LSP server under `code_editor.lsp.servers` in `config.json`.
 - **Live diagnostics & linter deduplication:** LSP diagnostics update underlines, gutter markers, tooltips, and the Problems tray while typing (capped at 200 per document). When TypeScript or Rust LSP is `Ready`, redundant CLI `tsc` / `cargo check` runs on save are skipped automatically (`code_editor.lsp.suppress_redundant_cli_linters: true`), while complementary rule linters (`biome`, `eslint`, `ruff`) continue running with duplicate suppression.
-- **Navigation & code intelligence:** semantic completion with atomic auto-import (`additionalTextEdits` in one Undo step), hover card (`Ctrl+Shift+I`), Go to Definition (`F12`) with `Alt+←` back-navigation stack, signature help on `(` / `,`, and on-demand Quick Fixes (`Ctrl+.`).
+- **Navigation & code intelligence:** semantic completion, hover card (`Ctrl+Shift+I`), Go to Definition (`F12`) with `Alt+←` back-navigation stack, signature help on `(` / `,`, and on-demand Quick Fixes (`Ctrl+.`), such as «Add import from…». Only fixes that touch the current file are offered. What you ask for while a server starts waits for it and says «Loading types…».
+- **Auto-imports:** after two letters the popup includes what the project and its dependencies export, with the module at the right of the row. Accepting adds the `import`, or joins one that is there, in one undo step. `Ctrl+Space` anywhere in a word looks for the whole word and replaces it; on an undefined name it puts the ones that import it first.
+- **Missing server:** a strip in the editor offers **Install**, once per language and session. Nothing is downloaded before you press it.
+- **TypeScript:** the closest `node_modules` up to the root of the repository is used, then that of xlr8's extensions, then the global one. One without `tsserver.js`, such as TypeScript 7, is skipped; an extension left without it shows **Repair** in Settings › Extensions.
 - **Resource bounds:** files > 1 MiB or > 20,000 lines bypass LSP sync; at most `max_servers` (default `4`) run simultaneously (LRU eviction); idle servers shut down after `idle_timeout_secs` (default `60 s`); child process trees are cleaned up via OS Job Objects (Windows) or process groups (Unix).
 
 ## Per-language Snippets & Tabstops (v1.4.0)

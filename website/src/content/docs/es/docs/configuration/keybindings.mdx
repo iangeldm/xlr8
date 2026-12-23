@@ -11,17 +11,21 @@ Todos los atajos principales de xlr8 tienen valores por defecto diseñados por p
 
 ### Portapapeles, búsqueda y scroll
 
-| Acción en `config.json` | Windows / Linux  | macOS            | Descripción                                                                                      |
-| ----------------------- | ---------------- | ---------------- | ------------------------------------------------------------------------------------------------ |
-| `copy`                  | `ctrl+shift+c`   | `cmd+c`          | Copiar selección al portapapeles.                                                                |
-| `paste`                 | `ctrl+shift+v`   | `cmd+v`          | Pegar desde el portapapeles.                                                                     |
-| `copy_or_interrupt`     | `ctrl+c`         | _(desactivado)_  | Copia si hay selección; en caso contrario envía `^C` al PTY.                                     |
-| `paste_or_literal`      | `ctrl+v`         | _(desactivado)_  | Pega texto del portapapeles; si contiene una imagen (sin texto), envía `^V` literal al programa. |
-| `open_search`           | `ctrl+shift+f`   | `cmd+f`          | Abrir búsqueda incremental en pantalla y scrollback.                                             |
-| `scroll_page_up`        | `shift+pageup`   | `shift+pageup`   | Subir una página (fuera de pantalla alternativa).                                                |
-| `scroll_page_down`      | `shift+pagedown` | `shift+pagedown` | Bajar una página (fuera de pantalla alternativa).                                                |
-| `scroll_top`            | `shift+home`     | `shift+home`     | Ir al inicio del scrollback.                                                                     |
-| `scroll_bottom`         | `shift+end`      | `shift+end`      | Ir al final del scrollback.                                                                      |
+| Acción en `config.json`         | Windows / Linux             | macOS                      | Descripción                                                                                      |
+| ------------------------------- | --------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------ |
+| `copy`                          | `ctrl+shift+c`              | `cmd+c`                    | Copiar selección al portapapeles.                                                                |
+| `paste`                         | `ctrl+shift+v`              | `cmd+v`                    | Pegar desde el portapapeles.                                                                     |
+| `copy_or_interrupt`             | `ctrl+c`                    | _(desactivado)_            | Copia si hay selección; en caso contrario envía `^C` al PTY.                                     |
+| `paste_or_literal`              | `ctrl+v`                    | _(desactivado)_            | Pega texto del portapapeles; si contiene una imagen (sin texto), envía `^V` literal al programa. |
+| `open_search`                   | `ctrl+shift+f`              | `cmd+f`                    | Abrir búsqueda incremental en pantalla y scrollback.                                             |
+| `scroll_page_up`                | `shift+pageup`              | `shift+pageup`             | Subir una página (fuera de pantalla alternativa).                                                |
+| `scroll_page_down`              | `shift+pagedown`            | `shift+pagedown`           | Bajar una página (fuera de pantalla alternativa).                                                |
+| `scroll_top`                    | `shift+home`                | `shift+home`               | Ir al inicio del scrollback.                                                                     |
+| `scroll_bottom`                 | `shift+end`                 | `shift+end`                | Ir al final del scrollback.                                                                      |
+| `select_word_left` / `_right`   | `ctrl+shift+left` / `right` | `alt+shift+left` / `right` | Seleccionar la salida por palabras, desde el cursor.                                             |
+| `select_row_up` / `_down`       | `ctrl+shift+up` / `down`    | `alt+shift+up` / `down`    | Lo mismo, por filas.                                                                             |
+| `select_row_start` / `_end`     | `alt+shift+left` / `right`  | `cmd+shift+left` / `right` | Lo mismo, hasta el borde de la fila.                                                             |
+| `select_screen_top` / `_bottom` | `alt+shift+up` / `down`     | `cmd+shift+up` / `down`    | Lo mismo, hasta el borde de la pantalla.                                                         |
 
 ### Pestañas, paneles y navegación
 
@@ -36,6 +40,7 @@ Todos los atajos principales de xlr8 tienen valores por defecto diseñados por p
 | `select_tab_9`                   | `ctrl+9`             | `cmd+9`            | Saltar a la última pestaña.                                                                                                                   |
 | `rename_tab`                     | `f2`                 | `cmd+shift+r`      | Renombrar pestaña activa en línea; en Files, `F2` renombra el archivo.                                                                        |
 | `toggle_sidebar`                 | `ctrl+b`             | `cmd+b`            | Mostrar/ocultar el panel **Sessions**, esté donde esté el teclado (`tmux`, `vim`, `less` y similares a pantalla completa conservan la tecla). |
+| `app_menu`                       | _(sin atajo)_        | _(sin atajo)_      | Abrir el menú de `xlr8`, arriba a la izquierda.                                                                                               |
 | `toggle_panel`                   | `ctrl+alt+b`         | `cmd+alt+b`        | Mostrar/ocultar el panel de herramientas en su última pestaña.                                                                                |
 | `open_palette`                   | `ctrl+shift+p`       | `cmd+shift+p`      | Abrir la paleta de comandos difusa.                                                                                                           |
 | `quick_open`                     | `ctrl+p`             | `cmd+p`            | Abrir el buscador rápido en modo Files (gana a shells y apps de pantalla completa).                                                           |
@@ -82,6 +87,7 @@ Todos los atajos principales de xlr8 tienen valores por defecto diseñados por p
 | `open_changes`          | `ctrl+shift+x`  | `cmd+shift+x` | Mostrar/ocultar la pestaña **Source Control**.                                        |
 | `new_group`             | `ctrl+shift+g`  | `cmd+shift+g` | Grupo nuevo con una terminal.                                                         |
 | `editor_word_wrap`      | _(sin atajo)_   | _(sin atajo)_ | Activar o no el ajuste de línea (`Alt+Z` dentro del editor).                          |
+| `editor_edit_color`     | _(sin atajo)_   | _(sin atajo)_ | Abrir la paleta en el color bajo el cursor.                                           |
 | `open_in_editor`        | `ctrl+shift+o`  | `cmd+shift+o` | Abrir archivo visible (en su línea) o carpeta activa en editor externo.               |
 | `open_browser`          | `ctrl+shift+b`  | `cmd+shift+b` | Mostrar/ocultar panel del navegador integrado (también funciona dentro de la página). |
 | `clear_saved_session`   | _(sin atajo)_   | _(sin atajo)_ | Eliminar `session.json` y archivos `.ansi` guardados.                                 |

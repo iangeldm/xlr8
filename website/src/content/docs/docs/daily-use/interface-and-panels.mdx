@@ -11,13 +11,15 @@ xlr8 features its own native GPU-rendered UI toolkit (`wgpu` with rounded-corner
 
 On **Windows and Linux**, xlr8 draws its own custom title bar by default (`window.decorations: "custom"`), complete with window controls, dragging, resizing, and native **Windows 11 Snap Layouts** and rounded corners. If you prefer the operating system's title bar, set `window.decorations` to `"native"`. On **macOS**, xlr8 uses the native transparent title bar with system window buttons.
 
-The top bar displays the navigation buttons:
+At the top left you read `xlr8 / <what is in use>`, for example `xlr8 / Claude Code`. **Click `xlr8`** for the menu of the app, with the icon and the shortcut of each option:
 
-- **Sessions** (`Ctrl+B` / `Cmd+B`)
-- **Tools** (`Ctrl+Alt+B` / `Cmd+Option+B`): the panel with Files, Source Control, Project, API and Browser
-- **Stats**: the statistics view, in place of the terminal
-- **Remote**: your terminals on your phone
-- **Settings** (`Ctrl+,` / `Cmd+,`)
+- **Settings** (`Ctrl+,` / `Cmd+,`) and **Command Palette**
+- **New Terminal** and **New Group**
+- **Sessions** (`Ctrl+B` / `Cmd+B`), **Tools Panel** (`Ctrl+Alt+B` / `Cmd+Option+B`), Files, Source Control, Project and Browser. The open ones are marked
+- **Stats**, and **Remote** for your terminals on your phone. A dot on `xlr8` means a device is connected
+- **About**, updates, documentation and exit
+
+Move with the arrows and `Enter`. To open it with the keyboard, give the `app_menu` action a shortcut in **Settings › Keybindings**. Drag the window from any free point of the bar, also from the text beside `xlr8`.
 
 Every icon in xlr8 says what it does when you point at it, with its shortcut if it has one.
 
