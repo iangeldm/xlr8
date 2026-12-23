@@ -44,16 +44,31 @@ const AUTOSCROLL_EVERY: Duration = Duration::from_millis(40);
 /// Deferred close operation waiting on in-flight editor saves to succeed.
 #[derive(Debug, Clone)]
 pub(super) enum CloseAfterSave {
-    EditorTab { pane_id: TabId, path: PathBuf },
+    EditorTab {
+        pane_id: TabId,
+        path: PathBuf,
+    },
     Pane(TabId),
+    /// Another diff takes the place of the one saved.
+    Diff(super::diff_ui::DiffTarget),
     Window,
 }
 
 /// Purpose payload for `Prompt::EditorConfirm`.
 #[derive(Debug, Clone)]
 pub(super) enum EditorConfirm {
-    Tab { pane_id: TabId, index: usize },
-    Pane { pane_id: TabId },
+    Tab {
+        pane_id: TabId,
+        index: usize,
+    },
+    Pane {
+        pane_id: TabId,
+    },
+    /// Before opening another diff in the window `pane_id`.
+    Diff {
+        pane_id: TabId,
+        next: super::diff_ui::DiffTarget,
+    },
     Window,
 }
 
@@ -621,10 +636,10 @@ impl App {
     /// Back to the grid of the active tab (it gets the keyboard). Asks first
     /// if the active editor pane has unsaved edits.
     pub(super) fn close_viewer(&mut self) {
-        if let Some(tab) = self.active_tab()
-            && tab.view.file_views().iter().any(FileView::is_dirty)
+        if let Some(id) = self.active_tab().map(|t| t.id)
+            && self.pane_has_dirty_editor_tabs(id)
         {
-            self.confirm_close_editor_pane(tab.id);
+            self.confirm_close_editor_pane(id);
             return;
         }
         self.close_viewer_now();
@@ -3658,6 +3673,7 @@ impl App {
                                 self.pending_force_closes.push(pane_id);
                             }
                         }
+                        CloseAfterSave::Diff(next) => self.open_diff_now(next),
                         CloseAfterSave::Window => {
                             if !self.has_dirty_editor_tabs() {
                                 self.pending_window_close = true;
@@ -3679,11 +3695,33 @@ impl App {
         }
     }
 
-    /// Whether editor pane `pane_id` contains at least one dirty tab.
+    /// The files whose unsaved changes go with the pane `pane_id`: another
+    /// window has none of them open.
+    fn unsaved_in_pane(&self, pane_id: TabId) -> Vec<String> {
+        let views = self.tabs.get(pane_id).map(|t| t.view.file_views());
+        views
+            .unwrap_or_default()
+            .iter()
+            .enumerate()
+            .filter(|(i, v)| v.is_dirty() && !self.is_open_elsewhere(pane_id, *i))
+            .map(|(_, v)| v.file_name())
+            .collect()
+    }
+
+    /// Whether closing the pane `pane_id` would lose unsaved edits.
     pub(super) fn pane_has_dirty_editor_tabs(&self, pane_id: TabId) -> bool {
-        self.tabs
-            .get(pane_id)
-            .is_some_and(|t| t.view.file_views().iter().any(FileView::is_dirty))
+        !self.unsaved_in_pane(pane_id).is_empty()
+    }
+
+    /// Opening another diff in the window `pane_id` would lose the unsaved
+    /// edits of the one there: asks first. `false`: nothing to ask.
+    pub(super) fn confirm_replace_diff(
+        &mut self,
+        pane_id: TabId,
+        next: &super::diff_ui::DiffTarget,
+    ) -> bool {
+        let next = next.clone();
+        self.confirm_dirty_pane(pane_id, EditorConfirm::Diff { pane_id, next })
     }
 
     /// Whether any open editor pane across the whole app has unsaved edits.
@@ -3694,20 +3732,13 @@ impl App {
 
     /// Opens the confirmation dialog before closing an editor pane with dirty tabs.
     pub(super) fn confirm_close_editor_pane(&mut self, pane_id: TabId) {
-        let dirty: Vec<String> = self
-            .tabs
-            .get(pane_id)
-            .map(|t| {
-                t.view
-                    .file_views()
-                    .iter()
-                    .filter(|v| v.is_dirty())
-                    .map(FileView::file_name)
-                    .collect()
-            })
-            .unwrap_or_default();
+        self.confirm_dirty_pane(pane_id, EditorConfirm::Pane { pane_id });
+    }
+
+    fn confirm_dirty_pane(&mut self, pane_id: TabId, purpose: EditorConfirm) -> bool {
+        let dirty = self.unsaved_in_pane(pane_id);
         if dirty.is_empty() {
-            return;
+            return false;
         }
         let (title, message) = dirty_confirm_copy(&dirty);
         self.prompt = Prompt::EditorConfirm(Box::new(ConfirmDialog {
@@ -3721,9 +3752,10 @@ impl App {
             ],
             cancel: 2,
             dont_ask: None,
-            purpose: EditorConfirm::Pane { pane_id },
+            purpose,
         }));
         self.schedule_redraw();
+        true
     }
 
     /// Opens the confirmation dialog before closing `xlr8` with dirty editor tabs.
@@ -3833,6 +3865,14 @@ impl App {
                     self.close_viewer_now();
                 }
             }
+            (EditorConfirm::Diff { pane_id, next }, 0) => {
+                if self.save_editor_tab(pane_id, 0) {
+                    self.editor_close_after_save = Some(CloseAfterSave::Diff(next));
+                } else {
+                    self.open_diff_now(next);
+                }
+            }
+            (EditorConfirm::Diff { next, .. }, 1) => self.open_diff_now(next),
             (EditorConfirm::Window, 0) => {
                 let before = self.editor_saves.len();
                 self.editor_save_all();

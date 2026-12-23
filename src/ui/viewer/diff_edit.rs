@@ -101,6 +101,19 @@ enum AnchorLine {
     Old(u32),
 }
 
+/// `anchor`, after `splices` moved the lines of the file.
+fn moved_anchor(anchor: Option<Anchor>, splices: &[LineSplice]) -> Option<Anchor> {
+    let mut anchor = anchor?;
+    if let AnchorLine::New(line) = &mut anchor.line {
+        for splice in splices {
+            if *line as usize > splice.start + splice.removed {
+                *line = (*line as usize + splice.added.len() - splice.removed) as u32;
+            }
+        }
+    }
+    Some(anchor)
+}
+
 /// The folded `row` without the stretches of the old side the user opened.
 pub(super) fn unfold_opened(row: &DiffRow, opened: &[(u32, u32)], out: &mut Vec<DiffRow>) {
     let (DiffRowKind::Folded { lines }, Some(first)) = (row.kind, row.old_line) else {
@@ -417,6 +430,8 @@ impl DiffView {
         if !self.live {
             return;
         }
+        // While editing, the cursor is what is looked for.
+        let anchor = if self.editing { None } else { self.anchor() };
         let mut moved = false;
         for splice in splices {
             let (start, count) = (splice.start, splice.added.len());
@@ -432,6 +447,9 @@ impl DiffView {
         }
         if moved {
             self.rebuild();
+            if anchor.is_some() {
+                self.restore(moved_anchor(anchor, splices));
+            }
         }
     }
 
@@ -455,7 +473,7 @@ impl DiffView {
     /// Takes what another view of the file changed; what is on screen stays
     /// where it is.
     pub fn follow(&mut self, edit: &SharedEdit, now: Instant, on_change: OnChange, tab: usize) {
-        let mut anchor = self.anchor();
+        let anchor = self.anchor();
         let (row, x) = (self.scroll(), self.scroll_x());
         if let Some(editor) = &mut self.editor {
             editor.follow(edit, now, on_change, tab);
@@ -463,18 +481,7 @@ impl DiffView {
         self.set_scroll(row);
         self.set_scroll_x(x);
         self.spliced(&edit.splices, now);
-        if let Some(Anchor {
-            line: AnchorLine::New(line),
-            ..
-        }) = &mut anchor
-        {
-            for splice in &edit.splices {
-                if *line as usize > splice.start + splice.removed {
-                    *line = (*line as usize + splice.added.len() - splice.removed) as u32;
-                }
-            }
-        }
-        self.restore(anchor);
+        self.restore(moved_anchor(anchor, &edit.splices));
     }
 }
 
@@ -605,6 +612,24 @@ mod tests {
         assert_eq!(row(&v), 3.0);
         v.set_layout(DiffLayout::SideBySide);
         assert_eq!(row(&v), 3.0);
+    }
+
+    #[test]
+    fn a_change_from_elsewhere_keeps_the_first_line_in_place() {
+        let (mut v, _) = view();
+        // Not at the end of the file, where the scroll stops.
+        v.expand(v.rows.len() - 1);
+        let row = v.live_editor().unwrap().row_of(28) as f32;
+        v.set_scroll(row);
+        assert!(row < v.max_scroll());
+        // Two lines more at the top of the file.
+        buffer(&mut v).insert_text("a\nb\n");
+        let edit = buffer(&mut v).take_shared_edit().unwrap();
+        v.spliced(&edit.splices, Instant::now());
+        check(&v);
+        let top = v.scroll() as usize;
+        let editor = v.live_editor().unwrap();
+        assert_eq!(editor.line_str(editor.line_at(top).0), "line 29");
     }
 
     #[test]

@@ -38,6 +38,18 @@ pub(super) fn missing_highlights(
     Some(HighlightRequest::Range { doc, first, last })
 }
 
+/// A diff to open.
+#[derive(Debug, Clone)]
+pub(super) struct DiffTarget {
+    repo_root: PathBuf,
+    /// Relative to it (`/` separators).
+    rel: String,
+    old_path: Option<String>,
+    mode: DiffMode,
+    /// Line of the new side to show, from 1.
+    line: Option<u32>,
+}
+
 impl App {
     /// The layout asked for: `Alt+V` this run, else `diff.default_view`;
     /// `None`: by the view's width.
@@ -145,15 +157,52 @@ impl App {
         mode: DiffMode,
         line: Option<u32>,
     ) {
-        let path = repo_root.join(&rel);
+        let target = DiffTarget {
+            repo_root,
+            rel,
+            old_path,
+            mode,
+            line,
+        };
         // In a window of its own, next to the terminal (v0.17.0).
+        self.ensure_viewer_tab(true);
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let id = tab.id;
+        let path = target.repo_root.join(&target.rel);
+        let is_same = tab.view.diff().is_some_and(|d| !d.texts && d.path == path);
+        if !is_same && self.confirm_replace_diff(id, &target) {
+            return;
+        }
+        self.open_diff_now(target);
+    }
+
+    /// [`Self::open_diff`], without asking for what the window has unsaved.
+    pub(super) fn open_diff_now(&mut self, target: DiffTarget) {
         self.ensure_viewer_tab(true);
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         let id = tab.id.0;
+        let DiffTarget {
+            repo_root,
+            rel,
+            old_path,
+            mode,
+            line,
+        } = target;
+        let path = repo_root.join(&rel);
         let mut view = DiffView::new(path, repo_root, rel, old_path, mode, 0);
         view.pending_line = line;
+        // Another diff of the same file keeps its text, saved or not.
+        if let Some(old) = tab.view.diff_mut()
+            && old.path == view.path
+            && let Some(editor) = old.drop_editor()
+        {
+            view.hidden_values = editor.hidden_values;
+            view.set_editor(*editor);
+        }
         let old = std::mem::replace(&mut tab.view, TabView::Diff(Box::new(view)));
         self.forget_highlights(old);
         self.ui_state.anims.remove(AnimKey::ViewerScroll(id));
