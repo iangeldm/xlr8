@@ -291,7 +291,7 @@ impl MarkdownPreview {
         self.target = Some((idx, above));
     }
 
-    fn is_marked(&self, block: &MdBlock) -> bool {
+    pub(super) fn is_marked(&self, block: &MdBlock) -> bool {
         let (first, last) = block.source_lines;
         self.marks.iter().any(|mark| {
             if mark.is_empty() {

@@ -4868,9 +4868,8 @@ impl App {
                 });
             }
         }
-        if !self.settings.config.markdown.remote_images {
-            remote_images.retain(|(_, url, _)| crate::markdown::is_data_url(url));
-        }
+        let allowed = self.settings.config.markdown.remote_images;
+        remote_images.retain(|(key, ..)| key.may_load(allowed));
         if !remote_images.is_empty() {
             let proxy = &self.proxy;
             let fetcher = self.md_fetcher.get_or_insert_with(|| {

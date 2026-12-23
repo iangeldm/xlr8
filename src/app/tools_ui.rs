@@ -24,7 +24,7 @@ impl App {
         }
     }
 
-    /// `toggle_panel` (`Ctrl+Alt+B`) and the top bar's button: the tools
+    /// `toggle_panel` (`Ctrl+Alt+B`) and the menu of the app: the tools
     /// panel on its last tab, or closed.
     pub(super) fn toggle_tools_panel(&mut self) {
         if self.tools_visible() && !self.tools_detached() {

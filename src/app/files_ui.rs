@@ -210,7 +210,7 @@ impl App {
         &EXPLORER_SECTIONS
     }
 
-    /// The top bar's buttons and `toggle_files` / `toggle_sidebar`: opens
+    /// The menu of the app and `toggle_files` / `toggle_sidebar`: opens
     /// or closes a side panel (v0.16.0). Files and Changes open in the
     /// floating explorer while it floats. Opening Files gives the keyboard
     /// to its tree.
@@ -276,7 +276,7 @@ impl App {
         self.schedule_redraw();
     }
 
-    /// `toggle_files` and the top bar's Files button.
+    /// `toggle_files` and Files in the menu of the app.
     pub(super) fn toggle_files(&mut self) {
         self.toggle_panel(SidebarSection::Files);
     }

@@ -1682,4 +1682,33 @@ mod tests {
                 .any(|i| matches!(i, Inline::Code(c) if c == "<Button />"))
         );
     }
+
+    #[test]
+    fn the_readme_of_xlr8() {
+        let doc = parse_markdown(include_str!("../../README.md"), 1, false);
+        // No tag is left as text.
+        let mut shown = String::new();
+        crate::markdown::walk_blocks(&doc.blocks, &mut |inline| {
+            if let Inline::Text(text) = inline {
+                shown.push_str(text);
+                shown.push('\n');
+            }
+        });
+        for tag in ["<p", "</p", "<a ", "<img", "<div", "<h1", "<br", "align="] {
+            assert!(!shown.contains(tag), "{tag}");
+        }
+        // The badges are links in one centered paragraph.
+        let badges = doc.blocks.iter().find_map(|block| {
+            let MdBlockKind::Paragraph(inlines) = &block.kind else {
+                return None;
+            };
+            let is_badge = |inline: &&Inline| {
+                matches!(inline, Inline::Link { children, .. }
+                    if matches!(children[..], [Inline::Image(_)]))
+            };
+            let count = inlines.iter().filter(is_badge).count();
+            (count > 1).then_some((block.align, count))
+        });
+        assert!(matches!(badges, Some((Align::Center, 3..))), "{badges:?}");
+    }
 }

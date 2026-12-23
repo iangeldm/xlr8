@@ -697,6 +697,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                             "publishDiagnostics": {
                                 "relatedInformation": false
                             },
+                            "definition": { "linkSupport": true },
                             "colorProvider": { "dynamicRegistration": false },
                             "codeAction": {
                                 "dataSupport": true,

@@ -271,6 +271,41 @@ mod tests {
     }
 
     #[test]
+    fn only_the_blocks_that_change_are_marked() {
+        use crate::files::diff::{CommitId, DiffJob, load};
+        let Some(repo) = crate::scm::testutil::TempRepo::new("diff-md") else {
+            return;
+        };
+        let old = "# Title\n\nOne line\nand another\n\n- a\n- b\n- c\n\nLast\n";
+        let new = old.replace("another", "more").replace("- b\n", "");
+        repo.write("a.md", old);
+        repo.commit_all("base");
+        repo.write("a.md", &new);
+        // The title, the paragraph, the list and the end.
+        let check = |mode: DiffMode| {
+            let job = DiffJob::of(repo.path(), "a.md", None, mode);
+            let model = load(&job).diff.expect("diff");
+            assert_eq!((&*model.old_text, &*model.new_text), (old, &*new));
+            let mut preview = DiffPreview::new([1, 2]);
+            let texts = [&model.old_text, &model.new_text];
+            preview.update(texts, &model.rows_inline);
+            for (side, text) in preview.sides.iter().zip(texts) {
+                let doc = crate::markdown::parse::parse_markdown(text, 1, false);
+                let marked: Vec<bool> = doc.blocks.iter().map(|b| side.is_marked(b)).collect();
+                assert_eq!(marked, [false, true, true, false], "{mode:?}");
+            }
+        };
+        check(DiffMode::All);
+        check(DiffMode::Unstaged);
+        repo.git(&["add", "-A"]);
+        check(DiffMode::Staged);
+        repo.commit_all("change");
+        let hash = repo.git(&["rev-parse", "HEAD"]);
+        let hash = CommitId::new(hash.trim()).expect("hash");
+        check(DiffMode::Commit { hash });
+    }
+
+    #[test]
     fn only_the_side_that_changed_is_parsed() {
         let mut preview = DiffPreview::new([7, 8]);
         let (old, new): (Arc<str>, Arc<str>) = ("a\n".into(), "b\n".into());

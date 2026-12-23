@@ -1260,8 +1260,7 @@ impl Layout<'_, '_> {
         let key = self.assets.key_of(src, self.setup.base_dir);
         // Without permission no request: its text, as a link to it.
         if let ImageKey::Remote(url) = &key
-            && !self.setup.config.remote_images
-            && !crate::markdown::is_data_url(url)
+            && !key.may_load(self.setup.config.remote_images)
         {
             let href = style.href.clone().unwrap_or_else(|| url.as_str().into());
             let style = Style {

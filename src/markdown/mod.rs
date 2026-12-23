@@ -336,6 +336,17 @@ impl ImageSrc {
     }
 }
 
+impl ImageKey {
+    /// Whether it can be loaded: with remote images off, nothing asks the
+    /// network for one.
+    pub fn may_load(&self, remote_images: bool) -> bool {
+        match self {
+            Self::Remote(url) => remote_images || is_data_url(url),
+            Self::Local(_) | Self::Emoji(..) => true,
+        }
+    }
+}
+
 /// Whether the image is in its own address, with no request to make.
 pub fn is_data_url(url: &str) -> bool {
     url.get(..5)
@@ -416,5 +427,26 @@ mod tests {
         assert_eq!(img.source(false), Some(&src("a")));
         img.only_dark = Some(true);
         assert_eq!(img.source(false), None);
+    }
+
+    #[test]
+    fn nothing_is_asked_of_the_network_with_remote_images_off() {
+        let key = |raw: &str| match ImageSrc::from_raw(raw) {
+            ImageSrc::Remote(url) => ImageKey::Remote(url),
+            ImageSrc::Local(path) => ImageKey::Local(path),
+        };
+        let remote = [
+            "https://example.com/a.png",
+            "http://example.com/a.png",
+            "//example.com/a.png",
+            "https://github.com/o/r/blob/main/a.png",
+        ];
+        for raw in remote {
+            assert!(!key(raw).may_load(false), "{raw}");
+            assert!(key(raw).may_load(true), "{raw}");
+        }
+        for raw in ["a.png", "/a.png", "data:image/png;base64,AA=="] {
+            assert!(key(raw).may_load(false), "{raw}");
+        }
     }
 }
