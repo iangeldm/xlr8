@@ -1,9 +1,20 @@
 //! Emoji by name (`:rocket:`), as GitHub writes them (SPEC 40).
 
+use std::sync::OnceLock;
+
 use super::{ImageRef, ImageSrc, Inline, Length};
 
 /// One `name emoji` per line, from `https://api.github.com/emojis`.
-const NAMES: &str = include_str!("../../assets/emoji.txt");
+fn names() -> &'static str {
+    static NAMES: OnceLock<String> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        crate::packed::text(crate::packed::packed!("emoji.txt")).unwrap_or_else(|err| {
+            log::error!("markdown: the names of the emoji: {err}");
+            String::new()
+        })
+    })
+}
+
 /// The names GitHub draws with a picture of its own.
 const PICTURES: [&str; 23] = [
     "accessibility",
@@ -41,7 +52,7 @@ fn is_name(name: &str) -> bool {
 
 /// The emoji called `name`.
 fn find(name: &str) -> Option<&'static str> {
-    let mut rest = NAMES;
+    let mut rest = names();
     while let Some(at) = rest.find(name) {
         let starts = at == 0 || rest.as_bytes()[at - 1] == b'\n';
         let after = &rest[at + name.len()..];

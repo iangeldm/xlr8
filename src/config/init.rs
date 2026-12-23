@@ -51,6 +51,7 @@ pub fn run(paths: &Paths) -> io::Result<Vec<PathBuf>> {
         (CODE_THEME_SCHEMA_FILE, CODE_THEME_SCHEMA_JSON),
     ] {
         let path = paths.config_dir.join(name);
+        let text = crate::packed::text(text)?;
         if write_if_changed(&path, text.as_bytes())? {
             written.push(path);
         }
@@ -121,7 +122,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(paths.config_dir.join(CONFIG_SCHEMA_FILE)).expect("schema"),
-            CONFIG_SCHEMA_JSON
+            crate::packed::text(CONFIG_SCHEMA_JSON).expect("packed schema")
         );
         assert!(!paths.config_dir.join("config.json.tmp").exists());
         // The data directory is only defined, never created here.
@@ -149,7 +150,7 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_to_string(&schema).expect("schema"),
-            THEME_SCHEMA_JSON
+            crate::packed::text(THEME_SCHEMA_JSON).expect("packed schema")
         );
         let _ = std::fs::remove_dir_all(paths.config_dir.parent().expect("parent"));
     }

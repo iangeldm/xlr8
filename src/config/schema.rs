@@ -3,7 +3,7 @@
 //!
 //! The repo keeps a copy in `schemas/`; the `schemas_up_to_date` test checks
 //! it matches the types (`UPDATE_SCHEMAS=1 cargo test schemas` regenerates
-//! it). Production builds embed those committed files via `include_str!` so
+//! it). Production builds embed those committed files, compressed, so
 //! `schemars` stays in `[dev-dependencies]` (SPEC 20).
 
 #[cfg(test)]
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use super::Config;
 #[cfg(test)]
 use super::theme::{Rgb, SyntaxTokens, Theme};
+use crate::packed::packed;
 
 /// File name of the config schema, next to `config.json`.
 pub const CONFIG_SCHEMA_FILE: &str = "config.schema.json";
@@ -28,12 +29,12 @@ pub const THEME_SCHEMA_FILE: &str = "theme.schema.json";
 /// of `code-themes/`).
 pub const CODE_THEME_SCHEMA_FILE: &str = "code-theme.schema.json";
 /// Embedded JSON Schema of code theme files (SPEC 22).
-pub const CODE_THEME_SCHEMA_JSON: &str = include_str!("../../schemas/code-theme.schema.json");
+pub const CODE_THEME_SCHEMA_JSON: &[u8] = packed!("code-theme.schema.json");
 
 /// Embedded JSON Schema of `config.json`, kept in sync by `schemas_up_to_date`.
-pub const CONFIG_SCHEMA_JSON: &str = include_str!("../../schemas/config.schema.json");
+pub const CONFIG_SCHEMA_JSON: &[u8] = packed!("config.schema.json");
 /// Embedded JSON Schema of theme files, kept in sync by `schemas_up_to_date`.
-pub const THEME_SCHEMA_JSON: &str = include_str!("../../schemas/theme.schema.json");
+pub const THEME_SCHEMA_JSON: &[u8] = packed!("theme.schema.json");
 
 /// Schema of `config.json`, as stable pretty-printed JSON.
 #[cfg(test)]

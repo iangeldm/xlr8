@@ -43,6 +43,7 @@ mod macos_quit;
 mod markdown;
 mod media;
 mod notifications;
+mod packed;
 mod persist;
 mod pointer;
 mod ports;

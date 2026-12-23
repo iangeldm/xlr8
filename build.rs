@@ -33,6 +33,27 @@ fn dump_syntaxes() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Texts to embed compressed: `OUT_DIR/<name>.z` (`src/packed.rs`).
+const TEXTS: [&str; 4] = [
+    "assets/emoji.txt",
+    "schemas/code-theme.schema.json",
+    "schemas/config.schema.json",
+    "schemas/theme.schema.json",
+];
+
+fn pack_texts() -> Result<(), Box<dyn std::error::Error>> {
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
+    for path in TEXTS {
+        println!("cargo:rerun-if-changed={path}");
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let file = std::fs::File::create(out.join(format!("{name}.z")))?;
+        let mut encoder = DeflateEncoder::new(file, Compression::best());
+        encoder.write_all(&std::fs::read(path)?)?;
+        encoder.finish()?;
+    }
+    Ok(())
+}
+
 /// A shell script gzipped and in base64, for the remote command of an SSH
 /// tab (SPEC 36). Comments, blank lines and indentation are dropped: the
 /// command line has a limit.
@@ -73,6 +94,9 @@ fn pack_ssh_scripts() -> Result<(), Box<dyn std::error::Error>> {
 fn main() {
     if let Err(err) = dump_syntaxes() {
         panic!("cannot build the syntax set: {err}");
+    }
+    if let Err(err) = pack_texts() {
+        panic!("cannot pack the embedded texts: {err}");
     }
     if let Err(err) = pack_ssh_scripts() {
         panic!("cannot pack the SSH integration scripts: {err}");
