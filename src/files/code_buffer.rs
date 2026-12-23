@@ -964,21 +964,21 @@ impl CodeBuffer {
         let mut working: Vec<String> = self.lines[min_line..=max_line].to_vec();
 
         // Apply from bottom to top so earlier line/byte offsets remain valid.
-        let mut final_cursor = self.cursor;
-        for (idx, (start, end, text)) in edits.into_iter().rev().enumerate() {
+        let mut cursor = self.cursor;
+        for (start, end, text) in edits.into_iter().rev() {
+            cursor = moved_by_edit(cursor, start, end, &text);
             let rel_start_line = start.line - min_line;
             let rel_end_line = end.line - min_line;
             let parts = split_lines_preserving_trailing(&text);
             let prefix = working[rel_start_line][..start.byte_col].to_owned();
             let suffix = working[rel_end_line][end.byte_col..].to_owned();
-            let (replacement, edit_end_cursor) = if parts.len() == 1 {
+            let replacement = if parts.len() == 1 {
                 let mut merged =
                     String::with_capacity(prefix.len() + parts[0].len() + suffix.len());
                 merged.push_str(&prefix);
                 merged.push_str(&parts[0]);
-                let col = merged.len();
                 merged.push_str(&suffix);
-                (vec![merged], CursorPos::new(start.line, col))
+                vec![merged]
             } else {
                 let mut out = Vec::with_capacity(parts.len());
                 let mut first = String::with_capacity(prefix.len() + parts[0].len());
@@ -989,27 +989,23 @@ impl CodeBuffer {
                     out.push(mid.clone());
                 }
                 let last_part = parts.last().map_or("", String::as_str);
-                let col = last_part.len();
                 let mut last = String::with_capacity(last_part.len() + suffix.len());
                 last.push_str(last_part);
                 last.push_str(&suffix);
                 out.push(last);
-                (out, CursorPos::new(start.line + parts.len() - 1, col))
+                out
             };
-            if idx == 0 {
-                final_cursor = edit_end_cursor;
-            }
             working.splice(rel_start_line..=rel_end_line, replacement);
         }
 
         self.break_undo_group();
-        let line = self.apply_line_edit(min_line, max_line + 1, working, final_cursor, None, false);
+        let line = self.apply_line_edit(min_line, max_line + 1, working, cursor, None, false);
         self.break_undo_group();
         Some(line)
     }
 
     /// Expands a snippet template replacing `[start..end)` in a single atomic
-    /// Undo step, selects the first tabstop (or places the cursor at `$0`), and
+    /// Undo step, with the edits that come with it (an `import`), selects the first tabstop (or places the cursor at `$0`), and
     /// returns an [`ActiveSnippetSession`] when additional tabstops remain.
     #[allow(dead_code)]
     pub fn expand_snippet(
@@ -1018,16 +1014,33 @@ impl CodeBuffer {
         end: CursorPos,
         body: &str,
         options: EditOptions,
+        with: Vec<(CursorPos, CursorPos, String)>,
     ) -> Option<super::snippets::ActiveSnippetSession> {
-        let start = self.clamp_pos(start);
+        let replaced_from = self.clamp_pos(start);
         let end = self.clamp_pos(end);
+        // Where it lands once the other edits push it.
+        let mut with = with;
+        with.sort_by_key(|(a, b, _)| (*a, *b));
+        let start = with
+            .iter()
+            .filter(|(_, b, _)| *b <= replaced_from)
+            .rev()
+            .fold(replaced_from, |pos, (a, b, text)| {
+                moved_by_edit(pos, *a, *b, text)
+            });
         let base_indent: String = self
-            .line(start.line)
+            .line(replaced_from.line)
             .chars()
             .take_while(|c| matches!(c, ' ' | '\t'))
             .collect();
         let expanded = super::snippets::expand_snippet_template(body, start, &base_indent, options);
-        self.replace_range_atomic(start, end, &expanded.text);
+        if with.is_empty() {
+            self.replace_range_atomic(start, end, &expanded.text);
+        } else {
+            let mut edits = with;
+            edits.push((replaced_from, end, expanded.text.clone()));
+            self.apply_edits_atomic(edits)?;
+        }
 
         if let Some(first) = expanded.stops.first().copied() {
             self.apply_snippet_stop(first);
@@ -2040,6 +2053,26 @@ fn find_case_insensitive_in_line(line: &str, needle_lower: &str) -> Vec<(usize, 
         }
     }
     out
+}
+
+/// Where `pos` ends up once `start..end` becomes `text`.
+fn moved_by_edit(pos: CursorPos, start: CursorPos, end: CursorPos, text: &str) -> CursorPos {
+    if pos < start || (pos == start && start < end) {
+        return pos;
+    }
+    let last = text.rsplit('\n').next().unwrap_or("");
+    let added = text.matches('\n').count();
+    let col = if added == 0 {
+        start.byte_col + last.len()
+    } else {
+        last.len()
+    };
+    if pos.line > end.line {
+        return CursorPos::new(start.line + added + pos.line - end.line, pos.byte_col);
+    }
+    // Inside the replaced text: after what replaces it.
+    let past = pos.byte_col.saturating_sub(end.byte_col);
+    CursorPos::new(start.line + added, col + if pos >= end { past } else { 0 })
 }
 
 #[cfg(test)]

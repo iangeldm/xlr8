@@ -1281,6 +1281,7 @@ impl App {
             // Releases of the view's own keys go nowhere either.
             return self.viewer_active();
         }
+        self.editor_finish_accept();
         let mods = Mods::from_winit(&self.modifiers);
         let primary = if cfg!(target_os = "macos") {
             mods.super_key()
@@ -3061,6 +3062,14 @@ impl App {
             }
         }
 
+        if let Some(until) = self.active_file_view().and_then(FileView::accept_deadline) {
+            if now >= until {
+                self.editor_finish_accept();
+            } else {
+                next = Some(next.map_or(until, |cur| cur.min(until)));
+            }
+        }
+
         if let Some((deadline, ref path, line, byte_col)) = self.lsp_hover_due {
             if now >= deadline {
                 let p = path.clone();
@@ -4073,6 +4082,11 @@ impl App {
         }
         if let Some(trigger) = need_lsp_request {
             self.lsp_request_completion(trigger, !auto_trigger);
+            if !auto_trigger {
+                self.lsp_request_import_fixes();
+            }
+        } else {
+            self.lsp_resolve_selected_completion();
         }
         self.schedule_redraw();
     }
@@ -4091,69 +4105,41 @@ impl App {
     /// Accepts candidate `index` from the editor completion popup, replacing the
     /// current prefix (or expanding a snippet with tabstops) in a single undo step.
     pub(super) fn editor_accept_completion_at(&mut self, index: usize) {
-        let edit_opts = self.editor_options();
-        let edited = if let Some(view) = self.active_file_view_mut() {
-            let popup = view.completion.take();
-            if let (Some(popup), Some(buf)) = (popup, view.buffer.as_mut())
-                && let Some(cand) = popup.candidates.get(index)
-            {
-                let line = popup.line.min(buf.line_count().saturating_sub(1));
-                let end_byte = if buf.cursor.line == line {
-                    let end = buf.cursor.byte_col.max(popup.prefix_end_byte);
-                    end.min(buf.line(line).len())
-                } else {
-                    popup.prefix_start_byte
-                };
-                if cand.is_snippet {
-                    let body = cand.insert_text.as_deref().unwrap_or(&cand.word);
-                    let start =
-                        crate::files::code_buffer::CursorPos::new(line, popup.prefix_start_byte);
-                    let end = crate::files::code_buffer::CursorPos::new(line, end_byte);
-                    view.snippet_session = buf.expand_snippet(start, end, body, edit_opts);
-                    Some(line)
-                } else if !cand.additional_edits.is_empty() {
-                    let text = cand.insert_text.as_deref().unwrap_or(&cand.word);
-                    let start_utf16 = crate::lsp::utf16::byte_col_to_utf16(
-                        buf.line(line),
-                        popup.prefix_start_byte,
-                    );
-                    let end_utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), end_byte);
-                    let mut all_edits = cand.additional_edits.clone();
-                    all_edits.push(crate::lsp::protocol::LspTextEdit {
-                        range: crate::lsp::protocol::LspRange {
-                            start: crate::lsp::protocol::LspPosition {
-                                line: line as u32,
-                                character: start_utf16,
-                            },
-                            end: crate::lsp::protocol::LspPosition {
-                                line: line as u32,
-                                character: end_utf16,
-                            },
-                        },
-                        new_text: text.to_owned(),
-                    });
-                    view.snippet_session = None;
-                    view.lsp_completion = None;
-                    crate::lsp::completion::apply_lsp_text_edits_atomic(buf, &all_edits)
-                } else {
-                    let text = cand.insert_text.as_deref().unwrap_or(&cand.word);
-                    buf.break_undo_group();
-                    let res = buf.replace_match(line, popup.prefix_start_byte, end_byte, text);
-                    buf.break_undo_group();
-                    view.snippet_session = None;
-                    view.lsp_completion = None;
-                    res
-                }
-            } else {
-                None
-            }
-        } else {
-            None
+        let opts = self.editor_options();
+        let request_id = self.lsp_alloc_request_id();
+        let Some(view) = self.active_file_view_mut() else {
+            return;
         };
-        if let Some(line) = edited {
-            self.note_active_buffer_edited(line);
-        } else {
-            self.schedule_redraw();
+        let path = view.path.clone();
+        let (accepted, ask) = view.accept_completion(index, opts, request_id, Instant::now());
+        if let Some(payload) = ask {
+            self.lsp_resolve_completion(path, request_id, payload);
+        }
+        self.note_accepted(accepted);
+    }
+
+    /// Follows up on a row of the completion popup that was accepted.
+    pub(super) fn note_accepted(&mut self, accepted: crate::ui::viewer::suggest::Accepted) {
+        use crate::ui::viewer::suggest::Accepted;
+        match accepted {
+            Accepted::Edited(line) => self.note_active_buffer_edited(line),
+            Accepted::Waits | Accepted::Nothing => self.schedule_redraw(),
+        }
+    }
+
+    /// Does not hold an accepted symbol any longer for its `import`: something
+    /// else happens, or it takes too long.
+    pub(super) fn editor_finish_accept(&mut self) {
+        if self
+            .active_file_view()
+            .is_none_or(|v| v.accept_deadline().is_none())
+        {
+            return;
+        }
+        let opts = self.editor_options();
+        if let Some(view) = self.active_file_view_mut() {
+            let accepted = view.accept_without_import(opts);
+            self.note_accepted(accepted);
         }
     }
 

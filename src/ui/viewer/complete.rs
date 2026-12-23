@@ -62,9 +62,28 @@ pub(super) fn render_completion_popup(
         .map(|c| c.word.chars().count())
         .max()
         .unwrap_or(8);
-    let desired_w = (max_word_chars as f32 * char_w + p.s(88.0))
-        .clamp(p.s(180.0), p.s(320.0))
-        .min((body.w - p.s(SPACE[2]) * 2.0).max(p.s(140.0)));
+    // An auto-import says its module next to the badge.
+    let asides: Vec<_> = popup
+        .candidates
+        .iter()
+        .map(|c| {
+            c.source
+                .as_deref()
+                .map(|text| p.styled(text, CAPTION, None))
+        })
+        .collect();
+    let aside_w = asides
+        .iter()
+        .flatten()
+        .map(|shaped| shaped.width)
+        .fold(0.0, f32::max);
+    let desired_w = (max_word_chars as f32 * char_w + p.s(88.0)).clamp(p.s(180.0), p.s(320.0))
+        + if aside_w > 0.0 {
+            aside_w.min(p.s(180.0)) + p.s(SPACE[3])
+        } else {
+            0.0
+        };
+    let desired_w = desired_w.min((body.w - p.s(SPACE[2]) * 2.0).max(p.s(140.0)));
 
     let gap = p.s(2.0);
     let y = if cursor_y + line_h + gap + popup_h <= body.bottom() {
@@ -134,6 +153,14 @@ pub(super) fn render_completion_popup(
             let clip = Rect::new(word_x, ry, avail_w, row_h);
             let shaped = p.styled(&cand.word, MONO, None);
             p.emit_centered_y(&shaped, word_x, ry, row_h, fg, clip);
+            if let Some(aside) = &asides[idx] {
+                // Right-aligned, or cut at its end where the name leaves less.
+                let from = word_x + shaped.width.min(avail_w) + p.s(SPACE[3]);
+                let right = tag_x - p.s(SPACE[3]);
+                let x = (right - aside.width).max(from);
+                let clip = Rect::new(x, ry, (right - x).max(0.0), row_h);
+                p.emit_centered_y(aside, x, ry, row_h, muted, clip);
+            }
         }
 
         hits.push(HitRegion {

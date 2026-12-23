@@ -292,14 +292,53 @@ fn a_hover_asked_while_the_server_starts_is_sent_once_it_is_ready() {
 }
 
 #[test]
-#[ignore = "fails until SPEC 40 step 8"]
 fn the_module_of_an_auto_import_is_read() {
     let (_, items) = parse_completion_response(&json!([{
         "label": "copyToClipboard",
         "kind": 3,
+        "sortText": "\u{ffff}16",
         "labelDetails": { "description": "@/libs/clipboard" }
     }]));
-    assert_eq!(items[0].detail.as_deref(), Some("@/libs/clipboard"));
+    assert_eq!(items[0].source.as_deref(), Some("@/libs/clipboard"));
+    let source = |item: Value| parse_completion_item(&item).expect("item").source;
+    let edits = json!([{ "range": { "start": { "line": 0, "character": 0 },
+        "end": { "line": 0, "character": 0 } }, "newText": "x" }]);
+    // rust-analyzer, gopls and pyright.
+    assert_eq!(
+        source(json!({ "label": "HashMap", "labelDetails":
+            { "detail": "(use std::collections::HashMap)", "description": "HashMap<{unknown}>" } })),
+        Some("std::collections::HashMap".to_owned())
+    );
+    assert_eq!(
+        source(json!({ "label": "ToUpper", "additionalTextEdits": edits,
+            "detail": "func(s string) string (from \"strings\")" })),
+        Some("strings".to_owned())
+    );
+    assert_eq!(
+        source(json!({ "label": "path", "additionalTextEdits": edits,
+            "labelDetails": { "description": "os" } })),
+        Some("os".to_owned())
+    );
+    // In scope: its type is not a module.
+    assert_eq!(
+        source(json!({ "label": "map", "sortText": "11", "detail": "Fn",
+            "labelDetails": { "description": "fn(&self)" } })),
+        None
+    );
+}
+
+#[test]
+fn a_recorded_auto_import_says_its_module() {
+    for (mut server, count) in [(Recorded::typescript(), 2), (Recorded::astro(), 1)] {
+        let mut items = server.completion("completion");
+        let sources: Vec<_> = items.iter().filter_map(|i| i.source.clone()).collect();
+        assert_eq!(sources.len(), count);
+        assert_eq!(sources[0], "@/libs/clipboard");
+        assert!(items.iter().all(|i| !i.source_is_local));
+        items[0].source = Some("./clipboard".to_owned());
+        crate::files::complete::mark_local_sources(&mut items, std::path::Path::new("/x/a.ts"));
+        assert!(items[0].source_is_local);
+    }
 }
 
 // ---------------------------------------------------------------------------

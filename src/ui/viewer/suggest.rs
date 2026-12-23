@@ -1,15 +1,26 @@
 //! What the completion popup of the code editor offers at the cursor: the
 //! server's symbols, snippets and the words of the file (SPEC 19, 26 and 40).
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::time::{Duration, Instant};
+
 use crate::bench::SPEC26_MAX_COMPLETION_ITEMS;
+use crate::files::code_buffer::{CodeBuffer, CursorPos, EditOptions};
 use crate::files::complete::{
     AUTO_TRIGGER_MIN_PREFIX, EditorCompletionPopup, WordCandidate, complete_relative_import_paths,
     complete_with_snippets, complete_words, prefix_before_cursor, snippet_candidates, word_span,
 };
 use crate::files::snippets::{SnippetIndex, language_id_for_path};
-use crate::lsp::completion::{filter_and_rank_local, merge_completion_candidates};
+use crate::lsp::completion::{
+    already_imported, filter_and_rank_local, import_fix_candidates, merge_completion_candidates,
+    to_buffer_edits,
+};
+use crate::lsp::protocol::{CodeActionItem, CompletionEntry};
 
 use super::FileView;
+
+/// How long accepting waits for the `import` of a symbol.
+const IMPORT_WAIT: Duration = Duration::from_millis(500);
 
 pub struct SuggestOptions<'a> {
     pub snippets: &'a SnippetIndex,
@@ -25,6 +36,52 @@ pub struct CompletionSpot {
     pub line: usize,
     pub start: usize,
     pub end: usize,
+}
+
+/// A row of the server's list whose details were asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Resolving {
+    request_id: u64,
+    list: u64,
+    entry: usize,
+}
+
+/// A symbol accepted while its `import` is on its way.
+#[derive(Debug)]
+struct WaitingAccept {
+    request_id: u64,
+    candidate: WordCandidate,
+    spot: CompletionSpot,
+    until: Instant,
+}
+
+/// The `import` of a symbol that went in without it.
+#[derive(Debug)]
+struct LateImport {
+    request_id: u64,
+    name: String,
+    source: String,
+    /// The lines above the symbol and their hash: where the server puts it.
+    lines_above: usize,
+    above: u64,
+}
+
+/// What the popup waits for from the server.
+#[derive(Debug, Default)]
+pub struct CompletionWaits {
+    resolving: Vec<Resolving>,
+    accept: Option<WaitingAccept>,
+    late: Option<LateImport>,
+}
+
+/// What accepting a row did.
+#[derive(Debug, PartialEq)]
+pub enum Accepted {
+    /// The text changed from this line on.
+    Edited(usize),
+    /// Its `import` has to come first.
+    Waits,
+    Nothing,
 }
 
 impl FileView {
@@ -107,7 +164,13 @@ impl FileView {
         let prefix = text.get(sess.prefix_start_byte..end)?;
         let lang = language_id_for_path(&self.path);
 
-        let server = filter_and_rank_local(&sess.items, prefix, SPEC26_MAX_COMPLETION_ITEMS);
+        let fixes = &sess.import_fixes;
+        let mut server = filter_and_rank_local(&sess.items, prefix, SPEC26_MAX_COMPLETION_ITEMS);
+        server.retain(|c| {
+            !fixes
+                .iter()
+                .any(|f| f.word == c.word && f.source == c.source)
+        });
         let after_dot = text[..end].trim_end().ends_with('.');
         let words = if (opts.words || opts.asked) && !after_dot {
             complete_words(buf, line, end, false, lang).map_or_else(Vec::new, |(_, words)| words)
@@ -115,8 +178,15 @@ impl FileView {
             Vec::new()
         };
         let snippets: Vec<WordCandidate> = snippet_candidates(opts.snippets, lang, prefix);
-        let candidates =
-            merge_completion_candidates(snippets, server, words, SPEC26_MAX_COMPLETION_ITEMS);
+        let mut candidates = fixes.clone();
+        candidates.extend(merge_completion_candidates(
+            prefix,
+            snippets,
+            server,
+            words,
+            SPEC26_MAX_COMPLETION_ITEMS,
+        ));
+        candidates.truncate(SPEC26_MAX_COMPLETION_ITEMS);
         Some(EditorCompletionPopup {
             prefix_start_byte: sess.prefix_start_byte,
             prefix_end_byte: end,
@@ -146,5 +216,511 @@ impl FileView {
                 .count()
                 >= AUTO_TRIGGER_MIN_PREFIX
         })
+    }
+
+    /// Whether the word under the cursor has a problem the server told about.
+    pub fn word_has_problem(&self) -> Option<CompletionSpot> {
+        let spot = self.completion_spot(true).filter(|s| s.start < s.end)?;
+        let text = self.line_str(spot.line);
+        let column = |byte: usize| text[..byte].chars().count() as u32;
+        let (start, end) = (column(spot.start), column(spot.end));
+        let line = spot.line as u32;
+        self.lsp_diagnostics
+            .iter()
+            .any(|d| {
+                (d.start_line, d.start_col) < (line, end) && (line, start) < (d.end_line, d.end_col)
+            })
+            .then_some(spot)
+    }
+
+    /// The server's Quick Fixes for the word under the cursor: the ones that
+    /// import it go first in the popup.
+    pub fn add_import_fixes(&mut self, actions: &[CodeActionItem], opts: &SuggestOptions) {
+        let Some(spot) = self.completion_spot(true) else {
+            return;
+        };
+        let word = self.line_str(spot.line)[spot.start..spot.end].to_owned();
+        let Some(sess) = self.lsp_completion.as_mut() else {
+            return;
+        };
+        sess.import_fixes = import_fix_candidates(&word, actions);
+        if !sess.import_fixes.is_empty() {
+            self.suggest_with_server(opts, false);
+        }
+    }
+
+    /// The selected row, if the server has more to say about it and was not
+    /// asked yet.
+    pub fn selected_to_resolve(&mut self, request_id: u64) -> Option<serde_json::Value> {
+        let popup = self.completion.as_ref()?;
+        let selected = popup.candidates.get(popup.selected)?;
+        if selected.documentation.is_some() && selected.source.is_none() {
+            return None;
+        }
+        let payload = selected.resolve_payload.clone()?;
+        let entry = selected.entry?;
+        self.start_resolving(request_id, entry).then_some(payload)
+    }
+
+    /// Notes that `entry` of the server's list is asked for with `request_id`;
+    /// `false` if it already was.
+    fn start_resolving(&mut self, request_id: u64, entry: usize) -> bool {
+        let Some(list) = self.lsp_completion.as_ref().map(|s| s.request_id) else {
+            return false;
+        };
+        let resolving = &mut self.completion_waits.resolving;
+        resolving.retain(|r| r.list == list);
+        let is_new = !resolving.iter().any(|r| r.entry == entry);
+        if is_new {
+            resolving.push(Resolving {
+                request_id,
+                list,
+                entry,
+            });
+        }
+        is_new
+    }
+
+    /// Accepts row `index`. `Accepted::Waits` comes with what to ask the
+    /// server as `request_id`, unless it was asked already.
+    pub fn accept_completion(
+        &mut self,
+        index: usize,
+        opts: EditOptions,
+        request_id: u64,
+        now: Instant,
+    ) -> (Accepted, Option<serde_json::Value>) {
+        let Some(popup) = self.completion.take() else {
+            return (Accepted::Nothing, None);
+        };
+        let Some(candidate) = popup.candidates.get(index).cloned() else {
+            return (Accepted::Nothing, None);
+        };
+        let cursor = self.buffer.as_ref().map_or(0, |b| b.cursor.byte_col);
+        let spot = CompletionSpot {
+            line: popup.line,
+            start: popup.prefix_start_byte,
+            end: popup.prefix_end_byte.max(cursor),
+        };
+        if candidate.source.is_some()
+            && candidate.additional_edits.is_empty()
+            && let Some(entry) = candidate.entry
+            && let Some(payload) = candidate.resolve_payload.clone()
+        {
+            let ask = self.start_resolving(request_id, entry).then_some(payload);
+            let asked = self.completion_waits.resolving.iter();
+            if let Some(asked) = asked.rev().find(|r| r.entry == entry) {
+                self.completion_waits.accept = Some(WaitingAccept {
+                    request_id: asked.request_id,
+                    candidate,
+                    spot,
+                    until: now + IMPORT_WAIT,
+                });
+                return (Accepted::Waits, ask);
+            }
+        }
+        (self.insert_candidate(&candidate, spot, opts), None)
+    }
+
+    /// When the accepted symbol goes in without its `import`.
+    pub fn accept_deadline(&self) -> Option<Instant> {
+        self.completion_waits.accept.as_ref().map(|a| a.until)
+    }
+
+    /// Puts in the symbol that was waiting for its `import`, which will come
+    /// as a step of its own.
+    pub fn accept_without_import(&mut self, opts: EditOptions) -> Accepted {
+        let Some(waiting) = self.completion_waits.accept.take() else {
+            return Accepted::Nothing;
+        };
+        let accepted = self.insert_candidate(&waiting.candidate, waiting.spot, opts);
+        if let Some(buf) = &self.buffer {
+            let lines_above = waiting.spot.line.min(buf.line_count());
+            self.completion_waits.late = Some(LateImport {
+                request_id: waiting.request_id,
+                name: waiting.candidate.word,
+                source: waiting.candidate.source.unwrap_or_default(),
+                lines_above,
+                above: hash_lines(buf, lines_above),
+            });
+        }
+        accepted
+    }
+
+    /// The rest of a row of the list arrived.
+    pub fn completion_resolved(
+        &mut self,
+        request_id: u64,
+        entry: CompletionEntry,
+        opts: EditOptions,
+    ) -> Accepted {
+        if let Some(late) = self
+            .completion_waits
+            .late
+            .take_if(|l| l.request_id == request_id)
+        {
+            return self.add_late_import(&late, &entry);
+        }
+        let accepted = self
+            .completion_waits
+            .accept
+            .take_if(|a| a.request_id == request_id)
+            .map_or(Accepted::Nothing, |mut waiting| {
+                waiting.candidate.additional_edits = entry.additional_edits.clone();
+                self.insert_candidate(&waiting.candidate, waiting.spot, opts)
+            });
+        let resolving = &mut self.completion_waits.resolving;
+        let Some(at) = resolving.iter().position(|r| r.request_id == request_id) else {
+            return accepted;
+        };
+        let asked = resolving[at];
+        if let Some(sess) = self
+            .lsp_completion
+            .as_mut()
+            .filter(|s| s.request_id == asked.list)
+            && let Some(item) = sess.items.get_mut(asked.entry)
+        {
+            item.detail = entry.detail.or(item.detail.take());
+            item.documentation = entry.documentation.or(item.documentation.take());
+            item.additional_edits = entry.additional_edits;
+            item.resolve_payload = None;
+            if let Some(row) = self
+                .completion
+                .iter_mut()
+                .flat_map(|p| &mut p.candidates)
+                .find(|c| c.entry == Some(asked.entry))
+            {
+                row.detail.clone_from(&item.detail);
+                row.documentation.clone_from(&item.documentation);
+                row.additional_edits.clone_from(&item.additional_edits);
+                row.resolve_payload = None;
+            }
+        }
+        accepted
+    }
+
+    fn insert_candidate(
+        &mut self,
+        candidate: &WordCandidate,
+        spot: CompletionSpot,
+        opts: EditOptions,
+    ) -> Accepted {
+        let Some(buf) = self.buffer.as_mut() else {
+            return Accepted::Nothing;
+        };
+        self.lsp_completion = None;
+        self.snippet_session = None;
+        let start = buf.clamp_pos(CursorPos::new(spot.line, spot.start));
+        let end = buf.clamp_pos(CursorPos::new(spot.line, spot.end));
+        let source = candidate.source.as_deref().unwrap_or_default();
+        let mut with = if already_imported(buf, &candidate.word, source) {
+            Vec::new()
+        } else {
+            to_buffer_edits(buf, &candidate.additional_edits)
+        };
+        // An `import` goes elsewhere; anything over the name would break it.
+        with.retain(|(a, b, _)| *b <= start || *a >= end);
+        let from = with.iter().map(|(a, _, _)| a.line).min();
+        let from = from.map_or(start.line, |line| line.min(start.line));
+        let text = candidate.insert_text.as_deref().unwrap_or(&candidate.word);
+        if candidate.is_snippet {
+            self.snippet_session = buf.expand_snippet(start, end, text, opts, with);
+            return Accepted::Edited(from);
+        }
+        if buf.cursor >= start && buf.cursor <= end {
+            buf.cursor = end;
+        }
+        buf.anchor = None;
+        with.push((start, end, text.to_owned()));
+        match buf.apply_edits_atomic(with) {
+            Some(_) => Accepted::Edited(from),
+            None => Accepted::Nothing,
+        }
+    }
+
+    fn add_late_import(&mut self, late: &LateImport, entry: &CompletionEntry) -> Accepted {
+        let Some(buf) = self.buffer.as_mut() else {
+            return Accepted::Nothing;
+        };
+        let edits = to_buffer_edits(buf, &entry.additional_edits);
+        // Its place holds only while the text above is the one the server saw.
+        let applies = late.lines_above <= buf.line_count()
+            && hash_lines(buf, late.lines_above) == late.above
+            && edits
+                .iter()
+                .all(|(_, end, _)| *end <= CursorPos::new(late.lines_above, 0));
+        if !applies || already_imported(buf, &late.name, &late.source) {
+            return Accepted::Nothing;
+        }
+        let from = edits.iter().map(|(a, _, _)| a.line).min().unwrap_or(0);
+        self.snippet_session = None;
+        match buf.apply_edits_atomic(edits) {
+            Some(_) => Accepted::Edited(from),
+            None => Accepted::Nothing,
+        }
+    }
+}
+
+fn hash_lines(buf: &CodeBuffer, count: usize) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    buf.lines[..count].hash(&mut hasher);
+    hasher.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::lsp::completion::LspCompletionSession;
+    use crate::lsp::protocol::parse_completion_item;
+
+    const OPTS: EditOptions = EditOptions {
+        tab_size: 2,
+        insert_spaces: true,
+        auto_close_brackets: true,
+    };
+    const FILE: &str = "import { a } from \"@/libs/a\";\n\nconst b = copyToClipboard;";
+
+    /// A view of `text` with the cursor at `line` and `col`.
+    fn view(text: &str, line: usize, col: usize) -> FileView {
+        let mut view = FileView::new(PathBuf::from("/x/a.ts"), "a.ts".into(), 1);
+        let mut buf = CodeBuffer::from_str_with_meta(text, None);
+        buf.cursor = CursorPos::new(line, col);
+        view.buffer = Some(buf);
+        view
+    }
+
+    fn text(view: &FileView) -> String {
+        view.buffer.as_ref().unwrap().lines.join("\n")
+    }
+
+    fn undo(view: &mut FileView) {
+        view.buffer.as_mut().unwrap().undo().expect("a step");
+    }
+
+    fn item(source: &str) -> serde_json::Value {
+        json!({
+            "label": "copyToClipboard",
+            "sortText": "\u{ffff}16",
+            "labelDetails": { "description": source },
+        })
+    }
+
+    /// The item once resolved: a line at the top of the file.
+    fn resolved(source: &str) -> CompletionEntry {
+        let mut item = item(source);
+        item["additionalTextEdits"] = json!([{
+            "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 0 } },
+            "newText": format!("import {{ copyToClipboard }} from \"{source}\";\n"),
+        }]);
+        parse_completion_item(&item).unwrap()
+    }
+
+    /// Opens the popup as `Ctrl+Space` does, the server answering `items`.
+    fn ask(view: &mut FileView, items: Vec<CompletionEntry>) {
+        let spot = view.completion_spot(true).unwrap();
+        view.lsp_completion = Some(LspCompletionSession {
+            request_id: 1,
+            doc_version: 0,
+            line: spot.line,
+            prefix_start_byte: spot.start,
+            whole_word_end: Some(spot.end),
+            is_incomplete: false,
+            items,
+            import_fixes: Vec::new(),
+        });
+        view.suggest_with_server(&options(&SnippetIndex::default()), false);
+    }
+
+    fn options(snippets: &SnippetIndex) -> SuggestOptions<'_> {
+        SuggestOptions {
+            snippets,
+            words: true,
+            asked: true,
+        }
+    }
+
+    fn sources(view: &FileView) -> Vec<Option<&str>> {
+        let popup = view.completion.as_ref().expect("a popup");
+        popup
+            .candidates
+            .iter()
+            .map(|c| c.source.as_deref())
+            .collect()
+    }
+
+    fn two_modules() -> Vec<CompletionEntry> {
+        ["@/libs/clipboard", "@/libs/legacy"]
+            .iter()
+            .map(|s| parse_completion_item(&item(s)).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn each_module_with_the_name_imports_from_its_own() {
+        for (row, source) in ["@/libs/clipboard", "@/libs/legacy"].iter().enumerate() {
+            // At the start, inside and at the end of the word.
+            for col in [10, 14, 25] {
+                let mut v = view(FILE, 2, col);
+                ask(&mut v, two_modules());
+                assert_eq!(
+                    sources(&v),
+                    [Some("@/libs/clipboard"), Some("@/libs/legacy")]
+                );
+                let now = Instant::now();
+                let (accepted, payload) = v.accept_completion(row, OPTS, 7, now);
+                assert!(accepted == Accepted::Waits && payload.is_some());
+                assert_eq!(text(&v), FILE, "nothing yet");
+                assert_eq!(
+                    v.completion_resolved(7, resolved(source), OPTS),
+                    Accepted::Edited(1)
+                );
+                assert_eq!(
+                    text(&v),
+                    FILE.replace(
+                        "\n\n",
+                        &format!("\nimport {{ copyToClipboard }} from \"{source}\";\n\n")
+                    )
+                );
+                assert_eq!(v.buffer.as_ref().unwrap().cursor, CursorPos::new(3, 25));
+                undo(&mut v);
+                assert_eq!(text(&v), FILE, "one step");
+            }
+        }
+    }
+
+    #[test]
+    fn a_name_joins_the_import_of_its_module() {
+        let mut v = view(FILE, 2, 25);
+        let mut entry = resolved("@/libs/a");
+        entry.additional_edits[0].range.start.line = 0;
+        entry.additional_edits[0].range.start.character = 9;
+        entry.additional_edits[0].range.end = entry.additional_edits[0].range.start;
+        entry.additional_edits[0].new_text = "copyToClipboard, ".to_owned();
+        ask(&mut v, vec![entry]);
+        assert_eq!(
+            v.accept_completion(0, OPTS, 7, Instant::now()),
+            (Accepted::Edited(0), None)
+        );
+        assert!(text(&v).starts_with("import { copyToClipboard, a } from \"@/libs/a\";\n"));
+        assert!(text(&v).ends_with("= copyToClipboard;"));
+    }
+
+    #[test]
+    fn a_late_import_is_a_step_of_its_own_and_leaves_the_cursor_in_its_text() {
+        let mut v = view(FILE, 2, 25);
+        ask(&mut v, two_modules());
+        let now = Instant::now();
+        v.accept_completion(0, OPTS, 7, now);
+        assert_eq!(v.accept_deadline(), Some(now + Duration::from_millis(500)));
+        assert_eq!(v.accept_without_import(OPTS), Accepted::Edited(2));
+        assert_eq!(v.accept_deadline(), None);
+        // Goes on typing.
+        let buf = v.buffer.as_mut().unwrap();
+        buf.type_char('(', OPTS);
+        let typed = text(&v);
+        assert_eq!(
+            v.completion_resolved(7, resolved("@/libs/clipboard"), OPTS),
+            Accepted::Edited(1)
+        );
+        assert_eq!(v.buffer.as_ref().unwrap().cursor, CursorPos::new(3, 26));
+        assert_eq!(text(&v).matches("import ").count(), 2);
+        undo(&mut v);
+        assert_eq!(text(&v), typed);
+    }
+
+    #[test]
+    fn a_late_import_is_dropped_once_the_text_above_changed() {
+        let mut v = view(FILE, 2, 25);
+        ask(&mut v, two_modules());
+        v.accept_completion(0, OPTS, 7, Instant::now());
+        v.accept_without_import(OPTS);
+        let buf = v.buffer.as_mut().unwrap();
+        buf.cursor = CursorPos::new(0, 0);
+        buf.type_char(' ', OPTS);
+        let typed = text(&v);
+        let late = v.completion_resolved(7, resolved("@/libs/clipboard"), OPTS);
+        assert_eq!((late, text(&v)), (Accepted::Nothing, typed));
+    }
+
+    #[test]
+    fn what_is_imported_is_not_imported_again() {
+        let file = "import { copyToClipboard } from '@/libs/clipboard';\n\ncopyTo";
+        let mut v = view(file, 2, 6);
+        ask(&mut v, vec![resolved("@/libs/clipboard")]);
+        v.accept_completion(0, OPTS, 7, Instant::now());
+        assert_eq!(text(&v), file.replace("\ncopyTo", "\ncopyToClipboard"));
+    }
+
+    #[test]
+    fn a_snippet_brings_its_import_in_the_same_step() {
+        let mut v = view(FILE, 2, 25);
+        let mut entry = resolved("@/libs/clipboard");
+        entry.is_snippet = true;
+        entry.insert_text = "copyToClipboard(${1:text})$0".to_owned();
+        ask(&mut v, vec![entry]);
+        v.accept_completion(0, OPTS, 7, Instant::now());
+        assert!(text(&v).ends_with("\nconst b = copyToClipboard(text);"));
+        assert_eq!(text(&v).matches("import ").count(), 2);
+        let buf = v.buffer.as_ref().unwrap();
+        assert_eq!(
+            buf.selection(),
+            Some((CursorPos::new(3, 26), CursorPos::new(3, 30)))
+        );
+        undo(&mut v);
+        assert_eq!(text(&v), FILE);
+    }
+
+    #[test]
+    fn the_quick_fixes_that_import_go_first_and_only_once() {
+        let mut v = view(FILE, 2, 12);
+        assert_eq!(v.word_has_problem(), None);
+        v.lsp_diagnostics = vec![crate::lint::Diagnostic {
+            severity: crate::lint::Severity::Error,
+            start_line: 2,
+            start_col: 10,
+            end_line: 2,
+            end_col: 25,
+            message: "Cannot find name 'copyToClipboard'.".to_owned(),
+            code: None,
+            source: crate::lint::DiagnosticSource::Lsp("ts".to_owned()),
+        }];
+        assert!(v.word_has_problem().is_some());
+        ask(&mut v, two_modules());
+        let fix = |title: &str, source: &str| CodeActionItem {
+            title: title.to_owned(),
+            edits: resolved(source).additional_edits,
+        };
+        let actions = [
+            fix("Add import from \"@/libs/legacy\"", "@/libs/legacy"),
+            fix("Add missing function declaration 'copyToClipboard'", ""),
+        ];
+        v.add_import_fixes(&actions, &options(&SnippetIndex::default()));
+        assert_eq!(
+            sources(&v),
+            [Some("@/libs/legacy"), Some("@/libs/clipboard")]
+        );
+        assert_eq!(
+            v.accept_completion(0, OPTS, 7, Instant::now()).0,
+            Accepted::Edited(1)
+        );
+        assert!(text(&v).contains("import { copyToClipboard } from \"@/libs/legacy\";"));
+    }
+
+    #[test]
+    fn a_row_is_asked_for_once_and_keeps_what_came() {
+        let mut v = view(FILE, 2, 25);
+        ask(&mut v, two_modules());
+        assert!(v.selected_to_resolve(7).is_some());
+        assert_eq!(v.selected_to_resolve(8), None);
+        let entry = resolved("@/libs/clipboard");
+        assert_eq!(v.completion_resolved(7, entry, OPTS), Accepted::Nothing);
+        // Also after the list is filtered again.
+        v.suggest_with_server(&options(&SnippetIndex::default()), true);
+        let (accepted, _) = v.accept_completion(0, OPTS, 9, Instant::now());
+        assert_eq!(accepted, Accepted::Edited(1));
     }
 }

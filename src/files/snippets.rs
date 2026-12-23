@@ -710,6 +710,7 @@ mod tests {
                 CursorPos::new(0, 1),
                 &cands[0].body_text,
                 EditOptions::default(),
+                Vec::new(),
             )
             .expect("html5 snippet should produce tabstop session");
 

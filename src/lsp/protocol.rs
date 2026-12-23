@@ -404,6 +404,10 @@ pub struct CompletionEntry {
     pub kind: CompletionKind,
     pub detail: Option<String>,
     pub documentation: Option<String>,
+    /// Module an auto-import would import it from (SPEC 40).
+    pub source: Option<String>,
+    /// Whether `source` is part of the project rather than a dependency.
+    pub source_is_local: bool,
     pub insert_text: String,
     /// Start of the text the server means to replace.
     pub replaces_from: Option<LspPosition>,
@@ -481,6 +485,8 @@ pub fn parse_completion_item(item: &Value) -> Option<CompletionEntry> {
         kind,
         detail,
         documentation,
+        source: import_source(item),
+        source_is_local: false,
         insert_text,
         replaces_from,
         is_snippet,
@@ -494,6 +500,43 @@ impl CompletionEntry {
     pub fn named(label: &str) -> Self {
         parse_completion_item(&serde_json::json!({ "label": label })).expect("a label is enough")
     }
+}
+
+/// The module `item` would be imported from, for a symbol that is not in scope
+/// yet. LSP has no field for it, so each server says it its own way.
+fn import_source(item: &Value) -> Option<String> {
+    let text = |v: Option<&Value>| Some(v.and_then(Value::as_str)?.trim().to_owned());
+    let details = item.get("labelDetails");
+    // rust-analyzer: `(use std::collections::HashMap)`.
+    if let Some(path) = text(details.and_then(|d| d.get("detail")))
+        .and_then(|d| Some(d.strip_prefix("(use ")?.split(')').next()?.to_owned()))
+    {
+        return Some(path);
+    }
+    // tsserver sorts what needs an import after everything else.
+    let sorted_last = text(item.get("sortText")).is_some_and(|s| s.starts_with('\u{ffff}'));
+    let brings_edits = item
+        .get("additionalTextEdits")
+        .and_then(Value::as_array)
+        .is_some_and(|edits| !edits.is_empty());
+    if !sorted_last && !brings_edits {
+        return None;
+    }
+    let detail = text(item.get("detail"));
+    text(details.and_then(|d| d.get("description")))
+        .filter(|s| !s.is_empty())
+        // gopls: `func(s string) (from "strings")`; once resolved, tsserver
+        // says `Auto import from '@/libs/clipboard'`.
+        .or_else(|| detail.as_deref().and_then(quoted).map(str::to_owned))
+        .or_else(|| detail.filter(|d| !d.is_empty() && !d.contains(char::is_whitespace)))
+}
+
+/// The last text between quotes in `text`.
+pub fn quoted(text: &str) -> Option<&str> {
+    let end = text.rfind(['"', '\'', '`'])?;
+    let quote = text[end..].chars().next()?;
+    let start = text[..end].rfind(quote)? + 1;
+    (start < end).then(|| &text[start..end])
 }
 
 /// Extracts plain/markdown string from LSP `MarkupContent | MarkedString | MarkedString[]`.

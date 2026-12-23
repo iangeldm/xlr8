@@ -946,6 +946,7 @@ pub struct FileView {
     pub lsp_asks: crate::lsp::actions::Asks,
     /// Cached LSP completion list for local filtering while popup stays open (SPEC 26).
     pub lsp_completion: Option<crate::lsp::completion::LspCompletionSession>,
+    pub completion_waits: suggest::CompletionWaits,
     /// Active LSP hover tooltip card (SPEC 26).
     pub lsp_hover: Option<crate::lsp::nav::HoverState>,
     /// Active LSP signature help strip above the cursor (SPEC 26).
@@ -1029,6 +1030,7 @@ impl FileView {
             lsp_strip: None,
             lsp_asks: Default::default(),
             lsp_completion: None,
+            completion_waits: suggest::CompletionWaits::default(),
             lsp_hover: None,
             lsp_signature: None,
             lsp_code_actions: None,

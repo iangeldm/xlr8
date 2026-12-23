@@ -637,6 +637,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                             "completion": {
                                 "completionItem": {
                                     "snippetSupport": true,
+                                    "labelDetailsSupport": true,
                                     "documentationFormat": ["markdown", "plaintext"],
                                     "resolveSupport": {
                                         "properties": ["documentation", "detail", "additionalTextEdits"]

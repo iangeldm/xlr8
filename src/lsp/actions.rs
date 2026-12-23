@@ -14,6 +14,8 @@ pub enum AskKind {
     Definition,
     Signature,
     CodeActions,
+    /// The Quick Fixes that import the word `Ctrl+Space` was pressed on.
+    ImportFixes,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +45,11 @@ impl Asks {
 
     pub fn forget(&mut self, kind: AskKind) {
         self.0.retain(|a| a.kind != kind);
+    }
+
+    pub fn kind(&self, request_id: u64) -> Option<AskKind> {
+        let ask = self.0.iter().find(|a| a.request_id == request_id)?;
+        Some(ask.kind)
     }
 
     /// Whether the answer to `request_id` still applies. Asked only once.

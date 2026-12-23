@@ -8,8 +8,11 @@ use crate::bench::SPEC26_MAX_COMPLETION_ITEMS;
 use crate::files::code_buffer::{CodeBuffer, CursorPos};
 use crate::files::complete::WordCandidate;
 
-use super::protocol::{CompletionEntry, LspTextEdit};
+use super::protocol::{CodeActionItem, CompletionEntry, LspPosition, LspTextEdit, quoted};
 use super::utf16::utf16_to_byte_col;
+
+/// Lines searched for the `import`s of a file.
+const IMPORT_SCAN_LINES: usize = 400;
 
 /// Cached LSP completion list for a popup session so typing further filters
 /// locally without a JSON-RPC round-trip when `is_incomplete == false`.
@@ -25,6 +28,9 @@ pub struct LspCompletionSession {
     pub whole_word_end: Option<usize>,
     pub is_incomplete: bool,
     pub items: Vec<CompletionEntry>,
+    /// The word with the Quick Fixes that import it, asked along with
+    /// `Ctrl+Space` when it has a problem.
+    pub import_fixes: Vec<WordCandidate>,
 }
 
 /// Where the word being completed starts, given that xlr8 takes it from
@@ -62,7 +68,7 @@ pub fn filter_and_rank_local(
     let prefix_bytes = prefix.as_bytes();
     let prefix_lower = (!prefix_ascii).then(|| prefix.to_lowercase());
 
-    let mut scored: Vec<(i32, usize)> = Vec::with_capacity(items.len().min(limit * 2));
+    let mut scored: Vec<(Reach, i32, usize)> = Vec::with_capacity(items.len().min(limit * 2));
     for (idx, item) in items.iter().enumerate() {
         let raw_target = item.filter_text.as_deref().unwrap_or(item.label.as_str());
         let target = if !prefix.starts_with('.') {
@@ -71,7 +77,7 @@ pub fn filter_and_rank_local(
             raw_target
         };
         if prefix.is_empty() {
-            scored.push((0, idx));
+            scored.push((Reach::of(item, false), 0, idx));
             continue;
         }
         let score = if prefix_ascii && target.is_ascii() {
@@ -83,12 +89,15 @@ pub fn filter_and_rank_local(
             score_unicode(target, &p)
         };
         if let Some(s) = score {
-            scored.push((s, idx));
+            scored.push((Reach::of(item, target == prefix), s, idx));
         }
     }
 
-    scored.sort_by(|&(sa, ia), &(sb, ib)| {
-        sb.cmp(&sa)
+    scored.sort_by(|&(ra, sa, ia), &(rb, sb, ib)| {
+        ra.cmp(&rb)
+            .then_with(|| sb.cmp(&sa))
+            // Of two modules with the name, the project's.
+            .then_with(|| Reach::of(&items[ia], false).cmp(&Reach::of(&items[ib], false)))
             .then_with(|| kind_group(items[ia].kind).cmp(&kind_group(items[ib].kind)))
             .then_with(|| {
                 let a = &items[ia];
@@ -98,13 +107,34 @@ pub fn filter_and_rank_local(
                 ka.cmp(kb)
             })
             .then_with(|| items[ia].label.cmp(&items[ib].label))
+            .then_with(|| items[ia].source.cmp(&items[ib].source))
     });
     scored.truncate(limit);
 
     scored
         .into_iter()
-        .map(|(_, idx)| entry_to_candidate(&items[idx]))
+        .map(|(_, _, idx)| entry_to_candidate(&items[idx], idx))
         .collect()
+}
+
+/// How close at hand a symbol is, nearest first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Reach {
+    ExactName,
+    InScope,
+    ProjectImport,
+    PackageImport,
+}
+
+impl Reach {
+    fn of(item: &CompletionEntry, exact: bool) -> Self {
+        match (&item.source, exact) {
+            (_, true) => Self::ExactName,
+            (None, _) => Self::InScope,
+            (Some(_), _) if item.source_is_local => Self::ProjectImport,
+            _ => Self::PackageImport,
+        }
+    }
 }
 
 /// Groups LSP completion kinds into predictable sections:
@@ -125,8 +155,9 @@ fn kind_group(kind: super::protocol::CompletionKind) -> u8 {
     }
 }
 
-/// Converts a single [`CompletionEntry`] into a popup [`WordCandidate`].
-pub fn entry_to_candidate(entry: &CompletionEntry) -> WordCandidate {
+/// Converts the `index`-th [`CompletionEntry`] of a list into a popup
+/// [`WordCandidate`].
+pub fn entry_to_candidate(entry: &CompletionEntry, index: usize) -> WordCandidate {
     WordCandidate {
         word: entry.label.clone(),
         distance_lines: 0,
@@ -137,70 +168,105 @@ pub fn entry_to_candidate(entry: &CompletionEntry) -> WordCandidate {
         insert_text: Some(entry.insert_text.clone()),
         is_snippet: entry.is_snippet,
         additional_edits: entry.additional_edits.clone(),
+        source: entry.source.clone(),
+        entry: Some(index),
         resolve_payload: entry.resolve_payload.clone(),
     }
 }
 
-/// Merges Snippets + LSP items + local fallback words, deduplicating local
-/// words that already appear in Snippets or LSP results.
+/// Merges the snippets, the server's symbols and the words of the file: the
+/// exact name first, then what is at hand, and the auto-imports last. A word
+/// the others already have is left out.
 pub fn merge_completion_candidates(
+    prefix: &str,
     snippets: Vec<WordCandidate>,
     lsp: Vec<WordCandidate>,
     words: Vec<WordCandidate>,
     max_items: usize,
 ) -> Vec<WordCandidate> {
-    let limit = max_items.min(SPEC26_MAX_COMPLETION_ITEMS);
-    let mut seen: HashSet<String> = HashSet::with_capacity(snippets.len() + lsp.len());
-    let mut out = Vec::with_capacity(limit);
-
-    for s in snippets {
-        if out.len() >= limit {
-            return out;
-        }
-        seen.insert(s.word.clone());
-        out.push(s);
-    }
-    for item in lsp {
-        if out.len() >= limit {
-            return out;
-        }
-        seen.insert(item.word.clone());
-        out.push(item);
-    }
-    for w in words {
-        if out.len() >= limit {
-            return out;
-        }
-        if !seen.contains(&w.word) {
-            out.push(w);
-        }
-    }
+    let seen: HashSet<String> = snippets
+        .iter()
+        .chain(&lsp)
+        .map(|c| c.word.clone())
+        .collect();
+    let (imports, in_scope): (Vec<_>, Vec<_>) = lsp.into_iter().partition(|c| c.source.is_some());
+    let mut out: Vec<WordCandidate> = snippets
+        .into_iter()
+        .chain(in_scope)
+        .chain(words.into_iter().filter(|w| !seen.contains(&w.word)))
+        .chain(imports)
+        .collect();
+    out.sort_by_key(|c| prefix.is_empty() || c.word != prefix);
+    out.truncate(max_items.min(SPEC26_MAX_COMPLETION_ITEMS));
     out
+}
+
+/// The Quick Fixes in `actions` that import `word`, as rows of the popup.
+pub fn import_fix_candidates(word: &str, actions: &[CodeActionItem]) -> Vec<WordCandidate> {
+    actions
+        .iter()
+        .filter(|a| a.title.to_lowercase().contains("import"))
+        .filter(|a| a.edits.iter().any(|e| e.new_text.contains(word)))
+        .filter_map(|action| {
+            let mut fix = WordCandidate::word_item(word.to_owned(), 0, 1);
+            fix.badge = "Import";
+            fix.source = Some(quoted(&action.title)?.to_owned());
+            fix.detail = Some(action.title.clone());
+            fix.additional_edits = action.edits.clone();
+            Some(fix)
+        })
+        .collect()
+}
+
+/// Whether `edits` would import again a `name` that `buf` already imports
+/// from `source`: its `import` came by another way meanwhile.
+pub fn already_imported(buf: &CodeBuffer, name: &str, source: &str) -> bool {
+    let quotes = [format!("\"{source}\""), format!("'{source}'")];
+    let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let mut statement = String::new();
+    for line in buf.lines.iter().take(IMPORT_SCAN_LINES) {
+        if line.trim_start().starts_with("import") {
+            statement.clear();
+        } else if statement.is_empty() {
+            continue;
+        }
+        statement.push_str(line);
+        statement.push('\n');
+        if quotes.iter().any(|q| line.contains(q.as_str())) {
+            if statement.split(|c| !is_name(c)).any(|word| word == name) {
+                return true;
+            }
+            statement.clear();
+        }
+    }
+    false
+}
+
+/// The edits of a server as places of `buf`.
+pub fn to_buffer_edits(
+    buf: &CodeBuffer,
+    edits: &[LspTextEdit],
+) -> Vec<(CursorPos, CursorPos, String)> {
+    let last = buf.line_count().saturating_sub(1);
+    let place = |at: LspPosition| {
+        let line = (at.line as usize).min(last);
+        CursorPos::new(line, utf16_to_byte_col(buf.line(line), at.character))
+    };
+    edits
+        .iter()
+        .map(|edit| {
+            let (a, b) = (place(edit.range.start), place(edit.range.end));
+            (a.min(b), a.max(b), edit.new_text.clone())
+        })
+        .collect()
 }
 
 /// Applies a set of LSP [`LspTextEdit`]s (e.g. main completion + `additionalTextEdits`
 /// auto-import, or a `codeAction` quick-fix) to `buf` in a **single atomic Undo step**.
 /// Edits are sorted from bottom to top and checked for overlaps before mutating.
 pub fn apply_lsp_text_edits_atomic(buf: &mut CodeBuffer, edits: &[LspTextEdit]) -> Option<usize> {
-    if edits.is_empty() {
-        return None;
-    }
-    let mut converted: Vec<(CursorPos, CursorPos, String)> = Vec::with_capacity(edits.len());
-    for edit in edits {
-        let start_line = (edit.range.start.line as usize).min(buf.line_count().saturating_sub(1));
-        let end_line = (edit.range.end.line as usize).min(buf.line_count().saturating_sub(1));
-        let start_col = utf16_to_byte_col(buf.line(start_line), edit.range.start.character);
-        let end_col = utf16_to_byte_col(buf.line(end_line), edit.range.end.character);
-        let start = CursorPos::new(start_line, start_col);
-        let end = CursorPos::new(end_line, end_col);
-        let (a, b) = if start <= end {
-            (start, end)
-        } else {
-            (end, start)
-        };
-        converted.push((a, b, edit.new_text.clone()));
-    }
-    buf.apply_edits_atomic(converted)
+    let edits = to_buffer_edits(buf, edits);
+    buf.apply_edits_atomic(edits)
 }
 
 #[inline]
@@ -286,6 +352,8 @@ mod tests {
                 documentation: None,
                 insert_text: format!("symbolItem_{i}"),
                 replaces_from: None,
+                source: None,
+                source_is_local: false,
                 is_snippet: false,
                 additional_edits: Vec::new(),
                 resolve_payload: None,
@@ -310,6 +378,56 @@ mod tests {
             avg_us < budget_us,
             "LSP local filter took {avg_us:.2} µs (budget < {budget_us:.0} µs)"
         );
+    }
+
+    #[test]
+    fn exact_names_come_first_and_auto_imports_last() {
+        let entry = |label: &str, source: Option<&str>, local: bool| {
+            let mut entry = CompletionEntry::named(label);
+            entry.source = source.map(str::to_owned);
+            entry.source_is_local = local;
+            entry
+        };
+        let items = [
+            entry("Users", Some("lodash"), false),
+            entry("Users", Some("@/libs/users"), true),
+            entry("User", Some("pkg"), false),
+            entry("User", Some("./user"), true),
+            entry("UserLongName", None, false),
+        ];
+        let ranked = filter_and_rank_local(&items, "User", 50);
+        let word = WordCandidate::word_item("UserWord".to_owned(), 0, 1);
+        let snippet = WordCandidate::snippet_item("Userx".into(), String::new(), "x".into());
+        let merged = merge_completion_candidates("User", vec![snippet], ranked, vec![word], 50);
+        let rows: Vec<_> = merged
+            .iter()
+            .map(|c| (c.word.as_str(), c.source.as_deref().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("User", "./user"),
+                ("User", "pkg"),
+                ("Userx", ""),
+                ("UserLongName", ""),
+                ("UserWord", ""),
+                ("Users", "@/libs/users"),
+                ("Users", "lodash"),
+            ]
+        );
+    }
+
+    #[test]
+    fn imports_are_found_in_any_shape() {
+        let buf = CodeBuffer::from_str_with_meta(
+            "import a, {\n  bee,\n  sea as see,\n} from './x';\nimport './y';\nconst d = 1;",
+            None,
+        );
+        assert!(already_imported(&buf, "bee", "./x"));
+        assert!(already_imported(&buf, "a", "./x"));
+        assert!(!already_imported(&buf, "be", "./x"));
+        assert!(!already_imported(&buf, "bee", "./y"));
+        assert!(!already_imported(&buf, "d", "./y"));
     }
 
     #[test]
@@ -408,6 +526,8 @@ mod tests {
             documentation: None,
             insert_text: label.to_owned(),
             replaces_from: None,
+            source: None,
+            source_is_local: false,
             is_snippet: false,
             additional_edits: Vec::new(),
             resolve_payload: None,

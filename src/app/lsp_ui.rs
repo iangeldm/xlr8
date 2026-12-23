@@ -320,6 +320,7 @@ impl App {
                     whole_word_end: whole_word.then_some(spot.end),
                     is_incomplete: true,
                     items: Vec::new(),
+                    import_fixes: Vec::new(),
                 });
             }
         }
@@ -328,25 +329,56 @@ impl App {
     /// Lazily resolves documentation / `additionalTextEdits` for the currently
     /// focused completion item when its `resolve_payload` is present.
     pub(super) fn lsp_resolve_selected_completion(&mut self) {
-        let to_resolve = self.active_file_view().and_then(|v| {
-            let popup = v.completion.as_ref()?;
-            let cand = popup.candidates.get(popup.selected)?;
-            if cand.documentation.is_some() {
-                return None;
-            }
-            let payload = cand.resolve_payload.clone()?;
-            Some((v.path.clone(), payload))
-        });
-        let Some((path, payload)) = to_resolve else {
-            return;
-        };
-        let req_id = self.lsp_alloc_request_id();
-        if let Some(ref mgr) = self.lsp_manager {
+        let request_id = self.lsp_alloc_request_id();
+        if let Some(view) = self.active_file_view_mut()
+            && let Some(payload) = view.selected_to_resolve(request_id)
+        {
+            let path = view.path.clone();
+            self.lsp_resolve_completion(path, request_id, payload);
+        }
+    }
+
+    pub(super) fn lsp_resolve_completion(
+        &self,
+        path: PathBuf,
+        request_id: u64,
+        payload: serde_json::Value,
+    ) {
+        if let Some(mgr) = &self.lsp_manager {
             mgr.send(LspCommand::CompletionResolve {
                 path,
-                request_id: req_id,
+                request_id,
                 payload,
             });
+        }
+    }
+
+    /// `Ctrl+Space` on a word with a problem: asks for its Quick Fixes too, for
+    /// the ones that import it.
+    pub(super) fn lsp_request_import_fixes(&mut self) {
+        let Some((path, range)) = self.active_file_view().and_then(|v| {
+            let spot = v.word_has_problem()?;
+            let text = v.line_str(spot.line);
+            let at = |byte| crate::lsp::protocol::LspPosition {
+                line: spot.line as u32,
+                character: crate::lsp::utf16::byte_col_to_utf16(text, byte),
+            };
+            let (start, end) = (at(spot.start), at(spot.end));
+            Some((
+                v.path.clone(),
+                crate::lsp::protocol::LspRange { start, end },
+            ))
+        }) else {
+            return;
+        };
+        let request_id = self.lsp_alloc_request_id();
+        if let Some(mgr) = &self.lsp_manager {
+            mgr.send(LspCommand::CodeAction {
+                path,
+                request_id,
+                range,
+            });
+            self.lsp_asked(AskKind::ImportFixes, request_id);
         }
     }
 
@@ -744,7 +776,7 @@ impl App {
                 request_id,
                 doc_version,
                 is_incomplete,
-                items,
+                mut items,
             } => {
                 let snippet_index = self.snippet_index.clone();
                 let words_on = self.settings.config.code_editor.word_completions;
@@ -755,9 +787,10 @@ impl App {
                     && let Some(buf) = view.buffer.as_ref()
                 {
                     let line = buf.cursor.line;
-                    let asked = view.lsp_completion.as_ref();
-                    let had_items = asked.is_some_and(|s| !s.items.is_empty());
-                    let whole_word_end = asked.and_then(|s| s.whole_word_end);
+                    crate::files::complete::mark_local_sources(&mut items, &view.path);
+                    let asked = view.lsp_completion.take();
+                    let had_items = asked.as_ref().is_some_and(|s| !s.items.is_empty());
+                    let whole_word_end = asked.as_ref().and_then(|s| s.whole_word_end);
                     let start = view
                         .completion_spot(whole_word_end.is_some())
                         .map_or(buf.cursor.byte_col, |spot| spot.start);
@@ -775,6 +808,7 @@ impl App {
                         whole_word_end,
                         is_incomplete,
                         items,
+                        import_fixes: asked.map_or_else(Vec::new, |s| s.import_fixes),
                     });
                     let opts = crate::ui::viewer::suggest::SuggestOptions {
                         snippets: &snippet_index,
@@ -782,34 +816,24 @@ impl App {
                         asked: whole_word_end.is_some(),
                     };
                     view.suggest_with_server(&opts, had_items);
-                    resolve_focused = view
-                        .completion
-                        .as_ref()
-                        .and_then(|p| p.candidates.get(p.selected))
-                        .is_some_and(|c| c.resolve_payload.is_some() && c.documentation.is_none());
+                    resolve_focused = true;
                     self.schedule_redraw();
                 }
                 if resolve_focused {
                     self.lsp_resolve_selected_completion();
                 }
             }
-            LspEvent::CompletionResolved { path, entry, .. } => {
+            LspEvent::CompletionResolved {
+                path,
+                request_id,
+                entry,
+            } => {
+                let opts = self.editor_options();
                 if let Some(view) = self.active_file_view_mut()
                     && crate::lsp::utf16::paths_equal(&view.path, &path)
-                    && let Some(popup) = view.completion.as_mut()
-                    && let Some(cand) = popup.candidates.iter_mut().find(|c| c.word == entry.label)
                 {
-                    if entry.detail.is_some() {
-                        cand.detail = entry.detail;
-                    }
-                    if entry.documentation.is_some() {
-                        cand.documentation = entry.documentation;
-                    }
-                    if !entry.additional_edits.is_empty() {
-                        cand.additional_edits = entry.additional_edits;
-                    }
-                    cand.resolve_payload = None;
-                    self.schedule_redraw();
+                    let accepted = view.completion_resolved(request_id, entry, opts);
+                    self.note_accepted(accepted);
                 }
             }
             LspEvent::Hover {
@@ -902,7 +926,24 @@ impl App {
                 request_id,
                 actions,
             } => {
-                if let Some(view) = self.active_file_view_mut()
+                if self
+                    .active_file_view()
+                    .is_some_and(|v| v.lsp_asks.kind(request_id) == Some(AskKind::ImportFixes))
+                {
+                    let snippets = self.snippet_index.clone();
+                    let words = self.settings.config.code_editor.word_completions;
+                    if let Some(view) = self.active_file_view_mut()
+                        && view.lsp_answered(request_id)
+                    {
+                        let opts = crate::ui::viewer::suggest::SuggestOptions {
+                            snippets: &snippets,
+                            words,
+                            asked: true,
+                        };
+                        view.add_import_fixes(&actions, &opts);
+                        self.schedule_redraw();
+                    }
+                } else if let Some(view) = self.active_file_view_mut()
                     && crate::lsp::utf16::paths_equal(&view.path, &path)
                     && view.lsp_answered(request_id)
                     && let Some(buf) = view.buffer.as_ref()

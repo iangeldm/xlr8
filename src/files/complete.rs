@@ -36,6 +36,10 @@ pub struct WordCandidate {
     pub is_snippet: bool,
     /// Additional edits applied atomically on acceptance (e.g. LSP auto-import, SPEC 26).
     pub additional_edits: Vec<crate::lsp::protocol::LspTextEdit>,
+    /// Module it is imported from when accepted (SPEC 40).
+    pub source: Option<String>,
+    /// Its place in the server's list.
+    pub entry: Option<usize>,
     /// Opaque payload for lazy `completionItem/resolve` on the focused item (SPEC 26).
     pub resolve_payload: Option<serde_json::Value>,
 }
@@ -53,6 +57,8 @@ impl WordCandidate {
             insert_text: None,
             is_snippet: false,
             additional_edits: Vec::new(),
+            source: None,
+            entry: None,
             resolve_payload: None,
         }
     }
@@ -69,6 +75,8 @@ impl WordCandidate {
             insert_text: Some(body),
             is_snippet: true,
             additional_edits: Vec::new(),
+            source: None,
+            entry: None,
             resolve_payload: None,
         }
     }
@@ -85,6 +93,8 @@ impl WordCandidate {
             insert_text,
             is_snippet: false,
             additional_edits: Vec::new(),
+            source: None,
+            entry: None,
             resolve_payload: None,
         }
     }
@@ -97,14 +107,10 @@ struct CachedTsConfigPaths {
     rules: Vec<(String, String)>,
 }
 
-/// Resolves a `tsconfig.json` / `jsconfig.json` `compilerOptions.paths` alias
-/// prefix (such as `"@/"` -> `<project_root>/src/`) for `inside`, using an
-/// mtime-validated in-memory cache so typing inside import strings does zero
-/// repeated disk reads or JSON parsing.
-fn resolve_tsconfig_alias_dir(
-    inside: &str,
-    current_file: &std::path::Path,
-) -> Option<(std::path::PathBuf, usize)> {
+/// The `compilerOptions.paths` of the nearest `tsconfig.json` or
+/// `jsconfig.json`, from an mtime-validated in-memory cache so typing inside
+/// import strings does zero repeated disk reads or JSON parsing.
+fn tsconfig_paths(current_file: &std::path::Path) -> Option<CachedTsConfigPaths> {
     use std::sync::{Mutex, OnceLock};
     static CACHE: OnceLock<Mutex<HashMap<std::path::PathBuf, CachedTsConfigPaths>>> =
         OnceLock::new();
@@ -173,23 +179,52 @@ fn resolve_tsconfig_alias_dir(
                 }
             };
 
-            for (prefix, target_prefix) in &entry.rules {
-                if !inside.starts_with(prefix.as_str()) {
-                    continue;
-                }
-                let rest = &inside[prefix.len()..];
-                let (sub_dir, replace_offset_in_inside) = match rest.rfind('/') {
-                    Some(slash) => (&rest[..=slash], prefix.len() + slash + 1),
-                    None => ("", prefix.len()),
-                };
-                let resolved_dir = entry.base_dir.join(target_prefix).join(sub_dir);
-                return Some((resolved_dir, replace_offset_in_inside));
-            }
-            return None;
+            return Some(entry);
         }
         cur = dir.parent();
     }
     None
+}
+
+/// Resolves a path alias (such as `"@/"` -> `<project_root>/src/`) for
+/// `inside`: its folder, and where the name to complete starts.
+fn resolve_tsconfig_alias_dir(
+    inside: &str,
+    current_file: &std::path::Path,
+) -> Option<(std::path::PathBuf, usize)> {
+    let config = tsconfig_paths(current_file)?;
+    let (prefix, target_prefix) = config
+        .rules
+        .iter()
+        .find(|(prefix, _)| inside.starts_with(prefix.as_str()))?;
+    let rest = &inside[prefix.len()..];
+    let (sub_dir, replace_offset_in_inside) = match rest.rfind('/') {
+        Some(slash) => (&rest[..=slash], prefix.len() + slash + 1),
+        None => ("", prefix.len()),
+    };
+    let resolved_dir = config.base_dir.join(target_prefix).join(sub_dir);
+    Some((resolved_dir, replace_offset_in_inside))
+}
+
+/// Notes which auto-imports come from the project itself: a relative path or
+/// an alias of its `tsconfig.json`.
+pub fn mark_local_sources(
+    entries: &mut [crate::lsp::protocol::CompletionEntry],
+    current_file: &std::path::Path,
+) {
+    if entries.iter().all(|e| e.source.is_none()) {
+        return;
+    }
+    let aliases = tsconfig_paths(current_file).map_or_else(Vec::new, |c| c.rules);
+    for entry in entries {
+        entry.source_is_local = entry.source.as_deref().is_some_and(|source| {
+            source.starts_with(['.', '/'])
+                || source.starts_with("crate::")
+                || aliases
+                    .iter()
+                    .any(|(prefix, _)| source.starts_with(prefix.as_str()))
+        });
+    }
 }
 
 /// Strips `//` line comments, `/* ... */` block comments, and trailing commas
