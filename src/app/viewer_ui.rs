@@ -26,16 +26,13 @@ use crate::ui::layout::Rect;
 use crate::ui::toast::ToastKind;
 use crate::ui::viewer::code::modeled_range;
 use crate::ui::viewer::{
-    DiffView, EditorTabDrag, EditorWindow, FileView, TabView, TextRange, ViewerAction, ViewerSearch,
+    DiffView, EditorTabDrag, EditorWindow, FileView, HIGHLIGHT_DEBOUNCE, LOCAL_LINT_DEBOUNCE,
+    OnChange, TabView, TextRange, ViewerAction, ViewerSearch,
 };
 use crate::ui::widgets::ButtonKind;
 
 /// Lines per wheel notch.
 const WHEEL_LINES: f32 = 3.0;
-/// Debounce window before sending an incremental highlight update after edits.
-const HIGHLIGHT_DEBOUNCE: Duration = Duration::from_millis(30);
-/// Debounce window before running in-process syntax validation after edits (SPEC 19).
-const LOCAL_LINT_DEBOUNCE: Duration = Duration::from_millis(200);
 /// Window after our own atomic save during which watcher reloads for that path
 /// are suppressed so we do not show a false «Changed on disk» banner.
 const SELF_SAVE_SUPPRESS: Duration = Duration::from_millis(1500);
@@ -118,7 +115,14 @@ impl App {
         }
 
         let relative = self.viewer_relative(&path);
-        let request = self.request_file(path.clone(), false);
+        // Open in another window too: its text, not the one on disk.
+        let open = self.text_of_open_file(&path);
+        let request = if open.is_some() {
+            self.viewer_request += 1;
+            self.viewer_request
+        } else {
+            self.request_file(path.clone(), false)
+        };
         let new_view = FileView::new(path, relative, request);
         let Some(tab) = self.active_tab_mut() else {
             return;
@@ -141,8 +145,82 @@ impl App {
         if matches!(self.prompt, Prompt::FilesTree) {
             self.prompt = Prompt::None;
         }
+        if let Some(text) = open {
+            self.on_file_loaded(request, Ok(text));
+        }
         self.sync_watch();
         self.schedule_redraw();
+    }
+
+    /// The text of `path` in a view that has it open for editing.
+    fn text_of_open_file(&self, path: &std::path::Path) -> Option<Document> {
+        let views = self.tabs.tabs().iter().flat_map(|t| t.view.file_views());
+        let buf = views
+            .filter(|v| v.path == path && v.git_output.is_none())
+            .find_map(|v| v.buffer.as_ref())?;
+        let mut doc = crate::files::document::from_text(0, path, buf.lines.join("\n"));
+        doc.plain = false;
+        doc.line_ending = buf.line_ending;
+        doc.has_utf8_bom = buf.has_utf8_bom;
+        doc.mtime = buf.disk_mtime;
+        Some(doc)
+    }
+
+    /// The views of `path` other than the one of `request`.
+    fn other_views<'a>(
+        tabs: &'a mut crate::tabs::TabManager,
+        path: &'a std::path::Path,
+        request: u64,
+    ) -> impl Iterator<Item = &'a mut FileView> {
+        tabs.tabs_mut()
+            .iter_mut()
+            .flat_map(|t| t.view.file_views_mut())
+            .filter(move |v| v.path == path && v.request != request)
+    }
+
+    /// Whether another view than tab `index` of `pane` has its file open for
+    /// editing: closing that tab loses nothing.
+    pub(super) fn is_open_elsewhere(&self, pane: TabId, index: usize) -> bool {
+        let of = |t: &'_ crate::tabs::Tab, i: usize| (t.id, i) == (pane, index);
+        let views = || {
+            self.tabs.tabs().iter().flat_map(|t| {
+                let views = t.view.file_views().iter().enumerate();
+                views.map(move |(i, view)| (t, i, view))
+            })
+        };
+        let Some(path) = views().find(|(t, i, _)| of(t, *i)).map(|(_, _, v)| &v.path) else {
+            return false;
+        };
+        views().any(|(t, i, view)| !of(t, i) && view.path == *path && view.buffer.is_some())
+    }
+
+    /// Gives what changed in one view of `path` to the others, in this very
+    /// frame.
+    pub(super) fn share_edits(&mut self, path: &std::path::Path) {
+        let now = Instant::now();
+        let on_change = self.on_change();
+        let tab_size = self.editor_options().tab_width();
+        let mut found = None;
+        for view in Self::other_views(&mut self.tabs, path, 0) {
+            if let Some(edit) = view.buffer.as_mut().and_then(|b| b.take_shared_edit()) {
+                found = Some((edit, view.request));
+                break;
+            }
+        }
+        let Some((edit, request)) = found else {
+            return;
+        };
+        for view in Self::other_views(&mut self.tabs, path, request) {
+            view.follow(&edit, now, on_change, tab_size);
+        }
+        self.schedule_redraw();
+    }
+
+    fn on_change(&self) -> OnChange {
+        OnChange {
+            auto_save: self.editor_auto_save_delay(),
+            local_validation: self.settings.config.code_editor.local_validation,
+        }
     }
 
     /// The header's path: relative to the tree's root (or the cwd) when
@@ -177,19 +255,42 @@ impl App {
 
     /// `UserEvent::FileLoaded`: the view that asked for it (any tab) takes
     /// it; an older read is dropped.
-    pub(super) fn on_file_loaded(&mut self, request: u64, result: Result<Document, OpenError>) {
+    pub(super) fn on_file_loaded(&mut self, request: u64, mut result: Result<Document, OpenError>) {
+        let views = self.tabs.tabs().iter().flat_map(|t| t.view.file_views());
+        let new = views
+            .filter(|v| v.request == request)
+            .find(|v| v.buffer.is_none() && !v.force_plain && v.git_output.is_none())
+            .map(|v| v.path.clone());
+        // A second view of a file shares the text of the first one.
+        let mut shared = None;
+        if let Some(path) = &new
+            && let Some(mut open) = self.text_of_open_file(path)
+        {
+            open.id = request;
+            result = Ok(open);
+            shared = Self::other_views(&mut self.tabs, path, request).find_map(|v| {
+                let buf = v.buffer.as_ref()?;
+                Some((buf.share(), v.lsp_diagnostics.clone()))
+            });
+        }
+        let is_shared = shared.is_some();
         let view = self
             .tabs
             .tabs_mut()
             .iter_mut()
-            .filter_map(|t| t.view.editor_mut())
-            .flat_map(|ed| ed.tabs.iter_mut())
+            .flat_map(|t| t.view.file_views_mut())
             .find(|v| v.request == request);
         let Some(view) = view else {
             return;
         };
+        let path = view.path.clone();
         let before = view.doc_id;
         let loaded_hl = view.apply_loaded(result);
+        let mut diagnostics = Vec::new();
+        if let Some((buf, found)) = shared {
+            view.buffer = Some(buf);
+            diagnostics = found;
+        }
         // Not for a file that did not change.
         let media = view
             .media()
@@ -208,7 +309,7 @@ impl App {
             view.folds.clear();
             view.local_diagnostics.clear();
             view.cli_diagnostics.clear();
-            view.lsp_diagnostics.clear();
+            view.lsp_diagnostics = diagnostics;
             view.cli_diagnostics_stale = false;
             view.cli_linting = false;
             view.formatting = false;
@@ -240,7 +341,8 @@ impl App {
                     &shared_text,
                     fallback,
                 ));
-                if view.buffer.is_some() {
+                // The server knows a shared text already.
+                if view.buffer.is_some() && !is_shared {
                     initial_lsp_open = Some((
                         view.path.clone(),
                         version,
@@ -317,15 +419,20 @@ impl App {
                     text,
                 });
         }
+        self.share_edits(&path);
+        let is_open = is_shared || initial_lsp_open.is_some();
         if let Some((path, version, text, line_count)) = initial_lsp_open {
-            self.lsp_notify_did_open(path.clone(), version, text, line_count);
-            if let Some((ref jump_path, jump_line, jump_col)) = self.lsp_pending_jump
-                && *jump_path == path
-            {
-                let (jl, jc) = (jump_line, jump_col);
-                self.lsp_pending_jump = None;
-                self.lsp_jump_to_location(path, jl, jc, false);
-            }
+            self.lsp_notify_did_open(path, version, text, line_count);
+        } else if is_shared {
+            self.lsp_label_view_of(&path);
+        }
+        if is_open
+            && let Some((ref jump_path, jump_line, jump_col)) = self.lsp_pending_jump
+            && *jump_path == path
+        {
+            let (jl, jc) = (jump_line, jump_col);
+            self.lsp_pending_jump = None;
+            self.lsp_jump_to_location(path.clone(), jl, jc, false);
         }
         // The matches of a changed text are found again (only the active
         // view searches).
@@ -345,6 +452,14 @@ impl App {
 
     /// A view left its tab: the worker drops its document(s).
     pub(super) fn forget_highlights(&mut self, mut view: TabView) {
+        for file in view.file_views().iter().filter(|v| v.buffer.is_some()) {
+            if Self::other_views(&mut self.tabs, &file.path, 0)
+                .next()
+                .is_none()
+            {
+                self.lsp_notify_did_close(file.path.clone());
+            }
+        }
         let docs: Vec<u64> = match &mut view {
             TabView::File(ed) => ed
                 .tabs
@@ -1367,8 +1482,12 @@ impl App {
             ViewerAction::ToggleDiff => self.toggle_file_diff(),
             ViewerAction::ToggleLayout => self.toggle_diff_layout(),
             ViewerAction::BannerKeep => {
-                if let Some(buf) = self.active_file_view_mut().and_then(|v| v.buffer.as_mut()) {
-                    buf.external_state = crate::files::code_buffer::ExternalFileState::Synced;
+                if let Some(path) = self.active_file_view().map(|v| v.path.clone()) {
+                    for view in Self::other_views(&mut self.tabs, &path, 0) {
+                        if let Some(buf) = &mut view.buffer {
+                            buf.external_state = ExternalFileState::Synced;
+                        }
+                    }
                 }
             }
             ViewerAction::LspStrip => self.lsp_press_strip(),
@@ -1378,13 +1497,16 @@ impl App {
                     .active_file_view()
                     .map(|v| (v.path.clone(), v.force_plain));
                 if let Some((path, force_plain)) = target {
-                    let req = self.request_file(path, force_plain);
-                    if let Some(view) = self.active_file_view_mut() {
-                        view.buffer = None;
-                        view.doc = None;
-                        view.doc_id = None;
-                        view.highlight_due = None;
+                    let req = self.request_file(path.clone(), force_plain);
+                    // Nothing to keep: the text on disk replaces it, in every
+                    // view of the file.
+                    for view in Self::other_views(&mut self.tabs, &path, 0) {
                         view.auto_save_due = None;
+                        if let Some(buf) = &mut view.buffer {
+                            buf.mark_saved(buf.version, None);
+                        }
+                    }
+                    if let Some(view) = self.active_file_view_mut() {
                         view.request = req;
                     }
                 }
@@ -2234,7 +2356,7 @@ impl App {
             .find(|t| t.id == pane_id)
             .and_then(|t| t.view.editor())
             .and_then(|ed| ed.tabs.get(index))
-            .filter(|v| v.is_dirty())
+            .filter(|v| v.is_dirty() && !self.is_open_elsewhere(pane_id, index))
             .map(FileView::file_name);
         if let Some(name) = dirty_name {
             self.prompt = Prompt::EditorConfirm(Box::new(ConfirmDialog {
@@ -2267,7 +2389,12 @@ impl App {
             became_empty = ed.tabs.is_empty();
         }
         if let Some(mut view) = removed {
-            self.lsp_notify_did_close(view.path.clone());
+            if Self::other_views(&mut self.tabs, &view.path, 0)
+                .next()
+                .is_none()
+            {
+                self.lsp_notify_did_close(view.path.clone());
+            }
             if let Some(md) = view.markdown.as_mut() {
                 let ids = md.release_caches();
                 if let Some(renderer) = &mut self.renderer {
@@ -3013,8 +3140,7 @@ impl App {
     /// made elsewhere: the view and the signature help stay as they are.
     fn buffer_edited(&mut self, edited_from_line: usize, at_cursor: bool) {
         let now = Instant::now();
-        let auto_save = self.editor_auto_save_delay();
-        let local_validation = self.settings.config.code_editor.local_validation;
+        let on_change = self.on_change();
         let mut rerun_search = false;
         let mut lsp_delta: Option<(
             PathBuf,
@@ -3070,36 +3196,14 @@ impl App {
                 Some(')') => view.lsp_signature = None,
                 _ => {}
             }
-            let line_delta = new_count as isize - view.prev_line_count as isize;
-            view.prev_line_count = new_count;
-            // Folds below the edit move with the added or removed lines.
-            view.folds
-                .shift(edited_from_line, new_count, |l| buf.line(l as usize));
-            view.highlight
-                .invalidate_from(edited_from_line as u32, line_delta, version);
-            view.shift_server_colors(edited_from_line, line_delta);
-            let hl_deadline = now + HIGHLIGHT_DEBOUNCE;
-            view.highlight_due = Some(match view.highlight_due {
-                Some((_, prev_line)) => (hl_deadline, prev_line.min(edited_from_line)),
-                None => (hl_deadline, edited_from_line),
-            });
-            if !view.cli_diagnostics.is_empty() {
-                view.cli_diagnostics_stale = true;
-            }
-            view.fold_due = Some(now + LOCAL_LINT_DEBOUNCE);
-            if local_validation {
-                view.local_lint_due = Some(now + LOCAL_LINT_DEBOUNCE);
-            } else {
-                view.local_lint_due = None;
-                view.local_diagnostics.clear();
-            }
-            if let Some(delay) = auto_save {
-                view.auto_save_due = Some(now + delay);
-            }
+            view.text_changed(edited_from_line, now, on_change);
             rerun_search = view.search.as_ref().is_some_and(|s| !s.query.is_empty());
         }
         if at_cursor {
             self.ensure_editor_cursor_visible();
+        }
+        if let Some(path) = self.active_file_view().map(|v| v.path.clone()) {
+            self.share_edits(&path);
         }
         if let Some((path, version, deltas, line_count)) = lsp_delta {
             self.lsp_notify_did_change(path, version, deltas, line_count);
@@ -3283,6 +3387,14 @@ impl App {
             }
         }
 
+        if self
+            .active_file_view_mut()
+            .and_then(|v| v.search.as_mut())
+            .is_some_and(|s| std::mem::take(&mut s.stale))
+        {
+            self.run_viewer_search();
+        }
+
         for (path, version) in server_colors {
             self.lsp_request_colors(path, version);
         }
@@ -3372,7 +3484,7 @@ impl App {
 
     /// Saves every dirty editable tab across all open editor panes (`Ctrl+Shift+S`).
     pub(super) fn editor_save_all(&mut self) {
-        let targets: Vec<(TabId, usize)> = self
+        let mut targets: Vec<(TabId, usize, PathBuf)> = self
             .tabs
             .tabs()
             .iter()
@@ -3389,11 +3501,14 @@ impl App {
                                         b.external_state == ExternalFileState::DeletedOnDisk
                                     }))
                         })
-                        .map(move |(i, _)| (pane_id, i))
+                        .map(move |(i, v)| (pane_id, i, v.path.clone()))
                 })
             })
             .collect();
-        for (pane_id, idx) in targets {
+        // A file open twice is written once.
+        let mut seen = std::collections::HashSet::new();
+        targets.retain(|(_, _, path)| seen.insert(path.clone()));
+        for (pane_id, idx, _) in targets {
             self.save_editor_tab(pane_id, idx);
         }
     }
@@ -3423,6 +3538,17 @@ impl App {
         let Some((path, bytes, version)) = payload else {
             return false;
         };
+        let mut texts = Vec::new();
+        for view in Self::other_views(&mut self.tabs, &path, 0) {
+            view.auto_save_due = None;
+            texts.extend(view.buffer.as_ref().map(|b| &b.lines));
+        }
+        debug_assert!(
+            texts.windows(2).all(|pair| pair[0] == pair[1]),
+            "the views of {} differ",
+            path.display()
+        );
+        drop(texts);
         self.viewer_request += 1;
         let request = self.viewer_request;
         self.editor_saves.insert(request, path.clone());
@@ -3453,15 +3579,9 @@ impl App {
             None => {
                 self.editor_recent_saves
                     .insert(path.clone(), Instant::now());
-                for tab in self.tabs.tabs_mut() {
-                    if let Some(ed) = tab.view.editor_mut() {
-                        for view in &mut ed.tabs {
-                            if view.path == path
-                                && let Some(buf) = &mut view.buffer
-                            {
-                                buf.mark_saved(version, mtime);
-                            }
-                        }
+                for view in Self::other_views(&mut self.tabs, &path, 0) {
+                    if let Some(buf) = &mut view.buffer {
+                        buf.mark_saved(version, mtime);
                     }
                 }
                 self.lsp_notify_did_save(path.clone());
@@ -4151,6 +4271,7 @@ impl App {
         let mut save_target: Option<(TabId, usize)> = None;
         let mut toast: Option<(ToastKind, String)> = None;
         let mut edited_active = false;
+        let mut edited_path = None;
         let active_tab_id = self.active_tab().map(|t| t.id);
 
         for tab in self.tabs.tabs_mut() {
@@ -4179,6 +4300,7 @@ impl App {
                     match &result {
                         Ok(formatted) => {
                             if buf.apply_formatted_text(formatted) {
+                                edited_path = Some(view.path.clone());
                                 view.prev_line_count = buf.line_count();
                                 view.highlight.invalidate_from(0, 0, buf.version);
                                 view.highlight_due = Some((Instant::now() + HIGHLIGHT_DEBOUNCE, 0));
@@ -4211,6 +4333,9 @@ impl App {
 
         if edited_active {
             self.ensure_editor_cursor_visible();
+        }
+        if let Some(path) = edited_path {
+            self.share_edits(&path);
         }
         if let Some((kind, msg)) = toast {
             self.push_toast(kind, msg);

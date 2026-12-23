@@ -89,14 +89,18 @@ impl App {
                 version,
                 text,
             });
-            // Its server may be running already, and then says nothing new.
-            let known = self.lsp_statuses.iter().find(|(key, _)| {
-                crate::lsp::utf16::path_starts_with_root(&path, &key.root)
-                    && file_matches_language(&path, key.language)
-            });
-            if let Some((key, (name, state))) = known.map(|(k, s)| (k.clone(), s.clone())) {
-                self.refresh_lsp_footer_labels(&key, &name, &state);
-            }
+            self.lsp_label_view_of(&path);
+        }
+    }
+
+    /// Its server may be running already, and then says nothing new.
+    pub(super) fn lsp_label_view_of(&mut self, path: &std::path::Path) {
+        let known = self.lsp_statuses.iter().find(|(key, _)| {
+            crate::lsp::utf16::path_starts_with_root(path, &key.root)
+                && file_matches_language(path, key.language)
+        });
+        if let Some((key, (name, state))) = known.map(|(k, s)| (k.clone(), s.clone())) {
+            self.refresh_lsp_footer_labels(&key, &name, &state);
         }
     }
 
@@ -172,6 +176,7 @@ impl App {
                 for view in &ed.tabs {
                     if let Some(buf) = view.buffer.as_ref()
                         && self.lsp_is_file_supported(&view.path)
+                        && !to_open.iter().any(|(path, ..)| *path == view.path)
                     {
                         let text = buf.lines.join("\n");
                         let line_count = buf.line_count();

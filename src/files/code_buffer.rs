@@ -11,7 +11,9 @@
 //! `Tab`/`Shift+Tab`, language-aware comment toggling, move/duplicate lines,
 //! matching bracket lookup, and single / Replace All operations.
 
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -212,8 +214,53 @@ struct UndoEntry {
     coalescable: bool,
 }
 
+/// Undo and redo of a text. The buffers of one file share it (SPEC 40): undoing
+/// in any of them takes back the last change, wherever it was made.
+#[derive(Debug)]
+struct History {
+    undo: Vec<UndoEntry>,
+    redo: Vec<UndoEntry>,
+    next_version: u64,
+}
+
+impl Default for History {
+    fn default() -> Self {
+        Self {
+            undo: Vec::new(),
+            redo: Vec::new(),
+            next_version: 1,
+        }
+    }
+}
+
+/// Lines `start..start + removed` replaced by `added`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineSplice {
+    pub start: usize,
+    pub removed: usize,
+    pub added: Vec<String>,
+}
+
+/// What the buffers of a file have in common besides its lines.
+#[derive(Debug, Clone, Copy)]
+struct FileState {
+    version: u64,
+    saved_version: u64,
+    disk_mtime: Option<SystemTime>,
+    external_state: ExternalFileState,
+    line_ending: LineEnding,
+    has_utf8_bom: bool,
+}
+
+/// Changes of a buffer for the others of its file.
+#[derive(Debug)]
+pub struct SharedEdit {
+    pub splices: Vec<LineSplice>,
+    state: FileState,
+}
+
 /// Editable line-based code buffer.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct CodeBuffer {
     pub lines: Vec<String>,
     pub line_ending: LineEnding,
@@ -225,9 +272,10 @@ pub struct CodeBuffer {
     pub saved_version: u64,
     pub disk_mtime: Option<SystemTime>,
     pub external_state: ExternalFileState,
-    next_version: u64,
-    undo: Vec<UndoEntry>,
-    redo: Vec<UndoEntry>,
+    history: Rc<RefCell<History>>,
+    /// Changes the other buffers of the file have not seen; none are kept
+    /// while there is no other.
+    pending_splices: Vec<LineSplice>,
     /// Queued incremental LSP deltas emitted by buffer mutations (SPEC 26).
     pending_lsp_deltas: Vec<crate::lsp::protocol::TextDocumentContentChangeEvent>,
 }
@@ -252,9 +300,8 @@ impl CodeBuffer {
             saved_version: 0,
             disk_mtime: None,
             external_state: ExternalFileState::Synced,
-            next_version: 1,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            history: Rc::default(),
+            pending_splices: Vec::new(),
             pending_lsp_deltas: Vec::new(),
         }
     }
@@ -283,9 +330,8 @@ impl CodeBuffer {
             saved_version: 0,
             disk_mtime,
             external_state: ExternalFileState::Synced,
-            next_version: 1,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            history: Rc::default(),
+            pending_splices: Vec::new(),
             pending_lsp_deltas: Vec::new(),
         }
     }
@@ -320,11 +366,161 @@ impl CodeBuffer {
             saved_version: 0,
             disk_mtime,
             external_state: ExternalFileState::Synced,
-            next_version: 1,
-            undo: Vec::new(),
-            redo: Vec::new(),
+            history: Rc::default(),
+            pending_splices: Vec::new(),
             pending_lsp_deltas: Vec::new(),
         }
+    }
+
+    /// Another buffer of the same file: the same text and history, with a
+    /// cursor of its own.
+    pub fn share(&self) -> Self {
+        Self {
+            lines: self.lines.clone(),
+            line_ending: self.line_ending,
+            has_utf8_bom: self.has_utf8_bom,
+            cursor: CursorPos::default(),
+            anchor: None,
+            preferred_col: None,
+            version: self.version,
+            saved_version: self.saved_version,
+            disk_mtime: self.disk_mtime,
+            external_state: self.external_state,
+            history: Rc::clone(&self.history),
+            pending_splices: Vec::new(),
+            pending_lsp_deltas: Vec::new(),
+        }
+    }
+
+    fn is_shared(&self) -> bool {
+        Rc::strong_count(&self.history) > 1
+    }
+
+    fn note_splice(&mut self, start: usize, removed: usize, added: &[String]) {
+        if self.is_shared() {
+            self.pending_splices.push(LineSplice {
+                start,
+                removed,
+                added: added.to_vec(),
+            });
+        }
+    }
+
+    /// The changes since the last call, for the other buffers of the file.
+    pub fn take_shared_edit(&mut self) -> Option<SharedEdit> {
+        if self.pending_splices.is_empty() {
+            return None;
+        }
+        Some(SharedEdit {
+            splices: std::mem::take(&mut self.pending_splices),
+            state: FileState {
+                version: self.version,
+                saved_version: self.saved_version,
+                disk_mtime: self.disk_mtime,
+                external_state: self.external_state,
+                line_ending: self.line_ending,
+                has_utf8_bom: self.has_utf8_bom,
+            },
+        })
+    }
+
+    /// Takes the changes another buffer of the file made. The cursor stays in
+    /// its text.
+    pub fn follow(&mut self, edit: &SharedEdit) {
+        for splice in &edit.splices {
+            let start = splice.start.min(self.lines.len());
+            let end = (start + splice.removed).min(self.lines.len());
+            self.cursor = self.moved_by_splice(self.cursor, splice);
+            self.anchor = self.anchor.map(|a| self.moved_by_splice(a, splice));
+            self.lines.splice(start..end, splice.added.iter().cloned());
+            if self.lines.is_empty() {
+                self.lines.push(String::new());
+            }
+        }
+        let state = edit.state;
+        self.version = state.version;
+        self.saved_version = state.saved_version;
+        self.disk_mtime = state.disk_mtime;
+        self.external_state = state.external_state;
+        self.line_ending = state.line_ending;
+        self.has_utf8_bom = state.has_utf8_bom;
+        self.cursor = self.clamp_pos(self.cursor);
+        self.anchor = self.anchor.map(|a| self.clamp_pos(a));
+    }
+
+    /// Where `pos` is once `splice` applies, before it does.
+    fn moved_by_splice(&self, pos: CursorPos, splice: &LineSplice) -> CursorPos {
+        let old = &self.lines[splice.start.min(self.lines.len())..];
+        let old = &old[..splice.removed.min(old.len())];
+        let new = &splice.added;
+        let at = match pos.line.checked_sub(splice.start) {
+            None => return pos,
+            Some(i) if i >= old.len() => {
+                return CursorPos::new(pos.line + new.len() - old.len(), pos.byte_col);
+            }
+            Some(i) => i,
+        };
+        let same = |(a, b): &(&String, &String)| a == b;
+        let before = old.iter().zip(new).take_while(same).count();
+        if at < before {
+            return pos;
+        }
+        let after = old.iter().rev().zip(new.iter().rev());
+        if old.len() - at <= after.take_while(same).count().min(new.len() - before) {
+            return CursorPos::new(pos.line + new.len() - old.len(), pos.byte_col);
+        }
+        if old.len() != new.len() {
+            let line = splice.start + at.min(new.len().saturating_sub(1));
+            return CursorPos::new(line, pos.byte_col);
+        }
+        // The same line, changed: after the change it moves with its end.
+        let (a, b) = (old[at].as_bytes(), new[at].as_bytes());
+        let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+        let col = if pos.byte_col <= prefix {
+            pos.byte_col
+        } else {
+            (pos.byte_col + b.len()).saturating_sub(a.len()).max(prefix)
+        };
+        CursorPos::new(pos.line, col)
+    }
+
+    /// Takes the text on disk, without unsaved changes to lose. The cursor
+    /// stays; what could be undone is forgotten.
+    pub fn reload(
+        &mut self,
+        text: &str,
+        line_ending: LineEnding,
+        has_utf8_bom: bool,
+        disk_mtime: Option<SystemTime>,
+    ) {
+        let lines = split_lines_preserving_trailing(text);
+        let same = |(a, b): &(&String, &String)| a == b;
+        let start = self.lines.iter().zip(&lines).take_while(same).count();
+        let most = self.lines.len().min(lines.len()) - start;
+        let rest = self.lines.iter().rev().zip(lines.iter().rev());
+        let end = rest.take(most).take_while(same).count();
+        let splice = LineSplice {
+            start,
+            removed: self.lines.len() - end - start,
+            added: lines[start..lines.len() - end].to_vec(),
+        };
+        self.cursor = self.moved_by_splice(self.cursor, &splice);
+        self.note_splice(start, splice.removed, &splice.added);
+        self.lines = lines;
+        self.cursor = self.clamp_pos(self.cursor);
+        self.anchor = None;
+        self.preferred_col = None;
+        {
+            let mut history = self.history.borrow_mut();
+            history.undo.clear();
+            history.redo.clear();
+            self.version = history.next_version;
+            history.next_version += 1;
+        }
+        self.pending_lsp_deltas.clear();
+        self.line_ending = line_ending;
+        self.has_utf8_bom = has_utf8_bom;
+        self.mark_saved(self.version, disk_mtime);
     }
 
     /// Whether the buffer differs from the last saved state on disk.
@@ -778,8 +974,12 @@ impl CodeBuffer {
         let cursor_before = self.cursor;
         let anchor_before = self.anchor;
         let version_before = self.version;
-        let new_version = self.next_version;
-        self.next_version += 1;
+        let new_version = {
+            let mut history = self.history.borrow_mut();
+            history.redo.clear();
+            history.next_version += 1;
+            history.next_version - 1
+        };
 
         let old_total_lines = self.lines.len();
         let old_lines: Vec<String> = self
@@ -802,28 +1002,29 @@ impl CodeBuffer {
         self.anchor = anchor_after.map(|a| self.clamp_pos(a));
         self.preferred_col = None;
         self.version = new_version;
-        self.redo.clear();
+        self.note_splice(start_line, old_lines.len(), &new_lines);
 
         // Coalesce consecutive single-line typing within 400 ms unless the
         // previous entry marks the exact saved version on disk.
+        let mut history = self.history.borrow_mut();
         let can_merge = coalescable
             && old_lines.len() == 1
             && new_lines.len() == 1
-            && self.undo.last().is_some_and(|top| {
+            && history.undo.last().is_some_and(|top| {
                 top.coalescable
                     && top.start_line == start_line
                     && top.new_lines.len() == 1
                     && top.version_after != self.saved_version
                     && now.saturating_duration_since(top.timestamp) <= UNDO_COALESCE_WINDOW
             });
-        if can_merge && let Some(top) = self.undo.last_mut() {
+        if can_merge && let Some(top) = history.undo.last_mut() {
             top.new_lines = new_lines;
             top.cursor_after = self.cursor;
             top.anchor_after = self.anchor;
             top.version_after = new_version;
             top.timestamp = now;
         } else {
-            self.undo.push(UndoEntry {
+            history.undo.push(UndoEntry {
                 start_line,
                 old_lines,
                 new_lines,
@@ -836,9 +1037,9 @@ impl CodeBuffer {
                 timestamp: now,
                 coalescable,
             });
-            if self.undo.len() > MAX_UNDO_ENTRIES {
-                let overflow = self.undo.len() - MAX_UNDO_ENTRIES;
-                self.undo.drain(0..overflow);
+            if history.undo.len() > MAX_UNDO_ENTRIES {
+                let overflow = history.undo.len() - MAX_UNDO_ENTRIES;
+                history.undo.drain(0..overflow);
             }
         }
         start_line
@@ -847,7 +1048,7 @@ impl CodeBuffer {
     /// Undoes the last edit. Returns the earliest modified line if an undo
     /// step was applied.
     pub fn undo(&mut self) -> Option<usize> {
-        let entry = self.undo.pop()?;
+        let entry = self.history.borrow_mut().undo.pop()?;
         let start = entry.start_line;
         let old_total_lines = self.lines.len();
         let end = (start + entry.new_lines.len()).min(self.lines.len());
@@ -871,14 +1072,15 @@ impl CodeBuffer {
         self.anchor = entry.anchor_before.map(|a| self.clamp_pos(a));
         self.preferred_col = None;
         self.version = entry.version_before;
-        self.redo.push(entry);
+        self.note_splice(start, replaced.len(), &entry.old_lines);
+        self.history.borrow_mut().redo.push(entry);
         Some(start)
     }
 
     /// Redoes the last undone edit. Returns the earliest modified line if a
     /// redo step was applied.
     pub fn redo(&mut self) -> Option<usize> {
-        let entry = self.redo.pop()?;
+        let entry = self.history.borrow_mut().redo.pop()?;
         let start = entry.start_line;
         let old_total_lines = self.lines.len();
         let end = (start + entry.old_lines.len()).min(self.lines.len());
@@ -902,13 +1104,14 @@ impl CodeBuffer {
         self.anchor = entry.anchor_after.map(|a| self.clamp_pos(a));
         self.preferred_col = None;
         self.version = entry.version_after;
-        self.undo.push(entry);
+        self.note_splice(start, replaced.len(), &entry.new_lines);
+        self.history.borrow_mut().undo.push(entry);
         Some(start)
     }
 
     /// Prevents the next edit from coalescing with the previous undo entry.
     pub fn break_undo_group(&mut self) {
-        if let Some(top) = self.undo.last_mut() {
+        if let Some(top) = self.history.borrow_mut().undo.last_mut() {
             top.coalescable = false;
         }
     }
@@ -942,7 +1145,7 @@ impl CodeBuffer {
         let line = self.replace_range_atomic(start, end, text);
         self.cursor = self.clamp_pos(cursor);
         self.anchor = anchor.map(|a| self.clamp_pos(a));
-        if let Some(top) = self.undo.last_mut() {
+        if let Some(top) = self.history.borrow_mut().undo.last_mut() {
             top.cursor_after = self.cursor;
             top.anchor_after = self.anchor;
         }
@@ -1222,7 +1425,7 @@ impl CodeBuffer {
         let line = self.replace_span(at, at, &format!("{before}{after}"), false);
         self.cursor = CursorPos::new(at.line, at.byte_col + before.len());
         // Undoing and redoing comes back to the middle.
-        if let Some(top) = self.undo.last_mut() {
+        if let Some(top) = self.history.borrow_mut().undo.last_mut() {
             top.cursor_after = self.cursor;
         }
         line
@@ -2429,5 +2632,118 @@ mod tests {
             vec!["fn main(){let x=1;", "println!(\"{x}\");}", ""]
         );
         assert!(!buf.is_dirty());
+    }
+
+    /// Gives `from`'s changes to the others.
+    fn spread(bufs: &mut [CodeBuffer], from: usize) {
+        let Some(edit) = bufs[from].take_shared_edit() else {
+            return;
+        };
+        for (i, buf) in bufs.iter_mut().enumerate() {
+            if i != from {
+                buf.follow(&edit);
+            }
+        }
+    }
+
+    #[test]
+    fn views_of_a_file_are_never_apart() {
+        // A small generator: the same edits in every run.
+        let mut seed = 0x2545_F491_4F6C_DD1D_u64;
+        let mut random = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n.max(1) as u64) as usize
+        };
+        let text = "uno\ndos ñandú 🚀\n\n{ tres }\ncuatro";
+        let first = CodeBuffer::from_str_with_meta(text, None);
+        let mut bufs = vec![first.share(), first.share(), first];
+        let opts = EditOptions::default();
+        for step in 0..4000 {
+            let at = random(3);
+            let buf = &mut bufs[at];
+            let line = random(buf.line_count());
+            let col = random(buf.line(line).len() + 1);
+            let pos = buf.clamp_pos(CursorPos::new(line, col));
+            buf.set_cursor(pos, random(4) == 0);
+            match random(12) {
+                0 => drop(buf.undo()),
+                1 => drop(buf.redo()),
+                2 => drop(buf.insert_newline(opts)),
+                3 => drop(buf.backspace(opts)),
+                4 => drop(buf.delete()),
+                5 => drop(buf.insert_text("a\nñ🚀\n")),
+                6 => drop(buf.move_lines(random(2) == 0)),
+                7 => drop(buf.duplicate_lines()),
+                8 => drop(buf.replace_all("a", "bb", false)),
+                9 => buf.mark_saved(buf.version, None),
+                10 if random(20) == 0 => {
+                    buf.reload("uno\nnuevo\n\ncuatro", LineEnding::Lf, false, None)
+                }
+                _ => drop(buf.type_char(['x', '(', 'é'][random(3)], opts)),
+            }
+            let saved = bufs[at].saved_version;
+            spread(&mut bufs, at);
+            for buf in &mut bufs {
+                // The app tells every view of a save.
+                buf.saved_version = saved;
+            }
+            for buf in &bufs {
+                assert_eq!(buf.lines, bufs[0].lines, "step {step}");
+                assert_eq!(buf.version, bufs[0].version, "step {step}");
+                assert_eq!(buf.is_dirty(), bufs[0].is_dirty(), "step {step}");
+                assert_eq!(buf.clamp_pos(buf.cursor), buf.cursor, "step {step}");
+            }
+        }
+    }
+
+    #[test]
+    fn undo_is_one_for_every_view_and_each_keeps_its_cursor() {
+        let mut a = CodeBuffer::from_str_with_meta("uno\ndos\ntres", None);
+        assert!(!a.is_shared());
+        a.insert_text("x");
+        assert!(a.take_shared_edit().is_none(), "nobody to tell");
+        let mut bufs = vec![a.share(), a];
+        bufs[0].set_cursor(CursorPos::new(2, 4), false);
+        bufs[1].set_cursor(CursorPos::new(0, 0), false);
+        bufs[1].insert_text("y\nz");
+        spread(&mut bufs, 1);
+        assert_eq!(bufs[0].lines, ["y", "zxuno", "dos", "tres"]);
+        assert_eq!(bufs[0].cursor, CursorPos::new(3, 4));
+        bufs[0].undo();
+        spread(&mut bufs, 0);
+        assert_eq!(bufs[1].lines, ["xuno", "dos", "tres"]);
+        bufs[1].undo();
+        spread(&mut bufs, 1);
+        assert_eq!(bufs[0].lines, ["uno", "dos", "tres"]);
+        assert!(!bufs[0].is_dirty());
+
+        // On the same line, before and after the change.
+        bufs[0].set_cursor(CursorPos::new(1, 3), false);
+        bufs[1].set_cursor(CursorPos::new(1, 1), false);
+        bufs[1].insert_text("--");
+        spread(&mut bufs, 1);
+        assert_eq!(bufs[0].cursor, CursorPos::new(1, 5));
+        bufs.pop();
+        bufs[0].insert_text("alone");
+        assert!(bufs[0].take_shared_edit().is_none());
+    }
+
+    #[test]
+    fn a_reload_keeps_the_place_and_forgets_the_history() {
+        let mut buf = CodeBuffer::from_str_with_meta("a\nb\nc", None);
+        buf.set_cursor(CursorPos::new(2, 1), false);
+        buf.insert_text("!");
+        buf.mark_saved(buf.version, None);
+        buf.reload("new\na\nb\nc!", LineEnding::Crlf, false, None);
+        assert_eq!(buf.cursor, CursorPos::new(3, 2));
+        assert!(!buf.is_dirty() && buf.undo().is_none());
+        assert_eq!(buf.serialize_bytes(false), b"new\r\na\r\nb\r\nc!");
+        assert!(buf.take_lsp_deltas().is_empty());
+        for text in ["", "a", "a\na\na", "a\n"] {
+            buf.reload(text, LineEnding::Lf, false, None);
+            assert_eq!(buf.lines.join("\n"), text);
+        }
     }
 }

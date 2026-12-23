@@ -25,14 +25,14 @@ use crate::ui::api::window::ApiWindow;
 use crate::ui::sql::window::SqlWindow;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use winit::window::CursorIcon;
 
 use crate::config::code_theme::ResolvedCodeTheme;
 use crate::config::theme::Theme;
 use crate::event::TabId;
-use crate::files::code_buffer::{CodeBuffer, CursorPos, ExternalFileState, LineEnding};
+use crate::files::code_buffer::{CodeBuffer, CursorPos, ExternalFileState, LineEnding, SharedEdit};
 use crate::files::document::{self, DocId, Document, OpenError};
 use crate::files::highlight::SyntaxColor;
 use crate::files::highlight::{LINE_CACHE, StyledSpan};
@@ -143,6 +143,22 @@ impl TabView {
         match self {
             TabView::Diff(view) => Some(view),
             _ => None,
+        }
+    }
+
+    /// The views of files on disk: they share the text of a file open twice
+    /// (SPEC 40).
+    pub fn file_views_mut(&mut self) -> &mut [FileView] {
+        match self {
+            TabView::File(editor) => &mut editor.tabs,
+            _ => &mut [],
+        }
+    }
+
+    pub fn file_views(&self) -> &[FileView] {
+        match self {
+            TabView::File(editor) => &editor.tabs,
+            _ => &[],
         }
     }
 
@@ -366,6 +382,18 @@ pub enum ViewerAction {
     Thumbnails,
 }
 
+/// Pause in the typing before the highlighting is asked for.
+pub const HIGHLIGHT_DEBOUNCE: Duration = Duration::from_millis(30);
+/// Pause in the typing before folds and local diagnostics are asked for.
+pub const LOCAL_LINT_DEBOUNCE: Duration = Duration::from_millis(200);
+
+/// The options that say what a change of the text starts.
+#[derive(Debug, Clone, Copy)]
+pub struct OnChange {
+    pub auto_save: Option<Duration>,
+    pub local_validation: bool,
+}
+
 /// The viewer's search: a literal query over the whole document, run in
 /// `fs-worker` (at most [`document::MAX_MATCHES`] matches).
 #[derive(Debug, Default)]
@@ -384,6 +412,8 @@ pub struct ViewerSearch {
     pub request: u64,
     /// The matches belong to the current query.
     pub done: bool,
+    /// The text changed in another view: look again when this one is active.
+    pub stale: bool,
     /// Either the Find or Replace field has keyboard focus.
     pub focused: bool,
     /// Pages of a PDF are still being read: more matches may come.
@@ -1488,6 +1518,81 @@ impl FileView {
         (w - self.layout.text.w).max(0.0)
     }
 
+    /// Schedules what depends on the text after line `from` of it changed:
+    /// folds, highlighting, diagnostics, auto-save.
+    pub fn text_changed(&mut self, from: usize, now: Instant, on_change: OnChange) {
+        let Some(buf) = &self.buffer else {
+            return;
+        };
+        let (version, new_count) = (buf.version, buf.line_count());
+        let line_delta = new_count as isize - self.prev_line_count as isize;
+        self.prev_line_count = new_count;
+        // Folds below the edit move with the added or removed lines.
+        self.folds.shift(from, new_count, |l| buf.line(l as usize));
+        self.highlight
+            .invalidate_from(from as u32, line_delta, version);
+        self.shift_server_colors(from, line_delta);
+        let hl_deadline = now + HIGHLIGHT_DEBOUNCE;
+        self.highlight_due = Some(match self.highlight_due {
+            Some((_, prev_line)) => (hl_deadline, prev_line.min(from)),
+            None => (hl_deadline, from),
+        });
+        if !self.cli_diagnostics.is_empty() {
+            self.cli_diagnostics_stale = true;
+        }
+        self.fold_due = Some(now + LOCAL_LINT_DEBOUNCE);
+        if on_change.local_validation {
+            self.local_lint_due = Some(now + LOCAL_LINT_DEBOUNCE);
+        } else {
+            self.local_lint_due = None;
+            self.local_diagnostics.clear();
+        }
+        if let Some(delay) = on_change.auto_save {
+            self.auto_save_due = Some(now + delay);
+        }
+    }
+
+    /// Takes what another view of the file changed. The first line on screen,
+    /// the cursor and the folds stay where they were.
+    pub fn follow(&mut self, edit: &SharedEdit, now: Instant, on_change: OnChange, tab: usize) {
+        let top_row = self.scroll_line.floor().max(0.0) as usize;
+        let (mut top, _) = self.line_at(top_row);
+        let within = self.scroll_line - self.row_of(top) as f32;
+        let Some(buf) = &mut self.buffer else {
+            return;
+        };
+        buf.follow(edit);
+        let mut from = usize::MAX;
+        for splice in &edit.splices {
+            from = from.min(splice.start);
+            if top >= splice.start + splice.removed {
+                top = top + splice.added.len() - splice.removed;
+            }
+            for line in &splice.added {
+                let columns = code::column_of_byte_tab(line, line.len(), tab);
+                self.max_columns = self.max_columns.max(columns + 2);
+            }
+        }
+        self.text_changed(
+            from.min(self.line_count().saturating_sub(1)),
+            now,
+            on_change,
+        );
+        self.sync_wrap();
+        let row = self.row_of(top.min(self.line_count().saturating_sub(1))) as f32;
+        self.scroll_line = (row + within).clamp(0.0, self.max_scroll_line());
+        self.completion = None;
+        self.lsp_hover = None;
+        self.lsp_signature = None;
+        self.lsp_code_actions = None;
+        self.snippet_session = None;
+        if let Some(search) = self.search.as_mut().filter(|s| !s.query.is_empty()) {
+            search.matches.clear();
+            search.current = None;
+            search.stale = true;
+        }
+    }
+
     /// The answer of a read: a reload (same path) keeps the scroll and,
     /// when the text did not change, the document and buffer. If the buffer
     /// has unsaved edits and disk changed, preserves the buffer and flags
@@ -1564,17 +1669,15 @@ impl FileView {
                     };
                     self.doc_id = Some(doc.id);
                     if editable {
-                        let prev_cursor = self.buffer.as_ref().map(|b| b.cursor);
-                        let mut buf = CodeBuffer::from_normalized(
-                            &doc.text,
-                            doc.line_ending,
-                            doc.has_utf8_bom,
-                            doc.mtime,
-                        );
-                        if let Some(cur) = prev_cursor {
-                            buf.cursor = buf.clamp_pos(cur);
+                        let (ending, bom) = (doc.line_ending, doc.has_utf8_bom);
+                        if let Some(buf) = &mut self.buffer {
+                            // The other views of the file follow it.
+                            buf.reload(&doc.text, ending, bom, doc.mtime);
+                        } else {
+                            let buf =
+                                CodeBuffer::from_normalized(&doc.text, ending, bom, doc.mtime);
+                            self.buffer = Some(buf);
                         }
-                        self.buffer = Some(buf);
                         // Drop `Document` so editable files do not retain two copies in RAM.
                         self.doc = None;
                     } else {
@@ -3884,6 +3987,48 @@ mod tests {
         // «é» is two bytes: a cut in its middle moves to its start.
         ro.select_match(2, 5, 1);
         assert_eq!(ro.selection.expect("selection").ordered().0.byte, 4);
+    }
+
+    #[test]
+    fn a_view_follows_the_other_one_of_its_file() {
+        let text: String = (0..200).map(|i| format!("line {i}\n")).collect();
+        let open = || FileView::new(PathBuf::from("a.rs"), "a.rs".into(), 1);
+        let (mut a, mut b) = (open(), open());
+        let buf = CodeBuffer::from_str_with_meta(&text, None);
+        b.buffer = Some(buf.share());
+        a.buffer = Some(buf);
+        for view in [&mut a, &mut b] {
+            view.prev_line_count = view.line_count();
+            view.layout.line_h = 10.0;
+            view.layout.body.h = 100.0;
+        }
+        b.scroll_line = 50.5;
+        b.search = Some(ViewerSearch {
+            query: "line".into(),
+            matches: vec![(0, 0, 4)],
+            ..ViewerSearch::default()
+        });
+        let on_change = OnChange {
+            auto_save: Some(Duration::from_secs(1)),
+            local_validation: true,
+        };
+        let now = Instant::now();
+        let edit = |a: &mut FileView, b: &mut FileView, line: usize, text: &str| {
+            let buf = a.buffer.as_mut().unwrap();
+            buf.set_cursor(CursorPos::new(line, 0), false);
+            buf.insert_text(text);
+            let edit = buf.take_shared_edit().expect("shared");
+            b.follow(&edit, now, on_change, 4);
+        };
+        edit(&mut a, &mut b, 10, "one\ntwo\n");
+        assert_eq!(b.line_count(), a.line_count());
+        assert_eq!(b.scroll_line, 52.5, "the same line is on top");
+        assert!(b.is_dirty() && b.fold_due.is_some() && b.auto_save_due.is_some());
+        assert_eq!(b.highlight_due.unwrap().1, 10);
+        let search = b.search.as_ref().unwrap();
+        assert!(search.stale && search.matches.is_empty());
+        edit(&mut a, &mut b, 100, "below\n");
+        assert_eq!(b.scroll_line, 52.5);
     }
 
     #[test]
