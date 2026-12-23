@@ -520,6 +520,21 @@ impl App {
     }
 
     /// Requests `textDocument/signatureHelp` when typing `(` or `,` (SPEC 26).
+    /// The colors only the server knows, for the swatches (SPEC 40).
+    pub(super) fn lsp_request_colors(&mut self, path: PathBuf, doc_version: u64) {
+        if self.lsp_manager.is_none() {
+            return;
+        }
+        let request_id = self.lsp_alloc_request_id();
+        if let Some(mgr) = &self.lsp_manager {
+            mgr.send(LspCommand::Colors {
+                path,
+                request_id,
+                doc_version,
+            });
+        }
+    }
+
     pub(super) fn lsp_request_signature_help(&mut self, trigger_char: Option<String>) {
         if !self.settings.config.code_editor.lsp.signature_help {
             return;
@@ -738,6 +753,12 @@ impl App {
                 self.lsp_statuses
                     .insert(key.clone(), (server_name.clone(), state.clone()));
                 self.refresh_lsp_footer_labels(&key, &server_name, &state);
+                if state == ServerState::Ready {
+                    let tabs = self.tabs.tabs_mut();
+                    for view in tabs.iter_mut().flat_map(|t| t.view.text_views_mut()) {
+                        view.ask_server_colors();
+                    }
+                }
                 self.schedule_redraw();
             }
             LspEvent::Diagnostics {
@@ -918,6 +939,27 @@ impl App {
                             active_param,
                         }
                     });
+                    self.schedule_redraw();
+                }
+            }
+            LspEvent::Colors {
+                path,
+                doc_version,
+                colors,
+            } => {
+                let mut changed = false;
+                let tabs = self.tabs.tabs_mut();
+                for view in tabs.iter_mut().flat_map(|t| t.view.text_views_mut()) {
+                    if crate::lsp::utf16::paths_equal(&view.path, &path)
+                        && view
+                            .buffer
+                            .as_ref()
+                            .is_some_and(|b| b.version == doc_version)
+                    {
+                        changed |= view.set_server_colors(&colors);
+                    }
+                }
+                if changed {
                     self.schedule_redraw();
                 }
             }

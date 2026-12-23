@@ -8445,6 +8445,11 @@ impl ApplicationHandler<UserEvent> for App {
                 version,
                 ranges,
             } => self.on_fold_ranges_ready(doc, version, ranges),
+            UserEvent::CssVariablesReady {
+                doc,
+                version,
+                variables,
+            } => self.on_css_variables_ready(doc, version, &variables),
             UserEvent::LocalDiagnosticsReady {
                 doc,
                 version,

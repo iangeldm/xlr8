@@ -2892,6 +2892,7 @@ impl App {
                 .shift(edited_from_line, new_count, |l| buf.line(l as usize));
             view.highlight
                 .invalidate_from(edited_from_line as u32, line_delta, version);
+            view.shift_server_colors(edited_from_line, line_delta);
             let hl_deadline = now + HIGHLIGHT_DEBOUNCE;
             view.highlight_due = Some(match view.highlight_due {
                 Some((_, prev_line)) => (hl_deadline, prev_line.min(edited_from_line)),
@@ -2985,6 +2986,7 @@ impl App {
         let mut hl_updates: Vec<HighlightRequest> = Vec::new();
         let mut local_lints: Vec<LintRequest> = Vec::new();
         let mut to_save: Vec<(TabId, usize)> = Vec::new();
+        let mut server_colors: Vec<(PathBuf, u64)> = Vec::new();
         let local_validation = self.settings.config.code_editor.local_validation;
         let folding = self.settings.config.code_editor.folding;
         let tab_size = self.settings.config.code_editor.tab_size;
@@ -3061,6 +3063,26 @@ impl App {
                         next = Some(next.map_or(deadline, |cur| cur.min(deadline)));
                     }
                 }
+                let colors = view.colors_tick(now);
+                if colors.variables
+                    && let (Some(buf), Some(doc)) = (&view.buffer, view.doc_id)
+                {
+                    let (text, _) = buf.to_arc_text_and_line_starts();
+                    local_lints.push(LintRequest::CssVariables {
+                        doc,
+                        version: buf.version,
+                        text,
+                    });
+                }
+                if colors.server
+                    && let Some(buf) = &view.buffer
+                    && !view.scratch
+                {
+                    server_colors.push((view.path.clone(), buf.version));
+                }
+                if let Some(deadline) = colors.next {
+                    next = Some(next.map_or(deadline, |cur| cur.min(deadline)));
+                }
                 if let Some(deadline) = view.auto_save_due {
                     if now >= deadline {
                         view.auto_save_due = None;
@@ -3072,6 +3094,10 @@ impl App {
                     }
                 }
             }
+        }
+
+        for (path, version) in server_colors {
+            self.lsp_request_colors(path, version);
         }
 
         if let Some(until) = self.active_file_view().and_then(FileView::accept_deadline) {
@@ -3819,6 +3845,28 @@ impl App {
             }
         }
         self.schedule_redraw();
+    }
+
+    /// `UserEvent::CssVariablesReady`: the colors of the `var()`s.
+    pub(super) fn on_css_variables_ready(
+        &mut self,
+        doc: crate::lint::DocId,
+        version: u64,
+        variables: &std::sync::Arc<crate::files::colors::CssVariables>,
+    ) {
+        let mut changed = false;
+        for tab in self.tabs.tabs_mut() {
+            for view in tab.view.text_views_mut() {
+                if view.doc_id == Some(doc)
+                    && view.buffer.as_ref().is_some_and(|b| b.version == version)
+                {
+                    changed |= view.set_css_variables(variables);
+                }
+            }
+        }
+        if changed {
+            self.schedule_redraw();
+        }
     }
 
     pub(super) fn on_local_diagnostics_ready(

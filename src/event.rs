@@ -280,6 +280,12 @@ pub enum UserEvent {
         version: u64,
         ranges: std::sync::Arc<[crate::files::fold::FoldRange]>,
     },
+    /// `lint-worker` read the CSS variables of `doc` at `version` (SPEC 40).
+    CssVariablesReady {
+        doc: crate::lint::DocId,
+        version: u64,
+        variables: std::sync::Arc<crate::files::colors::CssVariables>,
+    },
     /// `lint-worker` finished an external CLI linter run for `doc` (SPEC 19).
     CliDiagnosticsReady {
         request: u64,
@@ -682,6 +688,11 @@ impl fmt::Debug for UserEvent {
                 .field("doc", doc)
                 .field("version", version)
                 .field("ranges", &ranges.len())
+                .finish(),
+            Self::CssVariablesReady { doc, version, .. } => f
+                .debug_struct("CssVariablesReady")
+                .field("doc", doc)
+                .field("version", version)
                 .finish(),
             Self::LocalDiagnosticsReady {
                 doc,

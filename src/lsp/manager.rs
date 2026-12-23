@@ -104,6 +104,12 @@ pub enum LspCommand {
         request_id: u64,
         range: LspRange,
     },
+    /// `textDocument/documentColor` (SPEC 40).
+    Colors {
+        path: PathBuf,
+        request_id: u64,
+        doc_version: u64,
+    },
     CancelRequest {
         path: PathBuf,
         request_id: u64,
@@ -192,6 +198,11 @@ pub enum LspEvent {
         request_id: u64,
         actions: Vec<CodeActionItem>,
     },
+    Colors {
+        path: PathBuf,
+        doc_version: u64,
+        colors: Vec<(LspRange, [f32; 4])>,
+    },
 }
 
 /// Internal message routed into the `lsp-manager` loop.
@@ -202,6 +213,9 @@ enum ManagerMsg {
         event: TransportEvent,
     },
 }
+
+/// Colors of one document taken from a server.
+const MAX_COLORS: usize = 5_000;
 
 /// Handle owned by `App` once the first compatible file is opened.
 pub struct LspManager {
@@ -265,6 +279,10 @@ enum PendingRequestKind {
     },
     CodeAction {
         path: PathBuf,
+    },
+    Colors {
+        path: PathBuf,
+        doc_version: u64,
     },
     /// The edit of action `index` of the Quick Fix list being gathered.
     CodeActionResolve {
@@ -479,6 +497,11 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 pos,
                 trigger_char,
             } => self.on_signature_help(path, request_id, doc_version, pos, trigger_char),
+            LspCommand::Colors {
+                path,
+                request_id,
+                doc_version,
+            } => self.on_colors(path, request_id, doc_version),
             LspCommand::CodeAction {
                 path,
                 request_id,
@@ -655,6 +678,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                             "publishDiagnostics": {
                                 "relatedInformation": false
                             },
+                            "colorProvider": { "dynamicRegistration": false },
                             "codeAction": {
                                 "dataSupport": true,
                                 "resolveSupport": { "properties": ["edit"] },
@@ -1128,6 +1152,32 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         }
     }
 
+    fn on_colors(&mut self, path: PathBuf, request_id: u64, doc_version: u64) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, &path);
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready || !srv.capabilities.color_provider {
+            return;
+        }
+        if let Some(ref tr) = srv.transport {
+            tr.send_request(
+                rpc_id,
+                "textDocument/documentColor",
+                Some(json!({ "textDocument": { "uri": path_to_file_uri(&path) } })),
+            );
+            srv.pending_requests.insert(
+                rpc_id,
+                (request_id, PendingRequestKind::Colors { path, doc_version }),
+            );
+            srv.ui_to_rpc_id.insert(request_id, rpc_id);
+        }
+    }
+
     fn on_cancel_request(&mut self, path: &Path, request_id: u64) {
         let Some(key) = self.file_to_key.get(path) else {
             return;
@@ -1364,6 +1414,15 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     request_id: ui_req_id,
                     doc_version,
                     info,
+                });
+            }
+            PendingRequestKind::Colors { path, doc_version } => {
+                let items = result.as_array().map_or(&[][..], Vec::as_slice);
+                let colors = items.iter().take(MAX_COLORS).filter_map(parse_color);
+                (self.emit)(LspEvent::Colors {
+                    path,
+                    doc_version,
+                    colors: colors.collect(),
                 });
             }
             PendingRequestKind::CodeAction { path } => {
@@ -1673,6 +1732,21 @@ fn diagnostic_touches(diagnostic: &Value, range: LspRange) -> bool {
 
 /// Reads a code action. `None` without an edit, and when it would change
 /// anything besides `current_file`.
+fn parse_color(item: &Value) -> Option<(LspRange, [f32; 4])> {
+    let range = serde_json::from_value(item.get("range")?.clone()).ok()?;
+    let channel = |name: &str| {
+        let value = item.get("color")?.get(name)?.as_f64()? as f32;
+        Some(value.clamp(0.0, 1.0))
+    };
+    let rgba = [
+        channel("red")?,
+        channel("green")?,
+        channel("blue")?,
+        channel("alpha")?,
+    ];
+    Some((range, rgba))
+}
+
 fn parse_code_action(item: &Value, current_file: &Path) -> Option<CodeActionItem> {
     let title = item.get("title")?.as_str()?.to_owned();
     let edit = item.get("edit")?;

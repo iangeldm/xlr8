@@ -6,7 +6,6 @@
 //! (`editor-detect`). The UI thread only paints what these workers send back.
 
 pub mod code_buffer;
-#[allow(dead_code)] // The variables come with the next step.
 pub mod colors;
 pub mod complete;
 pub mod diff;

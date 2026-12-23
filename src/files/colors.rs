@@ -406,16 +406,8 @@ impl CssVariables {
         Self { defined }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.defined.is_empty()
-    }
-
-    /// The line that defines `name` for a use at `line`: the last one before
-    /// it, or the first of all.
-    pub fn definition(&self, name: &str, line: u32) -> Option<u32> {
-        self.lookup(name, line).map(|(_, at, _)| *at)
-    }
-
+    /// The definition of `name` for a use at `line`: the last one before it,
+    /// or the first of all.
     fn lookup(&self, name: &str, line: u32) -> Option<&(String, u32, String)> {
         let mut all = self.defined.iter().filter(|(n, _, _)| n == name);
         let first = all.next()?;
@@ -1240,7 +1232,6 @@ mod tests {
         assert_eq!(vars.color("--b", 9), white, "from where it is defined");
         assert_eq!(vars.color("--loop", 9), None);
         assert_eq!(vars.color("--none", 9), None);
-        assert_eq!(vars.definition("--a", 1), Some(1));
         // Used before it is defined: the first one.
         let late = CssVariables::read("a\n--x: red;\n--x: blue;".lines());
         assert_eq!(late.color("--x", 0), red);

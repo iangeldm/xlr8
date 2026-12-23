@@ -57,6 +57,7 @@ impl Harness {
                     hover_provider: true,
                     definition_provider: true,
                     code_action_provider: true,
+                    color_provider: true,
                     ..Default::default()
                 },
                 open_docs: HashMap::from([(path.clone(), doc)]),
@@ -666,4 +667,35 @@ fn postcss_uses_the_css_server() {
     };
     assert_eq!(css("postcss"), Some(LspLanguage::Css));
     assert_eq!(css("postcss"), css("pcss"));
+}
+
+#[test]
+fn document_colors_are_read() {
+    let mut h = Harness::new(LspLanguage::Css, "a.css", "a\nb", ServerState::Ready);
+    h.core.handle_command(LspCommand::Colors {
+        path: h.path.clone(),
+        request_id: 5,
+        doc_version: 3,
+    });
+    let sent = h.sent("textDocument/documentColor").expect("asked");
+    let range = json!({
+        "start": { "line": 1, "character": 2 }, "end": { "line": 1, "character": 6 },
+    });
+    let color = json!({ "red": 1, "green": 0.5, "blue": 0, "alpha": 1 });
+    h.receive(json!({
+        "jsonrpc": "2.0", "id": sent["id"],
+        "result": [{ "range": range, "color": color }, { "range": range }],
+    }));
+    let colors = h.events.try_iter().find_map(|ev| match ev {
+        LspEvent::Colors {
+            doc_version: 3,
+            colors,
+            ..
+        } => Some(colors),
+        _ => None,
+    });
+    let colors = colors.expect("colors");
+    assert_eq!(colors.len(), 1);
+    assert_eq!(colors[0].0.start, at(1, 2));
+    assert_eq!(colors[0].1, [1.0, 0.5, 0.0, 1.0]);
 }

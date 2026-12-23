@@ -76,6 +76,12 @@ pub enum LintRequest {
         text: Arc<str>,
         tab_size: u8,
     },
+    /// The CSS variables of the buffer (SPEC 40).
+    CssVariables {
+        doc: DocId,
+        version: u64,
+        text: Arc<str>,
+    },
 }
 
 /// Handle of the `lint-worker` thread. Dropping it closes the channel and
@@ -134,7 +140,9 @@ impl LintWorker {
                 cancel_entry(&self.active_cli, *doc);
                 cancel_entry(&self.active_format, *doc);
             }
-            LintRequest::ValidateLocal { .. } | LintRequest::Folds { .. } => {}
+            LintRequest::ValidateLocal { .. }
+            | LintRequest::Folds { .. }
+            | LintRequest::CssVariables { .. } => {}
         }
         let _ = self.tx.send(req);
     }
@@ -210,6 +218,14 @@ fn worker_loop(
                     doc,
                     version,
                     ranges: ranges.into(),
+                });
+            }
+            LintRequest::CssVariables { doc, version, text } => {
+                let variables = crate::files::colors::CssVariables::read(text.lines());
+                emit(UserEvent::CssVariablesReady {
+                    doc,
+                    version,
+                    variables: Arc::new(variables),
                 });
             }
             LintRequest::ValidateLocal {
