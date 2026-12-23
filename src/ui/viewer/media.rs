@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use winit::window::CursorIcon;
 
 use crate::config::contrast::relative_luminance;
+use crate::files::diff::MediaVersion;
 use crate::files::document::{DocId, Stamp};
 use crate::media::details::MediaDetails;
 use crate::media::{Animation, DecodedImage, ImageId, MediaKind};
@@ -194,6 +195,8 @@ pub struct MediaView {
     pub body: Rect,
     /// Where the pointer was, while dragging.
     pub drag: Option<[f32; 2]>,
+    /// What it shows when that is not the file on disk: a side of a diff.
+    pub version: Option<MediaVersion>,
 }
 
 impl MediaView {
@@ -217,7 +220,23 @@ impl MediaView {
             reload: false,
             body: Rect::default(),
             drag: None,
+            version: None,
         }
+    }
+
+    /// Shows `version`, read as `doc`. Another version of the same kind keeps
+    /// the zoom, and the old picture until the new one arrives.
+    pub fn of_version(old: Option<Self>, version: MediaVersion, doc: DocId) -> Self {
+        let mut view = old
+            .filter(|view| view.kind == version.kind)
+            .unwrap_or_else(|| Self::new(version.kind, doc));
+        view.doc = doc;
+        view.drawing.reset();
+        view.error = version
+            .lfs
+            .then(|| "Git LFS keeps this version: only its pointer is here".to_owned());
+        view.version = Some(version);
+        view
     }
 
     /// Size in points of the PDF page being read.
@@ -335,7 +354,7 @@ pub fn render(
     let t = *p.tokens();
     if let Some(error) = view.error.clone() {
         view.body = area;
-        render_failed(p, ui, hits, area, &error);
+        render_failed(p, ui, hits, area, &error, view.version.is_none());
         return;
     }
     if view.pdf.is_some() {
@@ -434,8 +453,12 @@ fn render_failed(
     hits: &mut Vec<HitRegion>,
     body: Rect,
     error: &str,
+    on_disk: bool,
 ) {
     let bottom = widgets::empty_state(p, body, Icon::AlertCircle, "Cannot open file", error);
+    if !on_disk {
+        return;
+    }
     let label = "Open with system viewer";
     let width = super::button_width(p, label, false);
     let x = body.x + ((body.w - width) * 0.5).floor();

@@ -1747,11 +1747,14 @@ mod tests {
         repo.write("a.txt", "two\n");
         repo.write("n.txt", "new\n");
         repo.git(&["stash", "push", "-q", "--include-untracked"]);
-        let tracked = load(repo.path(), "a.txt", None, DiffMode::Stash { index: 0 }).expect("diff");
+        let tracked = load(repo.path(), "a.txt", None, DiffMode::Stash { index: 0 })
+            .diff
+            .expect("diff");
         assert_eq!(&*tracked.old_text, "one\n");
         assert_eq!(&*tracked.new_text, "two\n");
-        let untracked =
-            load(repo.path(), "n.txt", None, DiffMode::Stash { index: 0 }).expect("diff");
+        let untracked = load(repo.path(), "n.txt", None, DiffMode::Stash { index: 0 })
+            .diff
+            .expect("diff");
         assert_eq!(&*untracked.old_text, "");
         assert_eq!(&*untracked.new_text, "new\n");
     }

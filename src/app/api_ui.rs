@@ -1093,6 +1093,7 @@ impl App {
                 let _ = proxy.send_event(UserEvent::DiffReady {
                     request,
                     result: Ok(model),
+                    media: None,
                 });
             });
         }

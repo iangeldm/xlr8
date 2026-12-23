@@ -12,16 +12,20 @@ use std::sync::Arc;
 
 use winit::window::CursorIcon;
 
-use crate::files::diff::{DiffMode, DiffModel, DiffRow, DiffRowKind, line_text, unfold};
-use crate::files::document::{self, OpenError};
+use crate::files::diff::{
+    DiffMode, DiffModel, DiffRow, DiffRowKind, MediaVersion, MediaVersions, line_text, unfold,
+};
+use crate::files::document::{self, DocId, OpenError};
+use crate::media::{MediaKind, MediaSource};
 use crate::scm::patch::HunkAction;
 
-use super::super::design::{SPACE, WEIGHT_REGULAR};
+use super::super::design::{LABEL_STRONG, SPACE, WEIGHT_REGULAR};
 use super::super::layout::{Rect, rgba};
 use super::super::state::{HitRegion, UiState, WidgetId};
 use super::super::text::UiFont;
 use super::super::widgets::{Interaction, Painter};
 use super::code::{painted_runs, resolve_color};
+use super::media::{self, MediaView};
 use super::{HighlightCache, ViewerLayout, ViewerParams, ViewerSearch};
 
 /// How the diff is laid out.
@@ -52,6 +56,67 @@ pub const SIDE_BY_SIDE_COLUMNS: f32 = 160.0;
 
 /// A side-by-side row.
 pub type SplitRow = (Option<DiffRow>, Option<DiffRow>);
+
+/// The two versions of an image, SVG or PDF (SPEC 39).
+#[derive(Debug, Default)]
+pub struct DiffMedia {
+    pub old: Option<MediaView>,
+    pub new: Option<MediaView>,
+    /// Only the name changed.
+    renamed: bool,
+    /// The side the pointer used last is the old one.
+    on_old: bool,
+}
+
+impl DiffMedia {
+    pub fn sides(&self) -> impl Iterator<Item = &MediaView> {
+        self.old.iter().chain(&self.new)
+    }
+
+    pub fn sides_mut(&mut self) -> impl Iterator<Item = &mut MediaView> {
+        self.old.iter_mut().chain(&mut self.new)
+    }
+
+    /// Whether the old version is the one in use.
+    pub fn old_active(&self) -> bool {
+        self.old.is_some() && (self.on_old || self.new.is_none())
+    }
+
+    pub fn active(&self) -> Option<&MediaView> {
+        if self.old_active() {
+            self.old.as_ref()
+        } else {
+            self.new.as_ref()
+        }
+    }
+
+    pub fn active_mut(&mut self) -> Option<&mut MediaView> {
+        if self.old_active() {
+            self.old.as_mut()
+        } else {
+            self.new.as_mut()
+        }
+    }
+
+    /// The side painted under `pos` becomes the one in use.
+    pub fn aim(&mut self, pos: [f32; 2], area: Rect) {
+        if !area.contains(pos[0], pos[1]) {
+            return;
+        }
+        if let (Some(old), Some(new)) = (&self.old, &self.new) {
+            let [old, new] = [old.body, new.body];
+            self.on_old = if new.x > old.x {
+                pos[0] < new.x
+            } else {
+                pos[1] < new.y
+            };
+        }
+    }
+
+    fn showing_source(&self) -> bool {
+        self.sides().any(|m| m.show_source)
+    }
+}
 
 /// The diff of a changed file, open in a tab.
 #[derive(Debug)]
@@ -97,6 +162,8 @@ pub struct DiffView {
     pub hunks: Vec<(usize, HunkKind)>,
     /// Two texts with no file or repository behind them (SPEC 28).
     pub texts: bool,
+    /// Both versions of an image, SVG or PDF.
+    pub media: Option<Box<DiffMedia>>,
 }
 
 /// What a hunk changes (the color of its scrollbar mark).
@@ -142,7 +209,65 @@ impl DiffView {
             max_columns: 0,
             hunks: Vec::new(),
             texts: false,
+            media: None,
         }
+    }
+
+    /// Whether pictures cover the lines, if it has any.
+    pub fn showing_image(&self) -> bool {
+        self.media.as_ref().is_some_and(|m| !m.showing_source())
+    }
+
+    /// An SVG with both pictures and lines: whether the lines show.
+    pub fn drawing_source(&self) -> Option<bool> {
+        self.model.as_ref().filter(|m| !m.unchanged())?;
+        let media = self.media.as_ref()?;
+        media
+            .sides()
+            .all(|m| m.kind == MediaKind::Svg)
+            .then(|| media.showing_source())
+    }
+
+    /// The versions that came with the diff, after [`Self::apply`]. Returns
+    /// what to decode: a version already shown is not decoded again.
+    pub fn apply_media(
+        &mut self,
+        versions: Option<MediaVersions>,
+        mut next: impl FnMut() -> DocId,
+    ) -> Vec<(DocId, MediaSource, MediaKind)> {
+        let Some(versions) = versions else {
+            self.media = None;
+            return Vec::new();
+        };
+        // An SVG with no line diff has only its pictures.
+        let show_source = self.model.as_ref().is_some_and(|m| !m.unchanged())
+            && self.media.as_ref().is_some_and(|m| m.showing_source());
+        let mut media = self.media.take().unwrap_or_default();
+        let mut opens = Vec::new();
+        let mut side = |old: Option<MediaView>, version: Option<MediaVersion>| {
+            let version = version?;
+            let same = old
+                .as_ref()
+                .and_then(|v| v.version.as_ref())
+                .is_some_and(|v| (v.digest, v.kind) == (version.digest, version.kind));
+            let mut view = match old {
+                Some(view) if same => view,
+                old => {
+                    let doc = next();
+                    if !version.lfs {
+                        opens.push((doc, version.source.clone(), version.kind));
+                    }
+                    MediaView::of_version(old, version, doc)
+                }
+            };
+            view.show_source = show_source;
+            Some(view)
+        };
+        media.renamed = versions.renamed;
+        media.old = side(media.old.take(), versions.old);
+        media.new = side(media.new.take(), versions.new);
+        self.media = Some(media);
+        opens
     }
 
     /// The diff of two texts, computed by the caller: no git, no file.
@@ -861,6 +986,79 @@ fn hunk_buttons(
     }
 }
 
+/// The versions of an image, SVG or PDF, each under its name: next to each
+/// other, or one above the other in the inline layout.
+pub(super) fn render_media(
+    p: &mut Painter,
+    view: &mut DiffView,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    body: Rect,
+) {
+    let shown = view.shown;
+    let Some(media) = view.media.as_deref_mut() else {
+        return;
+    };
+    let t = *p.tokens();
+    let line = p.hairline();
+    let both = media.old.is_some() && media.new.is_some();
+    let (first, second) = match shown {
+        _ if !both => (body, body),
+        DiffLayout::SideBySide => {
+            let half = (body.w * 0.5).floor();
+            let x = body.x + half + line;
+            (
+                Rect::new(body.x, body.y, half, body.h),
+                Rect::new(x, body.y, body.right() - x, body.h),
+            )
+        }
+        DiffLayout::Inline => {
+            let half = (body.h * 0.5).floor();
+            let y = body.y + half + line;
+            (
+                Rect::new(body.x, body.y, body.w, half),
+                Rect::new(body.x, y, body.w, body.bottom() - y),
+            )
+        }
+    };
+    p.base(body, rgba(t.surface, 1.0), body);
+    let (before, after) = if both {
+        ("Before", "After")
+    } else if media.renamed {
+        ("", "Renamed, same content")
+    } else {
+        ("Deleted", "Added")
+    };
+    let after_color = if media.renamed {
+        p.theme.foreground
+    } else {
+        t.git_added
+    };
+    for (side, area, name, color) in [
+        (media.old.as_mut(), first, before, t.git_deleted),
+        (media.new.as_mut(), second, after, after_color),
+    ] {
+        let Some(side) = side else {
+            continue;
+        };
+        let label_h = p.s(24.0).min(area.h);
+        let strip = Rect::new(area.x, area.y, area.w, label_h);
+        let label = p.styled(name, LABEL_STRONG, None);
+        let x = strip.x + p.s(SPACE[4]);
+        p.emit_centered_y(&label, x, strip.y, strip.h, rgba(color, 1.0), strip);
+        let picture = Rect::new(area.x, strip.bottom(), area.w, area.h - label_h);
+        p.base(picture, rgba(p.theme.background, 1.0), picture);
+        media::render(p, side, None, ui, hits, picture);
+    }
+    if both {
+        let split = match shown {
+            DiffLayout::SideBySide => Rect::new(first.right(), body.y, line, body.h),
+            DiffLayout::Inline => Rect::new(body.x, first.bottom(), body.w, line),
+        };
+        p.with_lines(|p| p.rect(split, rgba(t.border, 1.0), None, 0.0, body));
+    }
+}
+
 /// Marks of the hunks on the scrollbar's track, at the right of `body`.
 pub fn render_hunk_marks(p: &mut Painter, view: &DiffView, body: Rect) {
     let total = view.row_count(view.shown);
@@ -931,6 +1129,65 @@ fn fold_row(
 mod tests {
     use super::*;
     use crate::files::diff::compute;
+    use crate::media::RasterFormat;
+
+    #[test]
+    fn a_picture_that_did_not_change_is_not_read_again() {
+        let version = |digest| MediaVersion {
+            kind: MediaKind::Raster(RasterFormat::Png),
+            source: MediaSource::Memory {
+                path: "a.png".into(),
+                bytes: Arc::from([]),
+            },
+            digest,
+            text: None,
+            lfs: false,
+        };
+        let versions = |old, new| MediaVersions {
+            old: Some(version(old)),
+            new: Some(version(new)),
+            renamed: false,
+        };
+        let mut docs = 0;
+        let mut next = || {
+            docs += 1;
+            docs
+        };
+        let mut v = DiffView::new(
+            PathBuf::from("/r/a.png"),
+            PathBuf::from("/r"),
+            "a.png".into(),
+            None,
+            DiffMode::All,
+            0,
+        );
+        assert_eq!(v.apply_media(Some(versions(1, 2)), &mut next).len(), 2);
+        assert!(v.showing_image());
+        if let Some(new) = v.media.as_mut().and_then(|m| m.new.as_mut()) {
+            new.set_zoom(crate::ui::viewer::media::Zoom::Factor(3.0));
+        }
+        assert!(v.apply_media(Some(versions(1, 2)), &mut next).is_empty());
+        // Saved again: only that side is read, and its zoom stays.
+        let opens = v.apply_media(Some(versions(1, 3)), &mut next);
+        assert_eq!(opens.iter().map(|o| o.0).collect::<Vec<_>>(), [3]);
+        let media = v.media.as_ref().expect("both sides");
+        let shown = media.new.as_ref().map(|m| (m.doc, m.scale()));
+        assert_eq!(shown, Some((3, 3.0)));
+        // A picture has no lines to switch to.
+        assert_eq!(v.drawing_source(), None);
+        // The keys act on the side under the pointer.
+        let media = v.media.as_mut().expect("both sides");
+        let area = Rect::new(0.0, 0.0, 200.0, 100.0);
+        for (side, x) in media.sides_mut().zip([0.0, 100.0]) {
+            side.body = Rect::new(x, 20.0, 100.0, 80.0);
+        }
+        media.aim([50.0, 50.0], area);
+        assert!(media.old_active());
+        media.aim([150.0, 50.0], area);
+        assert!(!media.old_active());
+        assert!(v.apply_media(None, &mut next).is_empty());
+        assert!(!v.showing_image());
+    }
 
     fn numbered(n: usize) -> String {
         (1..=n).map(|i| format!("line {i}\n")).collect()

@@ -12,7 +12,7 @@ use std::thread;
 use winit::event_loop::EventLoopProxy;
 
 use super::details::{self, FileDetails, MediaDetails};
-use super::{DecodedImage, MediaContent, MediaKind, pdf, raster, svg};
+use super::{DecodedImage, MediaContent, MediaKind, MediaSource, pdf, raster, svg};
 use crate::event::UserEvent;
 use crate::files::document::{DocId, HARD_CAP};
 use crate::renderer::VRAM_BUDGET;
@@ -22,7 +22,7 @@ use crate::ui::toast::ToastKind;
 #[derive(Debug, Clone)]
 pub enum CopySource {
     /// A still image, at the size of its file.
-    File(PathBuf),
+    File(MediaSource),
     /// The frame of an animation on screen.
     Frame(DecodedImage),
     Svg {
@@ -43,7 +43,7 @@ pub const THREAD: &str = "media-worker";
 pub enum MediaRequest {
     Open {
         doc: DocId,
-        path: PathBuf,
+        source: MediaSource,
         kind: MediaKind,
     },
     RasterizeSvg {
@@ -194,9 +194,9 @@ impl MediaWorker {
                     }
                     MediaRequest::Open {
                         doc,
-                        path,
+                        source,
                         kind: MediaKind::Pdf,
-                    } => emit(match pdf::open(&path) {
+                    } => emit(match pdf::open(source) {
                         Ok((opened, content, details)) => {
                             if let Some(opened) = opened {
                                 documents.insert(doc, opened);
@@ -245,8 +245,8 @@ impl MediaWorker {
                     }
                     MediaRequest::Copy { doc, source } => {
                         let image = match source {
-                            CopySource::File(path) => {
-                                raster::load_first_frame(&path, u32::MAX, u64::MAX).ok()
+                            CopySource::File(source) => {
+                                raster::load_first_frame(source, u32::MAX, u64::MAX).ok()
                             }
                             CopySource::Frame(image) => Some(image),
                             CopySource::Svg { source, scale } => {
@@ -372,16 +372,16 @@ fn run(
     let doc = request.doc();
     let result = match request {
         MediaRequest::Open {
-            path,
+            source,
             kind: MediaKind::Raster(_),
             ..
-        } => raster::load(&path, max_side, VRAM_BUDGET, cancelled),
+        } => raster::load(source, max_side, VRAM_BUDGET, cancelled),
         // Drawn apart, from the text in the editor: here only its details.
         MediaRequest::Open {
-            path,
+            source,
             kind: MediaKind::Svg,
             ..
-        } => drawing_details(&path).map(|details| (MediaContent::Svg, details)),
+        } => drawing_details(&source).map(|details| (MediaContent::Svg, details)),
         _ => Err("Not supported yet".to_owned()),
     };
     emit(match result {
@@ -408,10 +408,12 @@ fn straight_alpha(pixels: &[u8]) -> Vec<u8> {
     out
 }
 
-fn drawing_details(path: &std::path::Path) -> Result<MediaDetails, String> {
-    let file = FileDetails::read(path, "image/svg+xml").map_err(|err| err.to_string())?;
+fn drawing_details(source: &MediaSource) -> Result<MediaDetails, String> {
+    let file = FileDetails::read(source, "image/svg+xml").map_err(|err| err.to_string())?;
     let mut bytes = Vec::new();
-    let read = std::fs::File::open(path).and_then(|f| f.take(HARD_CAP).read_to_end(&mut bytes));
+    let read = source
+        .open()
+        .and_then(|f| f.take(HARD_CAP).read_to_end(&mut bytes));
     read.map_err(|err| err.to_string())?;
     if bytes.starts_with(&[0x1F, 0x8B]) {
         let mut unpacked = Vec::new();

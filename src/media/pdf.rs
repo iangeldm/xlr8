@@ -1,9 +1,7 @@
 //! PDF (SPEC 23) with the pure-Rust `hayro`: opened, described and drawn page
 //! by page on `media-worker`.
 
-use std::fs::File;
 use std::io::Read;
-use std::path::Path;
 use std::sync::Arc;
 
 use hayro::hayro_interpret::font::{Glyph, GlyphRun};
@@ -19,7 +17,7 @@ use hayro::{PixmapSettings, RenderCache, RenderSettings};
 
 use super::details::{FileDetails, MediaDetails, PdfDetails};
 use super::raster::fitted;
-use super::{DecodedImage, MediaContent, TextRun};
+use super::{DecodedImage, MediaContent, MediaSource, TextRun};
 
 /// Larger files are not read into memory.
 const MAX_BYTES: u64 = 512 << 20;
@@ -35,10 +33,13 @@ impl OpenedPdf {
     }
 }
 
-/// Reads the document at `path`. Without one to draw (protected, damaged)
+/// Reads the document in `source`. Without one to draw (protected, damaged)
 /// the details still come; only a file that cannot be read is an error.
-pub fn open(path: &Path) -> Result<(Option<OpenedPdf>, MediaContent, MediaDetails), String> {
-    let file = FileDetails::read(path, "application/pdf").map_err(|err| err.to_string())?;
+pub fn open(
+    source: impl Into<MediaSource>,
+) -> Result<(Option<OpenedPdf>, MediaContent, MediaDetails), String> {
+    let source = source.into();
+    let file = FileDetails::read(&source, "application/pdf").map_err(|err| err.to_string())?;
     let mut details = MediaDetails {
         file,
         ..MediaDetails::default()
@@ -52,7 +53,8 @@ pub fn open(path: &Path) -> Result<(Option<OpenedPdf>, MediaContent, MediaDetail
         ));
     }
     let mut bytes = Vec::new();
-    File::open(path)
+    source
+        .open()
         .and_then(|f| f.take(MAX_BYTES).read_to_end(&mut bytes))
         .map_err(|err| err.to_string())?;
     let pdf = match Pdf::new(bytes) {
@@ -306,6 +308,8 @@ fn version_name(version: PdfVersion) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     fn sample(name: &str) -> std::path::PathBuf {
@@ -316,7 +320,7 @@ mod tests {
 
     #[test]
     fn a_document_gives_its_pages_and_metadata() {
-        let (pdf, content, details) = open(&sample("pages.pdf")).unwrap();
+        let (pdf, content, details) = open(sample("pages.pdf")).unwrap();
         assert!(pdf.is_some());
         let MediaContent::Pdf { page_sizes } = content else {
             panic!("no pages");
@@ -332,7 +336,7 @@ mod tests {
 
     #[test]
     fn a_page_is_drawn_on_white_at_its_scale() {
-        let (pdf, ..) = open(&sample("sample.pdf")).unwrap();
+        let (pdf, ..) = open(sample("sample.pdf")).unwrap();
         let pdf = pdf.unwrap();
         let image = render(&pdf, 0, 2.0, 8192, 1 << 26).unwrap();
         assert_eq!((image.width, image.height), (400, 200));
@@ -346,7 +350,7 @@ mod tests {
 
     #[test]
     fn the_text_of_a_page_has_words_and_places() {
-        let (pdf, ..) = open(&sample("sample.pdf")).unwrap();
+        let (pdf, ..) = open(sample("sample.pdf")).unwrap();
         let runs = text(&pdf.unwrap(), 0);
         let all: String = runs.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(all, "Hello xlr8");
@@ -359,13 +363,13 @@ mod tests {
 
     #[test]
     fn protected_and_damaged_files_keep_their_details() {
-        let (pdf, content, details) = open(&sample("locked.pdf")).unwrap();
+        let (pdf, content, details) = open(sample("locked.pdf")).unwrap();
         assert!(pdf.is_none());
         assert!(matches!(content, MediaContent::Unavailable(why) if why == "Protected PDF"));
         assert!(details.pdf.unwrap().encrypted);
-        let (pdf, content, details) = open(&sample("sample.png")).unwrap();
+        let (pdf, content, details) = open(sample("sample.png")).unwrap();
         assert!(pdf.is_none() && matches!(content, MediaContent::Unavailable(_)));
         assert!(details.file.size > 0);
-        assert!(open(&sample("missing.pdf")).is_err());
+        assert!(open(sample("missing.pdf")).is_err());
     }
 }

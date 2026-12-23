@@ -121,6 +121,14 @@ impl TabView {
         }
     }
 
+    /// Whether an image covers its text, in a file or in a diff.
+    pub fn showing_image(&self) -> bool {
+        match self {
+            TabView::Diff(view) => view.showing_image(),
+            view => view.file().is_some_and(FileView::showing_image),
+        }
+    }
+
     pub fn diff(&self) -> Option<&DiffView> {
         match self {
             TabView::Diff(view) => Some(view),
@@ -1756,6 +1764,10 @@ enum PreviewToggle {
     Svg {
         showing_source: bool,
     },
+    /// The pictures and the lines of a changed SVG.
+    SvgDiff {
+        showing_lines: bool,
+    },
     Markdown {
         showing_preview: bool,
     },
@@ -2126,13 +2138,19 @@ pub fn render_viewer(
                 diff: (!view.texts).then_some((view.mode, shown)),
                 in_memory: view.texts,
                 read_only: false,
-                media: false,
-                searchable: true,
-                preview: None,
+                media: view.showing_image(),
+                searchable: !view.showing_image(),
+                preview: view
+                    .drawing_source()
+                    .map(|showing_lines| PreviewToggle::SvgDiff { showing_lines }),
                 details: None,
             };
             render_header(&mut p, &info, params, ui, hits, header);
             view.layout = layout;
+            if view.showing_image() {
+                diff::render_media(&mut p, view, ui, hits, body);
+                return;
+            }
             if let Some(err) = view.error.clone() {
                 render_error(&mut p, ui, hits, body, &err, true);
                 return;
@@ -2476,6 +2494,12 @@ fn render_header(
                     "Show code"
                 },
             ),
+            PreviewToggle::SvgDiff {
+                showing_lines: true,
+            } => (Icon::Eye, "Show images"),
+            PreviewToggle::SvgDiff {
+                showing_lines: false,
+            } => (Icon::GitCompare, "Show line diff"),
             PreviewToggle::Markdown { showing_preview } => (
                 if showing_preview {
                     Icon::FileCode
@@ -3381,7 +3405,8 @@ fn render_error(
             OpenError::TooLarge { size, .. } if diff => (
                 Icon::FileText,
                 format!("Large diff · {}", size_label(*size)),
-                "Diffs of files over 5 MB or 100 000 lines are not shown".to_owned(),
+                "Diffs of files over 5 MB (images, 64 MB) or 100 000 lines are not shown"
+                    .to_owned(),
                 vec![("Open in editor", ViewerAction::OpenInEditor, true)],
             ),
             OpenError::Io(message) if diff => (

@@ -8,7 +8,8 @@
 //!   not have (no commits, untracked, deleted) is empty.
 //! - A rename compares with its old path on the `HEAD` side.
 //! - Unchanged stretches between hunks fold into one row.
-//! - Binary and large files get the viewer's errors (same limits).
+//! - Binary and large files get the viewer's errors (same limits). Images,
+//!   SVG and PDF also hand over both versions, to be shown (SPEC 39).
 //! - Lines are compared without their `\n`: a missing newline at the end
 //!   of the file is not a change.
 
@@ -19,8 +20,10 @@ use std::time::Duration;
 use similar::{Algorithm, ChangeTag, DiffTag, TextDiff, capture_diff_slices, group_diff_ops};
 
 use super::document::{
-    BINARY_SNIFF, LARGE_BYTES, LARGE_LINES, OpenError, decode, is_binary, normalize_newlines,
+    BINARY_SNIFF, HARD_CAP, LARGE_BYTES, LARGE_LINES, OpenError, decode, is_binary,
+    normalize_newlines,
 };
+use crate::media::{MediaKind, MediaSource, SNIFF_BYTES};
 
 /// Byte ranges inside a line.
 pub type ByteRanges = Vec<(u32, u32)>;
@@ -438,11 +441,77 @@ pub fn unfold(row: &DiffRow) -> Vec<DiffRow> {
         .collect()
 }
 
+/// A version of an image, SVG or PDF.
+#[derive(Debug, Clone)]
+pub struct MediaVersion {
+    pub kind: MediaKind,
+    pub source: MediaSource,
+    /// Hash of its bytes: the same picture is not decoded again.
+    pub digest: u64,
+    /// The code of an SVG, which is what gets drawn.
+    pub text: Option<Arc<str>>,
+    /// Git LFS keeps the file elsewhere: these bytes only point to it.
+    pub lfs: bool,
+}
+
+/// Both versions of an image, SVG or PDF; `None`: that side does not have
+/// the file.
+#[derive(Debug, Clone)]
+pub struct MediaVersions {
+    pub old: Option<MediaVersion>,
+    pub new: Option<MediaVersion>,
+    /// Only its name changed: the picture is in `new`.
+    pub renamed: bool,
+}
+
+/// What `diff-worker` answers: the line diff and, for media, what to show.
+#[derive(Debug)]
+pub struct Loaded {
+    pub diff: Result<DiffModel, OpenError>,
+    pub media: Option<MediaVersions>,
+}
+
+/// How a Git LFS pointer starts.
+const LFS_POINTER: &[u8] = b"version https://git-lfs.github.com/spec/";
+
+fn media_version(path: &str, bytes: &[u8]) -> Option<MediaVersion> {
+    use std::hash::{DefaultHasher, Hasher};
+    let path = std::path::PathBuf::from(path);
+    let kind = MediaKind::detect(&path, &bytes[..bytes.len().min(SNIFF_BYTES)])?;
+    let mut hasher = DefaultHasher::new();
+    hasher.write(bytes);
+    Some(MediaVersion {
+        kind,
+        digest: hasher.finish(),
+        text: (kind == MediaKind::Svg).then(|| svg_text(bytes)).flatten(),
+        lfs: bytes.starts_with(LFS_POINTER),
+        source: MediaSource::Memory {
+            path,
+            bytes: Arc::from(bytes),
+        },
+    })
+}
+
+/// The code of an SVG, unpacked when it is an `.svgz`.
+fn svg_text(bytes: &[u8]) -> Option<Arc<str>> {
+    use std::io::Read;
+    if !bytes.starts_with(&[0x1F, 0x8B]) {
+        return Some(Arc::from(normalize_newlines(decode(bytes))));
+    }
+    // Bounded: a small file may unpack to any size.
+    let mut unpacked = Vec::new();
+    flate2::read::GzDecoder::new(bytes)
+        .take(HARD_CAP)
+        .read_to_end(&mut unpacked)
+        .ok()?;
+    Some(Arc::from(normalize_newlines(decode(&unpacked))))
+}
+
 /// One side of a diff as bytes; `None`: the side does not have the file.
 type Side = Option<Vec<u8>>;
 
 fn git_side(repo_root: &Path, spec: &str) -> Result<Side, OpenError> {
-    crate::git::git_output(repo_root, &["show", spec], GIT_TIMEOUT)
+    crate::git::git_output(repo_root, &["show", "--no-textconv", spec], GIT_TIMEOUT)
         .map_err(|()| OpenError::Io(format!("git show {spec} failed or timed out")))
 }
 
@@ -451,7 +520,7 @@ fn work_side(repo_root: &Path, path: &str) -> Result<Side, OpenError> {
     match std::fs::metadata(&full) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(OpenError::Io(err.to_string())),
-        Ok(meta) if meta.len() > LARGE_BYTES => Err(OpenError::TooLarge {
+        Ok(meta) if meta.len() > size_limit(path) => Err(OpenError::TooLarge {
             size: meta.len(),
             lines: None,
         }),
@@ -461,16 +530,94 @@ fn work_side(repo_root: &Path, path: &str) -> Result<Side, OpenError> {
     }
 }
 
+/// Bytes a side may have, by its name.
+fn size_limit(path: &str) -> u64 {
+    if MediaKind::detect(Path::new(path), &[]).is_some() {
+        HARD_CAP
+    } else {
+        LARGE_BYTES
+    }
+}
+
 /// Reads both sides of `path` (relative to `repo_root`, `/` separators)
 /// for `mode` and diffs them. `old_path` is the old name of a rename.
-pub fn load(
+pub fn load(repo_root: &Path, path: &str, old_path: Option<&str>, mode: DiffMode) -> Loaded {
+    let (old, new) = match sides(repo_root, path, old_path, mode) {
+        Ok(sides) => sides,
+        Err(err) => {
+            return Loaded {
+                diff: Err(err),
+                media: None,
+            };
+        }
+    };
+    let same = old == new;
+    // The sides that go by the old name (see `sides`).
+    let named = matches!(
+        mode,
+        DiffMode::All | DiffMode::Staged | DiffMode::Commit { .. }
+    );
+    let renamed = same && named && old_path.is_some_and(|old| old != path);
+    let mut media = versions(&old, &new, old_path.unwrap_or(path), path);
+    if renamed && let Some(media) = &mut media {
+        media.old = None;
+        media.renamed = true;
+    } else if same {
+        media = None;
+    }
+    let drawings = media.as_ref().is_none_or(|m| {
+        [&m.old, &m.new]
+            .into_iter()
+            .flatten()
+            .all(|v| v.kind == MediaKind::Svg)
+    });
+    let diff = if same && binary(&new) {
+        Ok(compute(path, old_path, mode, "", ""))
+    } else if drawings {
+        diff_sides(old, new, path, old_path, mode)
+    } else {
+        let size = side_size(&old).max(side_size(&new));
+        Err(OpenError::Binary { size })
+    };
+    // Only its line ends changed.
+    if !renamed && diff.as_ref().is_ok_and(DiffModel::unchanged) {
+        media = None;
+    }
+    Loaded { diff, media }
+}
+
+/// Both sides as media, when every one there is.
+fn versions(old: &Side, new: &Side, old_path: &str, path: &str) -> Option<MediaVersions> {
+    let version = |side: &Side, path: &str| match side {
+        Some(bytes) if bytes.len() as u64 > HARD_CAP => None,
+        Some(bytes) => media_version(path, bytes).map(Some),
+        None => Some(None),
+    };
+    let (old, new) = (version(old, old_path)?, version(new, path)?);
+    (old.is_some() || new.is_some()).then_some(MediaVersions {
+        old,
+        new,
+        renamed: false,
+    })
+}
+
+fn side_size(side: &Side) -> u64 {
+    side.as_ref().map_or(0, |b| b.len() as u64)
+}
+
+fn binary(side: &Side) -> bool {
+    side.as_ref()
+        .is_some_and(|b| is_binary(&b[..b.len().min(BINARY_SNIFF)]))
+}
+
+fn sides(
     repo_root: &Path,
     path: &str,
     old_path: Option<&str>,
     mode: DiffMode,
-) -> Result<DiffModel, OpenError> {
+) -> Result<(Side, Side), OpenError> {
     let head_path = old_path.unwrap_or(path);
-    let (old, new) = match mode {
+    Ok(match mode {
         DiffMode::All => (
             git_side(repo_root, &format!("HEAD:{head_path}"))?,
             work_side(repo_root, path)?,
@@ -500,19 +647,23 @@ pub fn load(
             };
             (git_side(repo_root, &format!("{stash}^1:{path}"))?, new)
         }
-    };
-    let size = |s: &Side| s.as_ref().map_or(0, |b| b.len() as u64);
-    let largest = size(&old).max(size(&new));
+    })
+}
+
+fn diff_sides(
+    old: Side,
+    new: Side,
+    path: &str,
+    old_path: Option<&str>,
+    mode: DiffMode,
+) -> Result<DiffModel, OpenError> {
+    let largest = side_size(&old).max(side_size(&new));
     if largest > LARGE_BYTES {
         return Err(OpenError::TooLarge {
             size: largest,
             lines: None,
         });
     }
-    let binary = |s: &Side| {
-        s.as_ref()
-            .is_some_and(|b| is_binary(&b[..b.len().min(BINARY_SNIFF)]))
-    };
     if binary(&old) || binary(&new) {
         return Err(OpenError::Binary { size: largest });
     }
@@ -563,7 +714,7 @@ impl DiffWorker {
                     }
                     for job in jobs {
                         let started = std::time::Instant::now();
-                        let result =
+                        let loaded =
                             load(&job.repo_root, &job.path, job.old_path.as_deref(), job.mode);
                         log::debug!(
                             "diff: {} ({:?}) in {} ms",
@@ -573,7 +724,8 @@ impl DiffWorker {
                         );
                         let event = crate::event::UserEvent::DiffReady {
                             request: job.request,
-                            result,
+                            result: loaded.diff,
+                            media: loaded.media.map(Box::new),
                         };
                         if proxy.send_event(event).is_err() {
                             return;
@@ -595,6 +747,15 @@ impl DiffWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn load(
+        repo: &Path,
+        path: &str,
+        old_path: Option<&str>,
+        mode: DiffMode,
+    ) -> Result<DiffModel, OpenError> {
+        super::load(repo, path, old_path, mode).diff
+    }
     use std::process::{Command, Stdio};
 
     fn kinds(m: &DiffModel) -> String {
@@ -832,6 +993,73 @@ mod tests {
             load(&repo, "b.bin", None, DiffMode::All),
             Err(OpenError::Binary { .. })
         ));
+        assert!(
+            super::load(&repo, "b.bin", None, DiffMode::All)
+                .media
+                .is_none()
+        );
+
+        // Images: both versions, whatever happened to them.
+        let sample = |name: &str| {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/media");
+            std::fs::read(dir.join(name)).unwrap()
+        };
+        let (png, gif) = (sample("sample.png"), sample("sample.gif"));
+        let put = |name: &str, bytes: &[u8]| std::fs::write(repo.join(name), bytes).unwrap();
+        let bytes = |v: &Option<MediaVersion>| {
+            v.as_ref().map(|v| match &v.source {
+                MediaSource::Memory { bytes, .. } => bytes.to_vec(),
+                MediaSource::File(_) => panic!("read from disk"),
+            })
+        };
+        let shown = |path: &str, old: Option<&str>, mode| {
+            let loaded = super::load(&repo, path, old, mode);
+            loaded.media.map(|m| (bytes(&m.old), bytes(&m.new)))
+        };
+        for name in ["changed.png", "gone.png", "before.png"] {
+            put(name, &png);
+        }
+        put("drawing.svg", b"<svg width=\"1\"/>\n");
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "images"]);
+        let hash = CommitId::new(&git(&["rev-parse", "HEAD"])).unwrap();
+        put("changed.png", &gif);
+        put("added.png", &gif);
+        std::fs::remove_file(repo.join("gone.png")).unwrap();
+        git(&["mv", "before.png", "after.png"]);
+        let moved = super::load(&repo, "after.png", Some("before.png"), DiffMode::All);
+        assert!(moved.diff.expect("diff").unchanged());
+        let moved = moved.media.expect("the picture");
+        assert!(moved.renamed && moved.old.is_none());
+        assert_eq!(bytes(&moved.new), Some(png.clone()));
+        put("after.png", &gif);
+        put("drawing.svg", b"<svg width=\"2\"/>\n");
+        let (old, new) = (Some(png), Some(gif));
+        let both = Some((old.clone(), new.clone()));
+        let all = DiffMode::All;
+        assert_eq!(shown("changed.png", None, all), both);
+        assert_eq!(shown("added.png", None, all), Some((None, new.clone())));
+        assert_eq!(shown("gone.png", None, all), Some((old.clone(), None)));
+        assert_eq!(shown("after.png", Some("before.png"), all), both);
+        let commit = DiffMode::Commit { hash };
+        assert_eq!(shown("changed.png", None, commit), Some((None, old)));
+        // Nothing staged: no picture, «No changes».
+        assert_eq!(shown("changed.png", None, DiffMode::Staged), None);
+        assert!(
+            load(&repo, "changed.png", None, DiffMode::Staged)
+                .expect("diff")
+                .unchanged()
+        );
+        git(&["add", "changed.png"]);
+        assert_eq!(shown("changed.png", None, DiffMode::Staged), both);
+        // An SVG has its pictures and its lines.
+        let drawing = super::load(&repo, "drawing.svg", None, all);
+        assert_eq!(kinds(&drawing.diff.expect("diff")), "-+");
+        let new = drawing.media.and_then(|m| m.new).expect("a drawing");
+        assert_eq!(new.text.as_deref(), Some("<svg width=\"2\"/>\n"));
+        // Only its line ends changed.
+        put("drawing.svg", b"<svg width=\"1\"/>\r\n");
+        assert_eq!(shown("drawing.svg", None, all), None);
         let _ = std::fs::remove_dir_all(&repo);
     }
 }

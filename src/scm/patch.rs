@@ -277,7 +277,9 @@ mod tests {
 
     /// The view's hunks of `f.txt` in `mode` (the same as the diff view).
     fn view_hunks(repo: &TempRepo, mode: crate::files::diff::DiffMode) -> Vec<HunkRange> {
-        let model = crate::files::diff::load(repo.path(), "f.txt", None, mode).expect("diff");
+        let model = crate::files::diff::load(repo.path(), "f.txt", None, mode)
+            .diff
+            .expect("diff");
         model
             .hunks
             .iter()

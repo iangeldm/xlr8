@@ -10,7 +10,8 @@ pub mod raster;
 pub mod svg;
 pub mod worker;
 
-use std::path::Path;
+use std::io::{BufRead, BufReader, Cursor, Seek};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -119,6 +120,67 @@ fn is_svg(head: &[u8]) -> bool {
     rest.strip_prefix(b"<svg")
         .and_then(<[u8]>::first)
         .is_some_and(|&b| b.is_ascii_whitespace() || b == b'>' || b == b'/')
+}
+
+/// Where the bytes of a media file are.
+#[derive(Clone)]
+pub enum MediaSource {
+    /// A file on disk.
+    File(PathBuf),
+    /// A version git keeps, or the one a diff compared (SPEC 39). `path`
+    /// only names it.
+    Memory { path: PathBuf, bytes: Arc<[u8]> },
+}
+
+/// What the decoders read from.
+pub trait MediaRead: BufRead + Seek + Send {}
+impl<T: BufRead + Seek + Send> MediaRead for T {}
+
+impl MediaSource {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::File(path) | Self::Memory { path, .. } => path,
+        }
+    }
+
+    pub fn open(&self) -> std::io::Result<Box<dyn MediaRead>> {
+        Ok(match self {
+            Self::File(path) => Box::new(BufReader::new(std::fs::File::open(path)?)),
+            Self::Memory { bytes, .. } => Box::new(Cursor::new(Arc::clone(bytes))),
+        })
+    }
+}
+
+impl std::fmt::Debug for MediaSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::File(path) => f.debug_tuple("File").field(path).finish(),
+            // Never the bytes.
+            Self::Memory { path, bytes } => f
+                .debug_struct("Memory")
+                .field("path", path)
+                .field("len", &bytes.len())
+                .finish(),
+        }
+    }
+}
+
+impl From<PathBuf> for MediaSource {
+    fn from(path: PathBuf) -> Self {
+        Self::File(path)
+    }
+}
+
+impl From<&PathBuf> for MediaSource {
+    fn from(path: &PathBuf) -> Self {
+        Self::File(path.clone())
+    }
+}
+
+impl From<&MediaSource> for MediaSource {
+    fn from(source: &MediaSource) -> Self {
+        source.clone()
+    }
 }
 
 /// Opaque texture handle owned by the renderer (SPEC 23).

@@ -241,6 +241,8 @@ pub enum UserEvent {
     DiffReady {
         request: u64,
         result: Result<crate::files::diff::DiffModel, crate::files::document::OpenError>,
+        /// Both versions of an image, SVG or PDF (SPEC 39).
+        media: Option<Box<crate::files::diff::MediaVersions>>,
     },
     /// `fs-worker` searched a viewer document: `(line, start byte, end
     /// byte)` of each match, at most 10 000 (SPEC 13).
@@ -621,7 +623,9 @@ impl fmt::Debug for UserEvent {
                 .field("files", &changes.as_ref().map(|c| c.files.len()))
                 .finish(),
             Self::Api(_) => f.write_str("Api"),
-            Self::DiffReady { request, result } => f
+            Self::DiffReady {
+                request, result, ..
+            } => f
                 .debug_struct("DiffReady")
                 .field("request", request)
                 .field(

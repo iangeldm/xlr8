@@ -26,7 +26,7 @@ use crate::ui::layout::Rect;
 use crate::ui::toast::ToastKind;
 use crate::ui::viewer::code::modeled_range;
 use crate::ui::viewer::{
-    EditorTabDrag, EditorWindow, FileView, TabView, TextRange, ViewerAction, ViewerSearch,
+    DiffView, EditorTabDrag, EditorWindow, FileView, TabView, TextRange, ViewerAction, ViewerSearch,
 };
 use crate::ui::widgets::ButtonKind;
 
@@ -337,7 +337,7 @@ impl App {
             self.run_viewer_search();
         }
         if let Some((path, kind)) = media {
-            self.request_media(request, path, kind);
+            self.request_media(request, path.into(), kind);
         }
         self.apply_pending_select(request);
         self.schedule_redraw();
@@ -1320,7 +1320,16 @@ impl App {
                 self.schedule_redraw();
                 return true;
             }
-            return self.media_key(event);
+            // The pictures of a diff: the layout, then their keys.
+            let diff = self.active_tab().is_some_and(|t| t.view.diff().is_some());
+            if diff && self.diff_key(event, mods) {
+                self.schedule_redraw();
+                return true;
+            }
+            let took = self.media_key(event);
+            if took || !diff {
+                return took;
+            }
         }
         if self.goto_key(event, primary) {
             self.schedule_redraw();
@@ -1595,7 +1604,12 @@ impl App {
     /// `Ctrl+F` (`Cmd+F`) or the header's button: opens the search field
     /// (or gives it the keyboard back). Prefills from a single-line selection.
     pub(super) fn open_viewer_search(&mut self) {
-        if self.active_file_view().is_some_and(|v| v.hidden_values) {
+        // The pictures of a diff have nothing to search.
+        let pictures = self
+            .active_tab()
+            .and_then(|t| t.view.diff())
+            .is_some_and(DiffView::showing_image);
+        if self.active_file_view().is_some_and(|v| v.hidden_values) || pictures {
             return;
         }
         let seed = self

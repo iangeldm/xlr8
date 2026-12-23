@@ -1,9 +1,6 @@
 //! Raster images (SPEC 23): decoded on `media-worker`, turned upright, shrunk
 //! to fit a texture and premultiplied.
 
-use std::fs::File;
-use std::io::BufReader;
-use std::path::Path;
 use std::time::Duration;
 
 use image::codecs::gif::GifDecoder;
@@ -15,7 +12,7 @@ use image::{
 };
 
 use super::details::{self, FileDetails, ImageDetails, MediaDetails};
-use super::{Animation, DecodedImage, MediaContent};
+use super::{Animation, DecodedImage, MediaContent, MediaRead, MediaSource};
 
 /// Larger images are not decoded.
 pub const MAX_PIXELS: u64 = 200_000_000;
@@ -25,34 +22,42 @@ const MAX_ALLOC: u64 = 1 << 30;
 const MIN_DELAY: Duration = Duration::from_millis(10);
 const DEFAULT_DELAY: Duration = Duration::from_millis(100);
 
-/// Decodes the image at `path`. Its pixels are no wider or taller than
+/// A reader of `source` that knows its format, by its content and, when that
+/// says nothing, by its extension.
+fn reader(source: &MediaSource) -> Result<ImageReader<Box<dyn MediaRead>>, String> {
+    let mut reader = ImageReader::new(source.open().map_err(|err| err.to_string())?);
+    if let Ok(format) = ImageFormat::from_path(source.path()) {
+        reader.set_format(format);
+    }
+    reader.with_guessed_format().map_err(|err| err.to_string())
+}
+
+/// Decodes the image in `source`. Its pixels are no wider or taller than
 /// `max_side` and take no more than `max_bytes`; the details keep the size of
 /// the file. An animation whose frames are over `max_bytes` gives only the
 /// first one. `cancelled` turns true when nobody waits for it any more.
 /// What cannot be shown still has its details; only a file that cannot be
 /// read is an error.
 pub fn load(
-    path: &Path,
+    source: impl Into<MediaSource>,
     max_side: u32,
     max_bytes: u64,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<(MediaContent, MediaDetails), String> {
-    let format = ImageReader::open(path)
-        .and_then(ImageReader::with_guessed_format)
-        .map_err(|err| err.to_string())?
-        .format();
+    let source = &source.into();
+    let format = reader(source)?.format();
     let mime = format.map_or("", |f| f.to_mime_type());
     let mut details = MediaDetails {
-        file: FileDetails::read(path, mime).map_err(|err| err.to_string())?,
+        file: FileDetails::read(source, mime).map_err(|err| err.to_string())?,
         ..MediaDetails::default()
     };
     if matches!(
         format,
         Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP | ImageFormat::Avif)
     ) {
-        details.exif = details::exif(path);
+        details.exif = details::exif(source);
     }
-    let content = match decode(path, format, max_side, max_bytes, cancelled, &mut details) {
+    let content = match decode(source, format, max_side, max_bytes, cancelled, &mut details) {
         Ok(content) => content,
         Err(error) => MediaContent::Unavailable(error),
     };
@@ -60,7 +65,7 @@ pub fn load(
 }
 
 fn decode(
-    path: &Path,
+    source: &MediaSource,
     format: Option<ImageFormat>,
     max_side: u32,
     max_bytes: u64,
@@ -68,9 +73,7 @@ fn decode(
     details: &mut MediaDetails,
 ) -> Result<MediaContent, String> {
     let text = |err: image::ImageError| err.to_string();
-    let mut reader = ImageReader::open(path)
-        .and_then(ImageReader::with_guessed_format)
-        .map_err(|err| err.to_string())?;
+    let mut reader = reader(source)?;
     let mut limits = Limits::no_limits();
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
@@ -86,7 +89,7 @@ fn decode(
         alpha: decoder.color_type().has_alpha(),
         frames: 1,
         ico_sizes: match format {
-            Some(ImageFormat::Ico) => details::ico_sizes(path),
+            Some(ImageFormat::Ico) => details::ico_sizes(source),
             _ => Vec::new(),
         },
         icc: decoder.icc_profile().ok().flatten().map(|profile| {
@@ -102,7 +105,7 @@ fn decode(
     }
     // A broken orientation tag is no reason not to show the picture.
     let orientation = decoder.orientation().ok();
-    let content = match animation_frames(path, format)? {
+    let content = match animation_frames(source, format)? {
         Some(frames) => {
             let (content, omitted) = animate(frames, max_side, max_bytes, cancelled)?;
             image.frames_omitted = omitted;
@@ -139,17 +142,15 @@ fn color_name(color: ExtendedColorType) -> String {
     }
 }
 
-/// Decodes only the first frame of the image at `path` (never decoding all
+/// Decodes only the first frame of the image in `source` (never decoding all
 /// frames of an animated GIF/WebP), scaled to fit `max_side` and `max_bytes`.
 pub fn load_first_frame(
-    path: &Path,
+    source: impl Into<MediaSource>,
     max_side: u32,
     max_bytes: u64,
 ) -> Result<DecodedImage, String> {
     let text = |err: image::ImageError| err.to_string();
-    let mut reader = ImageReader::open(path)
-        .and_then(ImageReader::with_guessed_format)
-        .map_err(|err| err.to_string())?;
+    let mut reader = reader(&source.into())?;
     let mut limits = Limits::no_limits();
     limits.max_alloc = Some(MAX_ALLOC);
     reader.limits(limits);
@@ -183,14 +184,10 @@ fn frame(mut pixels: RgbaImage, max_side: u32, max_bytes: u64) -> DecodedImage {
 
 /// The frames of an animated GIF or WebP; `None` for anything else.
 fn animation_frames(
-    path: &Path,
+    source: &MediaSource,
     format: Option<ImageFormat>,
 ) -> Result<Option<Frames<'static>>, String> {
-    let open = || {
-        File::open(path)
-            .map(BufReader::new)
-            .map_err(|err| err.to_string())
-    };
+    let open = || source.open().map_err(|err| err.to_string());
     let text = |err: image::ImageError| err.to_string();
     let mut limits = Limits::no_limits();
     limits.max_alloc = Some(MAX_ALLOC);
@@ -289,6 +286,8 @@ pub(super) fn fitted(width: u32, height: u32, max_side: u32, max_bytes: u64) -> 
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     fn sample(name: &str) -> std::path::PathBuf {
@@ -298,7 +297,7 @@ mod tests {
     }
 
     fn still(name: &str, max_side: u32) -> (DecodedImage, MediaDetails) {
-        match load(&sample(name), max_side, 1 << 20, &|| false).unwrap() {
+        match load(sample(name), max_side, 1 << 20, &|| false).unwrap() {
             (MediaContent::Still(image), details) => (image, details),
             (other, _) => panic!("{name}: {other:?}"),
         }
@@ -325,7 +324,7 @@ mod tests {
     #[test]
     fn animations_give_every_frame_and_its_delay() {
         for name in ["sample.gif", "sample.webp"] {
-            let (content, details) = load(&sample(name), 8192, 1 << 20, &|| false).unwrap();
+            let (content, details) = load(sample(name), 8192, 1 << 20, &|| false).unwrap();
             let MediaContent::Animated(animation) = content else {
                 panic!("{name}: not animated");
             };
@@ -349,13 +348,13 @@ mod tests {
     #[test]
     fn a_large_animation_keeps_its_first_frame() {
         // Room for one frame of 48 bytes, not for two.
-        let (content, details) = load(&sample("sample.gif"), 8192, 60, &|| false).unwrap();
+        let (content, details) = load(sample("sample.gif"), 8192, 60, &|| false).unwrap();
         assert!(matches!(content, MediaContent::Still(_)));
         assert!(details.image.unwrap().frames_omitted);
     }
 
     fn unavailable(name: &str, cancelled: bool) -> MediaDetails {
-        let (content, details) = load(&sample(name), 8192, 1 << 20, &|| cancelled).unwrap();
+        let (content, details) = load(sample(name), 8192, 1 << 20, &|| cancelled).unwrap();
         assert!(matches!(content, MediaContent::Unavailable(_)), "{name}");
         details
     }
@@ -403,6 +402,6 @@ mod tests {
     #[test]
     fn a_damaged_file_keeps_its_details() {
         assert!(unavailable("sample.svg", false).file.size > 0);
-        assert!(load(&sample("missing.png"), 8192, 1 << 20, &|| false).is_err());
+        assert!(load(sample("missing.png"), 8192, 1 << 20, &|| false).is_err());
     }
 }

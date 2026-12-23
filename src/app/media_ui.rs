@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::slice;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -15,11 +16,12 @@ use super::detach_ui::DetachKind;
 use super::files_ui::{FileMenu, FileMenuAction, MenuReturnFocus};
 use crate::bindings::Action;
 use crate::clipboard::ClipboardKind;
+use crate::files::diff::DiffMode;
 use crate::files::document::DocId;
 use crate::input::Mods;
 use crate::media::details::MediaDetails;
 use crate::media::worker::{CopySource, MediaRequest, MediaWorker};
-use crate::media::{DecodedImage, MediaContent, MediaKind, TextRun};
+use crate::media::{DecodedImage, MediaContent, MediaKind, MediaSource, TextRun};
 use crate::ui::anim::AnimKey;
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::icons::Icon;
@@ -37,7 +39,7 @@ const PAN_STEP: f32 = 64.0;
 const NOTCH: f32 = 48.0;
 
 impl App {
-    pub(super) fn request_media(&mut self, doc: DocId, path: PathBuf, kind: MediaKind) {
+    pub(super) fn request_media(&mut self, doc: DocId, source: MediaSource, kind: MediaKind) {
         let Some(max_side) = self.renderer.as_ref().map(|r| r.max_image_side()) else {
             return;
         };
@@ -49,7 +51,7 @@ impl App {
         // its size on screen is known (see `media_draw`).
         //
         // For a drawing this only gives the details.
-        worker.request(MediaRequest::Open { doc, path, kind });
+        worker.request(MediaRequest::Open { doc, source, kind });
     }
 
     pub(super) fn on_svg_rasterized(
@@ -229,79 +231,34 @@ impl App {
         self.media_worker.as_ref()?;
         let mut next: Option<Instant> = None;
         let mut requests = Vec::new();
-        let views = self
-            .tabs
-            .tabs_mut()
-            .iter_mut()
-            .filter_map(|t| match &mut t.view {
-                TabView::File(editor) => Some(editor),
-                _ => None,
-            })
-            .flat_map(|editor| editor.tabs.iter_mut());
-        for view in views {
-            let ViewContent::Media(media) = &mut view.content else {
-                continue;
-            };
-            // Not painted yet: its size on screen is unknown.
-            if media.body.w <= 0.0 {
-                continue;
-            }
-            if let Some(pdf) = &mut media.pdf {
-                let searching = view.search.as_ref().is_some_and(|s| !s.query.is_empty());
-                let text = pdf.want_text(media.body, searching).into_iter();
-                requests.extend(text.map(|page| MediaRequest::ExtractPdfText {
-                    doc: media.doc,
-                    page,
-                }));
-                let (pages, due) = pdf.want(media.body, now);
-                if let Some(due) = due {
-                    next = Some(next.map_or(due, |n| n.min(due)));
+        for tab in self.tabs.tabs_mut() {
+            match &mut tab.view {
+                TabView::File(editor) => {
+                    for view in &mut editor.tabs {
+                        let ViewContent::Media(media) = &mut view.content else {
+                            continue;
+                        };
+                        let searching = view.search.as_ref().is_some_and(|s| !s.query.is_empty());
+                        let version = view.buffer.as_ref().map_or(0, |b| b.version);
+                        let source = || match (&view.buffer, &view.doc) {
+                            (Some(buffer), _) => Some(buffer.to_arc_text_and_line_starts().0),
+                            (None, Some(doc)) => Some(Arc::clone(&doc.text)),
+                            (None, None) => None,
+                        };
+                        let due = draw_work(media, searching, version, source, now, &mut requests);
+                        next = [next, due].into_iter().flatten().min();
+                    }
                 }
-                requests.extend(pages.into_iter().map(|(page, request)| {
-                    MediaRequest::RenderPdfPage {
-                        doc: media.doc,
-                        request,
-                        page,
-                        scale: pdf.scale,
-                        thumbnail: false,
+                TabView::Diff(diff) => {
+                    let sides = diff.media.iter_mut().flat_map(|m| m.sides_mut());
+                    for media in sides {
+                        let text = media.version.as_ref().and_then(|v| v.text.clone());
+                        let due = draw_work(media, false, 0, || text, now, &mut requests);
+                        next = [next, due].into_iter().flatten().min();
                     }
-                }));
-                let thumbnails = pdf.want_thumbnails(now).into_iter();
-                requests.extend(thumbnails.map(|(page, request, scale)| {
-                    MediaRequest::RenderPdfPage {
-                        doc: media.doc,
-                        request,
-                        page,
-                        scale,
-                        thumbnail: true,
-                    }
-                }));
-                continue;
+                }
+                _ => {}
             }
-            if media.kind != MediaKind::Svg || media.show_source {
-                continue;
-            }
-            let version = view.buffer.as_ref().map_or(0, |b| b.version);
-            let scale = media.scale();
-            let (request, due) = media.drawing.want(version, scale, now);
-            if let Some(due) = due {
-                next = Some(next.map_or(due, |n| n.min(due)));
-            }
-            let Some(request) = request else {
-                continue;
-            };
-            let source: Arc<str> = match (&view.buffer, &view.doc) {
-                (Some(buffer), _) => buffer.to_arc_text_and_line_starts().0,
-                (None, Some(doc)) => Arc::clone(&doc.text),
-                (None, None) => continue,
-            };
-            media.error = None;
-            requests.push(MediaRequest::RasterizeSvg {
-                doc: media.doc,
-                request,
-                source,
-                scale,
-            });
         }
         if let Some(worker) = &self.media_worker {
             for request in requests {
@@ -313,10 +270,13 @@ impl App {
 
     /// Whether the focused window shows an SVG, as image or as code.
     pub(super) fn drawing_active(&self) -> bool {
-        self.active_tab()
-            .and_then(|t| t.view.file())
-            .and_then(FileView::media)
-            .is_some_and(|m| m.kind == MediaKind::Svg)
+        self.active_tab().is_some_and(|t| match &t.view {
+            TabView::Diff(diff) => diff.drawing_source().is_some(),
+            view => view
+                .file()
+                .and_then(FileView::media)
+                .is_some_and(|m| m.kind == MediaKind::Svg),
+        })
     }
 
     /// Switches the focused SVG between image and code.
@@ -324,7 +284,13 @@ impl App {
         if !self.drawing_active() {
             return false;
         }
-        if let Some(view) = self.active_tab_mut().and_then(|t| t.view.file_mut()) {
+        if let Some(diff) = self.active_tab_mut().and_then(|t| t.view.diff_mut()) {
+            diff.search = None;
+            for media in diff.media.iter_mut().flat_map(|m| m.sides_mut()) {
+                media.show_source = !media.show_source;
+                media.drag = None;
+            }
+        } else if let Some(view) = self.active_tab_mut().and_then(|t| t.view.file_mut()) {
             view.search = None;
             view.goto = None;
             view.completion = None;
@@ -338,26 +304,50 @@ impl App {
         true
     }
 
-    /// The media view of the focused window.
+    /// The media view of the focused window; of a diff, the side in use.
     fn active_media_mut(&mut self) -> Option<&mut MediaView> {
-        self.active_tab_mut()
-            .and_then(|t| t.view.file_mut())
-            .and_then(FileView::media_mut)
+        match &mut self.active_tab_mut()?.view {
+            TabView::Diff(diff) => diff.media.as_mut()?.active_mut(),
+            view => view.file_mut()?.media_mut(),
+        }
+        .filter(|m| !m.show_source)
+    }
+
+    /// Every media view of the focused window: both sides of a diff, which
+    /// zoom and move together.
+    fn shown_media_mut(&mut self) -> impl Iterator<Item = &mut MediaView> {
+        let (file, diff) = match self.active_tab_mut().map(|t| &mut t.view) {
+            Some(TabView::Diff(diff)) => (None, diff.media.as_mut()),
+            Some(view) => (view.file_mut().and_then(FileView::media_mut), None),
+            None => (None, None),
+        };
+        file.into_iter()
+            .chain(diff.into_iter().flat_map(|m| m.sides_mut()))
             .filter(|m| !m.show_source)
     }
 
+    /// In a diff, the side under `pos` becomes the one in use.
+    fn media_aim(&mut self, pos: [f32; 2]) {
+        if let Some(diff) = self.active_tab_mut().and_then(|t| t.view.diff_mut()) {
+            let area = diff.layout.body;
+            if let Some(media) = &mut diff.media {
+                media.aim(pos, area);
+            }
+        }
+    }
+
     pub(super) fn media_active(&self) -> bool {
-        self.active_tab()
-            .and_then(|t| t.view.file())
-            .is_some_and(FileView::showing_image)
+        self.active_tab().is_some_and(|t| t.view.showing_image())
     }
 
     /// Sets the zoom of the focused image; `false` without one.
     pub(super) fn media_zoom(&mut self, zoom: Zoom) -> bool {
-        let Some(media) = self.active_media_mut() else {
+        if !self.media_active() {
             return false;
-        };
-        media.set_zoom(zoom);
+        }
+        for media in self.shown_media_mut() {
+            media.set_zoom(zoom);
+        }
         self.schedule_redraw();
         true
     }
@@ -407,7 +397,8 @@ impl App {
     }
 
     pub(super) fn media_toggle_details(&mut self) -> bool {
-        if !self.media_active() {
+        // A diff has no panel: each side tells its size under it.
+        if !self.media_active() || self.details_panel().is_none() {
             return false;
         }
         self.media_details = !self.media_details;
@@ -420,15 +411,7 @@ impl App {
         self.tabs
             .tabs_mut()
             .iter_mut()
-            .filter_map(|t| match &mut t.view {
-                TabView::File(editor) => Some(editor),
-                _ => None,
-            })
-            .flat_map(|editor| editor.tabs.iter_mut())
-            .filter_map(|view| match &mut view.content {
-                ViewContent::Media(media) => Some((&view.path, &mut **media)),
-                ViewContent::Code => None,
-            })
+            .flat_map(|t| tab_media(&mut t.view))
     }
 
     /// The view that asked for `doc`; an older read finds none.
@@ -504,8 +487,15 @@ impl App {
     }
 
     pub(super) fn media_play_pause(&mut self) {
-        if let Some(playback) = self.active_media_mut().and_then(|m| m.playback.as_mut()) {
-            playback.toggle();
+        // Both sides of a diff play or stop.
+        let playing = self
+            .shown_media_mut()
+            .filter_map(|m| m.playback.as_ref())
+            .any(|p| p.playing);
+        for playback in self.shown_media_mut().filter_map(|m| m.playback.as_mut()) {
+            if playback.playing == playing {
+                playback.toggle();
+            }
         }
     }
 
@@ -530,13 +520,7 @@ impl App {
         let mut advanced = false;
         for tab in self.tabs.tabs_mut() {
             let hidden = detached.get(&tab.id).copied().unwrap_or(main);
-            let TabView::File(editor) = &mut tab.view else {
-                continue;
-            };
-            for view in &mut editor.tabs {
-                let ViewContent::Media(media) = &mut view.content else {
-                    continue;
-                };
+            for (_, media) in tab_media(&mut tab.view) {
                 if hidden {
                     if let Some(playback) = &mut media.playback {
                         playback.stop();
@@ -572,15 +556,15 @@ impl App {
                 if media.kind == MediaKind::Svg {
                     media.drawing.reset();
                 } else {
-                    again.push((media.doc, path.clone(), media.kind));
+                    let source = match &media.version {
+                        Some(version) => version.source.clone(),
+                        None => MediaSource::File(path.clone()),
+                    };
+                    again.push((media.doc, source, media.kind));
                 }
             }
         }
-        let loading = self
-            .active_tab()
-            .and_then(|t| t.view.file())
-            .and_then(FileView::media)
-            .is_some_and(|m| !m.show_source && m.loading());
+        let loading = self.shown_media_mut().any(|m| m.loading());
         // Textures of closed tabs and of pages scrolled away. A reload keeps
         // its texture until the new one arrives.
         if let Some(renderer) = &mut self.renderer {
@@ -603,8 +587,8 @@ impl App {
             }
         }
         self.media_shown = shown;
-        for (doc, path, kind) in again {
-            self.request_media(doc, path, kind);
+        for (doc, source, kind) in again {
+            self.request_media(doc, source, kind);
         }
         loading
     }
@@ -624,6 +608,7 @@ impl App {
             self.schedule_redraw();
             return self.media_active();
         }
+        self.media_aim([x, y]);
         let Some(media) = self.active_media_mut() else {
             return false;
         };
@@ -643,26 +628,31 @@ impl App {
         if !media.body.contains(x, y) {
             return false;
         }
-        let pdf = media.pdf.is_some();
+        let from = media.body;
         let (dx, dy, notches) = match delta {
             MouseScrollDelta::LineDelta(dx, dy) => (dx * NOTCH, dy * NOTCH, dy),
             MouseScrollDelta::PixelDelta(p) => (p.x as f32, p.y as f32, p.y as f32 / NOTCH),
         };
-        if zooms && pdf {
-            pdf::zoom_by(media, ZOOM_STEP.powf(notches), Some([x, y]));
-        } else if zooms {
-            media.zoom_by(ZOOM_STEP.powf(notches), Some([x, y]));
-        } else if let Some(pdf) = &mut media.pdf {
-            let (dx, dy) = if mods.shift() && dx == 0.0 {
-                (dy, 0.0)
-            } else {
-                (dx, dy)
-            };
-            pdf.scroll_by(-dx, -dy, media.body);
-        } else if mods.shift() && dx == 0.0 {
-            media.pan_by(dy, 0.0);
+        let (dx, dy) = if mods.shift() && dx == 0.0 {
+            (dy, 0.0)
         } else {
-            media.pan_by(dx, dy);
+            (dx, dy)
+        };
+        for media in self.shown_media_mut() {
+            // The same place of the other side.
+            let at = [
+                x - from.x + media.body.x + (media.body.w - from.w) * 0.5,
+                y - from.y + media.body.y + (media.body.h - from.h) * 0.5,
+            ];
+            if zooms && media.pdf.is_some() {
+                pdf::zoom_by(media, ZOOM_STEP.powf(notches), Some(at));
+            } else if zooms {
+                media.zoom_by(ZOOM_STEP.powf(notches), Some(at));
+            } else if let Some(pdf) = &mut media.pdf {
+                pdf.scroll_by(-dx, -dy, media.body);
+            } else {
+                media.pan_by(dx, dy);
+            }
         }
         self.schedule_redraw();
         true
@@ -671,6 +661,7 @@ impl App {
     /// A press on the image starts dragging it.
     pub(super) fn media_press(&mut self, pos: [f32; 2]) {
         let extend = Mods::from_winit(&self.modifiers).shift();
+        self.media_aim(pos);
         let Some(media) = self.active_media_mut() else {
             return;
         };
@@ -708,7 +699,9 @@ impl App {
                 }
             }
         } else if let Some(last) = last {
-            media.pan_by(pos[0] - last[0], pos[1] - last[1]);
+            for media in self.shown_media_mut() {
+                media.pan_by(pos[0] - last[0], pos[1] - last[1]);
+            }
         }
         self.schedule_redraw();
         true
@@ -728,13 +721,32 @@ impl App {
 
     /// The context menu over an image or a PDF page.
     pub(super) fn open_media_menu(&mut self, pos: [f32; 2]) {
-        let Some(view) = self.active_tab().and_then(|t| t.view.file()) else {
+        self.media_aim(pos);
+        let Some(tab) = self.active_tab() else {
             return;
         };
-        let Some(media) = view.media() else {
+        // Whether the picture is the file on disk: a side of a diff may be a
+        // version only git has.
+        let (media, path, relative, on_disk) = match &tab.view {
+            TabView::Diff(diff) => {
+                let Some(sides) = &diff.media else {
+                    return;
+                };
+                let work = matches!(diff.mode, DiffMode::All | DiffMode::Unstaged);
+                let on_disk = work && !sides.old_active();
+                (sides.active(), &diff.path, &diff.rel, on_disk)
+            }
+            view => {
+                let Some(file) = view.file() else {
+                    return;
+                };
+                (file.media(), &file.path, &file.relative, true)
+            }
+        };
+        let Some(media) = media else {
             return;
         };
-        let (path, relative) = (view.path.clone(), view.relative.clone());
+        let (path, relative) = (path.clone(), relative.clone());
         // The page under the pointer.
         let page = media.pdf.as_ref().map(|pdf| pdf.spot_at(pos, media.body).0);
         let selected = media
@@ -752,13 +764,17 @@ impl App {
         items.extend([
             MenuItem::new("Copy image", None, FileMenuAction::CopyImage),
             MenuItem::new("Copy path", None, FileMenuAction::CopyPath),
-            MenuItem::new("Reveal in file manager", None, FileMenuAction::Reveal).group(),
-            MenuItem::new(
-                "Open with system viewer",
-                Some(Icon::ExternalLink),
-                FileMenuAction::OpenWithSystem,
-            ),
         ]);
+        if on_disk {
+            items.extend([
+                MenuItem::new("Reveal in file manager", None, FileMenuAction::Reveal).group(),
+                MenuItem::new(
+                    "Open with system viewer",
+                    Some(Icon::ExternalLink),
+                    FileMenuAction::OpenWithSystem,
+                ),
+            ]);
+        }
         self.show_context_menu(FileMenu {
             menu: ContextMenu::new(items, Rect::new(pos[0], pos[1], 0.0, 0.0)),
             path,
@@ -776,10 +792,15 @@ impl App {
     /// Asks `media-worker` for the pixels of the focused image, or of `page`
     /// of the PDF.
     pub(super) fn media_copy_image(&mut self, page: Option<u32>) {
-        let Some(view) = self.active_tab().and_then(|t| t.view.file()) else {
+        let Some(tab) = self.active_tab() else {
             return;
         };
-        let Some(media) = view.media() else {
+        let file = tab.view.file();
+        let media = match tab.view.diff() {
+            Some(diff) => diff.media.as_ref().and_then(|m| m.active()),
+            None => file.and_then(FileView::media),
+        };
+        let Some(media) = media else {
             return;
         };
         let source = if let Some(pdf) = &media.pdf {
@@ -789,10 +810,17 @@ impl App {
                 scale: pdf.scale.max(2.0),
             }
         } else if media.kind == MediaKind::Svg {
-            let source = match (&view.buffer, &view.doc) {
-                (Some(buffer), _) => buffer.to_arc_text_and_line_starts().0,
-                (None, Some(doc)) => Arc::clone(&doc.text),
-                (None, None) => return,
+            let text = match (&media.version, file) {
+                (Some(version), _) => version.text.clone(),
+                (None, Some(view)) => match (&view.buffer, &view.doc) {
+                    (Some(buffer), _) => Some(buffer.to_arc_text_and_line_starts().0),
+                    (None, Some(doc)) => Some(Arc::clone(&doc.text)),
+                    (None, None) => None,
+                },
+                (None, None) => None,
+            };
+            let Some(source) = text else {
+                return;
             };
             CopySource::Svg {
                 source,
@@ -800,8 +828,12 @@ impl App {
             }
         } else if let Some(frame) = media.playback.as_ref().and_then(Playback::frame) {
             CopySource::Frame(frame.clone())
+        } else if let Some(version) = &media.version {
+            CopySource::File(version.source.clone())
+        } else if let Some(view) = file {
+            CopySource::File(MediaSource::File(view.path.clone()))
         } else {
-            CopySource::File(view.path.clone())
+            return;
         };
         let doc = media.doc;
         if let Some(worker) = &self.media_worker {
@@ -845,24 +877,30 @@ impl App {
             }
             return true;
         }
-        let current = pdf.current(body) as usize;
-        match &event.logical_key {
-            Key::Named(NamedKey::PageUp) => pdf.go_to(current.saturating_sub(1), body),
-            Key::Named(NamedKey::PageDown) => pdf.go_to(current + 1, body),
-            Key::Named(NamedKey::Home) => pdf.go_to(0, body),
-            Key::Named(NamedKey::End) => pdf.go_to(usize::MAX, body),
-            Key::Named(NamedKey::ArrowUp) => pdf.scroll_by(0.0, -PAN_STEP, body),
-            Key::Named(NamedKey::ArrowDown) => pdf.scroll_by(0.0, PAN_STEP, body),
-            Key::Named(NamedKey::ArrowLeft) => pdf.scroll_by(-PAN_STEP, 0.0, body),
-            Key::Named(NamedKey::ArrowRight) => pdf.scroll_by(PAN_STEP, 0.0, body),
-            _ => return false,
+        for media in self.shown_media_mut() {
+            let body = media.body;
+            let Some(pdf) = &mut media.pdf else {
+                continue;
+            };
+            let current = pdf.current(body) as usize;
+            match &event.logical_key {
+                Key::Named(NamedKey::PageUp) => pdf.go_to(current.saturating_sub(1), body),
+                Key::Named(NamedKey::PageDown) => pdf.go_to(current + 1, body),
+                Key::Named(NamedKey::Home) => pdf.go_to(0, body),
+                Key::Named(NamedKey::End) => pdf.go_to(usize::MAX, body),
+                Key::Named(NamedKey::ArrowUp) => pdf.scroll_by(0.0, -PAN_STEP, body),
+                Key::Named(NamedKey::ArrowDown) => pdf.scroll_by(0.0, PAN_STEP, body),
+                Key::Named(NamedKey::ArrowLeft) => pdf.scroll_by(-PAN_STEP, 0.0, body),
+                Key::Named(NamedKey::ArrowRight) => pdf.scroll_by(PAN_STEP, 0.0, body),
+                _ => return false,
+            }
         }
         true
     }
 
     /// A click on a thumbnail.
     pub(super) fn media_go_to(&mut self, page: u32) {
-        if let Some(media) = self.active_media_mut() {
+        for media in self.shown_media_mut() {
             let body = media.body;
             if let Some(pdf) = &mut media.pdf {
                 pdf.go_to(page as usize, body);
@@ -872,13 +910,22 @@ impl App {
     }
 
     pub(super) fn media_thumbnails(&mut self) {
-        if let Some(pdf) = self.active_media_mut().and_then(|m| m.pdf.as_mut()) {
-            pdf.strip.open = !pdf.strip.open;
+        let pdfs = |m: &mut Self| {
+            m.shown_media_mut()
+                .filter_map(|m| m.pdf.as_ref())
+                .any(|pdf| pdf.strip.open)
+        };
+        let open = !pdfs(self);
+        for pdf in self.shown_media_mut().filter_map(|m| m.pdf.as_mut()) {
+            pdf.strip.open = open;
         }
     }
 
     /// Opens or closes the page number field.
     pub(super) fn media_page_field(&mut self) {
+        // Of the side whose button it is.
+        let at = self.pointer.position;
+        self.media_aim([at.x as f32, at.y as f32]);
         if let Some(pdf) = self.active_media_mut().and_then(|m| m.pdf.as_mut()) {
             pdf.field = match pdf.field {
                 Some(_) => None,
@@ -906,12 +953,12 @@ impl App {
             _ => None,
         };
         if let Some(zoom) = zoom {
-            if let Some(media) = self.active_media_mut() {
-                let step = if bound == Some(Action::ZoomOut) {
-                    1.0 / ZOOM_STEP
-                } else {
-                    ZOOM_STEP
-                };
+            let step = if bound == Some(Action::ZoomOut) {
+                1.0 / ZOOM_STEP
+            } else {
+                ZOOM_STEP
+            };
+            for media in self.shown_media_mut() {
                 match zoom {
                     Some(zoom) => media.set_zoom(zoom),
                     None if media.pdf.is_some() => pdf::zoom_by(media, step, None),
@@ -953,11 +1000,15 @@ impl App {
             && !primary
             && plain
         {
-            if let Some(media) = self.active_media_mut() {
+            for media in self.shown_media_mut() {
                 media.pan_by(dx, dy);
             }
             self.schedule_redraw();
             return true;
+        }
+        // The rest is of the file window.
+        if self.details_panel().is_none() {
+            return false;
         }
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => self.close_viewer(),
@@ -980,6 +1031,90 @@ impl App {
         }
         true
     }
+}
+
+/// The media views of a tab, with the path of their file.
+fn tab_media(view: &mut TabView) -> impl Iterator<Item = (&PathBuf, &mut MediaView)> {
+    let (files, diff): (slice::IterMut<FileView>, _) = match view {
+        TabView::File(editor) => (editor.tabs.iter_mut(), None),
+        TabView::Diff(diff) => {
+            let diff = &mut **diff;
+            let path = &diff.path;
+            (Default::default(), diff.media.as_mut().map(|m| (path, m)))
+        }
+        _ => (Default::default(), None),
+    };
+    let files = files.filter_map(|view| match &mut view.content {
+        ViewContent::Media(media) => Some((&view.path, &mut **media)),
+        ViewContent::Code => None,
+    });
+    let sides = diff
+        .into_iter()
+        .flat_map(|(path, media)| media.sides_mut().map(move |side| (path, side)));
+    files.chain(sides)
+}
+
+/// Adds to `requests` what `media` needs drawn for its text, zoom or place,
+/// and returns when it needs something later. `version` and `source` are of
+/// the text of a drawing.
+fn draw_work(
+    media: &mut MediaView,
+    searching: bool,
+    version: u64,
+    source: impl FnOnce() -> Option<Arc<str>>,
+    now: Instant,
+    requests: &mut Vec<MediaRequest>,
+) -> Option<Instant> {
+    // Not painted yet: its size on screen is unknown.
+    if media.body.w <= 0.0 {
+        return None;
+    }
+    let doc = media.doc;
+    if let Some(pdf) = &mut media.pdf {
+        let text = pdf.want_text(media.body, searching).into_iter();
+        requests.extend(text.map(|page| MediaRequest::ExtractPdfText { doc, page }));
+        let (pages, due) = pdf.want(media.body, now);
+        requests.extend(
+            pages
+                .into_iter()
+                .map(|(page, request)| MediaRequest::RenderPdfPage {
+                    doc,
+                    request,
+                    page,
+                    scale: pdf.scale,
+                    thumbnail: false,
+                }),
+        );
+        let thumbnails = pdf.want_thumbnails(now).into_iter();
+        requests.extend(
+            thumbnails.map(|(page, request, scale)| MediaRequest::RenderPdfPage {
+                doc,
+                request,
+                page,
+                scale,
+                thumbnail: true,
+            }),
+        );
+        return due;
+    }
+    let lfs = media.version.as_ref().is_some_and(|v| v.lfs);
+    if media.kind != MediaKind::Svg || media.show_source || lfs {
+        return None;
+    }
+    let scale = media.scale();
+    let (request, due) = media.drawing.want(version, scale, now);
+    if let Some(request) = request
+        && let Some(source) = source()
+    {
+        media.error = None;
+        requests.push(MediaRequest::RasterizeSvg {
+            doc,
+            request,
+            source,
+            scale,
+        });
+    }
+    due
 }
 
 /// Ctrl, or Cmd on macOS.

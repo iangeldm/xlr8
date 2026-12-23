@@ -8469,7 +8469,11 @@ impl ApplicationHandler<UserEvent> for App {
                 error,
             } => self.on_file_saved(request, path, version, mtime, error),
             UserEvent::SearchDone { request, matches } => self.on_search_done(request, matches),
-            UserEvent::DiffReady { request, result } => self.on_diff_ready(request, result),
+            UserEvent::DiffReady {
+                request,
+                result,
+                media,
+            } => self.on_diff_ready(request, result, media),
             UserEvent::MediaOpened {
                 doc,
                 details,
@@ -9439,9 +9443,7 @@ impl App {
                                 &mut hits,
                             );
                             {
-                                let showing_image = view
-                                    .file()
-                                    .is_some_and(crate::ui::viewer::FileView::showing_image);
+                                let showing_image = view.showing_image();
                                 let md_scroll = view
                                     .file()
                                     .filter(|f| f.showing_markdown())
@@ -9464,7 +9466,7 @@ impl App {
                                     &self.settings.theme,
                                     ui_scale,
                                 );
-                                if let Some(diff) = view.diff() {
+                                if let Some(diff) = view.diff().filter(|_| !showing_image) {
                                     crate::ui::viewer::diff::render_hunk_marks(
                                         &mut p,
                                         diff,

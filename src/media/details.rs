@@ -1,13 +1,14 @@
 //! What the details panel shows about a media file (SPEC 23), read on
 //! `media-worker`.
 
-use std::fs::File;
-use std::io::{BufReader, Read};
-use std::path::{Path, PathBuf};
+use std::io::Read;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use exif::{In, Tag, Value};
 use resvg::usvg::roxmltree;
+
+use super::MediaSource;
 
 /// What every media file has.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -23,19 +24,27 @@ pub struct FileDetails {
 }
 
 impl FileDetails {
-    pub fn read(path: &Path, mime: &'static str) -> std::io::Result<Self> {
-        let meta = std::fs::metadata(path)?;
-        Ok(Self {
+    pub fn read(source: &MediaSource, mime: &'static str) -> std::io::Result<Self> {
+        let path = source.path();
+        let mut details = Self {
             name: path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             path: path.to_path_buf(),
-            size: meta.len(),
-            modified: meta.modified().ok(),
-            created: meta.created().ok(),
             mime,
-        })
+            ..Self::default()
+        };
+        match source {
+            MediaSource::File(path) => {
+                let meta = std::fs::metadata(path)?;
+                details.size = meta.len();
+                details.modified = meta.modified().ok();
+                details.created = meta.created().ok();
+            }
+            MediaSource::Memory { bytes, .. } => details.size = bytes.len() as u64,
+        }
+        Ok(details)
     }
 }
 
@@ -112,9 +121,9 @@ pub struct MediaDetails {
     pub pdf: Option<PdfDetails>,
 }
 
-/// The EXIF of the file at `path`, if it has any the panel shows.
-pub fn exif(path: &Path) -> Option<ExifDetails> {
-    let mut reader = BufReader::new(File::open(path).ok()?);
+/// The EXIF of `source`, if it has any the panel shows.
+pub fn exif(source: impl Into<MediaSource>) -> Option<ExifDetails> {
+    let mut reader = source.into().open().ok()?;
     let exif = exif::Reader::new().read_from_container(&mut reader).ok()?;
     let field = |tag| exif.get_field(tag, In::PRIMARY);
     let trimmed = |text: String| {
@@ -179,10 +188,12 @@ fn orientation_name(value: u32) -> Option<String> {
 }
 
 /// The sizes listed in the directory of an icon file, smallest first.
-pub fn ico_sizes(path: &Path) -> Vec<(u32, u32)> {
+pub fn ico_sizes(source: impl Into<MediaSource>) -> Vec<(u32, u32)> {
     let mut head = Vec::new();
     // At most 256 entries of 16 bytes after the 6 of the header.
-    if File::open(path)
+    if source
+        .into()
+        .open()
         .and_then(|f| f.take(6 + 256 * 16).read_to_end(&mut head))
         .is_err()
     {
@@ -261,6 +272,8 @@ pub fn svg(source: &str) -> Option<SvgDetails> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use super::*;
 
     fn sample(name: &str) -> PathBuf {
@@ -271,7 +284,7 @@ mod tests {
 
     #[test]
     fn a_photo_tells_its_camera_and_where_it_was() {
-        let exif = exif(&sample("exif.jpg")).unwrap();
+        let exif = exif(sample("exif.jpg")).unwrap();
         assert_eq!(exif.make.as_deref(), Some("Xlr8Cam"));
         assert_eq!(exif.model.as_deref(), Some("Model One"));
         assert_eq!(exif.lens.as_deref(), Some("Prime 24"));
@@ -282,12 +295,12 @@ mod tests {
         assert_eq!(exif.focal.as_deref(), Some("24 mm"));
         assert_eq!(exif.orientation.as_deref(), Some("Normal"));
         assert_eq!(exif.gps, Some((-12.5, -77.25)));
-        assert_eq!(super::exif(&sample("sample.png")), None);
+        assert_eq!(super::exif(sample("sample.png")), None);
     }
 
     #[test]
     fn an_icon_lists_its_sizes() {
-        assert_eq!(ico_sizes(&sample("sample.ico")), [(16, 16), (32, 32)]);
+        assert_eq!(ico_sizes(sample("sample.ico")), [(16, 16), (32, 32)]);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use super::App;
 use crate::config::DiffDefaultView;
-use crate::files::diff::{DiffJob, DiffMode, DiffModel, DiffWorker};
+use crate::files::diff::{DiffJob, DiffMode, DiffModel, DiffWorker, MediaVersions};
 use crate::files::document::OpenError;
 use crate::files::highlight::{HighlightRequest, HighlightWorker};
 use crate::input::Mods;
@@ -32,7 +32,8 @@ impl App {
 
     /// «Hunk i / N» of the active diff (SPEC 13 step 17).
     pub(super) fn diff_hunk_label(&self) -> Option<String> {
-        self.active_tab()?.view.diff()?.hunk_label()
+        let diff = self.active_tab()?.view.diff()?;
+        diff.hunk_label().filter(|_| !diff.showing_image())
     }
 
     /// `F7`/`]` (next) and `Shift+F7`/`[` (previous): the hunk's first
@@ -147,7 +148,12 @@ impl App {
     }
 
     /// `UserEvent::DiffReady`.
-    pub(super) fn on_diff_ready(&mut self, request: u64, result: Result<DiffModel, OpenError>) {
+    pub(super) fn on_diff_ready(
+        &mut self,
+        request: u64,
+        result: Result<DiffModel, OpenError>,
+        media: Option<Box<MediaVersions>>,
+    ) {
         self.bench_files_diff_ready();
         let active = self.tabs.active_index();
         let Some((i, tab)) = self
@@ -169,6 +175,11 @@ impl App {
         };
         let before = texts(view);
         view.apply(result);
+        let viewer_request = &mut self.viewer_request;
+        let opens_media = view.apply_media(media.map(|m| *m), || {
+            *viewer_request += 1;
+            *viewer_request
+        });
         let after = texts(view);
         let changed = match (&before, &after) {
             (Some((a, b)), Some((c, d))) => a != c || b != d,
@@ -232,6 +243,9 @@ impl App {
         }
         if changed && research && active == Some(i) {
             self.run_viewer_search();
+        }
+        for (doc, source, kind) in opens_media {
+            self.request_media(doc, source, kind);
         }
         self.schedule_redraw();
     }
