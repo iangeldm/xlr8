@@ -62,6 +62,16 @@ fields stay `0`).
 | `key_to_present_editor_ms_mean`, `key_to_present_editor_ms_p99` | Input editor. |
 | `key_to_present_classic_ms_mean`, `key_to_present_classic_ms_p99` | Classic mode. |
 
+A third phase, added in SPEC 40, types in the code editor: a TypeScript file
+of a throwaway project, with the popup open and, if it is installed, the
+language server answering. Its results go in the `code` object:
+
+| Field (`code` object) | Meaning |
+| ----- | ------- |
+| `key_to_present_ms_mean`, `_p99`, `_max` | Code editor. |
+| `server_ready` | Whether a language server was answering. |
+| `idle_redraws`, `idle_cpu_pct` | 5 s with the file open and no key. |
+
 `bytes` and `mb_per_s` are `0` in this bench; `frames` and the frame times
 cover the whole run.
 
@@ -1319,3 +1329,32 @@ The longest series shows no difference, and none of them is statistically
 significant, but they do not prove the limit either: the benchmark needs
 several samples per process to settle a 5 % limit. It does not detect
 editors, so its menus have no logos.
+
+## SPEC 40 — Smart editor and editing in the diffs (`v1.14.0` baseline → `v1.15.0`)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release build, a
+throwaway profile with the TypeScript and Astro servers installed. Measured
+before the first change: the `v1.14.0` code plus the new code editor phase of
+`--bench typing`. `--bench perf` ×3 (median, with the range in brackets), the
+other two once. `first_frame_ms` and the binary size move the most between
+builds; the same machine is used for the final comparison, alternated.
+
+| Metric | `v1.14.0` |
+| ------ | --------- |
+| binary size | `46,264,832` B (`46,195,200` B without the new bench phase) |
+| `first_frame_ms` | `1,632` (1,614–2,727) |
+| `idle_rss_bytes` | `245.95` MB (244.67–246.13) |
+| `idle_private_bytes` | `244.6` MB (244.0–244.8) |
+| 10 tabs, RSS | `250.1` MB (249.4–250.9) |
+| `idle_threads` / `idle_redraws` | `28` / `0` |
+| `idle_cpu_pct` | `1.56` (1.56–2.19) |
+| `context_menu_open_ms` | `4.05` (3.34–5.01) |
+| editor `key_to_present` mean / p99 | `2.05` / `6.37` ms |
+| classic `key_to_present` mean / p99 | `3.87` / `14.99` ms |
+| code editor `key_to_present` mean / p99 / max | `2.90` / `7.18` / `16.37` ms, server answering |
+| code editor idle | `0` redraws, `0.94` % CPU |
+| `tree_first_rows_ms` | `47.3` ms |
+| `open_10k_lines_ms` | `72.5` ms |
+| `scroll_frame_p99_ms` | `3.17` ms |
+| `diff_large_ms` | `202.0` ms |
+| `ui_frame_p99_during_index_ms` | `3.01` ms |
