@@ -579,8 +579,10 @@ pub(super) fn render_code_actions_popup(
     let style = p.design.elevation(Elevation::Floating);
     p.floating_surface(rect, &style, p.s(radius_md()), body);
 
-    for (i, action) in popup.actions.iter().take(visible).enumerate() {
-        let ry = rect.y + pad_y + i as f32 * row_h;
+    // Keep the selected row visible: a common name has many imports.
+    let first = (popup.selected + 1).saturating_sub(visible);
+    for (i, action) in popup.actions.iter().enumerate().skip(first).take(visible) {
+        let ry = rect.y + pad_y + (i - first) as f32 * row_h;
         let row_rect = Rect::new(
             rect.x + p.s(SPACE[1]),
             ry,

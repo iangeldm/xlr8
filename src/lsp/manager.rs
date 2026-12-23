@@ -14,6 +14,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use serde::Deserialize;
 use serde_json::{Value, json};
 use winit::event_loop::EventLoopProxy;
 
@@ -29,12 +30,15 @@ use super::protocol::{
 };
 use super::registry::{BinaryCache, ResolveOutcome, ResolvedServer};
 use super::transport::{LspTransport, TransportEvent};
-use super::utf16::{file_uri_to_path, path_to_file_uri};
+use super::utf16::{file_uri_to_path, path_to_file_uri, paths_equal};
 
 /// Coalescing debounce for `textDocument/didChange` notifications.
 const DID_CHANGE_DEBOUNCE: Duration = Duration::from_millis(45);
 /// Minimum window between unexpected crashes before giving up (`Failed`).
 const CRASH_COOLDOWN: Duration = Duration::from_secs(30);
+
+/// How long the Quick Fix list waits for the edits the server left out.
+const ACTION_RESOLVE_WAIT: Duration = Duration::from_secs(1);
 /// Maximum diagnostics forwarded to the UI per document (SPEC 26 budget).
 const MAX_DIAGNOSTICS_PER_DOC: usize = 200;
 
@@ -99,7 +103,6 @@ pub enum LspCommand {
         path: PathBuf,
         request_id: u64,
         range: LspRange,
-        diagnostics: Vec<Value>,
     },
     CancelRequest {
         path: PathBuf,
@@ -243,6 +246,22 @@ enum PendingRequestKind {
     CodeAction {
         path: PathBuf,
     },
+    /// The edit of action `index` of the Quick Fix list being gathered.
+    CodeActionResolve {
+        index: usize,
+    },
+}
+
+/// A Quick Fix list waiting for the edits the server left out.
+struct PendingActions {
+    path: PathBuf,
+    request_id: u64,
+    /// In the server's order; `None` until its edit arrives, and for good
+    /// when it cannot be offered.
+    actions: Vec<Option<CodeActionItem>>,
+    waiting: usize,
+    /// When the list is shown with what there is.
+    due: Instant,
 }
 
 struct PendingDidChange {
@@ -272,6 +291,10 @@ struct ManagedServer {
     ui_to_rpc_id: HashMap<u64, u64>,
     /// Latest completion request deferred while the server is still `Starting`.
     deferred_completion: Option<(PathBuf, u64, u64, LspPosition, Option<String>)>,
+    /// Last diagnostics of each document exactly as the server sent them: it
+    /// only offers fixes for the ones it gets back.
+    raw_diagnostics: HashMap<PathBuf, Vec<Value>>,
+    pending_actions: Option<PendingActions>,
     last_used: Instant,
     idle_since: Option<Instant>,
     last_crash: Option<Instant>,
@@ -338,6 +361,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
 
             let now = Instant::now();
             self.flush_due_changes(now);
+            self.show_due_actions(now);
             self.reap_idle_servers(now);
         }
     }
@@ -349,6 +373,10 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
 
         for srv in self.servers.values() {
             for pending in srv.pending_changes.values() {
+                let rem = pending.due.saturating_duration_since(now);
+                earliest = Some(earliest.map_or(rem, |e| e.min(rem)));
+            }
+            if let Some(pending) = &srv.pending_actions {
                 let rem = pending.due.saturating_duration_since(now);
                 earliest = Some(earliest.map_or(rem, |e| e.min(rem)));
             }
@@ -419,8 +447,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 path,
                 request_id,
                 range,
-                diagnostics,
-            } => self.on_code_action(path, request_id, range, diagnostics),
+            } => self.on_code_action(path, request_id, range),
             LspCommand::CancelRequest { path, request_id } => {
                 self.on_cancel_request(&path, request_id);
             }
@@ -574,6 +601,8 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                                 "relatedInformation": false
                             },
                             "codeAction": {
+                                "dataSupport": true,
+                                "resolveSupport": { "properties": ["edit"] },
                                 "codeActionLiteralSupport": {
                                     "codeActionKind": {
                                         "valueSet": ["quickfix", "source.organizeImports"]
@@ -609,6 +638,8 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                         pending_requests,
                         ui_to_rpc_id: HashMap::new(),
                         deferred_completion: None,
+                        raw_diagnostics: HashMap::new(),
+                        pending_actions: None,
                         last_used: Instant::now(),
                         idle_since: None,
                         last_crash: None,
@@ -769,6 +800,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             return;
         };
         srv.pending_changes.remove(path);
+        srv.raw_diagnostics.remove(path);
         srv.open_docs.remove(path);
         if srv.state == ServerState::Ready
             && let Some(ref tr) = srv.transport
@@ -1002,13 +1034,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         }
     }
 
-    fn on_code_action(
-        &mut self,
-        path: PathBuf,
-        request_id: u64,
-        range: LspRange,
-        diagnostics: Vec<Value>,
-    ) {
+    fn on_code_action(&mut self, path: PathBuf, request_id: u64, range: LspRange) {
         let Some(key) = self.file_to_key.get(&path).cloned() else {
             return;
         };
@@ -1020,6 +1046,13 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         if srv.state != ServerState::Ready || !srv.capabilities.code_action_provider {
             return;
         }
+        let diagnostics: Vec<&Value> = srv
+            .raw_diagnostics
+            .get(&path)
+            .into_iter()
+            .flatten()
+            .filter(|d| diagnostic_touches(d, range))
+            .collect();
         if let Some(ref tr) = srv.transport {
             tr.send_request(
                 rpc_id,
@@ -1112,7 +1145,8 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             && msg.id.is_none()
         {
             if method == "textDocument/publishDiagnostics"
-                && let Some(params) = msg.params
+                && let Some(mut params) = msg.params
+                && let raw = take_raw_diagnostics(&mut params)
                 && let Ok(parsed) = serde_json::from_value::<PublishDiagnosticsParams>(params)
                 && let Some(path) = file_uri_to_path(&parsed.uri)
             {
@@ -1120,8 +1154,20 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     || key.language.short_label().to_owned(),
                     |s| s.resolved.server_name.clone(),
                 );
-                let mut diags = parsed.diagnostics;
-                diags.truncate(MAX_DIAGNOSTICS_PER_DOC);
+                let diags = raw
+                    .iter()
+                    .filter_map(|d| LspDiagnostic::deserialize(d).ok())
+                    .collect();
+                if let Some(srv) = self.servers.get_mut(key) {
+                    let path = srv
+                        .open_docs
+                        .keys()
+                        .find(|p| paths_equal(p, &path))
+                        .cloned();
+                    if let Some(path) = path {
+                        srv.raw_diagnostics.insert(path, raw);
+                    }
+                }
                 (self.emit)(LspEvent::Diagnostics {
                     path,
                     server_name,
@@ -1159,6 +1205,17 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     state: ServerState::Failed(err_msg),
                     capabilities: None,
                 });
+            }
+            match kind {
+                PendingRequestKind::CodeAction { path } => (self.emit)(LspEvent::CodeActions {
+                    path,
+                    request_id: ui_req_id,
+                    actions: Vec::new(),
+                }),
+                PendingRequestKind::CodeActionResolve { index } => {
+                    self.on_action_resolved(key, ui_req_id, index, None);
+                }
+                _ => {}
             }
             return;
         }
@@ -1254,13 +1311,106 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 });
             }
             PendingRequestKind::CodeAction { path } => {
-                let actions = parse_code_actions_response(&result, &path);
-                (self.emit)(LspEvent::CodeActions {
-                    path,
-                    request_id: ui_req_id,
-                    actions,
-                });
+                self.on_code_actions(key, path, ui_req_id, &result);
             }
+            PendingRequestKind::CodeActionResolve { index } => {
+                self.on_action_resolved(key, ui_req_id, index, Some(&result));
+            }
+        }
+    }
+
+    /// Shows the Quick Fix list, after asking for the edits it lacks: only
+    /// with them is it known which actions stay in this file.
+    fn on_code_actions(&mut self, key: &ServerKey, path: PathBuf, request_id: u64, val: &Value) {
+        let mut actions = Vec::new();
+        let mut unresolved = Vec::new();
+        let listed = val.as_array().map(Vec::as_slice).unwrap_or_default();
+        for item in listed.iter().filter(|i| i.get("disabled").is_none()) {
+            if item.get("edit").is_none() {
+                unresolved.push((actions.len(), item));
+            }
+            actions.push(parse_code_action(item, &path));
+        }
+        let can_resolve = self
+            .servers
+            .get(key)
+            .is_some_and(|s| s.capabilities.code_action_resolve && s.transport.is_some());
+        if !can_resolve {
+            unresolved.clear();
+        }
+        let ids: Vec<u64> = unresolved.iter().map(|_| self.alloc_rpc_id()).collect();
+        let Some(srv) = self.servers.get_mut(key) else {
+            return;
+        };
+        for (&(index, item), rpc_id) in unresolved.iter().zip(ids) {
+            if let Some(tr) = &srv.transport {
+                tr.send_request(rpc_id, "codeAction/resolve", Some(item.clone()));
+                srv.pending_requests.insert(
+                    rpc_id,
+                    (request_id, PendingRequestKind::CodeActionResolve { index }),
+                );
+            }
+        }
+        srv.pending_actions = Some(PendingActions {
+            path,
+            request_id,
+            actions,
+            waiting: unresolved.len(),
+            due: Instant::now() + ACTION_RESOLVE_WAIT,
+        });
+        if unresolved.is_empty() {
+            self.show_actions(key);
+        }
+    }
+
+    fn on_action_resolved(
+        &mut self,
+        key: &ServerKey,
+        request_id: u64,
+        index: usize,
+        val: Option<&Value>,
+    ) {
+        let Some(pending) = self
+            .servers
+            .get_mut(key)
+            .and_then(|s| s.pending_actions.as_mut())
+            .filter(|p| p.request_id == request_id)
+        else {
+            return;
+        };
+        if let Some(slot) = pending.actions.get_mut(index) {
+            *slot = val.and_then(|v| parse_code_action(v, &pending.path));
+        }
+        pending.waiting = pending.waiting.saturating_sub(1);
+        if pending.waiting == 0 {
+            self.show_actions(key);
+        }
+    }
+
+    fn show_actions(&mut self, key: &ServerKey) {
+        let pending = self
+            .servers
+            .get_mut(key)
+            .and_then(|s| s.pending_actions.take());
+        if let Some(pending) = pending {
+            (self.emit)(LspEvent::CodeActions {
+                path: pending.path,
+                request_id: pending.request_id,
+                actions: pending.actions.into_iter().flatten().collect(),
+            });
+        }
+    }
+
+    /// Shows the lists whose missing edits take too long.
+    fn show_due_actions(&mut self, now: Instant) {
+        let due: Vec<ServerKey> = self
+            .servers
+            .iter()
+            .filter(|(_, s)| s.pending_actions.as_ref().is_some_and(|p| p.due <= now))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in due {
+            self.show_actions(&key);
         }
     }
 
@@ -1440,38 +1590,54 @@ fn parse_signature_help_response(val: &Value) -> Option<SignatureHelpInfo> {
     })
 }
 
-fn parse_code_actions_response(val: &Value, current_file: &Path) -> Vec<CodeActionItem> {
-    let Some(arr) = val.as_array() else {
-        return Vec::new();
+/// Takes the diagnostics out of a `publishDiagnostics`, within the limit.
+fn take_raw_diagnostics(params: &mut Value) -> Vec<Value> {
+    let mut raw = match params.get_mut("diagnostics").map(Value::take) {
+        Some(Value::Array(list)) => list,
+        _ => Vec::new(),
     };
-    let current_uri = path_to_file_uri(current_file);
-    let mut out = Vec::new();
-    for item in arr {
-        let Some(title) = item.get("title").and_then(Value::as_str) else {
-            continue;
-        };
-        let mut edits: Vec<LspTextEdit> = Vec::new();
-        if let Some(changes) = item
-            .get("edit")
-            .and_then(|e| e.get("changes"))
-            .and_then(Value::as_object)
-        {
-            for (uri, list) in changes {
-                if uri.eq_ignore_ascii_case(&current_uri)
-                    && let Ok(parsed) = serde_json::from_value::<Vec<LspTextEdit>>(list.clone())
-                {
-                    edits.extend(parsed);
-                }
-            }
-        }
-        if !edits.is_empty() {
-            out.push(CodeActionItem {
-                title: title.to_owned(),
-                edits,
-            });
-        }
+    if let Some(obj) = params.as_object_mut() {
+        obj.remove("diagnostics");
     }
-    out
+    raw.truncate(MAX_DIAGNOSTICS_PER_DOC);
+    raw
+}
+
+/// Whether a diagnostic touches `range`, its ends included.
+fn diagnostic_touches(diagnostic: &Value, range: LspRange) -> bool {
+    let Some(at) = diagnostic
+        .get("range")
+        .and_then(|r| LspRange::deserialize(r).ok())
+    else {
+        return false;
+    };
+    let key = |p: LspPosition| (p.line, p.character);
+    key(at.start) <= key(range.end) && key(range.start) <= key(at.end)
+}
+
+/// Reads a code action. `None` without an edit, and when it would change
+/// anything besides `current_file`.
+fn parse_code_action(item: &Value, current_file: &Path) -> Option<CodeActionItem> {
+    let title = item.get("title")?.as_str()?.to_owned();
+    let edit = item.get("edit")?;
+    let mut files: Vec<(&str, &Value)> = Vec::new();
+    if let Some(changes) = edit.get("documentChanges").and_then(Value::as_array) {
+        for change in changes {
+            // Creating, renaming or deleting a file has no `textDocument`.
+            let uri = change.get("textDocument")?.get("uri")?.as_str()?;
+            files.push((uri, change.get("edits")?));
+        }
+    } else if let Some(changes) = edit.get("changes").and_then(Value::as_object) {
+        files.extend(changes.iter().map(|(uri, edits)| (uri.as_str(), edits)));
+    }
+    let mut edits: Vec<LspTextEdit> = Vec::new();
+    for (uri, list) in files {
+        if !paths_equal(&file_uri_to_path(uri)?, current_file) {
+            return None;
+        }
+        edits.extend(Vec::<LspTextEdit>::deserialize(list).ok()?);
+    }
+    (!edits.is_empty()).then_some(CodeActionItem { title, edits })
 }
 
 #[cfg(test)]
@@ -1520,6 +1686,8 @@ mod tests {
             pending_requests: HashMap::new(),
             ui_to_rpc_id: HashMap::new(),
             deferred_completion: None,
+            raw_diagnostics: HashMap::new(),
+            pending_actions: None,
             last_used,
             idle_since: if open { None } else { Some(last_used) },
             last_crash: None,

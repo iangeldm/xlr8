@@ -211,6 +211,8 @@ pub struct ParsedServerCapabilities {
     pub hover_provider: bool,
     pub definition_provider: bool,
     pub code_action_provider: bool,
+    /// Actions may come without their edit, asked with `codeAction/resolve`.
+    pub code_action_resolve: bool,
 }
 
 impl ParsedServerCapabilities {
@@ -272,6 +274,11 @@ impl ParsedServerCapabilities {
             hover_provider: truthy_cap("hoverProvider"),
             definition_provider: truthy_cap("definitionProvider"),
             code_action_provider: truthy_cap("codeActionProvider"),
+            code_action_resolve: caps
+                .get("codeActionProvider")
+                .and_then(|c| c.get("resolveProvider"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         }
     }
 }

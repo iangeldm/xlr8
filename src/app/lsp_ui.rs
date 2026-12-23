@@ -501,17 +501,17 @@ impl App {
     pub(super) fn lsp_request_code_actions_at_cursor(&mut self) {
         let target = self.active_file_view().and_then(|v| {
             let buf = v.buffer.as_ref()?;
-            let line = buf.cursor.line;
-            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), buf.cursor.byte_col);
-            let pos = crate::lsp::protocol::LspPosition {
-                line: line as u32,
-                character: utf16,
-            };
+            let pos =
+                |at: crate::files::code_buffer::CursorPos| crate::lsp::protocol::LspPosition {
+                    line: at.line as u32,
+                    character: crate::lsp::utf16::byte_col_to_utf16(buf.line(at.line), at.byte_col),
+                };
+            let (start, end) = buf.selection().unwrap_or((buf.cursor, buf.cursor));
             Some((
                 v.path.clone(),
                 crate::lsp::protocol::LspRange {
-                    start: pos,
-                    end: pos,
+                    start: pos(start),
+                    end: pos(end),
                 },
             ))
         });
@@ -524,7 +524,6 @@ impl App {
                 path,
                 request_id: req_id,
                 range,
-                diagnostics: Vec::new(),
             });
         } else {
             self.push_toast(

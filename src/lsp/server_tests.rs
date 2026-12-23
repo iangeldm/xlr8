@@ -63,6 +63,8 @@ impl Harness {
                 pending_requests,
                 ui_to_rpc_id: HashMap::new(),
                 deferred_completion: None,
+                raw_diagnostics: HashMap::new(),
+                pending_actions: None,
                 last_used: Instant::now(),
                 idle_since: None,
                 last_crash: None,
@@ -121,7 +123,6 @@ fn unknown_name_diagnostic() -> Value {
 }
 
 #[test]
-#[ignore = "fails until SPEC 40 step 3"]
 fn a_quick_fix_request_carries_the_diagnostics_at_the_cursor() {
     let mut h = Harness::new(
         LspLanguage::TypeScript,
@@ -142,7 +143,6 @@ fn a_quick_fix_request_carries_the_diagnostics_at_the_cursor() {
             start: at(0, 4),
             end: at(0, 4),
         },
-        diagnostics: Vec::new(),
     });
     let sent = h.sent("textDocument/codeAction").expect("sent");
     assert_eq!(
@@ -152,24 +152,46 @@ fn a_quick_fix_request_carries_the_diagnostics_at_the_cursor() {
 }
 
 #[test]
-#[ignore = "fails until SPEC 40 step 3"]
-fn document_changes_are_read_from_a_code_action() {
+fn an_action_is_read_from_both_kinds_of_edit() {
     let path = std::env::temp_dir().join("a.tsx");
-    let actions = parse_code_actions_response(
-        &json!([{
-            "title": "Add import from \"@/libs/clipboard\"",
-            "kind": "quickfix",
-            "edit": { "documentChanges": [{
-                "textDocument": { "uri": path_to_file_uri(&path), "version": 1 },
-                "edits": [{
-                    "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } },
-                    "newText": "import { copyToClipboard } from \"@/libs/clipboard\";\n"
-                }]
-            }] }
-        }]),
-        &path,
-    );
-    assert_eq!(actions.len(), 1);
+    let uri = path_to_file_uri(&path);
+    let edits = json!([{
+        "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } },
+        "newText": "import { copyToClipboard } from \"@/libs/clipboard\";\n"
+    }]);
+    let read =
+        |edit: Value| parse_code_action(&json!({ "title": "Add import", "edit": edit }), &path);
+    let documents = json!([{ "textDocument": { "uri": uri, "version": 1 }, "edits": edits }]);
+    for edit in [
+        json!({ "documentChanges": documents }),
+        json!({ "changes": { uri.clone(): edits } }),
+    ] {
+        assert_eq!(read(edit).expect("an action").edits.len(), 1);
+    }
+}
+
+#[test]
+fn an_action_that_leaves_the_file_is_not_offered() {
+    let path = std::env::temp_dir().join("a.tsx");
+    let uri = path_to_file_uri(&path);
+    let other = path_to_file_uri(&std::env::temp_dir().join("b.tsx"));
+    let edits = json!([{
+        "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 0 } },
+        "newText": "x"
+    }]);
+    for edit in [
+        json!({ "changes": { uri.clone(): edits, other.clone(): edits } }),
+        json!({ "documentChanges": [
+            { "textDocument": { "uri": uri }, "edits": edits },
+            { "textDocument": { "uri": other }, "edits": edits }
+        ] }),
+        json!({ "documentChanges": [
+            { "kind": "create", "uri": other },
+            { "textDocument": { "uri": uri }, "edits": edits }
+        ] }),
+    ] {
+        assert!(parse_code_action(&json!({ "title": "Move", "edit": edit }), &path).is_none());
+    }
 }
 
 #[test]
@@ -282,7 +304,7 @@ impl Recorded {
 
     /// `Ctrl+.` at `pos`, answered as the server does: without diagnostics
     /// it has no fixes.
-    fn quick_fixes(&mut self, pos: LspPosition) -> Vec<CodeActionItem> {
+    fn ask_quick_fixes(&mut self, pos: LspPosition) {
         self.h.core.handle_command(LspCommand::CodeAction {
             path: self.h.path.clone(),
             request_id: 2,
@@ -290,7 +312,6 @@ impl Recorded {
                 start: pos,
                 end: pos,
             },
-            diagnostics: Vec::new(),
         });
         self.answer("textDocument/codeAction", |answers, params| {
             let sent = params["context"]["diagnostics"].as_array();
@@ -301,15 +322,43 @@ impl Recorded {
             };
             answers["actions"][key].clone()
         });
-        self.h
-            .events
-            .try_iter()
-            .find_map(|ev| match ev {
-                LspEvent::CodeActions { actions, .. } => Some(actions),
-                _ => None,
-            })
-            .expect("code actions")
     }
+
+    /// The Quick Fix list shown, if any.
+    fn shown_fixes(&mut self) -> Option<Vec<CodeActionItem>> {
+        self.h.events.try_iter().find_map(|ev| match ev {
+            LspEvent::CodeActions { actions, .. } => Some(actions),
+            _ => None,
+        })
+    }
+
+    /// `Ctrl+.`, with `resolve` answering each action that has no edit
+    /// (`None`: an error).
+    fn quick_fixes_with(
+        &mut self,
+        pos: LspPosition,
+        resolve: impl Fn(&Value, &str) -> Option<Value>,
+    ) -> Vec<CodeActionItem> {
+        self.ask_quick_fixes(pos);
+        let uri = self.h.uri();
+        while let Some(sent) = self.h.sent("codeAction/resolve") {
+            let mut reply = json!({ "jsonrpc": "2.0", "id": sent["id"] });
+            match resolve(&sent["params"], &uri) {
+                Some(result) => reply["result"] = result,
+                None => reply["error"] = json!({ "code": -32603, "message": "no" }),
+            }
+            self.h.receive(reply);
+        }
+        self.shown_fixes().expect("code actions")
+    }
+
+    fn quick_fixes(&mut self, pos: LspPosition) -> Vec<CodeActionItem> {
+        self.quick_fixes_with(pos, |_, _| None)
+    }
+}
+
+fn titles(actions: Vec<CodeActionItem>) -> Vec<String> {
+    actions.into_iter().map(|a| a.title).collect()
 }
 
 #[test]
@@ -362,15 +411,66 @@ fn recorded_auto_imports_bring_their_import_when_resolved() {
 }
 
 #[test]
-#[ignore = "fails until SPEC 40 step 3"]
-fn recorded_quick_fixes_are_offered() {
+fn recorded_quick_fixes_are_offered_in_order() {
     let mut ts = Recorded::typescript();
     ts.publish_diagnostics();
-    let titles: Vec<String> = ts
-        .quick_fixes(at(4, 6))
-        .into_iter()
-        .map(|a| a.title)
-        .collect();
+    let titles = titles(ts.quick_fixes(at(4, 6)));
     assert_eq!(titles[0], "Update import from \"@/libs/clipboard\"");
     assert_eq!(titles[1], "Add import from \"@/libs/legacy\"");
+    let mut astro = Recorded::astro();
+    astro.publish_diagnostics();
+    let titles = self::titles(astro.quick_fixes(at(2, 6)));
+    assert!(titles.contains(&"Add import from \"@/libs/clipboard\"".to_owned()));
+}
+
+#[test]
+fn a_fix_without_its_edit_is_resolved_before_it_is_offered() {
+    let mut ts = Recorded::typescript();
+    ts.publish_diagnostics();
+    // The last recorded action, "Add all missing…", has no edit.
+    let listed = ts.answers["actions"]["withDiag"]
+        .as_array()
+        .map_or(0, Vec::len);
+    let resolved = ts.quick_fixes_with(at(4, 6), |action, uri| {
+        let mut action = action.clone();
+        action["edit"] = json!({ "documentChanges": [{
+            "textDocument": { "uri": uri, "version": 1 },
+            "edits": [{
+                "range": { "start": { "line": 7, "character": 2 }, "end": { "line": 7, "character": 2 } },
+                "newText": "\n"
+            }]
+        }] });
+        Some(action)
+    });
+    assert_eq!(resolved.len(), listed);
+    // The server fails: the rest is still offered.
+    assert_eq!(ts.quick_fixes_with(at(4, 6), |_, _| None).len(), listed - 1);
+}
+
+#[test]
+fn a_late_edit_does_not_hold_the_other_fixes() {
+    let mut ts = Recorded::typescript();
+    ts.publish_diagnostics();
+    ts.ask_quick_fixes(at(4, 6));
+    assert!(ts.shown_fixes().is_none());
+    ts.h.core
+        .show_due_actions(Instant::now() + ACTION_RESOLVE_WAIT);
+    assert!(ts.shown_fixes().is_some_and(|f| f.len() > 1));
+}
+
+#[test]
+fn applying_a_recorded_fix_is_one_undo_step() {
+    use crate::files::code_buffer::CodeBuffer;
+    let text = "import { readClipboard } from \"@/libs/clipboard\";\n\n\n\n  copyToClipboard(\"x\");\n\n\n";
+    let mut ts = Recorded::typescript();
+    ts.publish_diagnostics();
+    let fixes = ts.quick_fixes(at(4, 6));
+    let mut buf = CodeBuffer::from_str_with_meta(text, None);
+    crate::lsp::completion::apply_lsp_text_edits_atomic(&mut buf, &fixes[0].edits);
+    assert_eq!(
+        buf.line(0),
+        "import { copyToClipboard, readClipboard } from \"@/libs/clipboard\";"
+    );
+    buf.undo();
+    assert!(buf.equals_normalized(text));
 }
