@@ -35,6 +35,7 @@ A calmer terminal, an input that closes your quotes, Stats as an instrument pane
 ### Fixed
 
 - `F2` renames the file you clicked in Files. A click opens the file and moves the keyboard to it, so `F2` renamed the tab instead. With the pointer over another file, it renames that one.
+- Source Control: the graph no longer says «No commits yet» in a repository with commits until you refresh it. It also reads the right repository after changing folder.
 - Dragging a window of its own to a monitor with another scale no longer makes it jump between two sizes: it takes its new size when you let go.
 - A window of its own held still over the main one is no longer docked in the middle of the drag, only when you let go. Resizing it or moving it with a shortcut never docks it (Windows).
 - The terminal no longer jumps back after scrolling up: the view stays on the same line while output arrives, also with a full history, in blocks and in classic mode.

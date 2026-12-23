@@ -36,6 +36,7 @@ Salen de leer el código. El paso 1 del plan las confirma con un test que falla 
 | Una ventana independiente se atasca al cambiar de monitor | Con monitores de distinta escala, Windows pide el tamaño nuevo a mitad del arrastre (`WM_DPICHANGED`). La ventana principal lo aplaza hasta soltar (`src/ui/chrome/win.rs`); las independientes no tenían esa corrección y saltaban entre dos tamaños. Además, 350 ms quieta sobre la ventana principal bastaban para acoplarla a mitad del arrastre. |
 | `F2` no renombra el archivo elegido con el ratón | Un clic abre el archivo y el teclado pasa a su ventana. `F2` solo lo atendía el árbol con el foco, así que llegaba a `rename_tab` y renombraba la pestaña. |
 | Los diffs no enseñan las imágenes | `diff::load` (`src/files/diff.rs`) devolvía `OpenError::Binary` con cualquier binario y el visor pintaba «Binary file changed». El visor de imágenes solo sabía abrir archivos del disco, no las versiones que guarda git. |
+| GRAPH dice «No commits yet» con commits | `RepoInfoUpdated` llega antes que `ChangesUpdated`: `scm_graph_request` aún no tenía repositorio (`self.changes`), descartaba la petición y nada la repetía hasta pulsar **Refresh**. |
 | Modelos con error 404 | `parse_models` (`src/ai/models.rs`) no filtra. El 2026-12-22, 91 de los 487 modelos que devuelve OpenRouter son `:batch`. |
 
 ---
@@ -132,7 +133,7 @@ Los textos de la interfaz van en inglés, como en el resto de la app.
 
 El renombrado se añadió durante la revisión (puntos 90 a 93, en la sección Q).
 
-Las imágenes en los diffs se añadieron durante la revisión (puntos 94 a 100, en la sección R).
+Las imágenes en los diffs se añadieron durante la revisión (puntos 94 a 101, en la sección R).
 
 #### I. Stats
 
@@ -240,7 +241,7 @@ Añadido a petición del usuario durante la revisión.
 92. **Copiar, cortar, pegar, elegir todo, deshacer y rehacer** con sus atajos. Lo pegado se queda en una línea.
 93. **Clic derecho**, `Shift+F10` o la tecla Menú abren Cut, Copy, Paste y Select all sin perder la selección.
 
-#### R. Source Control: imágenes en los diffs
+#### R. Source Control: imágenes en los diffs y GRAPH
 
 Añadido a petición del usuario durante la revisión.
 
@@ -251,6 +252,7 @@ Añadido a petición del usuario durante la revisión.
 98. **SVG:** abre con las imágenes; `Ctrl+Shift+V` o el botón de la cabecera cambian a sus líneas.
 99. **Clic derecho:** Copy image copia el lado bajo el puntero, y Copy path. Reveal y Open with system viewer solo aparecen en el lado que es el archivo del disco.
 100. **Límites:** 64 MB por versión. Si Git LFS guarda el archivo, lo dice en vez de enseñar un error de lectura. Los demás binarios siguen con «Binary file changed».
+101. **GRAPH carga sus commits al abrir la app y al cambiar de repositorio**, sin pulsar **Refresh**.
 
 ### Fuera de alcance
 
@@ -376,6 +378,7 @@ pub enum MenuTone {
 21. **Ventanas independientes** (puntos 81 a 89).
 22. **Renombrar en Files** (puntos 90 a 93): `InlineEdit` pasa a usar `InputEditor`.
 23. **Imágenes en los diffs** (puntos 94 a 100): los decodificadores leen también de memoria y `DiffView` lleva un `MediaView` por lado.
+24. **GRAPH vacío** (punto 101): se recarga al llegar los cambios de otro repositorio.
 
 ---
 
@@ -465,7 +468,7 @@ pub enum MenuTone {
 - [x] El ratón coloca el cursor, selecciona al arrastrar y elige con doble y triple clic. (test)
 - [x] El menú del clic derecho conserva la selección y sus acciones funcionan.
 
-### Imágenes en los diffs
+### Imágenes en los diffs y GRAPH
 
 - [x] Una imagen cambiada, añadida, borrada o renombrada se ve en su diff.
 - [x] Staged, commits y renombrados usan la versión que toca. (test)
@@ -473,6 +476,7 @@ pub enum MenuTone {
 - [x] Guardar la imagen actualiza el diff; una versión que no cambió no se vuelve a leer. (test)
 - [x] El menú del lado antiguo no ofrece abrir el archivo del disco.
 - [ ] El zoom con `Ctrl+rueda` mueve los dos lados. **Pendiente:** prueba a mano en `docs/manual-tests.md`.
+- [x] GRAPH enseña los commits al abrir la app y al pasar a otro repositorio.
 
 ### SQL
 
