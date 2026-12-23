@@ -142,6 +142,26 @@ schemars = "1.2.3"
 [profile.release.package.libsqlite3-sys]
 opt-level = "s"
 
+# Small rather than fast: requests, diagrams and the parsers that check a
+# YAML or TOML file wait for the network or run on workers (SPEC 40).
+[profile.release.package.ureq]
+opt-level = "s"
+
+[profile.release.package.mermaid-svg]
+opt-level = "s"
+
+[profile.release.package.yaml-rust2]
+opt-level = "s"
+
+[profile.release.package.toml]
+opt-level = "s"
+
+[profile.release.package.toml_edit]
+opt-level = "s"
+
+[profile.release.package.kamadak-exif]
+opt-level = "s"
+
 [profile.release]
 lto = true
 codegen-units = 1

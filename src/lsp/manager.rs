@@ -2282,6 +2282,19 @@ mod tests {
         /// The diagnostic of a name that is not imported, and its fix.
         fn imports(&mut self, doc: &LiveDoc, mark: char, name: &str) {
             let (path, pos) = (&doc.path, doc.marks[&mark]);
+            // First, and without asking anything meanwhile: a request makes the
+            // server start its diagnostics again.
+            let tells = |(p, m): &(PathBuf, String)| p == path && m.contains(name);
+            if !self.told.iter().any(tells) {
+                self.until(
+                    &format!("diagnostic of {name} in {}", path.display()),
+                    |_| None,
+                    |event| {
+                        matches!(event, LspEvent::Diagnostics { path: p, diagnostics, .. }
+                            if p == path && diagnostics.iter().any(|d| d.message.contains(name)))
+                    },
+                );
+            }
             self.until(
                 &format!("quick fix of {name} in {}", path.display()),
                 |request_id| {
@@ -2300,10 +2313,6 @@ mod tests {
                             && !a.edits.is_empty()))
                 },
             );
-            let what = format!("diagnostic of {name} in {}", path.display());
-            if !self.told.iter().any(|(p, m)| p == path && m.contains(name)) {
-                self.failed.push(what);
-            }
         }
     }
 
