@@ -155,6 +155,11 @@ impl TabView {
         }
     }
 
+    /// Which of [`Self::file_views`] has the keyboard.
+    pub fn active_file(&self) -> Option<usize> {
+        self.editor().map(|ed| ed.active)
+    }
+
     pub fn file_views(&self) -> &[FileView] {
         match self {
             TabView::File(editor) => &editor.tabs,

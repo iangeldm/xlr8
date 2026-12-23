@@ -97,10 +97,7 @@ impl App {
         let root = self.alerts.project.as_ref().map(|(root, _)| root);
         let mut out: Vec<Alert> = Vec::new();
         for tab in self.tabs.tabs() {
-            let Some(editor) = tab.view.editor() else {
-                continue;
-            };
-            for file in &editor.tabs {
+            for file in tab.view.file_views() {
                 let (errors, _) = file.diagnostic_counts();
                 let inside = root.is_some_and(|root| file.path.starts_with(root));
                 if errors == 0 || !inside || out.iter().any(|a| a.path.as_ref() == Some(&file.path))

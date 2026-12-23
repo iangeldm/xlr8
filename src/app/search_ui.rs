@@ -320,8 +320,7 @@ impl App {
             .tabs
             .tabs_mut()
             .iter_mut()
-            .filter_map(|t| t.view.editor_mut())
-            .flat_map(|ed| ed.tabs.iter_mut())
+            .flat_map(|t| t.view.file_views_mut())
             .find(|v| v.request == request);
         match view {
             Some(view) if view.path == path && view.is_loaded() => {
@@ -343,10 +342,7 @@ impl App {
     ) -> std::collections::HashMap<String, Arc<[u8]>> {
         let mut texts = std::collections::HashMap::new();
         for tab in self.tabs.tabs() {
-            let Some(editor) = tab.view.editor() else {
-                continue;
-            };
-            for view in &editor.tabs {
+            for view in tab.view.file_views() {
                 let Some(buffer) = view.buffer.as_ref().filter(|b| b.is_dirty()) else {
                     continue;
                 };

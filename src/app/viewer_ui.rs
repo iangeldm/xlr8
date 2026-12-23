@@ -594,10 +594,7 @@ impl App {
     /// if the active editor pane has unsaved edits.
     pub(super) fn close_viewer(&mut self) {
         if let Some(tab) = self.active_tab()
-            && tab
-                .view
-                .editor()
-                .is_some_and(|ed| ed.tabs.iter().any(FileView::is_dirty))
+            && tab.view.file_views().iter().any(FileView::is_dirty)
         {
             self.confirm_close_editor_pane(tab.id);
             return;
@@ -669,21 +666,19 @@ impl App {
             .retain(|_, at| now.saturating_duration_since(*at) < SELF_SAVE_SUPPRESS);
         let mut wanted: Vec<(usize, usize, PathBuf, bool)> = Vec::new();
         for (i, t) in self.tabs.tabs().iter().enumerate() {
-            if let Some(ed) = t.view.editor() {
-                for (j, view) in ed.tabs.iter().enumerate() {
-                    if view.git_output.is_some() {
-                        continue;
-                    }
-                    if self.editor_saves.values().any(|p| p == &view.path)
-                        || self.editor_recent_saves.contains_key(&view.path)
-                    {
-                        continue;
-                    }
-                    if let Some(parent) = view.path.parent()
-                        && dirs.iter().any(|d| d == parent)
-                    {
-                        wanted.push((i, j, view.path.clone(), view.force_plain));
-                    }
+            for (j, view) in t.view.file_views().iter().enumerate() {
+                if view.git_output.is_some() {
+                    continue;
+                }
+                if self.editor_saves.values().any(|p| p == &view.path)
+                    || self.editor_recent_saves.contains_key(&view.path)
+                {
+                    continue;
+                }
+                if let Some(parent) = view.path.parent()
+                    && dirs.iter().any(|d| d == parent)
+                {
+                    wanted.push((i, j, view.path.clone(), view.force_plain));
                 }
             }
         }
@@ -710,8 +705,7 @@ impl App {
                 .tabs
                 .tabs_mut()
                 .get_mut(i)
-                .and_then(|t| t.view.editor_mut())
-                .and_then(|ed| ed.tabs.get_mut(j))
+                .and_then(|t| t.view.file_views_mut().get_mut(j))
             {
                 view.request = request;
             }
@@ -2235,21 +2229,19 @@ impl App {
     pub(super) fn remap_open_file_paths(&mut self, from: &std::path::Path, to: &std::path::Path) {
         let mut updates: Vec<(usize, usize, PathBuf, String)> = Vec::new();
         for (i, t) in self.tabs.tabs().iter().enumerate() {
-            if let Some(ed) = t.view.editor() {
-                for (j, view) in ed.tabs.iter().enumerate() {
-                    if view.git_output.is_some() {
-                        continue;
-                    }
-                    let new_path = if view.path == from {
-                        to.to_path_buf()
-                    } else if let Ok(rel) = view.path.strip_prefix(from) {
-                        to.join(rel)
-                    } else {
-                        continue;
-                    };
-                    let relative = self.viewer_relative(&new_path);
-                    updates.push((i, j, new_path, relative));
+            for (j, view) in t.view.file_views().iter().enumerate() {
+                if view.git_output.is_some() {
+                    continue;
                 }
+                let new_path = if view.path == from {
+                    to.to_path_buf()
+                } else if let Ok(rel) = view.path.strip_prefix(from) {
+                    to.join(rel)
+                } else {
+                    continue;
+                };
+                let relative = self.viewer_relative(&new_path);
+                updates.push((i, j, new_path, relative));
             }
         }
         if updates.is_empty() {
@@ -2260,8 +2252,7 @@ impl App {
                 .tabs
                 .tabs_mut()
                 .get_mut(i)
-                .and_then(|t| t.view.editor_mut())
-                .and_then(|ed| ed.tabs.get_mut(j))
+                .and_then(|t| t.view.file_views_mut().get_mut(j))
             {
                 view.path = new_path;
                 view.relative = relative;
@@ -3470,7 +3461,7 @@ impl App {
     pub(super) fn editor_save_active(&mut self) {
         let Some((pane_id, idx)) = self
             .active_tab()
-            .and_then(|t| t.view.editor().map(|ed| (t.id, ed.active)))
+            .and_then(|t| Some((t.id, t.view.active_file()?)))
         else {
             return;
         };
@@ -3490,19 +3481,18 @@ impl App {
             .iter()
             .flat_map(|t| {
                 let pane_id = t.id;
-                t.view.editor().into_iter().flat_map(move |ed| {
-                    ed.tabs
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, v)| {
-                            v.is_editable()
-                                && (v.is_dirty()
-                                    || v.buffer.as_ref().is_some_and(|b| {
-                                        b.external_state == ExternalFileState::DeletedOnDisk
-                                    }))
-                        })
-                        .map(move |(i, v)| (pane_id, i, v.path.clone()))
-                })
+                t.view
+                    .file_views()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| {
+                        v.is_editable()
+                            && (v.is_dirty()
+                                || v.buffer.as_ref().is_some_and(|b| {
+                                    b.external_state == ExternalFileState::DeletedOnDisk
+                                }))
+                    })
+                    .map(move |(i, v)| (pane_id, i, v.path.clone()))
             })
             .collect();
         // A file open twice is written once.
@@ -3521,8 +3511,7 @@ impl App {
             .tabs_mut()
             .iter_mut()
             .find(|t| t.id == pane_id)
-            .and_then(|t| t.view.editor_mut())
-            .and_then(|ed| ed.tabs.get_mut(index))
+            .and_then(|t| t.view.file_views_mut().get_mut(index))
             .and_then(|view| {
                 if !view.is_editable() {
                     return None;
@@ -3641,17 +3630,13 @@ impl App {
     pub(super) fn pane_has_dirty_editor_tabs(&self, pane_id: TabId) -> bool {
         self.tabs
             .get(pane_id)
-            .and_then(|t| t.view.editor())
-            .is_some_and(|ed| ed.tabs.iter().any(FileView::is_dirty))
+            .is_some_and(|t| t.view.file_views().iter().any(FileView::is_dirty))
     }
 
     /// Whether any open editor pane across the whole app has unsaved edits.
     pub(super) fn has_dirty_editor_tabs(&self) -> bool {
-        self.tabs.tabs().iter().any(|t| {
-            t.view
-                .editor()
-                .is_some_and(|ed| ed.tabs.iter().any(FileView::is_dirty))
-        })
+        let mut views = self.tabs.tabs().iter().flat_map(|t| t.view.file_views());
+        views.any(FileView::is_dirty)
     }
 
     /// Opens the confirmation dialog before closing an editor pane with dirty tabs.
@@ -3659,9 +3644,9 @@ impl App {
         let dirty: Vec<String> = self
             .tabs
             .get(pane_id)
-            .and_then(|t| t.view.editor())
-            .map(|ed| {
-                ed.tabs
+            .map(|t| {
+                t.view
+                    .file_views()
                     .iter()
                     .filter(|v| v.is_dirty())
                     .map(FileView::file_name)
@@ -3690,18 +3675,12 @@ impl App {
 
     /// Opens the confirmation dialog before closing `xlr8` with dirty editor tabs.
     pub(super) fn confirm_close_window_dirty(&mut self) {
-        let dirty: Vec<String> = self
-            .tabs
-            .tabs()
-            .iter()
-            .flat_map(|t| {
-                t.view.editor().into_iter().flat_map(|ed| {
-                    ed.tabs
-                        .iter()
-                        .filter(|v| v.is_dirty())
-                        .map(FileView::file_name)
-                })
-            })
+        // A file open twice is one name.
+        let mut seen = std::collections::HashSet::new();
+        let views = self.tabs.tabs().iter().flat_map(|t| t.view.file_views());
+        let dirty: Vec<String> = views
+            .filter(|v| v.is_dirty() && seen.insert(&v.path))
+            .map(FileView::file_name)
             .collect();
         if dirty.is_empty() {
             return;
@@ -3773,9 +3752,9 @@ impl App {
                 let dirty_indices: Vec<usize> = self
                     .tabs
                     .get(pane_id)
-                    .and_then(|t| t.view.editor())
-                    .map(|ed| {
-                        ed.tabs
+                    .map(|t| {
+                        t.view
+                            .file_views()
                             .iter()
                             .enumerate()
                             .filter(|(_, v)| v.is_dirty())
@@ -4040,26 +4019,24 @@ impl App {
             suppress && self.lsp_is_language_ready(crate::lsp::protocol::LspLanguage::Rust);
         let mut requests = Vec::new();
         for tab in self.tabs.tabs_mut() {
-            if let Some(ed) = tab.view.editor_mut() {
-                for view in &mut ed.tabs {
-                    if view.path == path
-                        && view.git_output.is_none()
-                        && let Some(doc_id) = view.doc_id
-                    {
-                        self.viewer_request += 1;
-                        let request = self.viewer_request;
-                        view.cli_lint_request = request;
-                        view.cli_linting = true;
-                        requests.push(LintRequest::RunCli {
-                            request,
-                            doc: doc_id,
-                            path: view.path.clone(),
-                            project_root: project_root.clone(),
-                            overrides: overrides.clone(),
-                            suppress_tsc,
-                            suppress_cargo,
-                        });
-                    }
+            for view in tab.view.file_views_mut() {
+                if view.path == path
+                    && view.git_output.is_none()
+                    && let Some(doc_id) = view.doc_id
+                {
+                    self.viewer_request += 1;
+                    let request = self.viewer_request;
+                    view.cli_lint_request = request;
+                    view.cli_linting = true;
+                    requests.push(LintRequest::RunCli {
+                        request,
+                        doc: doc_id,
+                        path: view.path.clone(),
+                        project_root: project_root.clone(),
+                        overrides: overrides.clone(),
+                        suppress_tsc,
+                        suppress_cargo,
+                    });
                 }
             }
         }
@@ -4079,7 +4056,7 @@ impl App {
     pub(super) fn editor_format_active(&mut self) {
         let Some((pane_id, idx)) = self
             .active_tab()
-            .and_then(|t| t.view.editor().map(|ed| (t.id, ed.active)))
+            .and_then(|t| Some((t.id, t.view.active_file()?)))
         else {
             return;
         };
@@ -4099,8 +4076,7 @@ impl App {
             .tabs_mut()
             .iter_mut()
             .find(|t| t.id == pane_id)
-            .and_then(|t| t.view.editor_mut())
-            .and_then(|ed| ed.tabs.get_mut(index))
+            .and_then(|t| t.view.file_views_mut().get_mut(index))
             .and_then(|view| {
                 if !view.is_editable() || view.git_output.is_some() || view.formatting {
                     return None;
@@ -4201,14 +4177,12 @@ impl App {
         }
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
-            if let Some(ed) = tab.view.editor_mut() {
-                for view in &mut ed.tabs {
-                    if view.doc_id == Some(doc) {
-                        let cur_ver = view.buffer.as_ref().map_or(0, |b| b.version);
-                        if cur_ver == version {
-                            view.local_diagnostics = diagnostics.clone();
-                            updated = true;
-                        }
+            for view in tab.view.file_views_mut() {
+                if view.doc_id == Some(doc) {
+                    let cur_ver = view.buffer.as_ref().map_or(0, |b| b.version);
+                    if cur_ver == version {
+                        view.local_diagnostics = diagnostics.clone();
+                        updated = true;
                     }
                 }
             }
@@ -4231,20 +4205,17 @@ impl App {
     ) {
         let mut matched = false;
         for tab in self.tabs.tabs_mut() {
-            if let Some(ed) = tab.view.editor_mut() {
-                for view in &mut ed.tabs {
-                    if view.doc_id == Some(doc) && view.cli_lint_request == request {
-                        view.cli_linting = false;
-                        if error.is_none() {
-                            view.cli_diagnostics =
-                                crate::lsp::diagnostics::deduplicate_cli_against_lsp(
-                                    diagnostics.clone(),
-                                    &view.lsp_diagnostics,
-                                );
-                            view.cli_diagnostics_stale = false;
-                        }
-                        matched = true;
+            for view in tab.view.file_views_mut() {
+                if view.doc_id == Some(doc) && view.cli_lint_request == request {
+                    view.cli_linting = false;
+                    if error.is_none() {
+                        view.cli_diagnostics = crate::lsp::diagnostics::deduplicate_cli_against_lsp(
+                            diagnostics.clone(),
+                            &view.lsp_diagnostics,
+                        );
+                        view.cli_diagnostics_stale = false;
                     }
+                    matched = true;
                 }
             }
         }
@@ -4276,11 +4247,8 @@ impl App {
 
         for tab in self.tabs.tabs_mut() {
             let pane_id = tab.id;
-            let Some(ed) = tab.view.editor_mut() else {
-                continue;
-            };
-            let active_idx = ed.active;
-            for (idx, view) in ed.tabs.iter_mut().enumerate() {
+            let active_idx = tab.view.active_file();
+            for (idx, view) in tab.view.file_views_mut().iter_mut().enumerate() {
                 if view.doc_id == Some(doc) && view.format_request == request {
                     view.formatting = false;
                     let then_save = std::mem::take(&mut view.format_then_save);
@@ -4312,7 +4280,7 @@ impl App {
                                     view.local_lint_due =
                                         Some(Instant::now() + LOCAL_LINT_DEBOUNCE);
                                 }
-                                if active_tab_id == Some(pane_id) && idx == active_idx {
+                                if active_tab_id == Some(pane_id) && Some(idx) == active_idx {
                                     edited_active = true;
                                 }
                             }
@@ -4365,37 +4333,35 @@ impl App {
         }
         let mut to_validate = Vec::new();
         for tab in self.tabs.tabs_mut() {
-            if let Some(ed) = tab.view.editor_mut() {
-                for view in &mut ed.tabs {
-                    if !completions_on && !snippets_on {
-                        view.completion = None;
-                    }
-                    if !folding {
-                        view.fold_due = None;
-                        view.folds.clear();
-                    } else if view.folds.ranges().is_empty() && view.doc_id.is_some() {
-                        view.fold_due = Some(Instant::now());
-                    }
-                    if !local_on {
-                        view.local_lint_due = None;
-                        view.local_diagnostics.clear();
-                    } else if view.git_output.is_none()
-                        && let Some(doc_id) = view.doc_id
-                    {
-                        let (version, text) = if let Some(buf) = &view.buffer {
-                            (buf.version, buf.to_arc_text_and_line_starts().0)
-                        } else if let Some(doc) = &view.doc {
-                            (0, doc.text.clone())
-                        } else {
-                            continue;
-                        };
-                        to_validate.push(LintRequest::ValidateLocal {
-                            doc: doc_id,
-                            version,
-                            path: view.path.clone(),
-                            text,
-                        });
-                    }
+            for view in tab.view.file_views_mut() {
+                if !completions_on && !snippets_on {
+                    view.completion = None;
+                }
+                if !folding {
+                    view.fold_due = None;
+                    view.folds.clear();
+                } else if view.folds.ranges().is_empty() && view.doc_id.is_some() {
+                    view.fold_due = Some(Instant::now());
+                }
+                if !local_on {
+                    view.local_lint_due = None;
+                    view.local_diagnostics.clear();
+                } else if view.git_output.is_none()
+                    && let Some(doc_id) = view.doc_id
+                {
+                    let (version, text) = if let Some(buf) = &view.buffer {
+                        (buf.version, buf.to_arc_text_and_line_starts().0)
+                    } else if let Some(doc) = &view.doc {
+                        (0, doc.text.clone())
+                    } else {
+                        continue;
+                    };
+                    to_validate.push(LintRequest::ValidateLocal {
+                        doc: doc_id,
+                        version,
+                        path: view.path.clone(),
+                        text,
+                    });
                 }
             }
         }
@@ -4654,10 +4620,7 @@ impl App {
     pub(super) fn on_snippet_highlighted(&mut self, key: u64, lines: Vec<Vec<StyledSpan>>) {
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
-            let Some(ed) = tab.view.editor_mut() else {
-                continue;
-            };
-            for view in &mut ed.tabs {
+            for view in tab.view.file_views_mut() {
                 if let Some(md) = view.markdown.as_mut()
                     && md.set_snippet_highlight(key, lines.clone())
                 {
@@ -4679,10 +4642,7 @@ impl App {
         let scale = self.effective_ui_scale();
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
-            let Some(ed) = tab.view.editor_mut() else {
-                continue;
-            };
-            for view in &mut ed.tabs {
+            for view in tab.view.file_views_mut() {
                 if let Some(md) = view.markdown.as_mut()
                     && md.set_image_ready(&key, result.clone(), scale)
                 {
@@ -4703,10 +4663,7 @@ impl App {
     ) {
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
-            let Some(ed) = tab.view.editor_mut() else {
-                continue;
-            };
-            for view in &mut ed.tabs {
+            for view in tab.view.file_views_mut() {
                 if let Some(md) = view.markdown.as_mut()
                     && md.set_diagram_ready(hash, result.clone())
                 {
@@ -4728,10 +4685,7 @@ impl App {
         let mut remote_images = Vec::new();
         let mut diagrams = Vec::new();
         for tab in self.tabs.tabs_mut() {
-            let Some(ed) = tab.view.editor_mut() else {
-                continue;
-            };
-            for view in &mut ed.tabs {
+            for view in tab.view.file_views_mut() {
                 if view.showing_markdown()
                     && let Some(md) = view.markdown.as_mut()
                 {
@@ -4809,10 +4763,7 @@ impl App {
         let scale = self.effective_ui_scale();
         let mut updated = false;
         for tab in self.tabs.tabs_mut() {
-            let Some(ed) = tab.view.editor_mut() else {
-                continue;
-            };
-            for view in &mut ed.tabs {
+            for view in tab.view.file_views_mut() {
                 if view.doc_id != Some(doc) {
                     continue;
                 }

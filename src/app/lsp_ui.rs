@@ -172,17 +172,15 @@ impl App {
         }
         let mut to_open: Vec<(PathBuf, u64, String, usize)> = Vec::new();
         for tab in self.tabs.tabs() {
-            if let Some(ed) = tab.view.editor() {
-                for view in &ed.tabs {
-                    if let Some(buf) = view.buffer.as_ref()
-                        && self.lsp_is_file_supported(&view.path)
-                        && !to_open.iter().any(|(path, ..)| *path == view.path)
-                    {
-                        let text = buf.lines.join("\n");
-                        let line_count = buf.line_count();
-                        if self.lsp_within_size_budget(&text, line_count) {
-                            to_open.push((view.path.clone(), buf.version, text, line_count));
-                        }
+            for view in tab.view.file_views() {
+                if let Some(buf) = view.buffer.as_ref()
+                    && self.lsp_is_file_supported(&view.path)
+                    && !to_open.iter().any(|(path, ..)| *path == view.path)
+                {
+                    let text = buf.lines.join("\n");
+                    let line_count = buf.line_count();
+                    if self.lsp_within_size_budget(&text, line_count) {
+                        to_open.push((view.path.clone(), buf.version, text, line_count));
                     }
                 }
             }
@@ -250,13 +248,11 @@ impl App {
         }
         self.lsp_statuses.clear();
         for tab in self.tabs.tabs_mut() {
-            if let Some(ed) = tab.view.editor_mut() {
-                for view in &mut ed.tabs {
-                    view.lsp_status = None;
-                    view.lsp_starting = false;
-                    view.lsp_strip = None;
-                    view.lsp_diagnostics.clear();
-                }
+            for view in tab.view.file_views_mut() {
+                view.lsp_status = None;
+                view.lsp_starting = false;
+                view.lsp_strip = None;
+                view.lsp_diagnostics.clear();
             }
         }
         self.push_toast(ToastKind::Info, "Stopped all language servers.".to_owned());
@@ -794,22 +790,20 @@ impl App {
             } => {
                 let mut updated = false;
                 for tab in self.tabs.tabs_mut() {
-                    if let Some(ed) = tab.view.editor_mut() {
-                        for view in &mut ed.tabs {
-                            if crate::lsp::utf16::paths_equal(&view.path, &path) {
-                                let converted = crate::lsp::diagnostics::convert_lsp_diagnostics(
-                                    &diagnostics,
-                                    &server_name,
-                                    |line| view.line_str(line),
+                    for view in tab.view.file_views_mut() {
+                        if crate::lsp::utf16::paths_equal(&view.path, &path) {
+                            let converted = crate::lsp::diagnostics::convert_lsp_diagnostics(
+                                &diagnostics,
+                                &server_name,
+                                |line| view.line_str(line),
+                            );
+                            let cli = std::mem::take(&mut view.cli_diagnostics);
+                            view.cli_diagnostics =
+                                crate::lsp::diagnostics::deduplicate_cli_against_lsp(
+                                    cli, &converted,
                                 );
-                                let cli = std::mem::take(&mut view.cli_diagnostics);
-                                view.cli_diagnostics =
-                                    crate::lsp::diagnostics::deduplicate_cli_against_lsp(
-                                        cli, &converted,
-                                    );
-                                view.lsp_diagnostics = converted;
-                                updated = true;
-                            }
+                            view.lsp_diagnostics = converted;
+                            updated = true;
                         }
                     }
                 }
@@ -1060,22 +1054,20 @@ impl App {
         let dismissed = self.lsp_dismissed.contains(&key.language)
             || !self.settings.config.code_editor.lsp.enabled;
         for tab in self.tabs.tabs_mut() {
-            if let Some(ed) = tab.view.editor_mut() {
-                for view in &mut ed.tabs {
-                    if crate::lsp::utf16::path_starts_with_root(&view.path, &key.root)
-                        && file_matches_language(&view.path, key.language)
-                    {
-                        view.lsp_status = label.clone();
-                        view.lsp_starting = *state == ServerState::Starting;
-                        let ext = view.path.extension().unwrap_or_default();
-                        view.lsp_strip = crate::lsp::strip::strip_for(
-                            key.language,
-                            &ext.to_string_lossy().to_ascii_lowercase(),
-                            state,
-                            install,
-                            dismissed,
-                        );
-                    }
+            for view in tab.view.file_views_mut() {
+                if crate::lsp::utf16::path_starts_with_root(&view.path, &key.root)
+                    && file_matches_language(&view.path, key.language)
+                {
+                    view.lsp_status = label.clone();
+                    view.lsp_starting = *state == ServerState::Starting;
+                    let ext = view.path.extension().unwrap_or_default();
+                    view.lsp_strip = crate::lsp::strip::strip_for(
+                        key.language,
+                        &ext.to_string_lossy().to_ascii_lowercase(),
+                        state,
+                        install,
+                        dismissed,
+                    );
                 }
             }
         }
