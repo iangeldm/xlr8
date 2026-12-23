@@ -147,6 +147,10 @@ impl Window {
         })
     }
 
+    pub fn dialect(&self) -> Dialect {
+        self.dialect
+    }
+
     pub fn place(&self) -> Place<'_> {
         let mut scan = Scan::new(self);
         let context = match scan.run() {

@@ -2657,6 +2657,18 @@ impl App {
         }
     }
 
+    /// Whether anything can fill the popup without a key: an option, or the
+    /// markup of the file.
+    fn completes_while_typing(&self) -> bool {
+        let ce = &self.settings.config.code_editor;
+        ce.word_completions
+            || ce.snippets.enabled
+            || ce.lsp.enabled
+            || self
+                .active_file_view()
+                .is_some_and(|v| crate::files::markup::Dialect::for_path(&v.path).is_some())
+    }
+
     /// Types `typed` at the cursor of the active editor, as the keyboard does.
     pub(super) fn editor_type_text(&mut self, typed: &str) {
         let opts = self.editor_options();
@@ -2674,8 +2686,7 @@ impl App {
         };
         if let Some(line) = edited {
             self.note_active_buffer_edited(line);
-            let ce = &self.settings.config.code_editor;
-            if ce.word_completions || ce.snippets.enabled || ce.lsp.enabled {
+            if self.completes_while_typing() {
                 self.editor_refresh_completion(true);
             }
         }
@@ -4034,8 +4045,7 @@ impl App {
     /// (snippets + local words) for the active editable buffer.
     pub(super) fn editor_refresh_completion(&mut self, auto_trigger: bool) {
         let words_on = self.settings.config.code_editor.word_completions;
-        let snippets_on = self.settings.config.code_editor.snippets.enabled;
-        if auto_trigger && !words_on && !snippets_on {
+        if auto_trigger && !self.completes_while_typing() {
             if let Some(view) = self.active_file_view_mut() {
                 view.completion = None;
             }
@@ -4075,8 +4085,8 @@ impl App {
             if auto_trigger && trigger_char.is_none() && view.completion_is_cached() {
                 view.suggest_with_server(&opts, false);
             } else {
-                view.suggest_local(&opts);
-                if !auto_trigger || trigger_char.is_some() || view.asks_server_while_typing() {
+                let enough = view.suggest_local(&opts);
+                if enough || trigger_char.is_some() {
                     need_lsp_request = Some(trigger_char);
                 }
             }

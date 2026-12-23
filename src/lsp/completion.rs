@@ -174,25 +174,46 @@ pub fn entry_to_candidate(entry: &CompletionEntry, index: usize) -> WordCandidat
     }
 }
 
-/// Merges the snippets, the server's symbols and the words of the file: the
-/// exact name first, then what is at hand, and the auto-imports last. A word
-/// the others already have is left out.
+/// Merges the snippets, the server's symbols, the `markup` table and the words
+/// of the file: the exact name first, then what is at hand, and the
+/// auto-imports last. A word the others already have is left out. A name both
+/// the server and the table have keeps the server's row, which knows its type.
 pub fn merge_completion_candidates(
     prefix: &str,
     snippets: Vec<WordCandidate>,
-    lsp: Vec<WordCandidate>,
+    mut lsp: Vec<WordCandidate>,
+    markup: Vec<WordCandidate>,
     words: Vec<WordCandidate>,
     max_items: usize,
 ) -> Vec<WordCandidate> {
+    let mut table = Vec::new();
+    for row in markup {
+        // tsserver marks an optional one: `onClick?`.
+        let same = |c: &&mut WordCandidate| c.word.trim_end_matches('?') == row.word;
+        let Some(known) = lsp.iter_mut().find(same) else {
+            table.push(row);
+            continue;
+        };
+        if !known.is_snippet && row.is_snippet {
+            known.is_snippet = true;
+            known.insert_text = row.insert_text;
+        }
+        if row.badge == "Event" {
+            known.badge = row.badge;
+            known.detail = known.detail.take().or(row.detail);
+        }
+    }
     let seen: HashSet<String> = snippets
         .iter()
         .chain(&lsp)
+        .chain(&table)
         .map(|c| c.word.clone())
         .collect();
     let (imports, in_scope): (Vec<_>, Vec<_>) = lsp.into_iter().partition(|c| c.source.is_some());
     let mut out: Vec<WordCandidate> = snippets
         .into_iter()
         .chain(in_scope)
+        .chain(table)
         .chain(words.into_iter().filter(|w| !seen.contains(&w.word)))
         .chain(imports)
         .collect();
@@ -398,7 +419,8 @@ mod tests {
         let ranked = filter_and_rank_local(&items, "User", 50);
         let word = WordCandidate::word_item("UserWord".to_owned(), 0, 1);
         let snippet = WordCandidate::snippet_item("Userx".into(), String::new(), "x".into());
-        let merged = merge_completion_candidates("User", vec![snippet], ranked, vec![word], 50);
+        let merged =
+            merge_completion_candidates("User", vec![snippet], ranked, Vec::new(), vec![word], 50);
         let rows: Vec<_> = merged
             .iter()
             .map(|c| (c.word.as_str(), c.source.as_deref().unwrap_or("")))

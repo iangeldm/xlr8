@@ -67,15 +67,10 @@ pub(super) fn render_completion_popup(
         .map(|c| c.word.chars().count())
         .max()
         .unwrap_or(8);
-    // An auto-import says its module next to the badge.
     let asides: Vec<_> = popup
         .candidates
         .iter()
-        .map(|c| {
-            c.source
-                .as_deref()
-                .map(|text| p.styled(text, CAPTION, None))
-        })
+        .map(|c| c.aside().map(|text| p.styled(text, CAPTION, None)))
         .collect();
     let aside_w = asides
         .iter()
@@ -143,10 +138,10 @@ pub(super) fn render_completion_popup(
         let tag_shaped = p.styled(badge_text, CAPTION, None);
         let tag_x = row_rect.right() - pad_x - tag_shaped.width;
         let tag_color = match badge_text {
-            "Var" | "Prop" | "Field" => rgba(t.syntax.property, 0.95),
-            "Fn" => rgba(t.syntax.function, 0.95),
+            "Var" | "Prop" | "Field" | "Attr" => rgba(t.syntax.property, 0.95),
+            "Fn" | "Event" => rgba(t.syntax.function, 0.95),
             "Type" | "Iface" | "Class" => rgba(t.syntax.r#type, 0.95),
-            "Kw" => rgba(t.syntax.keyword, 0.95),
+            "Kw" | "Tag" => rgba(t.syntax.keyword, 0.95),
             "[Snip]" | "Mod" | "File" => accent,
             _ => muted,
         };

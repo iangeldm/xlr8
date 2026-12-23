@@ -7,9 +7,12 @@ use std::time::{Duration, Instant};
 use crate::bench::SPEC26_MAX_COMPLETION_ITEMS;
 use crate::files::code_buffer::{CodeBuffer, CursorPos, EditOptions};
 use crate::files::complete::{
-    AUTO_TRIGGER_MIN_PREFIX, EditorCompletionPopup, WordCandidate, complete_relative_import_paths,
-    complete_with_snippets, complete_words, prefix_before_cursor, snippet_candidates, word_span,
+    AUTO_TRIGGER_MIN_PREFIX, CompletionSpot, EditorCompletionPopup, Joins, WordCandidate,
+    complete_relative_import_paths, complete_words, single_char_snippet_trigger,
+    snippet_candidates, word_around, word_before,
 };
+use crate::files::markup::{MarkupContext, Window};
+use crate::files::markup_data;
 use crate::files::snippets::{SnippetIndex, language_id_for_path};
 use crate::lsp::completion::{
     already_imported, filter_and_rank_local, import_fix_candidates, merge_completion_candidates,
@@ -30,12 +33,12 @@ pub struct SuggestOptions<'a> {
     pub asked: bool,
 }
 
-/// What is being completed: `start..end` of `line`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CompletionSpot {
-    pub line: usize,
-    pub start: usize,
-    pub end: usize,
+/// The text a popup completes, and what the markup table has for it.
+struct Here {
+    spot: CompletionSpot,
+    markup: Vec<WordCandidate>,
+    /// Letters typed before the popup opens by itself.
+    min_typed: usize,
 }
 
 /// A row of the server's list whose details were asked for.
@@ -88,47 +91,125 @@ impl FileView {
     /// The text a popup completes: what is typed before the cursor, or the
     /// whole word around it.
     pub fn completion_spot(&self, whole_word: bool) -> Option<CompletionSpot> {
+        self.completion_here(whole_word).map(|here| here.spot)
+    }
+
+    fn completion_here(&self, whole_word: bool) -> Option<Here> {
         let buf = self.buffer.as_ref()?;
         let line = buf.cursor.line;
         let text = buf.line(line);
         let col = buf.cursor.byte_col.min(text.len());
-        let lang = language_id_for_path(&self.path);
-        let (start, end) = if whole_word {
-            word_span(text, col, lang)
-        } else {
-            prefix_before_cursor(text, col, lang).map(|(start, _)| (start, col))
-        }
-        .unwrap_or((col, col));
-        Some(CompletionSpot { line, start, end })
-    }
+        let before = text.get(..col)?;
+        let window = Window::around(&buf.lines, buf.cursor, &self.path);
+        let context = window
+            .as_ref()
+            .map_or(MarkupContext::Code, |w| w.place().context);
+        let word = |joins| {
+            let span = if whole_word {
+                word_around(text, col, joins)
+            } else {
+                word_before(text, col, joins).map(|(start, _)| (start, col))
+            };
+            span.unwrap_or((col, col))
+        };
+        let is_edge = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '=' | '>');
+        let (start, end) = match context {
+            MarkupContext::TagName { .. } | MarkupContext::AttrName { .. } => {
+                word(Joins::DashesAndColons)
+            }
+            // Each of the words of the value.
+            MarkupContext::AttrValue { .. } => {
+                let start = before.rfind(is_edge).map_or(0, |at| {
+                    at + before[at..].chars().next().map_or(1, char::len_utf8)
+                });
+                let more = text[col..].find(is_edge).unwrap_or(text.len() - col);
+                (start, if whole_word { col + more } else { col })
+            }
+            _ => word(Joins::at(before, language_id_for_path(&self.path))),
+        };
+        let spot = CompletionSpot { line, start, end };
 
-    /// Offers what xlr8 knows by itself, at once: import paths, snippets and
-    /// words.
-    pub fn suggest_local(&mut self, opts: &SuggestOptions) {
-        let popup = self.local_popup(opts);
-        self.show_completion(popup, true);
-    }
-
-    fn local_popup(&self, opts: &SuggestOptions) -> Option<EditorCompletionPopup> {
-        let buf = self.buffer.as_ref()?;
-        let spot = self.completion_spot(opts.asked)?;
-        let text = buf.line(spot.line);
-        let (start, candidates) = complete_relative_import_paths(text, spot.end, &self.path)
-            .or_else(|| {
-                // Never noise right after a member access.
-                if text[..spot.end].ends_with('.') {
-                    return None;
-                }
-                complete_with_snippets(
-                    buf,
-                    spot.line,
-                    spot.end,
-                    !opts.asked,
-                    language_id_for_path(&self.path),
-                    opts.snippets,
-                    opts.words || opts.asked,
+        // An element by its name goes where a tag would, not amid prose.
+        let after_tag = text[..start].trim_end();
+        let is_place = context != MarkupContext::Text
+            || (start < end && (after_tag.is_empty() || after_tag.ends_with(['>', '}'])));
+        let markup = window
+            .as_ref()
+            .filter(|_| is_place)
+            .map_or_else(Vec::new, |w| {
+                markup_data::candidates(
+                    w.dialect(),
+                    context,
+                    &text[start..end],
+                    text[end..].starts_with('='),
                 )
-            })?;
+            });
+        let min_typed = match context {
+            MarkupContext::AttrValue { .. } if !markup.is_empty() => 0,
+            MarkupContext::TagName { closing: false } => 1,
+            _ => AUTO_TRIGGER_MIN_PREFIX,
+        };
+        Some(Here {
+            spot,
+            markup,
+            min_typed,
+        })
+    }
+
+    /// Offers what xlr8 knows by itself, at once: import paths, snippets,
+    /// markup and words. Returns whether enough is typed to ask the server too.
+    pub fn suggest_local(&mut self, opts: &SuggestOptions) -> bool {
+        let Some(here) = self.completion_here(opts.asked) else {
+            self.completion = None;
+            return false;
+        };
+        let text = &self.line_str(here.spot.line)[here.spot.start..here.spot.end];
+        let enough = opts.asked || text.chars().count() >= here.min_typed;
+        let popup = self.local_popup(here, enough, opts);
+        self.show_completion(popup, true);
+        enough
+    }
+
+    fn local_popup(
+        &self,
+        here: Here,
+        enough: bool,
+        opts: &SuggestOptions,
+    ) -> Option<EditorCompletionPopup> {
+        let buf = self.buffer.as_ref()?;
+        let spot = here.spot;
+        let text = buf.line(spot.line);
+        let lang = language_id_for_path(&self.path);
+        let paths = complete_relative_import_paths(text, spot.end, &self.path);
+        let (start, candidates) = if let Some(paths) = paths {
+            paths
+        } else if text[..spot.end].ends_with('.') {
+            // Never noise right after a member access.
+            return None;
+        } else if let Some((start, trigger)) =
+            single_char_snippet_trigger(text, spot.end, lang, opts.snippets)
+        {
+            (start, snippet_candidates(opts.snippets, lang, trigger))
+        } else if enough {
+            let prefix = &text[spot.start..spot.end];
+            let words = if opts.words || opts.asked {
+                complete_words(buf, spot)
+            } else {
+                Vec::new()
+            };
+            let snippets = snippet_candidates(opts.snippets, lang, prefix);
+            let rows = merge_completion_candidates(
+                prefix,
+                snippets,
+                Vec::new(),
+                here.markup,
+                words,
+                SPEC26_MAX_COMPLETION_ITEMS,
+            );
+            (spot.start, rows)
+        } else {
+            return None;
+        };
         Some(EditorCompletionPopup {
             prefix_start_byte: start,
             prefix_end_byte: spot.end,
@@ -158,6 +239,7 @@ impl FileView {
     fn server_popup(&self, opts: &SuggestOptions) -> Option<EditorCompletionPopup> {
         let buf = self.buffer.as_ref()?;
         let sess = self.lsp_completion.as_ref()?;
+        let here = self.completion_here(sess.whole_word_end.is_some());
         let line = buf.cursor.line;
         let text = buf.line(line);
         let end = sess.whole_word_end.unwrap_or(buf.cursor.byte_col);
@@ -173,7 +255,8 @@ impl FileView {
         });
         let after_dot = text[..end].trim_end().ends_with('.');
         let words = if (opts.words || opts.asked) && !after_dot {
-            complete_words(buf, line, end, false, lang).map_or_else(Vec::new, |(_, words)| words)
+            let start = sess.prefix_start_byte;
+            complete_words(buf, CompletionSpot { line, start, end })
         } else {
             Vec::new()
         };
@@ -183,6 +266,8 @@ impl FileView {
             prefix,
             snippets,
             server,
+            here.filter(|h| h.spot.start == sess.prefix_start_byte)
+                .map_or_else(Vec::new, |h| h.markup),
             words,
             SPEC26_MAX_COMPLETION_ITEMS,
         ));
@@ -206,16 +291,6 @@ impl FileView {
                 .unwrap_or(0);
             p
         });
-    }
-
-    /// Whether enough is typed to ask the server without a key.
-    pub fn asks_server_while_typing(&self) -> bool {
-        self.completion_spot(false).is_some_and(|spot| {
-            self.line_str(spot.line)[spot.start..spot.end]
-                .chars()
-                .count()
-                >= AUTO_TRIGGER_MIN_PREFIX
-        })
     }
 
     /// Whether the word under the cursor has a problem the server told about.
@@ -683,6 +758,94 @@ mod tests {
         let rows = &v.completion.as_ref().unwrap().candidates;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].insert_text.as_deref(), Some("mine"));
+    }
+
+    /// The rows for the cursor at the `|` of `text`, with no server.
+    fn rows(file: &str, source: &str) -> (FileView, Vec<String>) {
+        let at = source.find('|').expect("a cursor");
+        let line = source[..at].matches('\n').count();
+        let col = source[..at].rsplit('\n').next().map_or(0, str::len);
+        let mut v = view(&source.replacen('|', "", 1), line, col);
+        v.path = PathBuf::from(file);
+        v.suggest_local(&SuggestOptions {
+            snippets: &SnippetIndex::default(),
+            words: false,
+            asked: false,
+        });
+        let rows = v.completion.iter().flat_map(|p| &p.candidates);
+        let rows = rows.map(|c| c.word.clone()).collect();
+        (v, rows)
+    }
+
+    #[test]
+    fn markup_is_completed_without_a_server() {
+        let of = |file: &str, text: &str| rows(file, text).1;
+        assert_eq!(of("a.html", "<div\n  cla|"), ["class"]);
+        assert_eq!(of("a.astro", "<div cla|>"), ["class", "class:list"]);
+        assert_eq!(of("a.astro", "<div\n  class:l|"), ["class:list"]);
+        assert_eq!(of("a.tsx", "return <div cla|>"), ["className"]);
+        assert_eq!(of("a.jsx", "return <div oncl|>"), ["onClick", "onClose"]);
+        assert_eq!(of("a.html", "<div oncl|>"), ["onclick", "onclose"]);
+        assert_eq!(of("a.html", "<input type=\"|\">")[..2], ["text", "email"]);
+        assert_eq!(of("a.html", "<a rel=\"noopener nor|\">"), ["noreferrer"]);
+        // Code, prose and components have none.
+        for (file, text) in [
+            ("a.tsx", "const h1|"),
+            ("a.ts", "<div cla|"),
+            ("a.astro", "---\nh1|"),
+            ("a.html", "<style>h1|"),
+            ("a.html", "<p>the ma|"),
+            ("a.tsx", "return <Card cla|"),
+            ("a.html", "<div |"),
+        ] {
+            assert!(of(file, text).is_empty(), "{file}: {text}");
+        }
+    }
+
+    #[test]
+    fn an_element_by_its_name_leaves_the_cursor_inside() {
+        for (file, before, after) in [
+            ("a.html", "h1|", "<h1></h1>"),
+            (
+                "a.astro",
+                "<main>\n  h1|\n</main>",
+                "<main>\n  <h1></h1>\n</main>",
+            ),
+            ("a.tsx", "return <p>h1|</p>", "return <p><h1></h1></p>"),
+            ("a.tsx", "return <p>br|</p>", "return <p><br /></p>"),
+        ] {
+            let (mut v, _) = rows(file, before);
+            v.accept_completion(0, OPTS, 7, Instant::now());
+            assert_eq!(text(&v), after);
+            if after.contains("h1") {
+                let cursor = v.buffer.as_ref().unwrap().cursor;
+                assert!(v.line_str(cursor.line)[cursor.byte_col..].starts_with("</h1>"));
+            }
+            undo(&mut v);
+            assert_eq!(text(&v), before.replace('|', ""));
+        }
+    }
+
+    #[test]
+    fn the_servers_row_wins_over_the_table() {
+        let (mut v, _) = rows("a.tsx", "return <button oncl|>");
+        let item = json!({
+            "label": "onClick?", "insertText": "onClick", "filterText": "onClick", "kind": 5,
+            "detail": "(property) React.DOMAttributes<HTMLButtonElement>.onClick?: \
+                       React.MouseEventHandler<HTMLButtonElement> | undefined",
+        });
+        ask(&mut v, vec![parse_completion_item(&item).unwrap()]);
+        let rows = &v.completion.as_ref().unwrap().candidates;
+        let names: Vec<_> = rows.iter().map(|c| c.word.as_str()).collect();
+        assert_eq!(names, ["onClick?", "onClose"]);
+        assert_eq!(
+            rows[0].aside(),
+            Some("MouseEventHandler<HTMLButtonElement>")
+        );
+        assert_eq!(rows[1].aside(), Some("ReactEventHandler"));
+        v.accept_completion(0, OPTS, 7, Instant::now());
+        assert_eq!(text(&v), "return <button onClick={}>");
+        assert_eq!(v.buffer.as_ref().unwrap().cursor.byte_col, 24);
     }
 
     #[test]

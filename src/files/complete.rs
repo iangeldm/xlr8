@@ -45,6 +45,22 @@ pub struct WordCandidate {
 }
 
 impl WordCandidate {
+    /// What its row says next to the badge: the module of an auto-import, or
+    /// the type of an event's handler.
+    pub fn aside(&self) -> Option<&str> {
+        if self.badge != "Event" {
+            return self.source.as_deref();
+        }
+        // tsserver: `(property) …onClick?: React.MouseEventHandler<…> | undefined`.
+        let detail = self.detail.as_deref()?.lines().next()?;
+        let of_type = detail
+            .split_once("?: ")
+            .or_else(|| detail.split_once("): "));
+        let name = of_type.map_or(detail, |(_, of_type)| of_type);
+        let name = name.strip_suffix(" | undefined").unwrap_or(name);
+        Some(name.strip_prefix("React.").unwrap_or(name))
+    }
+
     /// Creates a plain local-word candidate.
     pub fn word_item(word: String, distance_lines: usize, frequency: u32) -> Self {
         Self {
@@ -432,7 +448,7 @@ fn is_ident_start_char(c: char) -> bool {
 
 /// Which marks join a word besides letters, digits, `_` and `$`.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Joins {
+pub enum Joins {
     Nothing,
     /// CSS: `background-color`, `--accent`.
     Dashes,
@@ -441,7 +457,7 @@ enum Joins {
 }
 
 impl Joins {
-    fn at(before: &str, language: &str) -> Self {
+    pub fn at(before: &str, language: &str) -> Self {
         match language {
             "css" => Self::Dashes,
             "html" | "astro" | "typescriptreact" | "javascriptreact" | "markdown"
@@ -492,16 +508,10 @@ fn ends_in_a_tag(before: &str) -> bool {
 
 /// Extracts the word typed immediately before `byte_col` on `line`, returning
 /// `(prefix_start_byte, prefix_slice)`. `$` always belongs to it; `-` and `:`
-/// do where `language` (as in [`super::snippets::language_id_for_path`]) and
-/// the text before them say so.
-pub fn prefix_before_cursor<'a>(
-    line: &'a str,
-    byte_col: usize,
-    language: &str,
-) -> Option<(usize, &'a str)> {
+/// do where `joins` says so.
+pub fn word_before(line: &str, byte_col: usize, joins: Joins) -> Option<(usize, &str)> {
     let end = byte_col.min(line.len());
     let before = line.get(..end)?;
-    let joins = Joins::at(before, language);
     let start = before
         .char_indices()
         .rev()
@@ -519,43 +529,35 @@ pub fn prefix_before_cursor<'a>(
 
 /// Returns the byte range `(start, end)` of the whole word the cursor is in or
 /// touches on `line`, if any.
-pub fn word_span(line: &str, byte_col: usize, language: &str) -> Option<(usize, usize)> {
+pub fn word_around(line: &str, byte_col: usize, joins: Joins) -> Option<(usize, usize)> {
     let col = byte_col.min(line.len());
-    let joins = Joins::at(line.get(..col)?, language);
-    let end = line[col..]
+    let end = line
+        .get(col..)?
         .find(|ch| !joins.holds(ch))
         .map_or(line.len(), |rel| col + rel);
-    prefix_before_cursor(line, end, language).map(|(start, _)| (start, end))
+    word_before(line, end, joins).map(|(start, _)| (start, end))
 }
 
-/// Computes up to [`MAX_CANDIDATES`] word completions from `buf` for the
-/// identifier prefix ending at `(cursor_line, cursor_byte_col)`.
-///
-/// When `require_min_prefix` is `true`, returns empty unless the prefix is at
-/// least [`AUTO_TRIGGER_MIN_PREFIX`] characters long.
-pub fn complete_words(
-    buf: &CodeBuffer,
-    cursor_line: usize,
-    cursor_byte_col: usize,
-    require_min_prefix: bool,
-    language: &str,
-) -> Option<(usize, Vec<WordCandidate>)> {
-    if cursor_line >= buf.line_count() {
-        return None;
+/// What is being completed: `start..end` of `line`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CompletionSpot {
+    pub line: usize,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// Computes up to [`MAX_CANDIDATES`] words of `buf` that complete `spot`.
+pub fn complete_words(buf: &CodeBuffer, spot: CompletionSpot) -> Vec<WordCandidate> {
+    if spot.line >= buf.line_count() {
+        return Vec::new();
     }
+    let cursor_line = spot.line;
     let cur_line_str = buf.line(cursor_line);
-    let (prefix_start, prefix) = match prefix_before_cursor(cur_line_str, cursor_byte_col, language)
-    {
-        Some(pair) => pair,
-        None if !require_min_prefix => (cursor_byte_col.min(cur_line_str.len()), ""),
-        None => return None,
+    let Some(prefix) = cur_line_str.get(spot.start..spot.end) else {
+        return Vec::new();
     };
-
-    if require_min_prefix && prefix.chars().count() < AUTO_TRIGGER_MIN_PREFIX {
-        return None;
-    }
-
-    let exclude_span = word_span(cur_line_str, cursor_byte_col, language);
+    // The word being typed is not one to offer.
+    let exclude_span = word_around(cur_line_str, spot.end, Joins::Nothing);
     let prefix_is_ascii = prefix.is_ascii();
     let prefix_bytes = prefix.as_bytes();
     let prefix_first_lower = prefix_bytes.first().map(u8::to_ascii_lowercase);
@@ -697,10 +699,6 @@ pub fn complete_words(
         }
     }
 
-    if counts.is_empty() {
-        return None;
-    }
-
     let mut ranked: Vec<(&str, usize, u32, bool)> = counts
         .into_iter()
         .map(|(w, (d, f, exact))| (w, d, f, exact))
@@ -718,14 +716,12 @@ pub fn complete_words(
     });
 
     ranked.truncate(MAX_CANDIDATES);
-    let candidates = ranked
+    ranked
         .into_iter()
         .map(|(w, distance_lines, frequency, _)| {
             WordCandidate::word_item(w.to_string(), distance_lines, frequency)
         })
-        .collect();
-
-    Some((prefix_start, candidates))
+        .collect()
 }
 
 /// Checks if the single character immediately before `byte_col` on `line` is a
@@ -786,67 +782,14 @@ pub fn snippet_candidates(
     rows
 }
 
-/// Combines per-language snippets and local word completions into a single
-/// ranked candidate list.
-pub fn complete_with_snippets(
-    buf: &CodeBuffer,
-    cursor_line: usize,
-    cursor_byte_col: usize,
-    auto_trigger: bool,
-    language: &str,
-    snippets: &super::snippets::SnippetIndex,
-    include_words: bool,
-) -> Option<(usize, Vec<WordCandidate>)> {
-    if cursor_line >= buf.line_count() {
-        return None;
-    }
-    let cur_line_str = buf.line(cursor_line);
-
-    // 1. Check 1-character snippet triggers (e.g. `!` in HTML).
-    if let Some((trigger_start, trigger_str)) =
-        single_char_snippet_trigger(cur_line_str, cursor_byte_col, language, snippets)
-    {
-        let snip_cands = snippet_candidates(snippets, language, trigger_str);
-        if !snip_cands.is_empty() {
-            return Some((trigger_start, snip_cands));
-        }
-    }
-
-    // 2. Identifier prefix (or empty prefix on manual Ctrl+Space).
-    let (prefix_start, prefix) = match prefix_before_cursor(cur_line_str, cursor_byte_col, language)
-    {
-        Some(pair) => pair,
-        None if !auto_trigger => (cursor_byte_col.min(cur_line_str.len()), ""),
-        None => return None,
-    };
-
-    if auto_trigger && prefix.chars().count() < AUTO_TRIGGER_MIN_PREFIX {
-        return None;
-    }
-
-    let mut combined = snippet_candidates(snippets, language, prefix);
-
-    if include_words
-        && let Some((_, words)) =
-            complete_words(buf, cursor_line, cursor_byte_col, auto_trigger, language)
-    {
-        for w in words {
-            combined.push(w);
-        }
-    }
-
-    if combined.is_empty() {
-        None
-    } else {
-        combined.truncate(crate::bench::SPEC26_MAX_COMPLETION_ITEMS);
-        Some((prefix_start, combined))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    fn spot(line: usize, start: usize, end: usize) -> CompletionSpot {
+        CompletionSpot { line, start, end }
+    }
 
     #[test]
     fn ranks_exact_case_then_proximity_then_frequency_and_excludes_cursor_word() {
@@ -859,8 +802,7 @@ mod tests {
             "let ren\n",              // line 5: cursor typing `ren`
         );
         let buf = CodeBuffer::from_str_with_meta(src, None);
-        let (start, cands) = complete_words(&buf, 5, 7, true, "rust").expect("candidates");
-        assert_eq!(start, 4);
+        let cands = complete_words(&buf, spot(5, 4, 7));
         let words: Vec<&str> = cands.iter().map(|c| c.word.as_str()).collect();
         assert_eq!(
             words,
@@ -871,7 +813,9 @@ mod tests {
 
     #[test]
     fn dollars_directives_and_dashes_belong_to_the_prefix() {
-        let of = |line: &str, lang| prefix_before_cursor(line, line.len(), lang).map(|(s, _)| s);
+        let of = |line: &str, lang| {
+            word_before(line, line.len(), Joins::at(line, lang)).map(|(start, _)| start)
+        };
         assert_eq!(of("const $opt", "typescript"), Some(6));
         for lang in ["astro", "html", "typescriptreact"] {
             assert_eq!(of("<div class:li", lang), Some(5));
@@ -893,20 +837,15 @@ mod tests {
     fn the_word_is_found_from_its_start_too() {
         for col in [0, 4, 15] {
             assert_eq!(
-                word_span("copyToClipboard(x)", col, "typescript"),
+                word_around("copyToClipboard(x)", col, Joins::Nothing),
                 Some((0, 15))
             );
         }
-        assert_eq!(word_span("a = b", 2, "typescript"), None);
-        assert_eq!(word_span("<a aria-label", 5, "html"), Some((3, 13)));
-    }
-
-    #[test]
-    fn requires_two_char_prefix_for_auto_trigger_but_allows_manual() {
-        let buf = CodeBuffer::from_str_with_meta("let alpha = 1;\nlet a", None);
-        assert!(complete_words(&buf, 1, 5, true, "rust").is_none());
-        let (_, manual) = complete_words(&buf, 1, 5, false, "rust").expect("manual trigger");
-        assert_eq!(manual[0].word, "alpha");
+        assert_eq!(word_around("a = b", 2, Joins::Nothing), None);
+        assert_eq!(
+            word_around("<a aria-label", 5, Joins::DashesAndColons),
+            Some((3, 13))
+        );
     }
 
     #[test]
@@ -928,8 +867,7 @@ mod tests {
         let mut result_len = 0;
         for _ in 0..5 {
             let t0 = Instant::now();
-            let (_, cands) =
-                complete_words(&buf, cursor_line, 7, true, "rust").expect("candidates");
+            let cands = complete_words(&buf, spot(cursor_line, 4, 7));
             let dt = t0.elapsed();
             result_len = cands.len();
             if dt < best {
