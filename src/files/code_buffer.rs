@@ -1938,6 +1938,51 @@ impl CodeBuffer {
         true
     }
 
+    /// Replaces the lines `start..start + removed` (from 0) with `added`, as
+    /// one undo step; what they have in common is left alone. Returns the
+    /// first line that changed.
+    pub fn replace_lines(
+        &mut self,
+        start: usize,
+        removed: usize,
+        added: &[String],
+    ) -> Option<usize> {
+        let start = start.min(self.lines.len());
+        let old = &self.lines[start..(start + removed).min(self.lines.len())];
+        let same = |(a, b): &(&String, &String)| a == b;
+        let head = old.iter().zip(added).take_while(same).count();
+        let most = old.len().min(added.len()) - head;
+        let rest = old.iter().rev().zip(added.iter().rev());
+        let tail = rest.take(most).take_while(same).count();
+        let (first, end) = (start + head, start + old.len() - tail);
+        let added = &added[head..added.len() - tail];
+        if first == end && added.is_empty() {
+            return None;
+        }
+        let mut text = added.join("\n");
+        let (from, to) = if end < self.lines.len() {
+            if !added.is_empty() {
+                text.push('\n');
+            }
+            (CursorPos::new(first, 0), CursorPos::new(end, 0))
+        } else {
+            let last = self.lines.len() - 1;
+            let to = CursorPos::new(last, self.lines[last].len());
+            match first.checked_sub(1) {
+                // Up to the last line: the break before them goes too.
+                Some(before) => {
+                    if !added.is_empty() {
+                        text.insert(0, '\n');
+                    }
+                    (CursorPos::new(before, self.lines[before].len()), to)
+                }
+                None => (CursorPos::new(0, 0), to),
+            }
+        };
+        self.replace_range_atomic(from, to, &text);
+        Some(first)
+    }
+
     /// Replaces every non-overlapping occurrence of `needle` with
     /// `replacement` across the entire buffer in a **single undo step**.
     /// Returns `(replaced_count, earliest_edited_line)`.

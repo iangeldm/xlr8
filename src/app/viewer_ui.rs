@@ -41,9 +41,9 @@ const VIEWER_MULTI_CLICK_MS: u64 = 400;
 /// Pace of a selection that scrolls by itself past an edge (v1.10.0).
 const AUTOSCROLL_EVERY: Duration = Duration::from_millis(40);
 
-/// Deferred close operation waiting on in-flight editor saves to succeed.
+/// What waits for the saves in flight to succeed.
 #[derive(Debug, Clone)]
-pub(super) enum CloseAfterSave {
+pub(super) enum AfterSave {
     EditorTab {
         pane_id: TabId,
         path: PathBuf,
@@ -51,6 +51,10 @@ pub(super) enum CloseAfterSave {
     Pane(TabId),
     /// Another diff takes the place of the one saved.
     Diff(super::diff_ui::DiffTarget),
+    /// A hunk is staged, once its diff is of the text saved.
+    StageHunk(super::diff_ui::HunkAt),
+    /// A git operation on the files saved.
+    Scm(super::scm_ui::ScmRequest),
     Window,
 }
 
@@ -3193,7 +3197,7 @@ impl App {
 
     /// [`Self::note_active_buffer_edited`]; without `at_cursor` the change was
     /// made elsewhere: the view and the signature help stay as they are.
-    fn buffer_edited(&mut self, edited_from_line: usize, at_cursor: bool) {
+    pub(super) fn buffer_edited(&mut self, edited_from_line: usize, at_cursor: bool) {
         let now = Instant::now();
         let on_change = self.on_change();
         let mut rerun_search = false;
@@ -3572,8 +3576,29 @@ impl App {
     }
 
     /// Dispatches an atomic `FsRequest::WriteFile` for `(pane_id, index)`.
-    fn save_editor_tab(&mut self, pane_id: TabId, index: usize) -> bool {
+    pub(super) fn save_editor_tab(&mut self, pane_id: TabId, index: usize) -> bool {
         let trim = self.editor_trim_trailing_whitespace();
+        self.write_editor_tab(pane_id, index, trim, false)
+    }
+
+    /// Leaves on disk exactly the text of `(pane_id, index)`, for git to read
+    /// it. `false`: it already is there.
+    pub(super) fn save_exactly(&mut self, pane_id: TabId, index: usize) -> bool {
+        let views = self.tabs.get(pane_id).map(|t| t.view.file_views());
+        let buffer = views.and_then(|v| v.get(index)?.buffer.as_ref());
+        // An earlier save left its trailing spaces out.
+        let trimmed = self.editor_trim_trailing_whitespace()
+            && buffer.is_some_and(|b| b.lines.iter().any(|l| l.ends_with([' ', '\t'])));
+        self.write_editor_tab(pane_id, index, false, trimmed)
+    }
+
+    fn write_editor_tab(
+        &mut self,
+        pane_id: TabId,
+        index: usize,
+        trim: bool,
+        even_clean: bool,
+    ) -> bool {
         let payload = self
             .tabs
             .tabs_mut()
@@ -3585,7 +3610,10 @@ impl App {
                     return None;
                 }
                 let buf = view.buffer.as_mut()?;
-                if !buf.is_dirty() && buf.external_state != ExternalFileState::DeletedOnDisk {
+                if !buf.is_dirty()
+                    && !even_clean
+                    && buf.external_state != ExternalFileState::DeletedOnDisk
+                {
                     return None;
                 }
                 buf.break_undo_group();
@@ -3653,10 +3681,10 @@ impl App {
                     self.reload_live_preview();
                 }
                 if self.editor_saves.is_empty()
-                    && let Some(action) = self.editor_close_after_save.take()
+                    && let Some(action) = self.editor_after_save.take()
                 {
                     match action {
-                        CloseAfterSave::EditorTab { pane_id, path } => {
+                        AfterSave::EditorTab { pane_id, path } => {
                             let idx = self
                                 .tabs
                                 .tabs()
@@ -3668,13 +3696,15 @@ impl App {
                                 self.editor_tab_close_now(pane_id, i);
                             }
                         }
-                        CloseAfterSave::Pane(pane_id) => {
+                        AfterSave::Pane(pane_id) => {
                             if !self.pane_has_dirty_editor_tabs(pane_id) {
                                 self.pending_force_closes.push(pane_id);
                             }
                         }
-                        CloseAfterSave::Diff(next) => self.open_diff_now(next),
-                        CloseAfterSave::Window => {
+                        AfterSave::Diff(next) => self.open_diff_now(next),
+                        AfterSave::StageHunk(hunk) => self.stage_when_ready(hunk),
+                        AfterSave::Scm(request) => self.scm_send(request),
+                        AfterSave::Window => {
                             if !self.has_dirty_editor_tabs() {
                                 self.pending_window_close = true;
                             }
@@ -3684,7 +3714,7 @@ impl App {
                 self.schedule_redraw();
             }
             Some(err) => {
-                self.editor_close_after_save = None;
+                self.editor_after_save = None;
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -3693,6 +3723,19 @@ impl App {
                 self.schedule_redraw();
             }
         }
+    }
+
+    /// The views of files with unsaved changes, one per file.
+    pub(super) fn unsaved_views(&self) -> Vec<(TabId, usize, PathBuf)> {
+        let mut seen = std::collections::HashSet::new();
+        let views = self.tabs.tabs().iter().flat_map(|t| {
+            let views = t.view.file_views().iter().enumerate();
+            views.map(move |(i, v)| (t.id, i, v))
+        });
+        views
+            .filter(|(_, _, v)| v.is_editable() && v.is_dirty() && seen.insert(&v.path))
+            .map(|(pane, i, v)| (pane, i, v.path.clone()))
+            .collect()
     }
 
     /// The files whose unsaved changes go with the pane `pane_id`: another
@@ -3823,8 +3866,7 @@ impl App {
                     .map(|v| v.path.clone());
                 if let Some(path) = path {
                     if self.save_editor_tab(pane_id, index) {
-                        self.editor_close_after_save =
-                            Some(CloseAfterSave::EditorTab { pane_id, path });
+                        self.editor_after_save = Some(AfterSave::EditorTab { pane_id, path });
                     } else {
                         self.editor_tab_close_now(pane_id, index);
                     }
@@ -3852,7 +3894,7 @@ impl App {
                     dispatched |= self.save_editor_tab(pane_id, idx);
                 }
                 if dispatched {
-                    self.editor_close_after_save = Some(CloseAfterSave::Pane(pane_id));
+                    self.editor_after_save = Some(AfterSave::Pane(pane_id));
                 } else {
                     self.pending_force_closes.push(pane_id);
                 }
@@ -3867,7 +3909,7 @@ impl App {
             }
             (EditorConfirm::Diff { pane_id, next }, 0) => {
                 if self.save_editor_tab(pane_id, 0) {
-                    self.editor_close_after_save = Some(CloseAfterSave::Diff(next));
+                    self.editor_after_save = Some(AfterSave::Diff(next));
                 } else {
                     self.open_diff_now(next);
                 }
@@ -3877,7 +3919,7 @@ impl App {
                 let before = self.editor_saves.len();
                 self.editor_save_all();
                 if self.editor_saves.len() > before {
-                    self.editor_close_after_save = Some(CloseAfterSave::Window);
+                    self.editor_after_save = Some(AfterSave::Window);
                 } else {
                     self.pending_window_close = true;
                 }

@@ -12,10 +12,13 @@ use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
+use super::diff_ui::HunkAt;
 use super::files_ui::{FileMenu, FileMenuAction, MenuReturnFocus};
+use super::viewer_ui::AfterSave;
 use super::{App, Prompt};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::config::SmartCommit;
+use crate::event::TabId;
 use crate::files::diff::DiffMode;
 use crate::files::document;
 use crate::git::ChangeKind;
@@ -137,6 +140,17 @@ pub(super) enum ScmFollow {
     DeleteBranch(String),
 }
 
+/// An operation for the git worker, and how the panel tells about it.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct ScmRequest {
+    repo: PathBuf,
+    op: ScmOp,
+    label: &'static str,
+    verb: &'static str,
+    target: ScmTarget,
+    follow: ScmFollow,
+}
+
 /// What answering a Source Control question does.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ScmConfirm {
@@ -147,6 +161,10 @@ pub(super) enum ScmConfirm {
         message: String,
         then: CommitFollowUp,
     },
+    /// Discard a hunk of a file open for editing: an edit.
+    DiscardHunk(super::diff_ui::HunkAt),
+    /// Some files of the operation have unsaved changes.
+    SaveFirst(ScmRequest),
     /// Undo a commit that is already on a remote branch.
     UndoPublished,
     /// The checkout to `target` would overwrite local changes.
@@ -274,6 +292,91 @@ impl App {
         target: ScmTarget,
         follow: ScmFollow,
     ) {
+        let request = ScmRequest {
+            repo,
+            op,
+            label,
+            verb,
+            target,
+            follow,
+        };
+        if !self.scm_unsaved(&request).is_empty() {
+            self.scm_ask_to_save(request);
+            return;
+        }
+        self.scm_send(request);
+    }
+
+    /// The files with unsaved changes that staging or discarding whole files
+    /// would pass over: git reads the disk (SPEC 40).
+    fn scm_unsaved(&self, request: &ScmRequest) -> Vec<(TabId, usize, PathBuf)> {
+        let paths = match &request.op {
+            ScmOp::Stage(paths) | ScmOp::Discard(paths) => Some(paths),
+            ScmOp::StageAll | ScmOp::DiscardAll => None,
+            _ => return Vec::new(),
+        };
+        let mut unsaved = self.unsaved_views();
+        unsaved.retain(|(_, _, path)| {
+            let Ok(rel) = path.strip_prefix(&request.repo) else {
+                return false;
+            };
+            // A path can be a folder of untracked files.
+            paths.is_none_or(|paths| paths.iter().any(|p| rel.starts_with(p)))
+        });
+        unsaved
+    }
+
+    fn scm_ask_to_save(&mut self, request: ScmRequest) {
+        let unsaved = self.scm_unsaved(&request);
+        let what = match unsaved.as_slice() {
+            [(_, _, path)] => {
+                let name = path.file_name().unwrap_or_default();
+                format!("\u{201c}{}\u{201d} has", name.to_string_lossy())
+            }
+            files => format!("{} files have", files.len()),
+        };
+        self.prompt = Prompt::ScmConfirm(Box::new(ConfirmDialog {
+            title: "Save the changes first?".to_owned(),
+            message: Some(format!(
+                "{what} unsaved changes, and git works on what is on disk."
+            )),
+            warning: None,
+            buttons: vec![
+                DialogButton::new("Save and Continue", ButtonKind::Primary),
+                DialogButton::new("Cancel", ButtonKind::Secondary),
+            ],
+            cancel: 1,
+            dont_ask: None,
+            purpose: ScmConfirm::SaveFirst(request),
+        }));
+        self.schedule_redraw();
+    }
+
+    pub(super) fn scm_submit_hunk(
+        &mut self,
+        repo: PathBuf,
+        path: PathBuf,
+        hunk: HunkRange,
+        action: HunkAction,
+    ) {
+        let (label, verb) = match action {
+            HunkAction::Stage => ("Staging hunk\u{2026}", "Stage Hunk"),
+            HunkAction::Unstage => ("Unstaging hunk\u{2026}", "Unstage Hunk"),
+            HunkAction::Discard => ("Discarding hunk\u{2026}", "Discard Hunk"),
+        };
+        let op = ScmOp::Hunk { path, hunk, action };
+        self.scm_submit_in(repo, op, label, verb, ScmTarget::Panel, ScmFollow::None);
+    }
+
+    pub(super) fn scm_send(&mut self, request: ScmRequest) {
+        let ScmRequest {
+            repo,
+            op,
+            label,
+            verb,
+            target,
+            follow,
+        } = request;
         let network = network_command(&op);
         let id = self.scm_worker.submit(repo, op);
         self.scm_pending.push(PendingScm {
@@ -774,29 +877,46 @@ impl App {
         else {
             return;
         };
-        let range = HunkRange {
-            old_start: h.old_start,
-            old_len: h.old_len,
-            new_start: h.new_start,
-            new_len: h.new_len,
-        };
+        let range = h.range();
+        // A file open for editing: git has not seen what was typed.
+        let model = view
+            .model
+            .as_ref()
+            .filter(|_| view.live && !view.is_stale());
+        let edited = model
+            .zip(self.tabs.active_id())
+            .and_then(|(model, tab)| HunkAt::new(tab, model, h))
+            .filter(|_| action != HunkAction::Unstage);
+        if edited.is_some()
+            && action == HunkAction::Discard
+            && view.hidden_values
+            && view.is_dirty()
+        {
+            let message = "Show the values first: the file has unsaved changes";
+            self.push_toast(ToastKind::Info, message.to_owned());
+            return;
+        }
+        if let Some(hunk) = edited.filter(|_| action == HunkAction::Stage) {
+            self.stage_edited_hunk(hunk);
+            return;
+        }
         let repo = view.repo_root.clone();
-        let op = ScmOp::Hunk {
-            path: PathBuf::from(&view.rel),
-            hunk: range,
-            action,
-        };
-        let (label, verb) = match action {
-            HunkAction::Stage => ("Staging hunk\u{2026}", "Stage Hunk"),
-            HunkAction::Unstage => ("Unstaging hunk\u{2026}", "Unstage Hunk"),
-            HunkAction::Discard => ("Discarding hunk\u{2026}", "Discard Hunk"),
-        };
+        let path = PathBuf::from(&view.rel);
         if action == HunkAction::Discard && self.settings.config.source_control.confirm_discard {
             self.prompt = Prompt::ScmConfirm(Box::new(ConfirmDialog {
                 title: "Discard this hunk?".to_owned(),
-                message: Some(
-                    "Its lines go back to the staged version. This can't be undone.".to_owned(),
-                ),
+                message: Some(if edited.is_some() {
+                    {
+                        let undo = if cfg!(target_os = "macos") {
+                            "Cmd+Z"
+                        } else {
+                            "Ctrl+Z"
+                        };
+                        format!("Its lines go back to the staged version. {undo} brings them back.")
+                    }
+                } else {
+                    "Its lines go back to the staged version. This can't be undone.".to_owned()
+                }),
                 warning: None,
                 buttons: vec![
                     DialogButton::new("Discard", ButtonKind::Danger),
@@ -804,15 +924,25 @@ impl App {
                 ],
                 cancel: 1,
                 dont_ask: Some(false),
-                purpose: ScmConfirm::Discard {
-                    op,
-                    target: ScmTarget::Panel,
+                purpose: match edited {
+                    Some(hunk) => ScmConfirm::DiscardHunk(hunk),
+                    None => ScmConfirm::Discard {
+                        op: ScmOp::Hunk {
+                            path,
+                            hunk: range,
+                            action,
+                        },
+                        target: ScmTarget::Panel,
+                    },
                 },
             }));
             self.schedule_redraw();
             return;
         }
-        self.scm_submit_in(repo, op, label, verb, ScmTarget::Panel, ScmFollow::None);
+        match edited {
+            Some(hunk) => self.discard_edited_hunk(hunk),
+            None => self.scm_submit_hunk(repo, path, range, action),
+        }
     }
 
     /// The branch chip: the branch picker over the panel's repo.
@@ -1821,7 +1951,7 @@ impl App {
             ScmConfirm::Discard {
                 target: ScmTarget::Panel,
                 ..
-            }
+            } | ScmConfirm::DiscardHunk(_)
         );
         self.prompt = if from_diff {
             Prompt::None
@@ -1869,15 +1999,27 @@ impl App {
             return;
         }
         let dont_ask = dialog.dont_ask();
+        if dont_ask {
+            self.set_config_value(
+                "source_control.confirm_discard",
+                serde_json::Value::Bool(false),
+            );
+            self.settings.config.source_control.confirm_discard = false;
+        }
         match dialog.purpose {
-            ScmConfirm::Discard { op, target } => {
-                if dont_ask {
-                    self.set_config_value(
-                        "source_control.confirm_discard",
-                        serde_json::Value::Bool(false),
-                    );
-                    self.settings.config.source_control.confirm_discard = false;
+            ScmConfirm::DiscardHunk(hunk) => self.discard_edited_hunk(hunk),
+            ScmConfirm::SaveFirst(request) => {
+                let mut saving = false;
+                for (pane, index, _) in self.scm_unsaved(&request) {
+                    saving |= self.save_exactly(pane, index);
                 }
+                if saving {
+                    self.editor_after_save = Some(AfterSave::Scm(request));
+                } else {
+                    self.scm_send(request);
+                }
+            }
+            ScmConfirm::Discard { op, target } => {
                 self.scm_submit(op, "Discarding\u{2026}", "Discard", target);
             }
             ScmConfirm::SmartCommit { message, then } => {
@@ -1978,6 +2120,11 @@ impl App {
                     && let Some(draft) = self.sidebar.scm.drafts.get_mut(root)
                 {
                     draft.clear();
+                }
+                // The panel is about another repository: its next answer will
+                // not bring the diffs of this one up to date.
+                if self.changes.as_ref().is_none_or(|c| c.repo_root != repo) {
+                    self.refresh_diffs();
                 }
             }
             Ok(ScmReply::Undone { message }) => {

@@ -11,14 +11,20 @@ use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use super::App;
+use super::viewer_ui::AfterSave;
 use crate::config::DiffDefaultView;
-use crate::files::diff::{DiffJob, DiffMode, DiffModel, DiffWorker, MediaVersions};
+use crate::event::TabId;
+use crate::files::diff::{
+    DiffJob, DiffMode, DiffModel, DiffRowKind, DiffWorker, Hunk, MediaVersions,
+};
 use crate::files::document::OpenError;
 use crate::files::highlight::{HighlightRequest, HighlightWorker};
 use crate::input::Mods;
 use crate::media::MediaKind;
+use crate::scm::patch::HunkAction;
 use crate::tabs::Tab;
 use crate::ui::anim::AnimKey;
+use crate::ui::toast::ToastKind;
 use crate::ui::viewer::code::modeled_range;
 use crate::ui::viewer::{DiffLayout, DiffView, FileView, TabView};
 
@@ -48,6 +54,42 @@ pub(super) struct DiffTarget {
     mode: DiffMode,
     /// Line of the new side to show, from 1.
     line: Option<u32>,
+}
+
+/// A hunk of the diff in the window `tab`, by a line it changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct HunkAt {
+    pub tab: TabId,
+    new_side: bool,
+    line: u32,
+}
+
+impl HunkAt {
+    pub fn new(tab: TabId, model: &DiffModel, hunk: &Hunk) -> Option<Self> {
+        let rows = model.rows_inline.get(hunk.first_row as usize..)?;
+        let row = rows.iter().find(|r| r.kind != DiffRowKind::Context)?;
+        let (new_side, line) = match row.new_line {
+            Some(line) => (true, line),
+            None => (false, row.old_line?),
+        };
+        Some(Self {
+            tab,
+            new_side,
+            line,
+        })
+    }
+
+    /// The hunk that has the line now.
+    fn find(self, model: &DiffModel) -> Option<&Hunk> {
+        model.hunks.iter().find(|h| {
+            let (start, len) = if self.new_side {
+                (h.new_start, h.new_len)
+            } else {
+                (h.old_start, h.old_len)
+            };
+            (start..start + len).contains(&self.line)
+        })
+    }
 }
 
 impl App {
@@ -251,6 +293,80 @@ impl App {
         }
     }
 
+    /// **Stage** on a hunk of a file open for editing: git reads the disk, so
+    /// the text goes there first, as it is. Then the diff is computed again
+    /// and the hunk with that line staged.
+    pub(super) fn stage_edited_hunk(&mut self, hunk: HunkAt) {
+        if self.save_exactly(hunk.tab, 0) {
+            self.editor_after_save = Some(AfterSave::StageHunk(hunk));
+        } else {
+            self.stage_when_ready(hunk);
+        }
+    }
+
+    pub(super) fn stage_when_ready(&mut self, hunk: HunkAt) {
+        let i = self.tabs.tabs().iter().position(|t| t.id == hunk.tab);
+        if let Some(i) = i {
+            self.hunk_to_stage = Some(hunk);
+            self.request_diff_at(i, false);
+        }
+    }
+
+    /// The diff of the window `tab` is back: stages the hunk that waited.
+    fn stage_waiting_hunk(&mut self, tab: TabId) {
+        let Some(hunk) = self.hunk_to_stage.take_if(|h| h.tab == tab) else {
+            return;
+        };
+        let Some(diff) = self.tabs.get(tab).and_then(|t| t.view.diff()) else {
+            return;
+        };
+        let found = diff.model.as_ref().and_then(|m| hunk.find(m));
+        // Typed over while it was on its way: it is not what was asked for.
+        let Some(found) = found.filter(|_| !diff.is_dirty() && diff.mode == DiffMode::Unstaged)
+        else {
+            self.push_toast(ToastKind::Info, "Hunk changed, refreshing".to_owned());
+            return;
+        };
+        let (range, repo) = (found.range(), diff.repo_root.clone());
+        let path = PathBuf::from(&diff.rel);
+        self.scm_submit_hunk(repo, path, range, HunkAction::Stage);
+    }
+
+    /// **Discard** on a hunk of a file open for editing: an edit like any
+    /// other, saved if there was nothing else to save.
+    pub(super) fn discard_edited_hunk(&mut self, hunk: HunkAt) {
+        let Some(diff) = self.tabs.get_mut(hunk.tab).and_then(|t| t.view.diff_mut()) else {
+            return;
+        };
+        let undo = diff.model.as_ref().filter(|_| !diff.is_stale());
+        let undo = undo.and_then(|m| Some(m.undo_of(hunk.find(m)?)));
+        let Some((start, removed, added)) = undo else {
+            self.push_toast(ToastKind::Info, "Hunk changed, refreshing".to_owned());
+            return;
+        };
+        let was_dirty = diff.is_dirty();
+        // The view being edited, for what follows an edit.
+        let was_editing = std::mem::replace(&mut diff.editing, true);
+        let buffer = diff.edited_mut().and_then(|e| e.buffer.as_mut());
+        let edited = buffer.and_then(|b| b.replace_lines(start, removed, &added));
+        let before = self.tabs.active_id();
+        self.tabs.activate_id(hunk.tab);
+        if let Some(line) = edited {
+            self.buffer_edited(line, false);
+        }
+        if let Some(before) = before {
+            self.tabs.activate_id(before);
+        }
+        if let Some(diff) = self.tabs.get_mut(hunk.tab).and_then(|t| t.view.diff_mut()) {
+            diff.editing = was_editing;
+            diff.diff_due = Some(Instant::now());
+        }
+        if !was_dirty {
+            self.save_editor_tab(hunk.tab, 0);
+        }
+        self.schedule_redraw();
+    }
+
     /// The file `request` read is in: the diff that shows it follows.
     pub(super) fn diff_file_loaded(&mut self, request: u64) {
         let asked = |t: &Tab| {
@@ -414,7 +530,8 @@ impl App {
             before.1 != after.1 && !view.live || view.live && view.hl_new.doc.is_some(),
         ];
         let live = view.live;
-        let id = tab.id.0;
+        let tab_id = tab.id;
+        let id = tab_id.0;
         if moved {
             self.ui_state.anims.remove(AnimKey::ViewerScroll(id));
         }
@@ -482,6 +599,7 @@ impl App {
         for (doc, source, kind) in opens_media {
             self.request_media(doc, source, kind);
         }
+        self.stage_waiting_hunk(tab_id);
         self.schedule_redraw();
     }
 
@@ -634,6 +752,105 @@ impl App {
                 true
             }
             _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::files::code_buffer::CodeBuffer;
+    use crate::files::diff::load;
+    use crate::scm::patch::apply_hunk;
+    use crate::scm::testutil::TempRepo;
+
+    fn unstaged(repo: &TempRepo, text: Option<&str>) -> DiffModel {
+        let mut job = DiffJob::of(repo.path(), "f.txt", None, DiffMode::Unstaged);
+        job.new_text = text.map(|t| (Arc::from(t), 1));
+        load(&job).diff.expect("diff")
+    }
+
+    /// 30 lines, committed; then lines 3 and 20 changed.
+    fn repo(name: &str) -> Option<(TempRepo, String, String)> {
+        let repo = TempRepo::new(name)?;
+        let base: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+        repo.write("f.txt", &base);
+        repo.commit_all("base");
+        let edited = base
+            .replace("line 3\n", "line three\nmore\n")
+            .replace("line 20\n", "line twenty\n");
+        Some((repo, base, edited))
+    }
+
+    #[test]
+    fn staging_a_hunk_typed_in_the_editor_stages_only_it() {
+        let Some((repo, base, edited)) = repo("diff-stage-typed") else {
+            return;
+        };
+        let typed = unstaged(&repo, Some(&edited));
+        assert_eq!(typed.hunks.len(), 2);
+        let tab = TabId(1);
+        let hunk = HunkAt::new(tab, &typed, &typed.hunks[1]).expect("a line");
+        // Saved, and computed again from the disk.
+        repo.write("f.txt", &edited);
+        let saved = unstaged(&repo, None);
+        let found = hunk.find(&saved).expect("the same hunk");
+        apply_hunk(
+            repo.path(),
+            Path::new("f.txt"),
+            found.range(),
+            HunkAction::Stage,
+        )
+        .expect("stage");
+        let staged = repo.git(&["show", ":f.txt"]);
+        assert_eq!(
+            staged.trim_end(),
+            base.replace("line 20\n", "line twenty\n").trim_end()
+        );
+        // What was typed is still on disk, and the other hunk unstaged.
+        let left = unstaged(&repo, None);
+        assert_eq!(left.hunks.len(), 1);
+        assert_eq!(*left.new_text, *edited);
+    }
+
+    #[test]
+    fn a_hunk_of_deleted_lines_is_found_by_the_old_side() {
+        let Some((repo, base, _)) = repo("diff-stage-deleted") else {
+            return;
+        };
+        let without = base.replace("line 10\n", "");
+        let model = unstaged(&repo, Some(&without));
+        let hunk = HunkAt::new(TabId(1), &model, &model.hunks[0]).expect("a line");
+        assert!(!hunk.new_side);
+        assert_eq!(hunk.find(&model), Some(&model.hunks[0]));
+        // Without the change, there is nothing to stage.
+        assert_eq!(hunk.find(&unstaged(&repo, Some(&base))), None);
+    }
+
+    #[test]
+    fn a_discarded_hunk_comes_back_with_undo() {
+        let Some((repo, base, edited)) = repo("diff-discard") else {
+            return;
+        };
+        for typed_before in [false, true] {
+            let mut buffer = CodeBuffer::from_str_with_meta(&edited, None);
+            if typed_before {
+                buffer.insert_text("typed ");
+            }
+            let before = buffer.lines.join("\n");
+            let model = unstaged(&repo, Some(&before));
+            let last = model.hunks.last().expect("a hunk");
+            let (start, removed, added) = model.undo_of(last);
+            assert!(buffer.replace_lines(start, removed, &added).is_some());
+            let after = buffer.lines.join("\n");
+            assert_eq!(after, before.replace("line twenty\n", "line 20\n"));
+            assert_ne!(after, base);
+            buffer.undo();
+            assert_eq!(buffer.lines.join("\n"), before);
+            assert_eq!(buffer.is_dirty(), typed_before);
         }
     }
 }

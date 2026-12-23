@@ -494,7 +494,9 @@ pub struct App {
     /// Recently saved file paths (to suppress self-triggered watcher reloads).
     editor_recent_saves: std::collections::HashMap<PathBuf, Instant>,
     /// Close action waiting for in-flight editor saves to succeed.
-    editor_close_after_save: Option<viewer_ui::CloseAfterSave>,
+    editor_after_save: Option<viewer_ui::AfterSave>,
+    /// The hunk to stage once its diff is back (SPEC 40).
+    hunk_to_stage: Option<diff_ui::HunkAt>,
     /// Expanded folders of the roots shown before, most recent first
     /// (SPEC 14): restored when their root shows again, and saved.
     expanded_roots: Vec<crate::restore::model::ExpandedDirs>,
@@ -1127,7 +1129,8 @@ impl App {
             viewer_last_click: None,
             editor_saves: std::collections::HashMap::new(),
             editor_recent_saves: std::collections::HashMap::new(),
-            editor_close_after_save: None,
+            editor_after_save: None,
+            hunk_to_stage: None,
             shutdown: crate::shutdown::ShutdownState::Running,
             closing_records: std::collections::HashSet::new(),
             background_close: crate::shutdown::BackgroundClose::default(),

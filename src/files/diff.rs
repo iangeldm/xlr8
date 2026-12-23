@@ -205,6 +205,18 @@ pub struct DiffModel {
     pub on_disk: bool,
 }
 
+impl Hunk {
+    /// Its header numbers, as git prints them.
+    pub fn range(&self) -> crate::scm::patch::HunkRange {
+        crate::scm::patch::HunkRange {
+            old_start: self.old_start,
+            old_len: self.old_len,
+            new_start: self.new_start,
+            new_len: self.new_len,
+        }
+    }
+}
+
 impl DiffModel {
     /// Line `n` (1-based) of the old side.
     pub fn old_line(&self, n: u32) -> &str {
@@ -219,6 +231,23 @@ impl DiffModel {
     /// Whether the two sides are the same.
     pub fn unchanged(&self) -> bool {
         self.hunks.is_empty()
+    }
+
+    /// What takes `hunk` back to the old side: the lines of the new one it
+    /// replaces (the first, from 0, and how many) and the text they had.
+    pub fn undo_of(&self, hunk: &Hunk) -> (usize, usize, Vec<String>) {
+        // Without lines, a hunk counts from the line before it.
+        let first = |start: u32, len: u32| (if len == 0 { start } else { start - 1 }) as usize;
+        let start = first(hunk.new_start, hunk.new_len);
+        let old = first(hunk.old_start, hunk.old_len);
+        let (mut removed, mut added) = (hunk.new_len as usize, hunk.old_len as usize);
+        // The end of both: the final line break is part of it.
+        if start + removed >= self.new_starts.len() && old + added >= self.old_starts.len() {
+            removed += usize::from(self.new_text.is_empty() || self.new_text.ends_with('\n'));
+            added += usize::from(self.old_text.is_empty() || self.old_text.ends_with('\n'));
+        }
+        let lines = self.old_text.split('\n').skip(old).take(added);
+        (start, removed, lines.map(str::to_owned).collect())
     }
 
     /// Adds the empty line after the final line break. A diff counts none,
@@ -1080,6 +1109,42 @@ mod tests {
         let mut moved = base;
         moved.splice_new(0, 0, 1);
         assert_eq!(moved.rows_split[0].0, None);
+    }
+
+    #[test]
+    fn a_hunk_goes_back_to_the_old_side() {
+        use crate::files::code_buffer::CodeBuffer;
+        let old = numbered(40);
+        let ends = [
+            ("a\nb\n", "a\nb"),
+            ("a\nb", "a\nb\n"),
+            ("", "a\nb\n"),
+            ("a\n", ""),
+            ("a\nb\n", "b\n"),
+            ("a\nb\n", "a\nb\nc\n"),
+            ("a\nb\nc", "a\n"),
+        ];
+        let changed = old
+            .replace("line 5\n", "line five\nmore\n")
+            .replace("line 20\n", "")
+            .replace("line 40\n", "the end");
+        let cases = ends.into_iter().chain([(old.as_str(), changed.as_str())]);
+        for (old, new) in cases {
+            let model = compute("f", None, DiffMode::Unstaged, old, new);
+            let mut buffer = CodeBuffer::from_str_with_meta(new, None);
+            // From the last one: the lines of the others do not move.
+            for hunk in model.hunks.iter().rev() {
+                let (start, removed, added) = model.undo_of(hunk);
+                assert!(buffer.replace_lines(start, removed, &added).is_some());
+            }
+            // A final line break alone is not a hunk.
+            let back = buffer.lines.join("\n");
+            if model.hunks.is_empty() {
+                assert_eq!(back, new);
+            } else {
+                assert_eq!(back, old, "{new:?}");
+            }
+        }
     }
 
     /// A newer job takes the pending one's place, and reads the old side if
