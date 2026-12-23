@@ -259,16 +259,16 @@ impl App {
         self.schedule_redraw();
     }
 
-    /// Requests semantic completions from `lsp-manager` (cancelling any stale
-    /// in-flight request for the active file first).
+    /// Requests semantic completions for `spot` from `lsp-manager` (cancelling
+    /// any stale in-flight request for the active file first).
     pub(super) fn lsp_request_completion(
         &mut self,
         trigger_char: Option<String>,
+        spot: crate::files::complete::CompletionSpot,
         whole_word: bool,
     ) {
         let req_data = self.active_file_view().and_then(|v| {
             let buf = v.buffer.as_ref()?;
-            let spot = v.completion_spot(whole_word)?;
             let line = spot.line;
             let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), spot.end);
             let prev_id = v.lsp_completion.as_ref().map(|c| c.request_id);
@@ -280,10 +280,9 @@ impl App {
                     character: utf16,
                 },
                 prev_id,
-                spot,
             ))
         });
-        let Some((path, doc_version, pos, prev_id, spot)) = req_data else {
+        let Some((path, doc_version, pos, prev_id)) = req_data else {
             return;
         };
         if !self.lsp_is_file_supported(&path) {
@@ -810,6 +809,10 @@ impl App {
                                 &server_name,
                                 |line| view.line_str(line),
                             );
+                            // Servers repeat them after every pass.
+                            if view.lsp_diagnostics == converted {
+                                continue;
+                            }
                             let cli = std::mem::take(&mut view.cli_diagnostics);
                             view.cli_diagnostics =
                                 crate::lsp::diagnostics::deduplicate_cli_against_lsp(

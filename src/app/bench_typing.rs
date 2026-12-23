@@ -19,8 +19,9 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
 const OPEN_POLL: Duration = Duration::from_millis(250);
 /// Pause once ready: the first diagnostics and highlights arrive.
 const OPEN_SETTLE: Duration = Duration::from_secs(4);
-/// Pause after the last key, so its timers fire before the idle window.
-const IDLE_SETTLE: Duration = Duration::from_secs(5);
+/// Pause after the last key, so its timers fire and the server answers before
+/// the idle window.
+const IDLE_SETTLE: Duration = Duration::from_secs(10);
 /// Length of the idle window.
 const IDLE_WINDOW: Duration = Duration::from_secs(10);
 /// A space goes in after this many characters, and a line after ten words.

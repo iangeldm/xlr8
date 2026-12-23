@@ -4509,7 +4509,7 @@ impl App {
             return;
         }
         let snippet_index = self.snippet_index.clone();
-        let mut need_lsp_request: Option<Option<String>> = None;
+        let mut need_lsp_request = None;
         if let Some(view) = self.active_file_view_mut() {
             if !view.is_editable() {
                 view.completion = None;
@@ -4542,14 +4542,14 @@ impl App {
             if auto_trigger && trigger_char.is_none() && view.completion_is_cached() {
                 view.suggest_with_server(&opts, false);
             } else {
-                let enough = view.suggest_local(&opts);
-                if enough || trigger_char.is_some() {
-                    need_lsp_request = Some(trigger_char);
-                }
+                need_lsp_request = view
+                    .suggest_local(&opts)
+                    .filter(|(_, enough)| *enough || trigger_char.is_some())
+                    .map(|(spot, _)| (trigger_char, spot));
             }
         }
-        if let Some(trigger) = need_lsp_request {
-            self.lsp_request_completion(trigger, !auto_trigger);
+        if let Some((trigger, spot)) = need_lsp_request {
+            self.lsp_request_completion(trigger, spot, !auto_trigger);
             if !auto_trigger {
                 self.lsp_request_import_fixes();
             }

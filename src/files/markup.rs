@@ -8,8 +8,9 @@ use std::path::Path;
 
 use super::code_buffer::{CodeBuffer, CursorPos, EditOptions};
 
-/// Lines read before the cursor, and after it to find a closing tag.
-const WINDOW_LINES: usize = 400;
+/// Lines read before the cursor, and after it to find a closing tag: what is
+/// scanned in less than 0.1 ms.
+const WINDOW_LINES: usize = 320;
 
 /// Elements without content nor closing tag.
 const VOID: [&str; 14] = [
@@ -42,7 +43,7 @@ impl Dialect {
     }
 
     pub fn is_void(name: &str) -> bool {
-        VOID.iter().any(|v| v.eq_ignore_ascii_case(name))
+        (2..=6).contains(&name.len()) && VOID.iter().any(|v| v.eq_ignore_ascii_case(name))
     }
 }
 
@@ -123,10 +124,19 @@ pub struct Place<'a> {
 impl Window {
     /// `None` for a file without markup.
     pub fn around(lines: &[String], pos: CursorPos, path: &Path) -> Option<Self> {
+        Self::read(lines, pos, path, WINDOW_LINES)
+    }
+
+    /// Only up to the line of the cursor: enough for [`Self::place`].
+    pub fn before(lines: &[String], pos: CursorPos, path: &Path) -> Option<Self> {
+        Self::read(lines, pos, path, 0)
+    }
+
+    fn read(lines: &[String], pos: CursorPos, path: &Path, after: usize) -> Option<Self> {
         let dialect = Dialect::for_path(path)?;
         let line = pos.line.min(lines.len().checked_sub(1)?);
         let first = line.saturating_sub(WINDOW_LINES);
-        let last = (line + WINDOW_LINES).min(lines.len() - 1);
+        let last = (line + after).min(lines.len() - 1);
         let mut text = String::new();
         let mut cursor = 0;
         for (i, content) in lines[first..=last].iter().enumerate() {
@@ -366,7 +376,13 @@ impl<'a> Scan<'a> {
 
     /// Moves past the next `what`; at the end without it, `false`.
     fn skip_past(&mut self, what: &str) -> bool {
-        match self.rest().find(what) {
+        let rest = self.rest();
+        // One character is much quicker to find than a string.
+        let at = match what.as_bytes() {
+            [one] => rest.bytes().position(|b| b == *one),
+            _ => rest.find(what),
+        };
+        match at {
             Some(at) => {
                 self.i += at + what.len();
                 true
@@ -482,6 +498,7 @@ impl<'a> Scan<'a> {
         }
         self.open.push(name);
         if self.dialect != Dialect::Jsx
+            && matches!(name.len(), 5 | 6)
             && ["script", "style"]
                 .iter()
                 .any(|raw| raw.eq_ignore_ascii_case(name))
@@ -518,7 +535,7 @@ impl<'a> Scan<'a> {
     fn tag(&mut self, name: &'a str, in_js: bool) -> Stop<'a> {
         let rest = self.rest();
         match rest.as_bytes()[0] {
-            b if b.is_ascii_whitespace() => self.i += 1,
+            b if b.is_ascii_whitespace() => self.i += spaces(rest),
             b'>' => {
                 self.i += 1;
                 self.open_tag(name);
@@ -550,14 +567,14 @@ impl<'a> Scan<'a> {
 
     fn attribute(&mut self, tag: &'a str) -> Stop<'a> {
         let rest = self.rest();
-        let is_end = |c: char| {
-            c.is_whitespace()
+        let is_end = |b: u8| {
+            b.is_ascii_whitespace()
                 || matches!(
-                    c,
-                    '=' | '>' | '/' | '{' | '}' | '"' | '\'' | '<' | '`' | ','
+                    b,
+                    b'=' | b'>' | b'/' | b'{' | b'}' | b'"' | b'\'' | b'<' | b'`' | b','
                 )
         };
-        let Some(len) = rest.find(is_end) else {
+        let Some(len) = rest.bytes().position(is_end) else {
             return Some(MarkupContext::AttrName { tag });
         };
         let attr = &rest[..len];
@@ -629,8 +646,35 @@ impl<'a> Scan<'a> {
         self.after_value = false;
     }
 
+    /// Moves past what only tells whether a value was read: words, spaces and
+    /// operators.
+    fn plain_js(&mut self) {
+        let is_word = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$') || b >= 0x80;
+        let bytes = &self.text.as_bytes()[..self.end];
+        while let Some(&b) = bytes.get(self.i) {
+            match b {
+                b'\'' | b'"' | b'`' | b'/' | b'{' | b'}' | b'<' | b'-' => return,
+                b')' | b']' => self.after_value = true,
+                _ if b.is_ascii_whitespace() => {}
+                _ if is_word(b) => {
+                    let from = self.i;
+                    while bytes.get(self.i + 1).is_some_and(|b| is_word(*b)) {
+                        self.i += 1;
+                    }
+                    self.after_value = !BEFORE_VALUE.contains(&&self.text[from..=self.i]);
+                }
+                _ => self.after_value = false,
+            }
+            self.i += 1;
+        }
+    }
+
     fn js(&mut self, frontmatter: bool) -> Stop<'a> {
+        self.plain_js();
         let rest = self.rest();
+        if rest.is_empty() {
+            return None;
+        }
         if frontmatter && self.at_line_start() && rest.starts_with("---") {
             self.i += 3;
             self.frames.clear();
@@ -639,7 +683,6 @@ impl<'a> Scan<'a> {
         }
         let first = rest.as_bytes()[0];
         match first {
-            b if b.is_ascii_whitespace() => self.i += 1,
             b'\'' | b'"' => {
                 self.i += 1 + string_len(&rest[1..], first);
                 self.after_value = true;
@@ -678,17 +721,6 @@ impl<'a> Scan<'a> {
                 }
             }
             b'<' if !self.after_value && !frontmatter => return self.angle(true),
-            b')' | b']' => {
-                self.i += 1;
-                self.after_value = true;
-            }
-            b if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$') || b >= 0x80 => {
-                let is_word =
-                    |c: char| c.is_alphanumeric() || matches!(c, '_' | '$') || !c.is_ascii();
-                let len = rest.find(|c| !is_word(c)).unwrap_or(rest.len());
-                self.after_value = !BEFORE_VALUE.contains(&&rest[..len]);
-                self.i += len;
-            }
             _ => {
                 self.i += 1;
                 self.after_value = false;
@@ -728,8 +760,22 @@ fn name_len(text: &str) -> usize {
     if !text.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '_' | '$')) {
         return 0;
     }
-    text.find(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | ':' | '-' | '_' | '$')))
-        .unwrap_or(text.len())
+    let is_name =
+        |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b':' | b'-' | b'_' | b'$');
+    match text.bytes().position(|b| !is_name(b)) {
+        Some(at) if text.as_bytes()[at] < 0x80 => at,
+        None => text.len(),
+        // Letters of other alphabets.
+        Some(at) => text[at..]
+            .find(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | ':' | '-' | '_' | '$')))
+            .map_or(text.len(), |more| at + more),
+    }
+}
+
+/// Bytes of white space `text` starts with.
+fn spaces(text: &str) -> usize {
+    let len = text.bytes().position(|b| !b.is_ascii_whitespace());
+    len.unwrap_or(text.len())
 }
 
 /// Bytes of a string up to its `quote`, or to the end of the line.
@@ -950,14 +996,17 @@ mod tests {
     #[test]
     fn the_scan_is_quick_enough_for_every_key() {
         let line = "      <li className=\"item\" onClick={() => go(item.id)}>{item.name}</li>\n";
-        let text = format!("return <ul>\n{}|", line.repeat(390));
+        let text = format!("return <ul>\n{}|", line.repeat(WINDOW_LINES - 1));
         let w = window("a.tsx", &text);
-        let started = std::time::Instant::now();
-        for _ in 0..20 {
-            assert_eq!(w.place().context, Text);
-        }
-        let each = started.elapsed() / 20;
-        let budget = if cfg!(debug_assertions) { 20_000 } else { 500 };
+        let each = (0..20)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                assert_eq!(w.place().context, Text);
+                started.elapsed()
+            })
+            .min()
+            .unwrap();
+        let budget = if cfg!(debug_assertions) { 20_000 } else { 100 };
         assert!(each.as_micros() < budget, "{each:?}");
     }
 

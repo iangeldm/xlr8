@@ -100,7 +100,7 @@ impl FileView {
         let text = buf.line(line);
         let col = buf.cursor.byte_col.min(text.len());
         let before = text.get(..col)?;
-        let window = Window::around(&buf.lines, buf.cursor, &self.path);
+        let window = Window::before(&buf.lines, buf.cursor, &self.path);
         let context = window
             .as_ref()
             .map_or(MarkupContext::Code, |w| w.place().context);
@@ -157,17 +157,19 @@ impl FileView {
     }
 
     /// Offers what xlr8 knows by itself, at once: import paths, snippets,
-    /// markup and words. Returns whether enough is typed to ask the server too.
-    pub fn suggest_local(&mut self, opts: &SuggestOptions) -> bool {
+    /// markup and words. Returns what is completed and whether enough is typed
+    /// to ask the server too.
+    pub fn suggest_local(&mut self, opts: &SuggestOptions) -> Option<(CompletionSpot, bool)> {
         let Some(here) = self.completion_here(opts.asked) else {
             self.completion = None;
-            return false;
+            return None;
         };
+        let spot = here.spot;
         let text = &self.line_str(here.spot.line)[here.spot.start..here.spot.end];
         let enough = opts.asked || text.chars().count() >= here.min_typed;
         let popup = self.local_popup(here, enough, opts);
         self.show_completion(popup, true);
-        enough
+        Some((spot, enough))
     }
 
     fn local_popup(
