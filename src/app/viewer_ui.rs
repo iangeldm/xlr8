@@ -793,6 +793,11 @@ impl App {
                 search.replace_focused = false;
             }
             if view.buffer.is_some() {
+                if let Some((line, color, true)) = view.color_at(pos, top, tab_size) {
+                    view.open_color(line, color, false);
+                    self.schedule_redraw();
+                    return;
+                }
                 let Some(at) = view.cursor_pos_at(pos[0], pos[1], top, tab_size) else {
                     return;
                 };
@@ -846,8 +851,144 @@ impl App {
         self.schedule_redraw();
     }
 
+    /// Follows the pointer over the colors (SPEC 40): keeps or closes the
+    /// palette, and opens it after a pause. Returns whether there is one, so
+    /// that no other help shows.
+    fn color_hover_move(&mut self, pos: [f32; 2], now: Instant) -> bool {
+        let top = self.viewer_top(now);
+        let tab_size = self.editor_options().tab_width();
+        let scale = self.effective_ui_scale();
+        let is_on_text = self.ui_state.hovered == Some(crate::ui::state::WidgetId::ViewerText);
+        let Some(view) = self.active_file_view_mut() else {
+            self.color_due = None;
+            return false;
+        };
+        if view.color_stays(pos, scale) {
+            return true;
+        }
+        let was_open = view.color_popup.take().is_some();
+        let found = (is_on_text && view.completion.is_none() && view.lsp_code_actions.is_none())
+            .then(|| view.color_at(pos, top, tab_size))
+            .flatten()
+            .map(|(line, color, _)| (line, color));
+        if found.is_some() && view.lsp_hover.take().is_some() || was_open {
+            self.schedule_redraw();
+        }
+        let is_same = matches!((&self.color_due, &found), (Some((_, line, color)), Some(new))
+            if (*line, *color) == *new);
+        if !is_same {
+            self.color_due =
+                found.map(|(line, color)| (now + Duration::from_millis(300), line, color));
+        }
+        found.is_some()
+    }
+
+    /// After the palette changed line `edited`, if it did.
+    pub(super) fn after_color(&mut self, edited: Option<usize>) {
+        if let Some(line) = edited {
+            self.buffer_edited(line, false);
+        }
+        self.lsp_request_color_texts();
+        self.schedule_redraw();
+    }
+
+    /// A press on the palette.
+    pub(super) fn color_press(
+        &mut self,
+        part: crate::ui::viewer::color_popup::ColorPart,
+        pos: [f32; 2],
+    ) {
+        let Some(view) = self.active_file_view_mut() else {
+            return;
+        };
+        if part == crate::ui::viewer::color_popup::ColorPart::Definition {
+            let target = view.color_definition();
+            let path = view.path.clone();
+            view.color_popup = None;
+            if let Some((from, line)) = target {
+                self.lsp_nav_stack.push(crate::lsp::nav::NavLocation {
+                    path: path.clone(),
+                    line: from.line,
+                    byte_col: from.byte_col,
+                });
+                self.lsp_jump_to_location(path, line, 0, true);
+            }
+            return;
+        }
+        let edited = view.color_press(part, pos);
+        self.after_color(edited);
+    }
+
+    /// The pointer moved: whether it drags a control of the palette.
+    pub(super) fn color_drag(&mut self, pos: [f32; 2]) -> bool {
+        let Some(view) = self
+            .active_file_view_mut()
+            .filter(|v| v.color_popup.as_ref().is_some_and(|c| c.drag.is_some()))
+        else {
+            return false;
+        };
+        let edited = view.color_drag(pos);
+        self.after_color(edited);
+        true
+    }
+
+    /// The button was released: nothing is dragged any more.
+    pub(super) fn color_pointer_up(&mut self) {
+        if let Some(popup) = self
+            .active_file_view_mut()
+            .and_then(|v| v.color_popup.as_mut())
+        {
+            popup.drag = None;
+        }
+    }
+
+    /// Closes the palette and keeps its color.
+    pub(super) fn close_color(&mut self) {
+        self.color_due = None;
+        if self
+            .active_file_view_mut()
+            .is_some_and(|v| v.color_popup.take().is_some())
+        {
+            self.schedule_redraw();
+        }
+    }
+
+    /// `editor_edit_color`: the palette of the color at the cursor.
+    pub(super) fn editor_edit_color(&mut self) {
+        let found = self
+            .active_file_view()
+            .filter(|v| v.is_editable())
+            .and_then(|v| {
+                let at = v.buffer.as_ref()?.cursor;
+                let is_at = |c: &crate::files::colors::ColorSpan| {
+                    (c.start as usize..=c.end as usize).contains(&at.byte_col)
+                };
+                Some((at.line, v.colors_on(at.line).into_iter().find(is_at)?))
+            });
+        let Some((line, color)) = found else {
+            self.push_toast(
+                crate::ui::toast::ToastKind::Info,
+                "There is no color at the cursor.".to_string(),
+            );
+            return;
+        };
+        self.ensure_editor_cursor_visible();
+        if let Some(view) = self.active_file_view_mut() {
+            view.open_color(line, color, true);
+        }
+        self.schedule_redraw();
+    }
+
     /// Updates the 300 ms debounced LSP hover timer as the mouse moves over the code editor.
     pub(super) fn on_viewer_hover_move(&mut self, pos: [f32; 2], now: Instant) {
+        if self.color_hover_move(pos, now) {
+            self.lsp_hover_due = None;
+            if let Some(view) = self.active_file_view_mut() {
+                view.lsp_asks
+                    .forget(crate::lsp::actions::AskKind::MouseHover);
+            }
+            return;
+        }
         if !self.settings.config.code_editor.lsp.hover || self.lsp_manager.is_none() {
             self.lsp_hover_due = None;
             return;
@@ -1423,6 +1564,10 @@ impl App {
                 }
                 crate::bindings::Action::EditorFormat => {
                     self.editor_format_active();
+                    return true;
+                }
+                crate::bindings::Action::EditorEditColor => {
+                    self.editor_edit_color();
                     return true;
                 }
                 crate::bindings::Action::EditorTriggerCompletion => {
@@ -2271,6 +2416,39 @@ impl App {
             }
         }
 
+        // The color palette (SPEC 40): any other key closes it, with its color.
+        if let Some(view) = self
+            .active_file_view_mut()
+            .filter(|v| v.color_popup.is_some())
+        {
+            let is_plain = !mods.ctrl() && !mods.alt() && !mods.super_key();
+            let step = if mods.shift() { 10.0 } else { 1.0 };
+            let edited = match &event.logical_key {
+                Key::Named(NamedKey::Escape) => Some(view.cancel_color()),
+                Key::Named(NamedKey::Enter) => {
+                    view.color_popup = None;
+                    Some(None)
+                }
+                Key::Named(NamedKey::Tab) if is_plain => {
+                    view.color_focus(mods.shift());
+                    Some(None)
+                }
+                Key::Named(NamedKey::ArrowLeft) if is_plain => Some(view.color_arrow(-1, 0, step)),
+                Key::Named(NamedKey::ArrowRight) if is_plain => Some(view.color_arrow(1, 0, step)),
+                Key::Named(NamedKey::ArrowUp) if is_plain => Some(view.color_arrow(0, -1, step)),
+                Key::Named(NamedKey::ArrowDown) if is_plain => Some(view.color_arrow(0, 1, step)),
+                Key::Named(
+                    NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::Super,
+                ) => return false,
+                _ => None,
+            };
+            if let Some(edited) = edited {
+                self.after_color(edited);
+                return true;
+            }
+            self.close_color();
+        }
+
         // On-demand Quick Fix popup keyboard navigation (`Ctrl+.`, SPEC 26).
         if self
             .active_file_view()
@@ -2828,6 +3006,12 @@ impl App {
     /// cached highlight lines, schedules debounced incremental highlighting and
     /// optional auto-save, keeps the cursor visible, and refreshes active search.
     pub(super) fn note_active_buffer_edited(&mut self, edited_from_line: usize) {
+        self.buffer_edited(edited_from_line, true);
+    }
+
+    /// [`Self::note_active_buffer_edited`]; without `at_cursor` the change was
+    /// made elsewhere: the view and the signature help stay as they are.
+    fn buffer_edited(&mut self, edited_from_line: usize, at_cursor: bool) {
         let now = Instant::now();
         let auto_save = self.editor_auto_save_delay();
         let local_validation = self.settings.config.code_editor.local_validation;
@@ -2881,6 +3065,7 @@ impl App {
                     None
                 };
             match prev_ch {
+                _ if !at_cursor => {}
                 Some('(' | ',') => sig_trigger = Some(prev_ch.map(|c| c.to_string())),
                 Some(')') => view.lsp_signature = None,
                 _ => {}
@@ -2913,7 +3098,9 @@ impl App {
             }
             rerun_search = view.search.as_ref().is_some_and(|s| !s.query.is_empty());
         }
-        self.ensure_editor_cursor_visible();
+        if at_cursor {
+            self.ensure_editor_cursor_visible();
+        }
         if let Some((path, version, deltas, line_count)) = lsp_delta {
             self.lsp_notify_did_change(path, version, deltas, line_count);
         }
@@ -3105,6 +3292,20 @@ impl App {
                 self.editor_finish_accept();
             } else {
                 next = Some(next.map_or(until, |cur| cur.min(until)));
+            }
+        }
+
+        if let Some((deadline, line, color)) = self.color_due {
+            if now >= deadline {
+                self.color_due = None;
+                if let Some(view) = self.active_file_view_mut()
+                    && view.colors_on(line).contains(&color)
+                {
+                    view.open_color(line, color, false);
+                    self.schedule_redraw();
+                }
+            } else {
+                next = Some(next.map_or(deadline, |cur| cur.min(deadline)));
             }
         }
 

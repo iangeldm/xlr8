@@ -162,6 +162,49 @@ impl FileView {
         LineColors { colors, starts }
     }
 
+    /// The colors of `line`, on screen or not.
+    pub fn colors_on(&self, line: usize) -> Vec<ColorSpan> {
+        let key = (self.text_version(), self.highlight.revision);
+        if self.swatches.key == key
+            && let Some(known) = self.swatches.lines.get(&line)
+        {
+            return known.colors.clone();
+        }
+        let Some(scope) = self.color_scope() else {
+            return Vec::new();
+        };
+        let in_style = scope == Scope::Blocks && self.in_style(line);
+        self.colors_of(scope, line, in_style, true).colors
+    }
+
+    /// The value and the line of the `var()` in `text`, used at `line`.
+    pub(super) fn definition_of(&self, text: &str, line: usize) -> Option<(String, usize)> {
+        let name = text.split_once('(')?.1;
+        let name = name.split([',', ')']).next()?.trim();
+        let line = u32::try_from(line).ok()?;
+        let (value, at) = self.swatches.variables.definition(name, line)?;
+        Some((value.trim().to_owned(), at))
+    }
+
+    /// Whether what is at `byte` of `line` is CSS: a style sheet or a `style`
+    /// attribute.
+    pub(super) fn reads_css(&self, line: usize, byte: usize) -> bool {
+        match self.color_scope() {
+            Some(Scope::Css) => return true,
+            Some(Scope::Blocks) if self.in_style(line) => return true,
+            _ => {}
+        }
+        let before = self.line_str(line).get(..byte).unwrap_or("");
+        let Some((_, value)) = before.rsplit_once("style=") else {
+            return false;
+        };
+        match value.chars().next() {
+            Some(quote @ ('"' | '\'')) => !value[1..].contains(quote),
+            Some('{') => !value.contains('}'),
+            _ => false,
+        }
+    }
+
     /// What to ask for the colors of the text as it is now.
     pub fn colors_tick(&mut self, now: Instant) -> ColorsTick {
         let mut tick = ColorsTick::default();
@@ -396,14 +439,14 @@ pub fn checkers(p: &mut Painter, rect: Rect, alpha: f32, clip: Rect) {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::path::PathBuf;
 
     use super::*;
     use crate::files::code_buffer::{CodeBuffer, CursorPos};
     use crate::files::highlight::{StyledSpan, SyntaxColor};
 
-    fn view(file: &str, text: &str) -> FileView {
+    pub fn view(file: &str, text: &str) -> FileView {
         let mut v = FileView::new(PathBuf::from(file), file.into(), 1);
         let mut buf = CodeBuffer::from_str_with_meta(text, None);
         buf.set_cursor(CursorPos::new(0, 0), false);

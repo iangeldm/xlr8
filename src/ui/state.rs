@@ -281,6 +281,8 @@ pub enum WidgetId {
     ProblemsRow(u32),
     /// A candidate row inside the floating code-editor word completion popup (SPEC 19).
     EditorCompletionItem(u16),
+    /// A control of the color palette of the code editor (SPEC 40).
+    EditorColor(super::viewer::color_popup::ColorPart),
     /// Gutter chevron or `⋯` of the fold starting at this line (SPEC 22).
     EditorFold(u32),
     /// The text of the file viewer (selection, context menu).

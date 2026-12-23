@@ -313,6 +313,7 @@ impl App {
                 | Action::EditorFormat
                 | Action::EditorRunLinter
                 | Action::EditorTriggerCompletion
+                | Action::EditorEditColor
                 | Action::ViewerZoomFit
                 | Action::ViewerZoomActual
                 | Action::ViewerTogglePreview

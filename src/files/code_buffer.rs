@@ -934,6 +934,21 @@ impl CodeBuffer {
         line
     }
 
+    /// [`Self::replace_range_atomic`] for a change made away from the cursor,
+    /// which stays in its text.
+    pub fn replace_elsewhere(&mut self, start: CursorPos, end: CursorPos, text: &str) -> usize {
+        let cursor = moved_by_edit(self.cursor, start, end, text);
+        let anchor = self.anchor.map(|a| moved_by_edit(a, start, end, text));
+        let line = self.replace_range_atomic(start, end, text);
+        self.cursor = self.clamp_pos(cursor);
+        self.anchor = anchor.map(|a| self.clamp_pos(a));
+        if let Some(top) = self.undo.last_mut() {
+            top.cursor_after = self.cursor;
+            top.anchor_after = self.anchor;
+        }
+        line
+    }
+
     /// Applies multiple non-overlapping `(start, end, new_text)` edits in a
     /// **single atomic Undo step** (used for LSP auto-imports and quick fixes,
     /// SPEC 26). Returns the earliest modified line.

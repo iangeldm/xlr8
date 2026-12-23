@@ -110,6 +110,13 @@ pub enum LspCommand {
         request_id: u64,
         doc_version: u64,
     },
+    /// `textDocument/colorPresentation` (SPEC 40).
+    ColorTexts {
+        path: PathBuf,
+        request_id: u64,
+        range: LspRange,
+        rgba: [f32; 4],
+    },
     CancelRequest {
         path: PathBuf,
         request_id: u64,
@@ -203,6 +210,8 @@ pub enum LspEvent {
         doc_version: u64,
         colors: Vec<(LspRange, [f32; 4])>,
     },
+    /// The ways to write a color, the server's favorite first.
+    ColorTexts { path: PathBuf, texts: Vec<String> },
 }
 
 /// Internal message routed into the `lsp-manager` loop.
@@ -283,6 +292,10 @@ enum PendingRequestKind {
     Colors {
         path: PathBuf,
         doc_version: u64,
+    },
+    ColorTexts {
+        path: PathBuf,
+        range: LspRange,
     },
     /// The edit of action `index` of the Quick Fix list being gathered.
     CodeActionResolve {
@@ -502,6 +515,12 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 request_id,
                 doc_version,
             } => self.on_colors(path, request_id, doc_version),
+            LspCommand::ColorTexts {
+                path,
+                request_id,
+                range,
+                rgba,
+            } => self.on_color_texts(path, request_id, range, rgba),
             LspCommand::CodeAction {
                 path,
                 request_id,
@@ -1178,6 +1197,43 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         }
     }
 
+    fn on_color_texts(
+        &mut self,
+        path: PathBuf,
+        request_id: u64,
+        range: LspRange,
+        [red, green, blue, alpha]: [f32; 4],
+    ) {
+        let Some(key) = self.file_to_key.get(&path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, &path);
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready || !srv.capabilities.color_provider {
+            return;
+        }
+        if let Some(ref tr) = srv.transport {
+            let color = json!({ "red": red, "green": green, "blue": blue, "alpha": alpha });
+            tr.send_request(
+                rpc_id,
+                "textDocument/colorPresentation",
+                Some(json!({
+                    "textDocument": { "uri": path_to_file_uri(&path) },
+                    "color": color,
+                    "range": range,
+                })),
+            );
+            srv.pending_requests.insert(
+                rpc_id,
+                (request_id, PendingRequestKind::ColorTexts { path, range }),
+            );
+            srv.ui_to_rpc_id.insert(request_id, rpc_id);
+        }
+    }
+
     fn on_cancel_request(&mut self, path: &Path, request_id: u64) {
         let Some(key) = self.file_to_key.get(path) else {
             return;
@@ -1423,6 +1479,14 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     path,
                     doc_version,
                     colors: colors.collect(),
+                });
+            }
+            PendingRequestKind::ColorTexts { path, range } => {
+                let items = result.as_array().map_or(&[][..], Vec::as_slice);
+                let texts = items.iter().filter_map(|item| color_text(item, range));
+                (self.emit)(LspEvent::ColorTexts {
+                    path,
+                    texts: texts.collect(),
                 });
             }
             PendingRequestKind::CodeAction { path } => {
@@ -1745,6 +1809,16 @@ fn parse_color(item: &Value) -> Option<(LspRange, [f32; 4])> {
         channel("alpha")?,
     ];
     Some((range, rgba))
+}
+
+/// What a `ColorPresentation` writes at `range`.
+fn color_text(item: &Value, range: LspRange) -> Option<String> {
+    let Some(edit) = item.get("textEdit").filter(|edit| !edit.is_null()) else {
+        return Some(item.get("label")?.as_str()?.to_owned());
+    };
+    let at: LspRange = serde_json::from_value(edit.get("range")?.clone()).ok()?;
+    let text = edit.get("newText")?.as_str()?;
+    (at == range).then(|| text.to_owned())
 }
 
 fn parse_code_action(item: &Value, current_file: &Path) -> Option<CodeActionItem> {

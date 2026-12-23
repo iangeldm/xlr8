@@ -133,6 +133,8 @@ pub enum Action {
     EditorUnfoldAll,
     /// Word wrap (v1.10.0); natively Alt+Z in the editor.
     EditorWordWrap,
+    /// The palette of the color at the cursor (SPEC 40).
+    EditorEditColor,
     /// Image viewer (SPEC 23); natively Ctrl+0 and Ctrl+1 there.
     ViewerZoomFit,
     ViewerZoomActual,
@@ -197,7 +199,7 @@ impl Action {
     }
 
     /// Total number of actions.
-    pub const COUNT: usize = 88;
+    pub const COUNT: usize = 89;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -273,6 +275,7 @@ impl Action {
         Action::EditorFoldAll,
         Action::EditorUnfoldAll,
         Action::EditorWordWrap,
+        Action::EditorEditColor,
         Action::ViewerZoomFit,
         Action::ViewerZoomActual,
         Action::ViewerTogglePreview,
@@ -366,6 +369,7 @@ impl Action {
             Action::EditorFoldAll => "editor_fold_all",
             Action::EditorUnfoldAll => "editor_unfold_all",
             Action::EditorWordWrap => "editor_word_wrap",
+            Action::EditorEditColor => "editor_edit_color",
             Action::ViewerZoomFit => "viewer_zoom_fit",
             Action::ViewerZoomActual => "viewer_zoom_actual",
             Action::ViewerTogglePreview => "viewer_toggle_preview",
@@ -461,6 +465,7 @@ impl Action {
             Action::EditorFoldAll => "Editor: Fold All",
             Action::EditorUnfoldAll => "Editor: Unfold All",
             Action::EditorWordWrap => "Editor: Toggle Word Wrap",
+            Action::EditorEditColor => "Editor: Edit Color",
             Action::ViewerZoomFit => "Viewer: Zoom to Fit",
             Action::ViewerZoomActual => "Viewer: Zoom to 100%",
             Action::ViewerTogglePreview => "Viewer: Toggle Preview",
@@ -879,6 +884,8 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         None,
         None,
         // v1.10.0: editor_word_wrap (Alt+Z in the editor).
+        None,
+        // SPEC 40: editor_edit_color.
         None,
         // SPEC 23: the viewer's own keys (Ctrl+0 is the font zoom's here, and
         // Ctrl+Shift+V the terminal's paste).
@@ -1454,8 +1461,8 @@ mod tests {
             // viewer_* actions (SPEC 23); nor remote_stop (SPEC 29); nor
             // editor_word_wrap (v1.10.0); nor reset_layout (SPEC 35); nor
             // toggle_sql_panel (SPEC 37). sql_run and sql_run_all are the
-            // query window's own map.
-            let unbound = 36;
+            // query window's own map. Nor editor_edit_color (SPEC 40).
+            let unbound = 37;
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

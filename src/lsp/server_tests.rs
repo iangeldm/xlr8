@@ -699,3 +699,35 @@ fn document_colors_are_read() {
     assert_eq!(colors[0].0.start, at(1, 2));
     assert_eq!(colors[0].1, [1.0, 0.5, 0.0, 1.0]);
 }
+
+#[test]
+fn a_server_color_is_written_its_way() {
+    let mut h = Harness::new(LspLanguage::Css, "a.css", "a\nb", ServerState::Ready);
+    let range = LspRange {
+        start: at(0, 2),
+        end: at(0, 6),
+    };
+    h.core.handle_command(LspCommand::ColorTexts {
+        path: h.path.clone(),
+        request_id: 5,
+        range,
+        rgba: [1.0, 0.0, 0.0, 0.5],
+    });
+    let sent = h.sent("textDocument/colorPresentation").expect("asked");
+    assert_eq!(sent["params"]["color"]["alpha"], json!(0.5));
+    let other =
+        json!({ "start": { "line": 9, "character": 0 }, "end": { "line": 9, "character": 1 } });
+    h.receive(json!({
+        "jsonrpc": "2.0", "id": sent["id"],
+        "result": [
+            { "label": "#f008" },
+            { "label": "b", "textEdit": { "range": range, "newText": "bg-[#f008]" } },
+            { "label": "c", "textEdit": { "range": other, "newText": "no" } },
+        ],
+    }));
+    let texts = h.events.try_iter().find_map(|ev| match ev {
+        LspEvent::ColorTexts { texts, .. } => Some(texts),
+        _ => None,
+    });
+    assert_eq!(texts.expect("texts"), ["#f008", "bg-[#f008]"]);
+}

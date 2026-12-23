@@ -7,6 +7,7 @@
 //! size: closing the view shows the grid with whatever arrived meanwhile.
 
 pub mod code;
+pub mod color_popup;
 pub(crate) use code::render_code;
 pub mod complete;
 pub mod details;
@@ -962,6 +963,8 @@ pub struct FileView {
     pub lsp_signature: Option<crate::lsp::actions::SignatureState>,
     /// Active on-demand LSP Quick Fix menu (`Ctrl+.`, SPEC 26).
     pub lsp_code_actions: Option<crate::lsp::actions::CodeActionPopup>,
+    /// The palette of a color (SPEC 40).
+    pub color_popup: Option<color_popup::ColorPopup>,
     /// Per-tab Markdown preview state (SPEC 24); `None` until preview is toggled.
     pub markdown: Option<markdown::MarkdownPreview>,
     /// Per-tab detected or user-overridden indentation (SPEC 24).
@@ -1044,6 +1047,7 @@ impl FileView {
             lsp_hover: None,
             lsp_signature: None,
             lsp_code_actions: None,
+            color_popup: None,
             markdown: None,
             indent: None,
             prev_line_count: 0,
@@ -2165,6 +2169,8 @@ pub fn render_viewer(
                         && let Some(actions) = view.lsp_code_actions.as_ref()
                     {
                         complete::render_code_actions_popup(&mut p, view, actions, params, body);
+                    } else if view.is_editable() && view.color_popup.is_some() {
+                        color_popup::render(&mut p, view, params, ui, hits, body);
                     } else if view.is_editable()
                         && let Some(popup) = view.completion.as_ref()
                     {

@@ -519,7 +519,6 @@ impl App {
         self.open_file(path);
     }
 
-    /// Requests `textDocument/signatureHelp` when typing `(` or `,` (SPEC 26).
     /// The colors only the server knows, for the swatches (SPEC 40).
     pub(super) fn lsp_request_colors(&mut self, path: PathBuf, doc_version: u64) {
         if self.lsp_manager.is_none() {
@@ -535,6 +534,27 @@ impl App {
         }
     }
 
+    /// Asks how to write the server's color of the open palette (SPEC 40).
+    pub(super) fn lsp_request_color_texts(&mut self) {
+        let Some(view) = self.active_file_view_mut() else {
+            return;
+        };
+        let Some((range, rgba)) = view.take_color_ask() else {
+            return;
+        };
+        let path = view.path.clone();
+        let request_id = self.lsp_alloc_request_id();
+        if let Some(mgr) = &self.lsp_manager {
+            mgr.send(LspCommand::ColorTexts {
+                path,
+                request_id,
+                range,
+                rgba,
+            });
+        }
+    }
+
+    /// Requests `textDocument/signatureHelp` when typing `(` or `,` (SPEC 26).
     pub(super) fn lsp_request_signature_help(&mut self, trigger_char: Option<String>) {
         if !self.settings.config.code_editor.lsp.signature_help {
             return;
@@ -962,6 +982,13 @@ impl App {
                 if changed {
                     self.schedule_redraw();
                 }
+            }
+            LspEvent::ColorTexts { path, texts } => {
+                let changed = self
+                    .active_file_view_mut()
+                    .filter(|view| crate::lsp::utf16::paths_equal(&view.path, &path))
+                    .and_then(|view| view.set_color_texts(texts));
+                self.after_color(changed);
             }
             LspEvent::CodeActions {
                 path,

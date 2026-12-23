@@ -423,6 +423,12 @@ impl CssVariables {
         self.follow(name, line, MAX_LINKS)
     }
 
+    /// Its value and its line, as defined.
+    pub fn definition(&self, name: &str, line: u32) -> Option<(&str, usize)> {
+        let (_, at, value) = self.lookup(name, line)?;
+        Some((value, *at as usize))
+    }
+
     fn follow(&self, name: &str, line: u32, links: usize) -> Option<[f32; 4]> {
         let links = links.checked_sub(1)?;
         let (_, at, value) = self.lookup(name, line)?;
@@ -610,6 +616,45 @@ fn hsl_to_rgb(hue: f64, s: f64, l: f64) -> [f64; 3] {
         let k = (n + hue / 30.0) % 12.0;
         l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
     })
+}
+
+/// Hue in degrees, saturation and lightness in 0..=1.
+pub fn rgb_to_hsl([r, g, b]: [f64; 3]) -> [f64; 3] {
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let (light, chroma) = ((max + min) * 0.5, max - min);
+    if chroma < 1e-9 {
+        return [0.0, 0.0, light];
+    }
+    let sector = if max == r {
+        ((g - b) / chroma).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / chroma + 2.0
+    } else {
+        (r - g) / chroma + 4.0
+    };
+    let s = chroma / (1.0 - (2.0 * light - 1.0).abs());
+    [sector * 60.0, s, light]
+}
+
+/// Lightness in 0..=1, chroma, and hue in degrees (0 for a gray).
+pub fn rgb_to_oklch(rgb: [f64; 3]) -> [f64; 3] {
+    const RGB_TO_LMS: Matrix = [
+        [0.4122214708, 0.5363325363, 0.0514459929],
+        [0.2119034982, 0.6806995451, 0.1073969566],
+        [0.0883024619, 0.2817188376, 0.6299787005],
+    ];
+    const LMS_TO_OKLAB: Matrix = [
+        [0.2104542553, 0.7936177850, -0.0040720468],
+        [1.9779984951, -2.4285922050, 0.4505937099],
+        [0.0259040371, 0.7827717662, -0.8086757660],
+    ];
+    let lms = apply(&RGB_TO_LMS, rgb.map(srgb_linear)).map(f64::cbrt);
+    let [l, a, b] = apply(&LMS_TO_OKLAB, lms);
+    let chroma = a.hypot(b);
+    if chroma < 1e-4 {
+        return [l, 0.0, 0.0];
+    }
+    [l, chroma, b.atan2(a).to_degrees().rem_euclid(360.0)]
 }
 
 fn hwb_to_rgb(hue: f64, white: f64, black: f64) -> [f64; 3] {

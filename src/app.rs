@@ -341,6 +341,8 @@ pub struct App {
     search_pending_select: Option<(PathBuf, usize, usize, usize)>,
     /// Debounced pointer hover request `(deadline, path, line, byte_col)` (SPEC 26).
     lsp_hover_due: Option<(Instant, PathBuf, usize, usize)>,
+    /// The color under the pointer and when its palette opens (SPEC 40).
+    color_due: Option<(Instant, usize, crate::files::colors::ColorSpan)>,
     /// `diff-worker`, started with the first diff opened.
     diff_worker: Option<crate::files::diff::DiffWorker>,
     /// The diff layout picked with `Alt+V` or the button, for this run of
@@ -1052,6 +1054,7 @@ impl App {
             lsp_pending_jump: None,
             search_pending_select: None,
             lsp_hover_due: None,
+            color_due: None,
             diff_worker: None,
             diff_layout_choice: None,
             changes: None,
@@ -4239,6 +4242,9 @@ impl App {
         if self.editor_tab_drag_move(position.x as f32, drag_threshold) {
             return;
         }
+        if self.color_drag([position.x as f32, position.y as f32]) {
+            return;
+        }
         if self.viewer_dragging {
             self.viewer_drag([position.x as f32, position.y as f32]);
             return;
@@ -5174,8 +5180,12 @@ impl App {
                     self.chrome_press(chrome_hit, now);
                     return;
                 }
+                if !matches!(hit_id, Some(WidgetId::EditorColor(_))) {
+                    self.close_color();
+                }
                 if self.ui_state.on_mouse_down(pos, now) {
                     match hit_id {
+                        Some(WidgetId::EditorColor(part)) => self.color_press(part, pos),
                         Some(WidgetId::PanelResize(section)) => {
                             self.panel_resizing = Some((section, pos[0], self.dock.width(section)));
                         }
@@ -5322,6 +5332,7 @@ impl App {
                     return;
                 }
             } else {
+                self.color_pointer_up();
                 self.api_release_drag();
                 #[cfg(feature = "sql")]
                 self.sql_release_drag();
@@ -7098,6 +7109,10 @@ impl App {
             }
             Action::EditorFormat => {
                 self.editor_format_active();
+                true
+            }
+            Action::EditorEditColor => {
+                self.editor_edit_color();
                 true
             }
             Action::EditorTriggerCompletion => {
