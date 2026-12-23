@@ -209,3 +209,168 @@ fn the_module_of_an_auto_import_is_read() {
     }]));
     assert_eq!(items[0].detail.as_deref(), Some("@/libs/clipboard"));
 }
+
+// ---------------------------------------------------------------------------
+// Recorded answers
+// ---------------------------------------------------------------------------
+
+/// What typescript-language-server 6.1.0 (TypeScript 6.0.3) and astro-ls
+/// 2.17.4 answered to xlr8's own parameters. `$URI` is the open document.
+const TYPESCRIPT: &str = include_str!("../../tests/fixtures/lsp/typescript.json");
+const ASTRO: &str = include_str!("../../tests/fixtures/lsp/astro.json");
+
+/// A [`Harness`] whose server answers with a recording.
+struct Recorded {
+    h: Harness,
+    answers: Value,
+}
+
+impl Recorded {
+    /// Starts from `Starting`: the first answer is the one to `initialize`.
+    fn new(language: LspLanguage, file: &str, recording: &str) -> Self {
+        let mut h = Harness::new(language, file, "", ServerState::Starting);
+        let answers: Value =
+            serde_json::from_str(&recording.replace("$URI", &h.uri())).expect("recording");
+        h.receive(json!({ "jsonrpc": "2.0", "id": 1, "result": answers["initialize"] }));
+        Self { h, answers }
+    }
+
+    fn typescript() -> Self {
+        Self::new(LspLanguage::TypeScript, "Demo.tsx", TYPESCRIPT)
+    }
+
+    fn astro() -> Self {
+        Self::new(LspLanguage::Astro, "demo.astro", ASTRO)
+    }
+
+    fn publish_diagnostics(&mut self) {
+        let params = json!({ "uri": self.h.uri(), "diagnostics": self.answers["diagnostics"] });
+        self.h.receive(json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/publishDiagnostics",
+            "params": params
+        }));
+    }
+
+    /// Answers the request of `method` the server got with `result`.
+    fn answer(&mut self, method: &str, result: impl Fn(&Value, &Value) -> Value) {
+        let sent = self.h.sent(method).expect("a request");
+        let result = result(&self.answers, &sent["params"]);
+        self.h
+            .receive(json!({ "jsonrpc": "2.0", "id": sent["id"], "result": result }));
+    }
+
+    /// The answers of `key`: a completion list.
+    fn completion(&mut self, key: &str) -> Vec<CompletionEntry> {
+        self.h.core.handle_command(LspCommand::Completion {
+            path: self.h.path.clone(),
+            request_id: 1,
+            doc_version: 0,
+            pos: at(0, 0),
+            trigger_char: None,
+        });
+        self.answer("textDocument/completion", |answers, _| answers[key].clone());
+        self.h
+            .events
+            .try_iter()
+            .find_map(|ev| match ev {
+                LspEvent::Completion { items, .. } => Some(items),
+                _ => None,
+            })
+            .expect("completion")
+    }
+
+    /// `Ctrl+.` at `pos`, answered as the server does: without diagnostics
+    /// it has no fixes.
+    fn quick_fixes(&mut self, pos: LspPosition) -> Vec<CodeActionItem> {
+        self.h.core.handle_command(LspCommand::CodeAction {
+            path: self.h.path.clone(),
+            request_id: 2,
+            range: LspRange {
+                start: pos,
+                end: pos,
+            },
+            diagnostics: Vec::new(),
+        });
+        self.answer("textDocument/codeAction", |answers, params| {
+            let sent = params["context"]["diagnostics"].as_array();
+            let key = if sent.is_none_or(Vec::is_empty) {
+                "empty"
+            } else {
+                "withDiag"
+            };
+            answers["actions"][key].clone()
+        });
+        self.h
+            .events
+            .try_iter()
+            .find_map(|ev| match ev {
+                LspEvent::CodeActions { actions, .. } => Some(actions),
+                _ => None,
+            })
+            .expect("code actions")
+    }
+}
+
+#[test]
+fn recorded_servers_start_with_the_features_the_editor_uses() {
+    for server in [Recorded::typescript(), Recorded::astro()] {
+        let srv = &server.h.core.servers[&server.h.key];
+        assert_eq!(srv.state, ServerState::Ready);
+        let caps = &srv.capabilities;
+        assert!(caps.completion_resolve && caps.hover_provider);
+        assert!(caps.definition_provider && caps.code_action_provider);
+    }
+}
+
+#[test]
+fn recorded_diagnostics_name_the_unknown_symbol() {
+    for mut server in [Recorded::typescript(), Recorded::astro()] {
+        server.publish_diagnostics();
+        let found = server.h.events.try_iter().any(|ev| {
+            matches!(ev, LspEvent::Diagnostics { diagnostics, .. }
+                if diagnostics.iter().any(|d| d.message == "Cannot find name 'copyToClipboard'."))
+        });
+        assert!(found);
+    }
+}
+
+#[test]
+fn recorded_auto_imports_bring_their_import_when_resolved() {
+    for mut server in [Recorded::typescript(), Recorded::astro()] {
+        let items = server.completion("completion");
+        assert!(items.iter().all(|i| i.label == "copyToClipboard"));
+        assert!(items[0].additional_edits.is_empty());
+        server.h.core.handle_command(LspCommand::CompletionResolve {
+            path: server.h.path.clone(),
+            request_id: 3,
+            payload: items[0].resolve_payload.clone().unwrap_or_default(),
+        });
+        server.answer("completionItem/resolve", |answers, _| {
+            answers["resolved"][0].clone()
+        });
+        let edits = server.h.events.try_iter().find_map(|ev| match ev {
+            LspEvent::CompletionResolved { entry, .. } => Some(entry.additional_edits),
+            _ => None,
+        });
+        assert!(
+            edits.expect("resolved")[0]
+                .new_text
+                .contains("copyToClipboard")
+        );
+    }
+}
+
+#[test]
+#[ignore = "fails until SPEC 40 step 3"]
+fn recorded_quick_fixes_are_offered() {
+    let mut ts = Recorded::typescript();
+    ts.publish_diagnostics();
+    let titles: Vec<String> = ts
+        .quick_fixes(at(4, 6))
+        .into_iter()
+        .map(|a| a.title)
+        .collect();
+    assert_eq!(titles[0], "Update import from \"@/libs/clipboard\"");
+    assert_eq!(titles[1], "Add import from \"@/libs/legacy\"");
+}

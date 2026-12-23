@@ -1,0 +1,627 @@
+{
+ "initialize": {
+  "capabilities": {
+   "textDocumentSync": 2,
+   "completionProvider": {
+    "triggerCharacters": [
+     ".",
+     "\"",
+     "'",
+     "/",
+     "@",
+     "<"
+    ],
+    "resolveProvider": true
+   },
+   "codeActionProvider": {
+    "codeActionKinds": [
+     "source.fixAll.ts",
+     "source.removeUnused.ts",
+     "source.addMissingImports.ts",
+     "quickfix",
+     "source.organizeImports.ts",
+     "source.removeUnusedImports.ts",
+     "source.sortImports.ts",
+     "refactor"
+    ],
+    "resolveProvider": true
+   },
+   "codeLensProvider": {
+    "resolveProvider": true
+   },
+   "definitionProvider": true,
+   "documentFormattingProvider": true,
+   "documentRangeFormattingProvider": true,
+   "documentHighlightProvider": true,
+   "documentSymbolProvider": true,
+   "executeCommandProvider": {
+    "commands": [
+     "_typescript.applyRefactoring",
+     "_typescript.configurePlugin",
+     "_typescript.organizeImports",
+     "_typescript.applyRenameFile",
+     "_typescript.goToSourceDefinition",
+     "_typescript.applyCodeActionCommand",
+     "_typescript.applyFixAllCodeAction",
+     "typescript.tsserverRequest"
+    ]
+   },
+   "hoverProvider": true,
+   "inlayHintProvider": true,
+   "linkedEditingRangeProvider": false,
+   "renameProvider": true,
+   "referencesProvider": true,
+   "selectionRangeProvider": true,
+   "signatureHelpProvider": {
+    "triggerCharacters": [
+     "(",
+     ",",
+     "<"
+    ],
+    "retriggerCharacters": [
+     ")"
+    ]
+   },
+   "workspaceSymbolProvider": true,
+   "implementationProvider": true,
+   "typeDefinitionProvider": true,
+   "foldingRangeProvider": true,
+   "workspace": {
+    "fileOperations": {
+     "willRename": {
+      "filters": [
+       {
+        "scheme": "file",
+        "pattern": {
+         "glob": "**/*.{ts,js,jsx,tsx,mjs,mts,cjs,cts}",
+         "matches": "file"
+        }
+       },
+       {
+        "scheme": "file",
+        "pattern": {
+         "glob": "**",
+         "matches": "folder"
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "diagnostics": [
+  {
+   "range": {
+    "start": {
+     "line": 4,
+     "character": 2
+    },
+    "end": {
+     "line": 4,
+     "character": 17
+    }
+   },
+   "message": "Cannot find name 'copyToClipboard'.",
+   "severity": 1,
+   "code": 2304,
+   "source": "typescript"
+  },
+  {
+   "range": {
+    "start": {
+     "line": 5,
+     "character": 17
+    },
+    "end": {
+     "line": 5,
+     "character": 20
+    }
+   },
+   "message": "Property 'len' does not exist on type 'string'.",
+   "severity": 1,
+   "code": 2339,
+   "source": "typescript"
+  },
+  {
+   "range": {
+    "start": {
+     "line": 6,
+     "character": 31
+    },
+    "end": {
+     "line": 6,
+     "character": 35
+    }
+   },
+   "message": "Type '{ type: \"button\"; onCl: true; onClick: () => void; }' is not assignable to type '{ type?: \"button\" | \"submit\" | undefined; onClick?: MouseEventHandler<HTMLButtonElement> | undefined; children?: unknown; }'.\n  Property 'onCl' does not exist on type '{ type?: \"button\" | \"submit\" | undefined; onClick?: MouseEventHandler<HTMLButtonElement> | undefined; children?: unknown; }'.",
+   "severity": 1,
+   "code": 2322,
+   "source": "typescript"
+  }
+ ],
+ "completion": {
+  "isIncomplete": false,
+  "items": [
+   {
+    "label": "copyToClipboard",
+    "kind": 3,
+    "sortText": "￿16",
+    "data": {
+     "cacheId": 1022
+    },
+    "detail": "@/libs/clipboard"
+   },
+   {
+    "label": "copyToClipboard",
+    "kind": 3,
+    "sortText": "￿16",
+    "data": {
+     "cacheId": 1023
+    },
+    "detail": "@/libs/legacy"
+   }
+  ]
+ },
+ "resolved": [
+  {
+   "label": "copyToClipboard",
+   "kind": 3,
+   "sortText": "￿16",
+   "data": {
+    "file": "/project\\src\\components\\Demo.tsx",
+    "line": 5,
+    "offset": 18,
+    "entryNames": [
+     {
+      "name": "copyToClipboard",
+      "source": "@/libs/clipboard",
+      "data": {
+       "exportName": "copyToClipboard",
+       "exportMapKey": "15 2367 copyToClipboard ",
+       "moduleSpecifier": "@/libs/clipboard",
+       "fileName": "/project/src/libs/clipboard.ts"
+      }
+     }
+    ]
+   },
+   "detail": "Auto import from '@/libs/clipboard'\nfunction copyToClipboard(text: string): Promise<boolean>",
+   "additionalTextEdits": [
+    {
+     "range": {
+      "start": {
+       "line": 0,
+       "character": 9
+      },
+      "end": {
+       "line": 0,
+       "character": 9
+      }
+     },
+     "newText": "copyToClipboard, "
+    }
+   ]
+  },
+  {
+   "label": "copyToClipboard",
+   "kind": 3,
+   "sortText": "￿16",
+   "data": {
+    "file": "/project\\src\\components\\Demo.tsx",
+    "line": 5,
+    "offset": 18,
+    "entryNames": [
+     {
+      "name": "copyToClipboard",
+      "source": "@/libs/legacy",
+      "data": {
+       "exportName": "copyToClipboard",
+       "exportMapKey": "15 2370 copyToClipboard ",
+       "moduleSpecifier": "@/libs/legacy",
+       "fileName": "/project/src/libs/legacy.ts"
+      }
+     }
+    ]
+   },
+   "detail": "Auto import from '@/libs/legacy'\nfunction copyToClipboard(node: number): void",
+   "additionalTextEdits": [
+    {
+     "range": {
+      "start": {
+       "line": 1,
+       "character": 0
+      },
+      "end": {
+       "line": 1,
+       "character": 0
+      }
+     },
+     "newText": "import { copyToClipboard } from \"@/libs/legacy\";\n"
+    }
+   ]
+  }
+ ],
+ "actions": {
+  "empty": [],
+  "withDiag": [
+   {
+    "title": "Update import from \"@/libs/clipboard\"",
+    "kind": "quickfix",
+    "command": {
+     "command": "_typescript.applyCodeActionCommand",
+     "arguments": [
+      {
+       "action": {
+        "fixName": "import",
+        "description": "Update import from \"@/libs/clipboard\"",
+        "changes": [
+         {
+          "fileName": "/project/src/components/Demo.tsx",
+          "textChanges": [
+           {
+            "start": {
+             "line": 1,
+             "offset": 10
+            },
+            "end": {
+             "line": 1,
+             "offset": 10
+            },
+            "newText": "copyToClipboard, "
+           }
+          ]
+         }
+        ]
+       },
+       "diagnostic": {
+        "range": {
+         "start": {
+          "line": 4,
+          "character": 2
+         },
+         "end": {
+          "line": 4,
+          "character": 17
+         }
+        },
+        "message": "Cannot find name 'copyToClipboard'.",
+        "severity": 1,
+        "code": 2304,
+        "source": "typescript"
+       },
+       "documentUri": "$URI"
+      }
+     ],
+     "title": ""
+    },
+    "diagnostics": [
+     {
+      "range": {
+       "start": {
+        "line": 4,
+        "character": 2
+       },
+       "end": {
+        "line": 4,
+        "character": 17
+       }
+      },
+      "message": "Cannot find name 'copyToClipboard'.",
+      "severity": 1,
+      "code": 2304,
+      "source": "typescript"
+     }
+    ],
+    "edit": {
+     "documentChanges": [
+      {
+       "textDocument": {
+        "uri": "$URI",
+        "version": 1
+       },
+       "edits": [
+        {
+         "range": {
+          "start": {
+           "line": 0,
+           "character": 9
+          },
+          "end": {
+           "line": 0,
+           "character": 9
+          }
+         },
+         "newText": "copyToClipboard, "
+        }
+       ]
+      }
+     ]
+    },
+    "isPreferred": false
+   },
+   {
+    "title": "Add import from \"@/libs/legacy\"",
+    "kind": "quickfix",
+    "command": {
+     "command": "_typescript.applyCodeActionCommand",
+     "arguments": [
+      {
+       "action": {
+        "fixName": "import",
+        "description": "Add import from \"@/libs/legacy\"",
+        "changes": [
+         {
+          "fileName": "/project/src/components/Demo.tsx",
+          "textChanges": [
+           {
+            "start": {
+             "line": 2,
+             "offset": 1
+            },
+            "end": {
+             "line": 2,
+             "offset": 1
+            },
+            "newText": "import { copyToClipboard } from \"@/libs/legacy\";\n"
+           }
+          ]
+         }
+        ]
+       },
+       "diagnostic": {
+        "range": {
+         "start": {
+          "line": 4,
+          "character": 2
+         },
+         "end": {
+          "line": 4,
+          "character": 17
+         }
+        },
+        "message": "Cannot find name 'copyToClipboard'.",
+        "severity": 1,
+        "code": 2304,
+        "source": "typescript"
+       },
+       "documentUri": "$URI"
+      }
+     ],
+     "title": ""
+    },
+    "diagnostics": [
+     {
+      "range": {
+       "start": {
+        "line": 4,
+        "character": 2
+       },
+       "end": {
+        "line": 4,
+        "character": 17
+       }
+      },
+      "message": "Cannot find name 'copyToClipboard'.",
+      "severity": 1,
+      "code": 2304,
+      "source": "typescript"
+     }
+    ],
+    "edit": {
+     "documentChanges": [
+      {
+       "textDocument": {
+        "uri": "$URI",
+        "version": 1
+       },
+       "edits": [
+        {
+         "range": {
+          "start": {
+           "line": 1,
+           "character": 0
+          },
+          "end": {
+           "line": 1,
+           "character": 0
+          }
+         },
+         "newText": "import { copyToClipboard } from \"@/libs/legacy\";\n"
+        }
+       ]
+      }
+     ]
+    },
+    "isPreferred": false
+   },
+   {
+    "title": "Add missing function declaration 'copyToClipboard'",
+    "kind": "quickfix",
+    "command": {
+     "command": "_typescript.applyCodeActionCommand",
+     "arguments": [
+      {
+       "action": {
+        "fixName": "fixMissingFunctionDeclaration",
+        "description": "Add missing function declaration 'copyToClipboard'",
+        "changes": [
+         {
+          "fileName": "/project/src/components/Demo.tsx",
+          "textChanges": [
+           {
+            "start": {
+             "line": 8,
+             "offset": 3
+            },
+            "end": {
+             "line": 8,
+             "offset": 3
+            },
+            "newText": "\nfunction copyToClipboard(arg0: string) {\n    throw new Error(\"Function not implemented.\");\n}\n"
+           }
+          ]
+         }
+        ],
+        "fixId": "fixMissingFunctionDeclaration",
+        "fixAllDescription": "Add all missing function declarations"
+       },
+       "diagnostic": {
+        "range": {
+         "start": {
+          "line": 4,
+          "character": 2
+         },
+         "end": {
+          "line": 4,
+          "character": 17
+         }
+        },
+        "message": "Cannot find name 'copyToClipboard'.",
+        "severity": 1,
+        "code": 2304,
+        "source": "typescript"
+       },
+       "documentUri": "$URI"
+      }
+     ],
+     "title": ""
+    },
+    "diagnostics": [
+     {
+      "range": {
+       "start": {
+        "line": 4,
+        "character": 2
+       },
+       "end": {
+        "line": 4,
+        "character": 17
+       }
+      },
+      "message": "Cannot find name 'copyToClipboard'.",
+      "severity": 1,
+      "code": 2304,
+      "source": "typescript"
+     }
+    ],
+    "edit": {
+     "documentChanges": [
+      {
+       "textDocument": {
+        "uri": "$URI",
+        "version": 1
+       },
+       "edits": [
+        {
+         "range": {
+          "start": {
+           "line": 7,
+           "character": 2
+          },
+          "end": {
+           "line": 7,
+           "character": 2
+          }
+         },
+         "newText": "\nfunction copyToClipboard(arg0: string) {\n    throw new Error(\"Function not implemented.\");\n}\n"
+        }
+       ]
+      }
+     ]
+    },
+    "isPreferred": false
+   },
+   {
+    "title": "Add all missing function declarations",
+    "kind": "quickfix",
+    "command": {
+     "command": "_typescript.applyFixAllCodeAction",
+     "arguments": [
+      {
+       "tsActionId": "fixMissingFunctionDeclaration"
+      }
+     ],
+     "title": ""
+    },
+    "diagnostics": [
+     {
+      "range": {
+       "start": {
+        "line": 4,
+        "character": 2
+       },
+       "end": {
+        "line": 4,
+        "character": 17
+       }
+      },
+      "message": "Cannot find name 'copyToClipboard'.",
+      "severity": 1,
+      "code": 2304,
+      "source": "typescript"
+     }
+    ],
+    "isPreferred": false,
+    "data": {
+     "globalId": 1,
+     "providerId": 2
+    }
+   }
+  ]
+ },
+ "hover": {
+  "contents": {
+   "kind": "markdown",
+   "value": "\n```typescript\nfunction useState<string>(initial: string): [string, (next: string) => void]\n```\n"
+  },
+  "range": {
+   "start": {
+    "line": 3,
+    "character": 26
+   },
+   "end": {
+    "line": 3,
+    "character": 34
+   }
+  }
+ },
+ "definition": [
+  {
+   "originSelectionRange": {
+    "start": {
+     "line": 3,
+     "character": 26
+    },
+    "end": {
+     "line": 3,
+     "character": 34
+    }
+   },
+   "targetRange": {
+    "start": {
+     "line": 2,
+     "character": 0
+    },
+    "end": {
+     "line": 2,
+     "character": 65
+    }
+   },
+   "targetUri": "file:///project/src/globals.d.ts",
+   "targetSelectionRange": {
+    "start": {
+     "line": 2,
+     "character": 17
+    },
+    "end": {
+     "line": 2,
+     "character": 25
+    }
+   }
+  }
+ ],
+ "events": {
+  "isIncomplete": false,
+  "items": []
+ }
+}

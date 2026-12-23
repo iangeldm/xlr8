@@ -1,0 +1,701 @@
+{
+ "initialize": {
+  "capabilities": {
+   "textDocumentSync": 2,
+   "workspace": {
+    "workspaceFolders": {
+     "supported": true,
+     "changeNotifications": true
+    }
+   },
+   "selectionRangeProvider": true,
+   "foldingRangeProvider": true,
+   "linkedEditingRangeProvider": true,
+   "colorProvider": true,
+   "documentSymbolProvider": true,
+   "documentFormattingProvider": true,
+   "documentRangeFormattingProvider": true,
+   "referencesProvider": true,
+   "implementationProvider": true,
+   "definitionProvider": true,
+   "typeDefinitionProvider": true,
+   "callHierarchyProvider": true,
+   "hoverProvider": true,
+   "documentHighlightProvider": true,
+   "workspaceSymbolProvider": {},
+   "renameProvider": {
+    "prepareProvider": true
+   },
+   "documentLinkProvider": {},
+   "inlayHintProvider": {},
+   "signatureHelpProvider": {
+    "triggerCharacters": [
+     "(",
+     ",",
+     "<"
+    ],
+    "retriggerCharacters": [
+     ")"
+    ]
+   },
+   "completionProvider": {
+    "triggerCharacters": [
+     ".",
+     ":",
+     "<",
+     "\"",
+     "=",
+     "/",
+     "-",
+     ">",
+     "+",
+     "^",
+     "*",
+     "(",
+     ")",
+     "#",
+     "[",
+     "]",
+     "$",
+     "@",
+     "{",
+     "}",
+     "'",
+     "`",
+     " "
+    ],
+    "resolveProvider": true
+   },
+   "codeActionProvider": {
+    "codeActionKinds": [
+     "",
+     "quickfix",
+     "refactor",
+     "refactor.extract",
+     "refactor.inline",
+     "refactor.rewrite",
+     "source",
+     "source.fixAll",
+     "source.organizeImports"
+    ],
+    "resolveProvider": true
+   },
+   "documentOnTypeFormattingProvider": {
+    "firstTriggerCharacter": ";",
+    "moreTriggerCharacter": [
+     "}",
+     "\n"
+    ]
+   },
+   "experimental": {
+    "autoInsertionProvider": {
+     "triggerCharacters": [
+      "=",
+      ">",
+      "/"
+     ],
+     "configurationSections": [
+      [
+       "html.autoCreateQuotes"
+      ],
+      [
+       "html.autoClosingTags",
+       "javascript.autoClosingTags",
+       "typescript.autoClosingTags"
+      ],
+      [
+       "html.autoClosingTags"
+      ]
+     ]
+    },
+    "fileRenameEditsProvider": true,
+    "fileReferencesProvider": true
+   }
+  }
+ },
+ "diagnostics": [
+  {
+   "range": {
+    "start": {
+     "line": 4,
+     "character": 5
+    },
+    "end": {
+     "line": 4,
+     "character": 8
+    }
+   },
+   "severity": 1,
+   "source": "ts",
+   "code": 2322,
+   "message": "Type '{ children: number; cla: true; class: string; }' is not assignable to type 'HTMLAttributes'.\n  Property 'cla' does not exist on type 'HTMLAttributes'.",
+   "data": {
+    "uri": "$URI",
+    "version": 0,
+    "pluginIndex": 3,
+    "isFormat": false,
+    "original": {},
+    "documentUri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro"
+   }
+  },
+  {
+   "range": {
+    "start": {
+     "line": 2,
+     "character": 0
+    },
+    "end": {
+     "line": 2,
+     "character": 15
+    }
+   },
+   "severity": 1,
+   "source": "ts",
+   "code": 2304,
+   "message": "Cannot find name 'copyToClipboard'.",
+   "data": {
+    "uri": "$URI",
+    "version": 0,
+    "pluginIndex": 3,
+    "isFormat": false,
+    "original": {},
+    "documentUri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro"
+   }
+  },
+  {
+   "range": {
+    "start": {
+     "line": 10,
+     "character": 7
+    },
+    "end": {
+     "line": 10,
+     "character": 9
+    }
+   },
+   "severity": 1,
+   "source": "ts",
+   "code": 2339,
+   "message": "Property 'ma' does not exist on type 'number[]'.",
+   "data": {
+    "uri": "$URI",
+    "version": 0,
+    "pluginIndex": 3,
+    "isFormat": false,
+    "original": {},
+    "documentUri": "volar-embedded-content://0.mts/file:///project%252Fsrc%252Fpages%252Fdemo40.astro"
+   }
+  }
+ ],
+ "completion": {
+  "isIncomplete": false,
+  "items": [
+   {
+    "label": "copyToClipboard",
+    "kind": 3,
+    "sortText": "￿16",
+    "labelDetails": {
+     "description": "@/libs/clipboard"
+    },
+    "commitCharacters": [
+     ".",
+     ",",
+     ";",
+     "("
+    ],
+    "insertTextFormat": 1,
+    "textEdit": {
+     "range": {
+      "start": {
+       "line": 2,
+       "character": 0
+      },
+      "end": {
+       "line": 2,
+       "character": 15
+      }
+     },
+     "newText": "copyToClipboard"
+    },
+    "data": {
+     "uri": "$URI",
+     "original": {
+      "textEdit": {
+       "insert": {
+        "start": {
+         "line": 4,
+         "character": 0
+        },
+        "end": {
+         "line": 4,
+         "character": 15
+        }
+       },
+       "replace": {
+        "start": {
+         "line": 4,
+         "character": 0
+        },
+        "end": {
+         "line": 4,
+         "character": 15
+        }
+       },
+       "newText": "copyToClipboard"
+      },
+      "data": {
+       "uri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro",
+       "fileName": "/project/src/pages/demo40.astro",
+       "offset": 85,
+       "originalItem": {
+        "name": "copyToClipboard",
+        "source": "@/libs/clipboard",
+        "data": {
+         "exportName": "copyToClipboard",
+         "exportMapKey": "15 19875 copyToClipboard ",
+         "moduleSpecifier": "@/libs/clipboard",
+         "fileName": "/project/src/libs/clipboard.ts"
+        }
+       }
+      }
+     },
+     "pluginIndex": 3,
+     "embeddedDocumentUri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro"
+    }
+   }
+  ]
+ },
+ "resolved": [
+  {
+   "label": "copyToClipboard",
+   "kind": 3,
+   "sortText": "￿16",
+   "labelDetails": {
+    "description": "@/libs/clipboard"
+   },
+   "commitCharacters": [
+    ".",
+    ",",
+    ";",
+    "("
+   ],
+   "insertTextFormat": 1,
+   "textEdit": {
+    "range": {
+     "start": {
+      "line": 2,
+      "character": 0
+     },
+     "end": {
+      "line": 2,
+      "character": 15
+     }
+    },
+    "newText": "copyToClipboard"
+   },
+   "additionalTextEdits": [
+    {
+     "newText": "\nimport { copyToClipboard } from \"@/libs/clipboard\";\n",
+     "range": {
+      "start": {
+       "line": 0,
+       "character": 3
+      },
+      "end": {
+       "line": 0,
+       "character": 3
+      }
+     }
+    }
+   ],
+   "detail": "Add import from \"@/libs/clipboard\"\nfunction copyToClipboard(text: string): Promise<boolean>",
+   "documentation": {
+    "kind": "markdown",
+    "value": ""
+   }
+  }
+ ],
+ "actions": {
+  "empty": [
+   {
+    "title": "Organize Imports",
+    "kind": "source.organizeImports",
+    "data": {
+     "uri": "$URI",
+     "version": 0,
+     "original": {
+      "data": {
+       "type": "organizeImports",
+       "uri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro",
+       "fileName": "/project/src/pages/demo40.astro"
+      }
+     },
+     "pluginIndex": 3
+    },
+    "diagnostics": []
+   }
+  ],
+  "withDiag": [
+   {
+    "title": "Organize Imports",
+    "kind": "source.organizeImports",
+    "data": {
+     "uri": "$URI",
+     "version": 0,
+     "original": {
+      "data": {
+       "type": "organizeImports",
+       "uri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro",
+       "fileName": "/project/src/pages/demo40.astro"
+      }
+     },
+     "pluginIndex": 3
+    },
+    "diagnostics": [
+     {
+      "range": {
+       "start": {
+        "line": 4,
+        "character": 0
+       },
+       "end": {
+        "line": 4,
+        "character": 15
+       }
+      },
+      "severity": 1,
+      "source": "ts",
+      "code": 2304,
+      "message": "Cannot find name 'copyToClipboard'.",
+      "data": {
+       "uri": "$URI",
+       "version": 0,
+       "pluginIndex": 3,
+       "isFormat": false,
+       "original": {},
+       "documentUri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro"
+      }
+     }
+    ]
+   },
+   {
+    "title": "Add missing function declaration 'copyToClipboard'",
+    "kind": "quickfix",
+    "edit": {
+     "documentChanges": [
+      {
+       "textDocument": {
+        "uri": "$URI",
+        "version": null
+       },
+       "edits": [
+        {
+         "newText": "\nfunction copyToClipboard(arg0: string) {\nthrow new Error(\"Function not implemented.\");\n}\n",
+         "range": {
+          "start": {
+           "line": 0,
+           "character": 3
+          },
+          "end": {
+           "line": 0,
+           "character": 3
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "diagnostics": [
+     {
+      "range": {
+       "start": {
+        "line": 4,
+        "character": 0
+       },
+       "end": {
+        "line": 4,
+        "character": 15
+       }
+      },
+      "severity": 1,
+      "source": "ts",
+      "code": 2304,
+      "message": "Cannot find name 'copyToClipboard'.",
+      "data": {
+       "uri": "$URI",
+       "version": 0,
+       "pluginIndex": 3,
+       "isFormat": false,
+       "original": {},
+       "documentUri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro"
+      }
+     }
+    ],
+    "data": {
+     "uri": "$URI",
+     "version": 0,
+     "original": {
+      "edit": {
+       "documentChanges": [
+        {
+         "textDocument": {
+          "uri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro",
+          "version": null
+         },
+         "edits": [
+          {
+           "newText": "\nfunction copyToClipboard(arg0: string) {\nthrow new Error(\"Function not implemented.\");\n}\n",
+           "range": {
+            "start": {
+             "line": 2,
+             "character": 0
+            },
+            "end": {
+             "line": 2,
+             "character": 0
+            }
+           }
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "pluginIndex": 3
+    }
+   },
+   {
+    "title": "Add import from \"@/libs/clipboard\"",
+    "kind": "quickfix",
+    "edit": {
+     "documentChanges": [
+      {
+       "textDocument": {
+        "uri": "$URI",
+        "version": null
+       },
+       "edits": [
+        {
+         "newText": "\nimport { copyToClipboard } from \"@/libs/clipboard\";\n",
+         "range": {
+          "start": {
+           "line": 0,
+           "character": 3
+          },
+          "end": {
+           "line": 0,
+           "character": 3
+          }
+         }
+        }
+       ]
+      }
+     ]
+    },
+    "diagnostics": [
+     {
+      "range": {
+       "start": {
+        "line": 4,
+        "character": 0
+       },
+       "end": {
+        "line": 4,
+        "character": 15
+       }
+      },
+      "severity": 1,
+      "source": "ts",
+      "code": 2304,
+      "message": "Cannot find name 'copyToClipboard'.",
+      "data": {
+       "uri": "$URI",
+       "version": 0,
+       "pluginIndex": 3,
+       "isFormat": false,
+       "original": {},
+       "documentUri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro"
+      }
+     }
+    ],
+    "data": {
+     "uri": "$URI",
+     "version": 0,
+     "original": {
+      "edit": {
+       "documentChanges": [
+        {
+         "textDocument": {
+          "uri": "volar-embedded-content://tsx/file:///project%252Fsrc%252Fpages%252Fdemo40.astro",
+          "version": null
+         },
+         "edits": [
+          {
+           "newText": "\nimport { copyToClipboard } from \"@/libs/clipboard\";\n",
+           "range": {
+            "start": {
+             "line": 2,
+             "character": 0
+            },
+            "end": {
+             "line": 2,
+             "character": 0
+            }
+           }
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "pluginIndex": 3
+    }
+   }
+  ]
+ },
+ "attrs": {
+  "isIncomplete": false,
+  "items": [
+   {
+    "label": "class:list",
+    "kind": 12,
+    "documentation": {
+     "kind": "markdown",
+     "value": "Utility to provide a list of classes of the element. Takes an array of class values and converts them into a class string.\n\n[Astro reference](https://docs.astro.build/en/reference/directives-reference/#classlist)"
+    },
+    "textEdit": {
+     "range": {
+      "start": {
+       "line": 4,
+       "character": 5
+      },
+      "end": {
+       "line": 4,
+       "character": 8
+      }
+     },
+     "newText": "class:list=\"$1\""
+    },
+    "insertTextFormat": 2
+   }
+  ]
+ },
+ "style": {
+  "isIncomplete": true,
+  "items": [
+   {
+    "label": "color",
+    "documentation": {
+     "kind": "markdown",
+     "value": "Sets the color of an element's text\n\n_Widely available across major browsers (Baseline since 2015)_\n\nSyntax: &lt;color&gt;\n\n[MDN Reference](https://developer.mozilla.org/docs/Web/CSS/Reference/Properties/color)"
+    },
+    "tags": [],
+    "textEdit": {
+     "range": {
+      "start": {
+       "line": 6,
+       "character": 8
+      },
+      "end": {
+       "line": 6,
+       "character": 11
+      }
+     },
+     "newText": "color: $0;"
+    },
+    "insertTextFormat": 2,
+    "kind": 10,
+    "command": {
+     "title": "Suggest",
+     "command": "editor.action.triggerSuggest"
+    },
+    "sortText": "d_a0"
+   }
+  ]
+ },
+ "script": {
+  "isIncomplete": false,
+  "items": [
+   {
+    "label": "map",
+    "kind": 2,
+    "sortText": "11",
+    "commitCharacters": [
+     ".",
+     ",",
+     ";",
+     "("
+    ],
+    "insertTextFormat": 1,
+    "textEdit": {
+     "range": {
+      "start": {
+       "line": 10,
+       "character": 7
+      },
+      "end": {
+       "line": 10,
+       "character": 9
+      }
+     },
+     "newText": "map"
+    },
+    "data": {
+     "uri": "$URI",
+     "original": {
+      "textEdit": {
+       "insert": {
+        "start": {
+         "line": 2,
+         "character": 7
+        },
+        "end": {
+         "line": 2,
+         "character": 9
+        }
+       },
+       "replace": {
+        "start": {
+         "line": 2,
+         "character": 7
+        },
+        "end": {
+         "line": 2,
+         "character": 9
+        }
+       },
+       "newText": "map"
+      },
+      "data": {
+       "uri": "volar-embedded-content://0.mts/file:///project%252Fsrc%252Fpages%252Fdemo40.astro",
+       "fileName": "/project/src/pages/demo40.astro.0.mts",
+       "offset": 36,
+       "originalItem": {
+        "name": "map"
+       }
+      }
+     },
+     "pluginIndex": 3,
+     "embeddedDocumentUri": "volar-embedded-content://0.mts/file:///project%252Fsrc%252Fpages%252Fdemo40.astro"
+    }
+   }
+  ]
+ },
+ "hover": {
+  "contents": {
+   "kind": "markdown",
+   "value": "```typescript\nconst year: number\n```"
+  },
+  "range": {
+   "start": {
+    "line": 1,
+    "character": 6
+   },
+   "end": {
+    "line": 1,
+    "character": 10
+   }
+  }
+ }
+}
