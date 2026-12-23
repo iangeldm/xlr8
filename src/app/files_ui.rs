@@ -651,9 +651,13 @@ impl App {
 
     /// `UserEvent::FsChanged`: relists the changed folders that are still
     /// shown, and asks git again.
-    pub(super) fn on_fs_changed(&mut self, dirs: &[PathBuf]) {
+    pub(super) fn on_fs_changed(
+        &mut self,
+        dirs: &[PathBuf],
+        files: Vec<(PathBuf, crate::lsp::protocol::FileChangeType)>,
+    ) {
         self.reload_open_files(dirs);
-        self.lsp_notify_watched_dirs_changed(dirs);
+        self.lsp_notify_watched_files_changed(files);
         if self
             .live_preview
             .as_ref()

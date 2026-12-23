@@ -136,19 +136,18 @@ impl App {
         }
     }
 
-    /// Forwards `DirWatcher` directory change notifications as
+    /// Forwards the files `DirWatcher` saw change as
     /// `workspace/didChangeWatchedFiles` when at least one LSP server is active.
-    pub(super) fn lsp_notify_watched_dirs_changed(&mut self, dirs: &[PathBuf]) {
+    pub(super) fn lsp_notify_watched_files_changed(
+        &mut self,
+        events: Vec<(PathBuf, crate::lsp::protocol::FileChangeType)>,
+    ) {
         let Some(ref mgr) = self.lsp_manager else {
             return;
         };
-        if self.lsp_statuses.is_empty() || dirs.is_empty() {
+        if self.lsp_statuses.is_empty() || events.is_empty() {
             return;
         }
-        let events: Vec<(PathBuf, crate::lsp::protocol::FileChangeType)> = dirs
-            .iter()
-            .map(|d| (d.clone(), crate::lsp::protocol::FileChangeType::Changed))
-            .collect();
         mgr.send(LspCommand::WatchedFilesChanged { events });
     }
 

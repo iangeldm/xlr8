@@ -8,16 +8,18 @@
 //! as [`UserEvent::FsChanged`]. The UI relists only those folders and asks
 //! git for the changes again.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use notify::event::ModifyKind;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use winit::event_loop::EventLoopProxy;
 
 use super::MAX_WATCHED_DIRS;
 use crate::event::UserEvent;
+use crate::lsp::protocol::FileChangeType;
 
 /// Quiet time after the last event before reporting.
 pub const DEBOUNCE: Duration = Duration::from_millis(200);
@@ -88,6 +90,8 @@ fn watch_loop(
 ) {
     let mut watched: Vec<PathBuf> = Vec::new();
     let mut pending: BTreeSet<PathBuf> = BTreeSet::new();
+    // The files behind them, and whether they appeared.
+    let mut files: BTreeMap<PathBuf, bool> = BTreeMap::new();
     let mut first: Option<Instant> = None;
     let mut last: Option<Instant> = None;
     loop {
@@ -126,10 +130,16 @@ fn watch_loop(
                     continue;
                 }
                 let now = Instant::now();
+                let appears = matches!(
+                    event.kind,
+                    EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_))
+                );
                 for path in &event.paths {
-                    for dir in affected_dirs(path, &watched) {
-                        pending.insert(dir);
+                    let dirs = affected_dirs(path, &watched);
+                    if !dirs.is_empty() {
+                        *files.entry(path.clone()).or_default() |= appears;
                     }
+                    pending.extend(dirs);
                 }
                 if !pending.is_empty() {
                     first.get_or_insert(now);
@@ -151,10 +161,27 @@ fn watch_loop(
             first = None;
             last = None;
             let dirs: Vec<PathBuf> = std::mem::take(&mut pending).into_iter().collect();
-            if !dirs.is_empty() && !send(UserEvent::FsChanged { dirs }) {
+            let files = std::mem::take(&mut files)
+                .into_iter()
+                .filter_map(|(path, appeared)| {
+                    file_change(&path, appeared).map(|change| (path, change))
+                })
+                .collect();
+            if !dirs.is_empty() && !send(UserEvent::FsChanged { dirs, files }) {
                 break; // The event loop is gone.
             }
         }
+    }
+}
+
+/// What happened to `path` in the end; `None` for a folder, whose files are
+/// told one by one.
+fn file_change(path: &Path, appeared: bool) -> Option<FileChangeType> {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => None,
+        Ok(_) if appeared => Some(FileChangeType::Created),
+        Ok(_) => Some(FileChangeType::Changed),
+        Err(_) => Some(FileChangeType::Deleted),
     }
 }
 
@@ -191,13 +218,17 @@ mod tests {
     }
 
     /// Waits for the next `FsChanged` naming `dir`.
-    fn expect_change(rx: &mpsc::Receiver<UserEvent>, dir: &Path, what: &str) {
+    fn expect_change(
+        rx: &mpsc::Receiver<UserEvent>,
+        dir: &Path,
+        what: &str,
+    ) -> Vec<(PathBuf, FileChangeType)> {
         let deadline = Instant::now() + Duration::from_secs(5);
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-            if let Ok(UserEvent::FsChanged { dirs }) = rx.recv_timeout(left)
+            if let Ok(UserEvent::FsChanged { dirs, files }) = rx.recv_timeout(left)
                 && dirs.iter().any(|d| d == dir)
             {
-                return;
+                return files;
             }
         }
         panic!("no FsChanged for {} after {what}", dir.display());
@@ -218,11 +249,21 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
 
         fs::write(sub.join("new.txt"), "x").unwrap();
-        expect_change(&rx, &sub, "create");
+        let files = expect_change(&rx, &sub, "create");
+        assert_eq!(files, [(sub.join("new.txt"), FileChangeType::Created)]);
         fs::rename(sub.join("new.txt"), sub.join("renamed.txt")).unwrap();
-        expect_change(&rx, &sub, "rename");
+        let files = expect_change(&rx, &sub, "rename");
+        assert!(files.contains(&(sub.join("new.txt"), FileChangeType::Deleted)));
+        assert!(files.contains(&(sub.join("renamed.txt"), FileChangeType::Created)));
+        // Some systems tell the end of a write apart from its start.
+        std::thread::sleep(DEBOUNCE * 2);
+        while rx.try_recv().is_ok() {}
+        fs::write(sub.join("renamed.txt"), "changed").unwrap();
+        let files = expect_change(&rx, &sub, "write");
+        assert_eq!(files, [(sub.join("renamed.txt"), FileChangeType::Changed)]);
         fs::remove_file(sub.join("renamed.txt")).unwrap();
-        expect_change(&rx, &sub, "delete");
+        let files = expect_change(&rx, &sub, "delete");
+        assert_eq!(files, [(sub.join("renamed.txt"), FileChangeType::Deleted)]);
         fs::write(root.join("top.txt"), "x").unwrap();
         expect_change(&rx, &root, "create at the root");
 
@@ -233,7 +274,7 @@ mod tests {
         fs::write(sub.join("quiet.txt"), "x").unwrap();
         let deadline = Instant::now() + DEBOUNCE * 3;
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-            if let Ok(UserEvent::FsChanged { dirs }) = rx.recv_timeout(left) {
+            if let Ok(UserEvent::FsChanged { dirs, .. }) = rx.recv_timeout(left) {
                 assert!(!dirs.contains(&sub), "{dirs:?}");
             }
         }

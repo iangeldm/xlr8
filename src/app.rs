@@ -8412,7 +8412,7 @@ impl ApplicationHandler<UserEvent> for App {
                 root,
                 changes,
             } => self.on_changes_updated(generation, root, changes),
-            UserEvent::FsChanged { dirs } => self.on_fs_changed(&dirs),
+            UserEvent::FsChanged { dirs, files } => self.on_fs_changed(&dirs, files),
             UserEvent::FsOpDone {
                 request,
                 kind,

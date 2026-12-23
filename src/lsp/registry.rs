@@ -85,7 +85,7 @@ pub const BUILTIN_PROFILES: &[BuiltinProfile] = &[
     BuiltinProfile {
         id: "css",
         language: LspLanguage::Css,
-        extensions: &["css", "scss", "less", "pcss"],
+        extensions: &["css", "scss", "less", "pcss", "postcss"],
         candidates: &[("vscode-css-language-server", &["--stdio"])],
         root_markers: &["package.json", ".git"],
         install_hint: "npm i -g vscode-langservers-extracted",

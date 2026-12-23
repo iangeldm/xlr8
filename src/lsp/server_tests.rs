@@ -578,3 +578,53 @@ fn opening_an_open_document_again_only_sends_its_text() {
     assert_eq!(sent["params"]["contentChanges"][0]["text"], "changed");
     assert_eq!(h.core.servers.len(), 1);
 }
+
+#[test]
+fn changed_files_are_told_with_what_happened_to_them() {
+    let mut h = Harness::new(
+        LspLanguage::Astro,
+        "a.astro",
+        UNKNOWN_NAME,
+        ServerState::Ready,
+    );
+    let inside = |name: &str| h.key.root.join(name);
+    let (new, gone) = (inside("new.ts"), inside("gone.ts"));
+    let elsewhere = std::env::temp_dir().join("elsewhere.ts");
+    h.core.handle_command(LspCommand::WatchedFilesChanged {
+        events: vec![
+            (new.clone(), FileChangeType::Created),
+            (gone.clone(), FileChangeType::Deleted),
+            (elsewhere, FileChangeType::Changed),
+        ],
+    });
+    let sent = h.sent("workspace/didChangeWatchedFiles").expect("sent");
+    assert_eq!(
+        sent["params"]["changes"],
+        json!([
+            { "uri": path_to_file_uri(&new), "type": 1 },
+            { "uri": path_to_file_uri(&gone), "type": 3 }
+        ])
+    );
+}
+
+#[test]
+fn astro_answers_inside_its_script_and_style() {
+    let mut astro = Recorded::astro();
+    let property = &astro.completion("style")[0];
+    assert_eq!(property.label, "color");
+    assert!(property.is_snippet && property.insert_text == "color: $0;");
+    let member = &astro.completion("script")[0];
+    assert_eq!((member.label.as_str(), member.kind.badge()), ("map", "Fn"));
+}
+
+#[test]
+fn postcss_uses_the_css_server() {
+    let css = |ext: &str| {
+        super::super::registry::BUILTIN_PROFILES
+            .iter()
+            .find(|p| p.extensions.contains(&ext))
+            .map(|p| p.language)
+    };
+    assert_eq!(css("postcss"), Some(LspLanguage::Css));
+    assert_eq!(css("postcss"), css("pcss"));
+}

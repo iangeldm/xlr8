@@ -30,7 +30,7 @@ use super::protocol::{
 };
 use super::registry::{BinaryCache, ResolveOutcome, ResolvedServer};
 use super::transport::{LspTransport, TransportEvent};
-use super::utf16::{file_uri_to_path, path_to_file_uri, paths_equal};
+use super::utf16::{file_uri_to_path, path_starts_with_root, path_to_file_uri, paths_equal};
 
 /// Coalescing debounce for `textDocument/didChange` notifications.
 const DID_CHANGE_DEBOUNCE: Duration = Duration::from_millis(45);
@@ -887,7 +887,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             };
             let changes: Vec<FileEvent> = events
                 .iter()
-                .filter(|(p, _)| p.starts_with(&key.root))
+                .filter(|(p, _)| path_starts_with_root(p, &key.root))
                 .map(|(p, ty)| FileEvent {
                     uri: path_to_file_uri(p),
                     change_type: *ty as u8,

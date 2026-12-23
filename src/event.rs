@@ -315,7 +315,11 @@ pub enum UserEvent {
         message: String,
     },
     /// `fs-watch` saw entries change in these watched folders (SPEC 13).
-    FsChanged { dirs: Vec<PathBuf> },
+    FsChanged {
+        dirs: Vec<PathBuf>,
+        /// The files behind it, for the language servers (SPEC 40).
+        files: Vec<(PathBuf, crate::lsp::protocol::FileChangeType)>,
+    },
     /// `fs-worker` finished a CRUD operation on the workspace (SPEC 18).
     FsOpDone {
         request: u64,
@@ -749,7 +753,9 @@ impl fmt::Debug for UserEvent {
                 .field("kind", kind)
                 .field("message", message)
                 .finish(),
-            Self::FsChanged { dirs } => f.debug_struct("FsChanged").field("dirs", dirs).finish(),
+            Self::FsChanged { dirs, .. } => {
+                f.debug_struct("FsChanged").field("dirs", dirs).finish()
+            }
             Self::FsOpDone {
                 request,
                 kind,
