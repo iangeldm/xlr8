@@ -1358,3 +1358,30 @@ builds; the same machine is used for the final comparison, alternated.
 | `scroll_frame_p99_ms` | `3.17` ms |
 | `diff_large_ms` | `202.0` ms |
 | `ui_frame_p99_during_index_ms` | `3.01` ms |
+
+### Halfway (step 16: types, markup, imports, colors)
+
+Same profile and benches; `perf` ×3 (median, range in brackets), the others
+once. Not alternated with the baseline, so small differences say little.
+
+| Metric | `v1.14.0` | Step 16 |
+| ------ | --------- | ------- |
+| binary size | `46,264,832` B | `46,669,312` B (+395 KiB) |
+| `first_frame_ms` | `1,632` | `1,197` (1,153–2,163) |
+| `idle_rss_bytes` | `245.95` MB | `246.1` MB (245.9–301.4) |
+| `idle_private_bytes` | `244.6` MB | `255.8` MB (253.5–280.1) |
+| `idle_threads` / `idle_redraws` | `28` / `0` | `28` / `0` |
+| `idle_cpu_pct` | `1.56` | `0.94` |
+| `context_menu_open_ms` | `4.05` | `3.18` (2.98–3.40) |
+| editor `key_to_present` mean / p99 | `2.05` / `6.37` ms | `1.46` / `2.49` ms |
+| classic `key_to_present` mean / p99 | `3.87` / `14.99` ms | `6.50` / `17.22` ms |
+| code editor `key_to_present` mean / p99 / max | `2.90` / `7.18` / `16.37` ms | `2.68` / `5.43` / `17.46` ms |
+| `tree_first_rows_ms` | `47.3` ms | `23.0` ms |
+| `open_10k_lines_ms` | `72.5` ms | `70.0` ms |
+| `scroll_frame_p99_ms` | `3.17` ms | `2.23` ms |
+| `diff_large_ms` | `202.0` ms | `214.8` ms |
+| `ui_frame_p99_during_index_ms` | `3.01` ms | `6.57` ms |
+
+Three numbers are worse and are not explained yet: the private memory at idle
+(+11 MB), the classic input and the frames while indexing. The last two come
+from one run each. The final comparison repeats them alternating both builds.
