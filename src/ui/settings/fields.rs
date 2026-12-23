@@ -695,6 +695,13 @@ pub static FIELDS: &[FieldDesc] = &[
         kind: Bool,
     },
     FieldDesc {
+        path: "code_editor.color_swatches",
+        page: Files,
+        label: "Color swatches",
+        help: "Show a swatch before each color written in the code.",
+        kind: Bool,
+    },
+    FieldDesc {
         path: "code_editor.auto_save",
         page: Files,
         label: "Auto-save",

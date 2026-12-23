@@ -49,11 +49,12 @@ pub fn has_style_blocks(ext: &str) -> bool {
 
 /// The colors of `line`. `css` when it is part of a style sheet; anywhere else
 /// only strings and attributes count. `spans` is its highlighting, which
-/// tells the comments and the strings of many lines.
+/// tells the comments, the prose and the strings of many lines; `None` while it
+/// is not known.
 pub fn find(
     line: &str,
     css: bool,
-    spans: &[StyledSpan],
+    spans: Option<&[StyledSpan]>,
     variable: &dyn Fn(&str) -> Option<[f32; 4]>,
 ) -> Vec<ColorSpan> {
     // Most lines have none: no color is written without one of these.
@@ -61,6 +62,7 @@ pub fn find(
         return Vec::new();
     }
     let mut out = Vec::new();
+    let spans = spans.unwrap_or_default();
     let commented = |at: usize| {
         spans.iter().any(|s| {
             s.color == SyntaxColor::Comment && (s.byte_start..s.byte_end).contains(&(at as u32))
@@ -71,6 +73,15 @@ pub fn find(
     } else {
         for (start, end) in strings(line, spans) {
             let key = key_before(line, start);
+            // Quotes in prose are not a string.
+            let is_prose = |s: &StyledSpan| {
+                s.color == SyntaxColor::Plain
+                    && s.byte_start as usize + 1 < start
+                    && s.byte_end as usize > end
+            };
+            if key.is_none() && spans.iter().any(is_prose) {
+                continue;
+            }
             let zone = match key {
                 Some((key, _)) if key.eq_ignore_ascii_case("style") => Zone::Css,
                 Some((key, true)) if is_color_property(key) => Zone::ColorAttribute,
@@ -120,7 +131,7 @@ fn scan(
     while i < to {
         let b = bytes[i];
         let after_word = i > from && is_word(bytes[i - 1]);
-        if zone == Zone::Css && line[i..to].starts_with("/*") {
+        if zone == Zone::Css && bytes[i..to].starts_with(b"/*") {
             i = line[i..to].find("*/").map_or(to, |at| i + at + 2);
             continue;
         }
@@ -978,7 +989,7 @@ mod tests {
     }
 
     fn css(line: &str) -> Vec<ColorSpan> {
-        find(line, true, &[], &no_variable)
+        find(line, true, None, &no_variable)
     }
 
     /// The color texts of `text` as the file `name`, highlighted.
@@ -989,7 +1000,7 @@ mod tests {
         text.lines()
             .flat_map(|line| {
                 let spans = state.as_mut().map_or_else(Vec::new, |s| s.line(line, set));
-                find(line, false, &spans, &no_variable)
+                find(line, false, Some(&spans), &no_variable)
                     .into_iter()
                     .map(|c| line[c.start as usize..c.end as usize].to_owned())
                     .collect::<Vec<_>>()
@@ -1235,7 +1246,7 @@ mod tests {
         assert_eq!(late.color("--x", 0), red);
 
         let used = |line: &str| {
-            let found = find(line, true, &[], &|name| vars.color(name, 9));
+            let found = find(line, true, None, &|name| vars.color(name, 9));
             found.first().map(|c| (c.rgba, c.format))
         };
         let variable = |rgba: Option<[f32; 4]>| rgba.map(|c| (c, ColorFormat::Variable));

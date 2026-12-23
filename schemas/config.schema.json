@@ -231,6 +231,7 @@
         "insert_spaces": true,
         "auto_close_brackets": true,
         "auto_close_tags": true,
+        "color_swatches": true,
         "auto_save": false,
         "auto_save_delay_ms": 1000,
         "trim_trailing_whitespace": false,
@@ -1302,6 +1303,11 @@
         "auto_close_tags": {
           "type": "boolean",
           "description": "Add the closing tag while typing HTML, Astro, JSX and MDX.",
+          "default": true
+        },
+        "color_swatches": {
+          "type": "boolean",
+          "description": "Show a swatch before each color written in the code.",
           "default": true
         },
         "auto_save": {

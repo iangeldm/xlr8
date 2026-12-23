@@ -5,6 +5,7 @@
 
 use super::document::MAX_PAINTED_CHARS;
 use super::fold::Folds;
+use crate::ui::viewer::swatches::{drawn, edge};
 
 /// Narrowest width worth wrapping at, in columns.
 const MIN_COLS: usize = 16;
@@ -18,6 +19,8 @@ pub struct WrapKey {
     pub text: u64,
     pub folds: u64,
     pub lines: usize,
+    /// The colors take columns of their own (SPEC 40).
+    pub swatches: bool,
 }
 
 /// A line that takes more than one row.
@@ -71,8 +74,15 @@ impl WrapMap {
         self.key == Some(key)
     }
 
-    /// Computes the map of a text whose line `i` is `line(i)`.
-    pub fn rebuild<'a>(&mut self, key: WrapKey, folds: &Folds, line: impl Fn(usize) -> &'a str) {
+    /// Computes the map of a text whose line `i` is `line(i)`, with swatches
+    /// before the columns `swatches(i)`.
+    pub fn rebuild<'a>(
+        &mut self,
+        key: WrapKey,
+        folds: &Folds,
+        line: impl Fn(usize) -> &'a str,
+        swatches: impl Fn(usize) -> Vec<usize>,
+    ) {
         self.key = Some(key);
         self.wrapped.clear();
         self.extra = 0;
@@ -81,9 +91,19 @@ impl WrapMap {
         while at < key.lines {
             let text = line(at);
             // Bytes are never fewer than columns, tabs aside.
-            let fits = text.len() <= cols && !text.as_bytes().contains(&b'\t');
+            // One color in four characters, at most: `red`, `tan`.
+            let widest = if key.swatches {
+                text.len() + text.len() / 2 + 2
+            } else {
+                text.len()
+            };
+            let fits = widest <= cols && !text.as_bytes().contains(&b'\t');
             if !fits && !folds.is_hidden(u32::try_from(at).unwrap_or(u32::MAX)) {
-                let (starts, hang) = breaks(text, cols, key.tab);
+                let (starts, hang) = if key.swatches {
+                    breaks(text, cols, key.tab, &swatches(at))
+                } else {
+                    breaks(text, cols, key.tab, &[])
+                };
                 if !starts.is_empty() {
                     let before = self.extra;
                     self.extra += starts.len();
@@ -158,7 +178,7 @@ impl WrapMap {
 /// Where `text` breaks to fit in `cols` columns, after a space or a
 /// separator when there is one in the second half of the row, and the indent
 /// of its next rows (the line's own, while it leaves half the width).
-fn breaks(text: &str, cols: usize, tab: usize) -> (Vec<usize>, usize) {
+fn breaks(text: &str, cols: usize, tab: usize, swatches: &[usize]) -> (Vec<usize>, usize) {
     let tab = tab.max(1);
     let mut starts = Vec::new();
     let mut hang = 0;
@@ -185,7 +205,8 @@ fn breaks(text: &str, cols: usize, tab: usize) -> (Vec<usize>, usize) {
             }
         }
         let width = if starts.is_empty() { cols } else { cols - hang };
-        if next - start > width && col > start {
+        let used = drawn(swatches, col) + (next - col) - edge(swatches, start);
+        if used > width && col > start {
             let at = if c == ' ' {
                 // A space that does not fit hangs past the edge.
                 next
@@ -223,22 +244,23 @@ mod tests {
             text: 0,
             folds: 0,
             lines: lines.len(),
+            swatches: false,
         };
-        map.rebuild(key, &Folds::default(), |i| lines[i]);
+        map.rebuild(key, &Folds::default(), |i| lines[i], |_| Vec::new());
         map
     }
 
     #[test]
     fn breaks_after_words_and_keeps_the_indent() {
-        assert_eq!(breaks("aaaa bbbb cccc dddd", 16, 4), (vec![15], 0));
+        assert_eq!(breaks("aaaa bbbb cccc dddd", 16, 4, &[]), (vec![15], 0));
         // The space after the last word that fits does not start a row.
-        assert_eq!(breaks("aaaaaaaa bbbbbbb cc", 16, 4), (vec![17], 0));
-        assert_eq!(breaks("aaaaaaaa bbbbbbb ", 16, 4), (vec![], 0));
+        assert_eq!(breaks("aaaaaaaa bbbbbbb cc", 16, 4, &[]), (vec![17], 0));
+        assert_eq!(breaks("aaaaaaaa bbbbbbb ", 16, 4, &[]), (vec![], 0));
         // No place to break: at the width.
-        assert_eq!(breaks(&"x".repeat(40), 16, 4), (vec![16, 32], 0));
-        let (starts, hang) = breaks("    aaaa bbbb cccc dddd", 16, 4);
+        assert_eq!(breaks(&"x".repeat(40), 16, 4, &[]), (vec![16, 32], 0));
+        let (starts, hang) = breaks("    aaaa bbbb cccc dddd", 16, 4, &[]);
         assert_eq!((starts, hang), (vec![14], 4));
-        assert_eq!(breaks("short", 16, 4), (vec![], 0));
+        assert_eq!(breaks("short", 16, 4, &[]), (vec![], 0));
     }
 
     #[test]

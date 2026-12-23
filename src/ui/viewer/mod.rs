@@ -17,6 +17,7 @@ pub mod pdf;
 pub mod pdf_text;
 pub mod problems;
 pub mod suggest;
+pub mod swatches;
 
 use crate::ui::api::window::ApiWindow;
 #[cfg(feature = "sql")]
@@ -605,6 +606,12 @@ impl HighlightCache {
         })
     }
 
+    /// The spans of `line`, without marking it as used.
+    pub fn peek(&self, line: usize) -> Option<&[StyledSpan]> {
+        let (spans, _, _) = self.lines.get(&u32::try_from(line).ok()?)?;
+        Some(spans)
+    }
+
     /// The spans of `line` (marked as just used).
     pub fn get(&mut self, line: u32) -> Option<&[StyledSpan]> {
         self.clock += 1;
@@ -932,6 +939,8 @@ pub struct FileView {
     wrap: crate::files::wrap::WrapMap,
     /// Word wrap: the columns that fit and the tab width; `None` while off.
     wrap_at: Option<(usize, usize)>,
+    /// The colors of the lines on screen (SPEC 40).
+    swatches: swatches::Swatches,
     /// Active in-memory word/snippet/LSP completion popup anchored to the cursor (SPEC 19/26).
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
     /// Active interactive snippet tabstop session (SPEC 26).
@@ -1022,6 +1031,7 @@ impl FileView {
             hidden_values,
             hidden_lines: (u64::MAX, Vec::new()),
             wrap: crate::files::wrap::WrapMap::default(),
+            swatches: swatches::Swatches::default(),
             wrap_at: None,
             completion: None,
             snippet_session: None,
@@ -1227,23 +1237,28 @@ impl FileView {
             text: self.text_version() * 2 + u64::from(self.hidden_values),
             folds: self.folds.revision,
             lines: self.line_count(),
+            swatches: self.shows_swatches(),
         };
         if self.wrap.is_current(key) {
             return;
         }
         self.sync_hidden();
-        let (buffer, doc) = (&self.buffer, &self.doc);
-        let hidden = self.hidden_values.then_some(&self.hidden_lines.1);
-        self.wrap
-            .rebuild(key, &self.folds, |i| match (hidden, buffer) {
-                (Some(lines), _) => lines.get(i).map_or("", String::as_str),
-                (None, Some(buf)) => buf.line(i),
-                (None, None) => doc.as_ref().map_or("", |d| d.line(i)),
-            });
+        let styled = self.styled_lines();
+        let mut wrap = std::mem::take(&mut self.wrap);
+        wrap.rebuild(
+            key,
+            &self.folds,
+            |i| match self.hidden_values {
+                true => self.hidden_lines.1.get(i).map_or("", String::as_str),
+                false => self.line_str(i),
+            },
+            |i| self.wrap_starts(i, styled.get(i).copied().unwrap_or(false)),
+        );
+        self.wrap = wrap;
     }
 
     /// Changes with the text.
-    fn text_version(&self) -> u64 {
+    pub(super) fn text_version(&self) -> u64 {
         self.buffer.as_ref().map_or(self.request, |buf| buf.version)
     }
 
@@ -1297,14 +1312,18 @@ impl FileView {
     pub fn place_of(&self, line: usize, col: usize) -> (usize, usize) {
         let sub = self.wrap.sub_of(line, col);
         let segment = self.wrap.segment(line, sub);
-        (self.row_of(line) + sub, col - segment.start + segment.hang)
+        let starts = self.swatch_starts(line);
+        let col = swatches::drawn(&starts, col) - swatches::edge(&starts, segment.start);
+        (self.row_of(line) + sub, col + segment.hang)
     }
 
     /// The line and display column drawn at `col` of row `row`.
     fn place_at(&self, row: usize, col: usize) -> (usize, usize) {
         let (line, sub) = self.line_at(row);
         let segment = self.wrap.segment(line, sub);
-        let col = segment.start + col.saturating_sub(segment.hang);
+        let starts = self.swatch_starts(line);
+        let at = swatches::edge(&starts, segment.start) + col.saturating_sub(segment.hang);
+        let col = swatches::undrawn(&starts, at);
         // The end of a wrapped row is the start of the next one.
         (line, col.min(segment.end.saturating_sub(1)))
     }
@@ -1312,9 +1331,7 @@ impl FileView {
     /// Moves the cursor `delta` rows, keeping the column it is drawn at.
     pub fn move_rows(&mut self, delta: isize, select: bool, tab_size: usize) {
         if !self.wraps() {
-            if let Some(buf) = &mut self.buffer {
-                buf.move_vertical(delta, select, tab_size);
-            }
+            self.move_lines(delta, select, tab_size);
             return;
         }
         self.sync_wrap();
@@ -1334,6 +1351,36 @@ impl FileView {
         if let Some(buf) = &mut self.buffer {
             buf.set_cursor(pos, select);
             buf.preferred_col = Some(col);
+        }
+    }
+
+    /// [`Self::move_rows`] without word wrap.
+    fn move_lines(&mut self, delta: isize, select: bool, tab_size: usize) {
+        let from = self.buffer.as_ref().map_or(0, |buf| buf.cursor.line);
+        let before = self.swatch_starts(from);
+        let Some(buf) = &mut self.buffer else {
+            return;
+        };
+        let start = buf.visual_col(buf.cursor, tab_size);
+        // A selection moves from its edge, not from the cursor.
+        let plain = select || buf.selection().is_none();
+        let wanted = buf
+            .preferred_col
+            .unwrap_or_else(|| swatches::drawn(&before, start));
+        buf.move_vertical(delta, select, tab_size);
+        let line = buf.cursor.line;
+        if !plain || line == from {
+            return;
+        }
+        let after = self.swatch_starts(line);
+        if before.is_empty() && after.is_empty() {
+            return;
+        }
+        if let Some(buf) = &mut self.buffer {
+            let col = swatches::undrawn(&after, wanted);
+            let byte = buf.byte_col_at_visual(line, col, tab_size);
+            buf.set_cursor(CursorPos::new(line, byte), select);
+            buf.preferred_col = Some(wanted);
         }
     }
 
@@ -1772,6 +1819,8 @@ pub struct ViewerParams<'a> {
     pub editor_line_h: f32,
     /// `code_editor.indent_guides`.
     pub indent_guides: bool,
+    /// `code_editor.color_swatches`.
+    pub color_swatches: bool,
     /// `code_editor.inline_diagnostics`.
     pub inline_diagnostics: bool,
     /// `code_editor.word_wrap`.

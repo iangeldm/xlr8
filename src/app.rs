@@ -9455,6 +9455,7 @@ impl App {
                                 editor_font_px,
                                 editor_line_h,
                                 indent_guides: self.settings.config.code_editor.indent_guides,
+                                color_swatches: self.settings.config.code_editor.color_swatches,
                                 inline_diagnostics: self
                                     .settings
                                     .config
@@ -10427,6 +10428,7 @@ impl App {
                                     editor_font_px,
                                     editor_line_h,
                                     indent_guides: self.settings.config.code_editor.indent_guides,
+                                    color_swatches: self.settings.config.code_editor.color_swatches,
                                     inline_diagnostics: self
                                         .settings
                                         .config

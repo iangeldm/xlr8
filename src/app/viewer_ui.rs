@@ -2957,8 +2957,8 @@ impl App {
                 view.scroll_line = (line_f + 1.0 - visible).clamp(0.0, view.max_scroll_line());
                 stop_anim_for = Some(tab_id);
             }
-            if col + 2 > view.max_columns {
-                view.max_columns = col + 2;
+            if drawn_col + 2 > view.max_columns {
+                view.max_columns = drawn_col + 2;
             }
             let char_w = view.layout.char_w.max(1.0);
             let cx = drawn_col as f32 * char_w;

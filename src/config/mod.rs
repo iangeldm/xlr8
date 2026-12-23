@@ -891,6 +891,8 @@ pub struct CodeEditorConfig {
     pub auto_close_brackets: bool,
     /// Add the closing tag while typing HTML, Astro, JSX and MDX.
     pub auto_close_tags: bool,
+    /// Show a swatch before each color written in the code.
+    pub color_swatches: bool,
     /// Automatically save modified files after typing pauses.
     pub auto_save: bool,
     /// Milliseconds to wait after the last edit before auto-saving (clamped to 300..=10000).
@@ -1037,6 +1039,7 @@ impl Default for CodeEditorConfig {
             insert_spaces: true,
             auto_close_brackets: true,
             auto_close_tags: true,
+            color_swatches: true,
             auto_save: false,
             auto_save_delay_ms: 1000,
             trim_trailing_whitespace: false,
@@ -1886,6 +1889,7 @@ pub fn parse_config(
                     "insert_spaces",
                     "auto_close_brackets",
                     "auto_close_tags",
+                    "color_swatches",
                     "auto_save",
                     "auto_save_delay_ms",
                     "trim_trailing_whitespace",
@@ -1962,6 +1966,7 @@ pub fn parse_config(
                     p,
                     d.code_editor.auto_close_tags,
                 ),
+                color_swatches: r.boolean(obj, "color_swatches", p, d.code_editor.color_swatches),
                 auto_save: r.boolean(obj, "auto_save", p, d.code_editor.auto_save),
                 auto_save_delay_ms: r.int(
                     obj,
@@ -4594,6 +4599,7 @@ mod tests {
         assert!(cfg.code_editor.insert_spaces);
         assert!(cfg.code_editor.auto_close_brackets);
         assert!(cfg.code_editor.auto_close_tags);
+        assert!(cfg.code_editor.color_swatches);
         assert!(!cfg.code_editor.auto_save);
         assert_eq!(cfg.code_editor.auto_save_delay_ms, 1000);
         assert!(!cfg.code_editor.trim_trailing_whitespace);

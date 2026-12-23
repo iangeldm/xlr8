@@ -22,6 +22,7 @@ use super::super::layout::{Rect, rgba};
 use super::super::state::{HitRegion, WidgetId};
 use super::super::text::UiFont;
 use super::super::widgets::Painter;
+use super::swatches::{self, LineColors, drawn, edge, undrawn};
 use super::{FileView, ViewerParams, push_text_hit};
 
 /// Lines beyond the visible ones that the viewer models (highlight
@@ -179,19 +180,21 @@ pub fn painted_runs_with_tab(
     tab_size: usize,
 ) -> Vec<Run> {
     let mut runs = Vec::new();
-    painted_runs_into(line, spans, first, count, tab_size, &mut runs);
+    painted_runs_into(line, spans, first, count, tab_size, &[], &mut runs);
     runs
 }
 
 /// Populates `runs` (clearing any previous contents) with the painted text of
 /// `line` in display columns `[first, first + count)`, tracking the current
-/// run's end column in O(1) to avoid O(N²) char counting.
+/// run's end column in O(1) to avoid O(N²) char counting. Each run starts at
+/// the column it is drawn at, after the swatches before `starts`.
 pub fn painted_runs_into(
     line: &str,
     spans: &[StyledSpan],
     first: usize,
     count: usize,
     tab_size: usize,
+    starts: &[usize],
     runs: &mut Vec<Run>,
 ) {
     runs.clear();
@@ -199,6 +202,7 @@ pub fn painted_runs_into(
     let end = first.saturating_add(count);
     let mut last_end_col = 0usize;
     let mut push = |col: usize, c: char, color: SyntaxColor, bold: bool| {
+        let col = drawn(starts, col);
         if let Some(last) = runs.last_mut()
             && last.color == color
             && last.bold == bold
@@ -340,6 +344,7 @@ pub(crate) fn render_code(
         body.h,
     );
     view.layout.text = text;
+    view.set_swatches(params.color_swatches, tab_size);
     let fit = (text.w / char_w).floor() as usize;
     view.set_wrap(
         params
@@ -362,6 +367,10 @@ pub(crate) fn render_code(
             (line, sub, view.segment(line, sub))
         })
         .collect();
+    if let (Some((first, ..)), Some((last, ..))) = (shown.first(), shown.last()) {
+        view.sync_swatches(*first..=*last);
+    }
+    let no_colors = LineColors::default();
     let col0 = (scroll_x / char_w).floor() as usize;
     let cols = (text.w / char_w).ceil() as usize + 2;
 
@@ -414,6 +423,7 @@ pub(crate) fn render_code(
     let highlight = &mut view.highlight;
     let search_ref = view.search.as_ref().filter(|_| !search_hidden);
     let folds = &view.folds;
+    let line_colors = &view.swatches.lines;
     let cli_stale = view.cli_diagnostics_stale;
     let diags: Vec<(&Diagnostic, bool)> = view
         .local_diagnostics
@@ -443,7 +453,17 @@ pub(crate) fn render_code(
     for (row, &(i, sub, segment)) in shown.iter().enumerate() {
         let y = body.y + row as f32 * line_h - dy;
         // Display column 0 of the line, as this row draws it.
-        let origin = text.x - scroll_x + (segment.hang as f32 - segment.start as f32) * char_w;
+        let LineColors {
+            colors: found,
+            starts,
+        } = line_colors.get(&i).unwrap_or(&no_colors);
+        let origin =
+            text.x - scroll_x + (segment.hang as f32 - edge(starts, segment.start) as f32) * char_w;
+        // The columns `from..to` of the text, as they are drawn.
+        let place = |from: usize, to: usize| {
+            let (from, to) = (drawn(starts, from), edge(starts, to));
+            (origin + from as f32 * char_w, (to - from) as f32 * char_w)
+        };
         // The part of display columns `from..to` this row shows.
         let clip_cols = |from: usize, to: usize| {
             let (from, to) = (from.max(segment.start), to.min(segment.end));
@@ -457,8 +477,9 @@ pub(crate) fn render_code(
             doc_ref.as_ref().map_or("", |d| d.line(i))
         };
         let line_cols = display_columns_tab(line, tab_size).min(MAX_PAINTED_CHARS + 1);
-        if line_cols > *max_columns {
-            *max_columns = line_cols;
+        let drawn_cols = drawn(starts, line_cols);
+        if drawn_cols > *max_columns {
+            *max_columns = drawn_cols;
         }
 
         if current == Some(i) && selection.is_none() {
@@ -528,8 +549,7 @@ pub(crate) fn render_code(
                 display_columns_tab(line, tab_size) + 1
             };
             if let Some((from, to)) = clip_cols(from, to) {
-                let x0 = origin + from as f32 * char_w;
-                let w = (to - from) as f32 * char_w;
+                let (x0, w) = place(from, to);
                 p.rect(Rect::new(x0, y, w, line_h), sel_color, None, 0.0, text);
             }
         }
@@ -547,8 +567,7 @@ pub(crate) fn render_code(
                 } else {
                     rgba(t.accent_soft, 1.0)
                 };
-                let x0 = origin + from as f32 * char_w;
-                let w = (to - from) as f32 * char_w;
+                let (x0, w) = place(from, to);
                 p.rect(Rect::new(x0, y, w, line_h), color, None, 0.0, text);
             }
         }
@@ -559,7 +578,7 @@ pub(crate) fn render_code(
                     if clip_cols(col, col + 1).is_none() {
                         continue;
                     }
-                    let bx = origin + col as f32 * char_w;
+                    let (bx, _) = place(col, col + 1);
                     p.rect(
                         Rect::new(bx, y, char_w, line_h),
                         bracket_bg,
@@ -600,7 +619,8 @@ pub(crate) fn render_code(
             p.icon(icon, slot, icon_px, color, gutter);
             push_fold_hit(hits, id, slot.intersect(body));
             if folded && segment.is_last() {
-                let x = origin + (display_columns_tab(line, tab_size) + 1) as f32 * char_w;
+                let x = origin
+                    + (drawn(starts, display_columns_tab(line, tab_size)) + 1) as f32 * char_w;
                 let pill = Rect::new(x, y + 1.0, char_w * 3.0, (line_h - 2.0).max(1.0));
                 if pill.right() > text.x && pill.x < text.right() {
                     let alpha = if ui.hovered == Some(id) { 0.22 } else { 0.12 };
@@ -679,9 +699,23 @@ pub(crate) fn render_code(
             Some(_) => &[],
             None => highlight.get(i as u32).unwrap_or(&[]),
         };
-        let from = col0.max(segment.start);
+        let from = undrawn(starts, col0).max(segment.start);
         let count = cols.min(segment.end.saturating_sub(from));
-        painted_runs_into(line, spans, from, count, tab_size, &mut runs_scratch);
+        painted_runs_into(
+            line,
+            spans,
+            from,
+            count,
+            tab_size,
+            starts,
+            &mut runs_scratch,
+        );
+        for (color, &start) in found.iter().zip(starts) {
+            if (segment.start..segment.end).contains(&start) {
+                let x = origin + edge(starts, start) as f32 * char_w;
+                swatches::paint(p, color.rgba, x, y, char_w, line_h, text);
+            }
+        }
         for run in &runs_scratch {
             if run.text.trim_end().is_empty() {
                 continue;
@@ -713,7 +747,7 @@ pub(crate) fn render_code(
             && segment.is_last()
         {
             let folded = if folds.is_folded(i as u32) { 5 } else { 0 };
-            let x = (origin + (line_cols + folded + 3) as f32 * char_w).max(text.x);
+            let x = (origin + (drawn_cols + folded + 3) as f32 * char_w).max(text.x);
             let room = text.right() - x - pad;
             if room > char_w * 6.0 {
                 let message = match problem.more {
@@ -753,8 +787,7 @@ pub(crate) fn render_code(
                 let Some((from, to)) = clip_cols(from, to) else {
                     continue;
                 };
-                let x0 = origin + from as f32 * char_w;
-                let w = (to - from) as f32 * char_w;
+                let (x0, w) = place(from, to);
                 if x0 + w < text.x || x0 > text.right() {
                     continue;
                 }
@@ -783,7 +816,7 @@ pub(crate) fn render_code(
         {
             let col = column_of_byte_tab(line, cb, tab_size);
             if clip_cols(col, col + 1).is_some() {
-                let cx = (origin + col as f32 * char_w).floor();
+                let cx = place(col, col + 1).0.floor();
                 p.rect(
                     Rect::new(cx, y + 1.0, beam_w, (line_h - 2.0).max(2.0)),
                     caret_color,
