@@ -8,6 +8,7 @@ pub mod view;
 
 use serde::{Deserialize, Serialize};
 
+use crate::input::reach::Reach;
 use crate::ui::float::{FloatRect, PanelMode};
 
 /// Docked width range, in logical pixels.
@@ -114,26 +115,23 @@ impl UrlField {
         self.cursor += s.len();
     }
 
-    pub fn backspace(&mut self) {
+    pub fn backspace(&mut self, reach: Reach) {
         if self.all_selected {
             self.clear();
             return;
         }
-        if let Some((i, _)) = self.text[..self.cursor].char_indices().next_back() {
-            self.text.replace_range(i..self.cursor, "");
-            self.cursor = i;
-        }
+        let start = reach.back(&self.text, self.cursor);
+        self.text.replace_range(start..self.cursor, "");
+        self.cursor = start;
     }
 
-    pub fn delete(&mut self) {
+    pub fn delete(&mut self, reach: Reach) {
         if self.all_selected {
             self.clear();
             return;
         }
-        if let Some(c) = self.text[self.cursor..].chars().next() {
-            self.text
-                .replace_range(self.cursor..self.cursor + c.len_utf8(), "");
-        }
+        let end = reach.forward(&self.text, self.cursor);
+        self.text.replace_range(self.cursor..end, "");
     }
 
     pub fn left(&mut self) {
@@ -607,24 +605,24 @@ mod tests {
         f.insert("5173");
         assert_eq!(f.text, "5173");
         f.left();
-        f.backspace();
+        f.backspace(Reach::Char);
         assert_eq!(f.text, "513");
         f.home();
         f.insert(":");
         assert_eq!(f.text, ":513");
         f.end();
-        f.backspace();
-        f.delete();
+        f.backspace(Reach::Char);
+        f.delete(Reach::Char);
         assert_eq!(f.text, ":51");
         f.select_all();
-        f.backspace();
+        f.backspace(Reach::Char);
         assert_eq!(f.text, "");
         f.insert("a\nb");
         assert_eq!(f.text, "ab");
         f.insert("é");
         f.left();
         f.right();
-        f.backspace();
+        f.backspace(Reach::Char);
         assert_eq!(f.text, "ab");
     }
 

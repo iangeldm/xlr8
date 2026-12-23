@@ -10,6 +10,7 @@ use winit::window::CursorIcon;
 
 use crate::editor::InputEditor;
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::ui::design::{CAPTION, SPACE};
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, WidgetId};
@@ -238,11 +239,6 @@ impl MessageBox {
         } else {
             mods.ctrl() && !mods.alt() && !mods.super_key()
         };
-        let word = if mac {
-            mods.alt() && !mods.ctrl() && !mods.super_key()
-        } else {
-            mods.ctrl() && !mods.alt() && !mods.super_key()
-        };
         let shift = mods.shift();
         self.follow = true;
         let ed = &mut self.editor;
@@ -286,23 +282,13 @@ impl MessageBox {
                 typed = true;
             }
             Key::Named(NamedKey::Backspace) => {
-                typed = if word {
-                    ed.delete_word_backward()
-                } else {
-                    ed.backspace()
-                };
+                typed = ed.erase_back(Reach::of(mods));
             }
             Key::Named(NamedKey::Delete) => {
-                typed = if word {
-                    ed.delete_word_forward()
-                } else {
-                    ed.delete_forward()
-                };
+                typed = ed.erase_forward(Reach::of(mods));
             }
-            Key::Named(NamedKey::ArrowLeft) if word => ed.move_word_left(shift),
-            Key::Named(NamedKey::ArrowLeft) => ed.move_left(shift),
-            Key::Named(NamedKey::ArrowRight) if word => ed.move_word_right(shift),
-            Key::Named(NamedKey::ArrowRight) => ed.move_right(shift),
+            Key::Named(NamedKey::ArrowLeft) => ed.go_left(Reach::of_arrow(mods), shift),
+            Key::Named(NamedKey::ArrowRight) => ed.go_right(Reach::of_arrow(mods), shift),
             Key::Named(NamedKey::ArrowUp) => {
                 self.move_row(false, shift);
                 return BoxKey::Redraw;

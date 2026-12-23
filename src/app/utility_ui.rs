@@ -12,6 +12,7 @@ use crate::bindings::Action;
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::UserEvent;
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::project::ProjectEvent;
 use crate::ui::palette::{PaletteMode, PaletteState};
 use crate::ui::palette_utility::{SelectionSource, UtilityFocus, UtilityPart, UtilityState};
@@ -205,14 +206,14 @@ impl App {
                 editor.insert_newline();
                 true
             }
-            Key::Named(NamedKey::Backspace) => editor.backspace(),
-            Key::Named(NamedKey::Delete) => editor.delete_forward(),
+            Key::Named(NamedKey::Backspace) => editor.erase_back(Reach::of(mods)),
+            Key::Named(NamedKey::Delete) => editor.erase_forward(Reach::of(mods)),
             Key::Named(NamedKey::ArrowLeft) => {
-                editor.move_left(extend);
+                editor.go_left(Reach::of_arrow(mods), extend);
                 false
             }
             Key::Named(NamedKey::ArrowRight) => {
-                editor.move_right(extend);
+                editor.go_right(Reach::of_arrow(mods), extend);
                 false
             }
             Key::Named(NamedKey::ArrowUp) => {

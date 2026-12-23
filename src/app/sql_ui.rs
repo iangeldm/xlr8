@@ -17,6 +17,7 @@ use crate::event::{TabId, UserEvent};
 use crate::files::code_buffer::{CodeBuffer, CursorPos};
 use crate::input::Mods;
 use crate::input::mouse::MouseButton;
+use crate::input::reach::Reach;
 use crate::restore::model::SqlWindowSnapshot;
 use crate::session::TermSession;
 use crate::sql::engine::{SchemaPath, qualified};
@@ -1984,7 +1985,7 @@ impl App {
                 }
             }
             Key::Named(NamedKey::Backspace) if filtering => {
-                self.sidebar.sql.filter.pop();
+                Reach::of(Mods::from_winit(&self.modifiers)).pop(&mut self.sidebar.sql.filter);
                 self.sql_rebuild();
             }
             Key::Character(c) if primary(Mods::from_winit(&self.modifiers)) => {

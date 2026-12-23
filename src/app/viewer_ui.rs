@@ -17,6 +17,7 @@ use crate::files::document::{Document, OpenError};
 use crate::files::highlight::{HighlightRequest, HighlightWorker, StyledSpan};
 use crate::files::worker::{FsRequest, FsWorker};
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::lint::worker::{LintRequest, LintWorker};
 use crate::ui::anim::{self, AnimKey, Easing, MotionKind};
 use crate::ui::confirm_dialog::{self, ConfirmDialog, DialogButton};
@@ -2226,9 +2227,9 @@ impl App {
             }
             Key::Named(NamedKey::Backspace) if focused => {
                 if replace_open && replace_focused {
-                    search.replace.pop();
+                    Reach::of(mods).pop(&mut search.replace);
                 } else {
-                    search.query.pop();
+                    Reach::of(mods).pop(&mut search.query);
                     self.run_viewer_search();
                 }
                 true
@@ -2525,11 +2526,6 @@ impl App {
     ) -> bool {
         let opts = self.editor_options();
         let tab_size = opts.tab_width();
-        let word_mod = if cfg!(target_os = "macos") {
-            mods.alt()
-        } else {
-            mods.ctrl()
-        };
         let select = mods.shift();
 
         // Word-completion popup navigation / accept / dismiss (SPEC 19).
@@ -2890,12 +2886,10 @@ impl App {
                 let edited = self
                     .active_file_view_mut()
                     .and_then(|v| v.buffer.as_mut())
-                    .and_then(|b| {
-                        if word_mod {
-                            b.delete_word_backward()
-                        } else {
-                            b.backspace(opts)
-                        }
+                    .and_then(|b| match Reach::of(mods) {
+                        Reach::Char => b.backspace(opts),
+                        Reach::Word => b.delete_word_backward(),
+                        Reach::Line => b.delete_line_backward(),
                     });
                 if let Some(line) = edited {
                     self.note_active_buffer_edited(line);
@@ -2912,12 +2906,10 @@ impl App {
                 let edited = self
                     .active_file_view_mut()
                     .and_then(|v| v.buffer.as_mut())
-                    .and_then(|b| {
-                        if word_mod {
-                            b.delete_word_forward()
-                        } else {
-                            b.delete()
-                        }
+                    .and_then(|b| match Reach::of(mods) {
+                        Reach::Char => b.delete(),
+                        Reach::Word => b.delete_word_forward(),
+                        Reach::Line => b.delete_line_forward(),
                     });
                 if let Some(line) = edited {
                     self.note_active_buffer_edited(line);
@@ -2926,10 +2918,10 @@ impl App {
             }
             Key::Named(NamedKey::ArrowLeft) => {
                 if let Some(buf) = self.active_file_view_mut().and_then(|v| v.buffer.as_mut()) {
-                    if word_mod {
-                        buf.move_word_left(select);
-                    } else {
-                        buf.move_left(select);
+                    match Reach::of_arrow(mods) {
+                        Reach::Char => buf.move_left(select),
+                        Reach::Word => buf.move_word_left(select),
+                        Reach::Line => buf.move_line_start(select),
                     }
                 }
                 self.ensure_editor_cursor_visible();
@@ -2938,10 +2930,10 @@ impl App {
             }
             Key::Named(NamedKey::ArrowRight) => {
                 if let Some(buf) = self.active_file_view_mut().and_then(|v| v.buffer.as_mut()) {
-                    if word_mod {
-                        buf.move_word_right(select);
-                    } else {
-                        buf.move_right(select);
+                    match Reach::of_arrow(mods) {
+                        Reach::Char => buf.move_right(select),
+                        Reach::Word => buf.move_word_right(select),
+                        Reach::Line => buf.move_end(select),
                     }
                 }
                 self.ensure_editor_cursor_visible();

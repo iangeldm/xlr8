@@ -927,6 +927,18 @@ impl CodeBuffer {
         self.preferred_col = None;
     }
 
+    /// To the first column, before the indentation (`Alt+Shift+←`).
+    pub fn move_line_start(&mut self, select: bool) {
+        if select && self.anchor.is_none() {
+            self.anchor = Some(self.cursor);
+        }
+        self.cursor.byte_col = 0;
+        if !select {
+            self.anchor = None;
+        }
+        self.preferred_col = None;
+    }
+
     pub fn move_end(&mut self, select: bool) {
         if select && self.anchor.is_none() {
             self.anchor = Some(self.cursor);
@@ -1518,6 +1530,32 @@ impl CodeBuffer {
             return None;
         }
         Some(self.replace_span(start, end, "", false))
+    }
+
+    /// Deletes up to the start of the line; from the start, the line joins
+    /// the one before (`Alt+Backspace`).
+    pub fn delete_line_backward(&mut self) -> Option<usize> {
+        if let Some((start, end)) = self.selection() {
+            return Some(self.replace_span(start, end, "", false));
+        }
+        let end = self.cursor;
+        let start = if end.byte_col > 0 {
+            CursorPos::new(end.line, 0)
+        } else {
+            let before = end.line.checked_sub(1)?;
+            CursorPos::new(before, self.lines[before].len())
+        };
+        Some(self.replace_span(start, end, "", false))
+    }
+
+    /// Deletes up to the end of the line (`Alt+Delete`).
+    pub fn delete_line_forward(&mut self) -> Option<usize> {
+        if let Some((start, end)) = self.selection() {
+            return Some(self.replace_span(start, end, "", false));
+        }
+        let start = self.cursor;
+        let end = CursorPos::new(start.line, self.lines[start.line].len());
+        (start != end).then(|| self.replace_span(start, end, "", false))
     }
 
     /// Inserts a newline with auto-indentation: copies current leading
@@ -2364,6 +2402,28 @@ fn moved_by_edit(pos: CursorPos, start: CursorPos, end: CursorPos, text: &str) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_and_selecting_up_to_the_edges_of_the_line() {
+        let mut buf = CodeBuffer::from_str_with_meta("  one two\n  three", None);
+        buf.set_cursor(CursorPos::new(0, 6), false);
+        // Past the indentation, unlike `Home`.
+        buf.move_line_start(true);
+        let selected = buf.selection();
+        assert_eq!(selected, Some((CursorPos::new(0, 0), CursorPos::new(0, 6))));
+        buf.set_cursor(CursorPos::new(0, 6), false);
+        assert_eq!(buf.delete_line_forward(), Some(0));
+        assert_eq!(buf.lines, ["  one ", "  three"]);
+        assert_eq!(buf.delete_line_forward(), None);
+        assert_eq!(buf.delete_line_backward(), Some(0));
+        assert_eq!(buf.lines, ["", "  three"]);
+        assert_eq!(buf.delete_line_backward(), None);
+        buf.set_cursor(CursorPos::new(1, 0), false);
+        assert_eq!(buf.delete_line_backward(), Some(0));
+        assert_eq!(buf.lines, ["  three"]);
+        buf.undo();
+        assert_eq!(buf.lines, ["", "  three"]);
+    }
 
     #[test]
     fn preserves_lf_crlf_and_utf8_bom_on_round_trip() {

@@ -26,6 +26,7 @@ use crate::bindings::Action;
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::ports::PortState;
 use crate::project::ProjectEvent;
 use crate::project::env::EnvSource;
@@ -2835,7 +2836,7 @@ impl App {
                 }
             }
             Key::Named(NamedKey::Backspace) if filtering => {
-                self.sidebar.api.filter.pop();
+                Reach::of(mods).pop(&mut self.sidebar.api.filter);
                 self.api_sync_panel();
             }
             _ => {

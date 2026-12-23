@@ -7,6 +7,7 @@
 mod keyboard;
 mod kitty;
 pub mod mouse;
+pub mod reach;
 pub(crate) mod win32;
 
 use winit::event::{ElementState, KeyEvent, Modifiers};
@@ -171,11 +172,68 @@ fn is_shift_enter(input: &KeyInput) -> bool {
         && !input.mods.alt()
 }
 
+/// The key that programs know for deleting up to the edge of the line, when
+/// `input` is xlr8's for it (`Alt+Backspace` and `Alt+Delete`; `Cmd` on
+/// macOS): `Ctrl+U` and `Ctrl+K` or, for the native console programs of
+/// Windows (PowerShell, `cmd`), `Ctrl+Home` and `Ctrl+End` (SPEC 40).
+fn line_deletion(input: &KeyInput, mode: &KeyboardMode) -> Option<(Key, KeyCode, &'static str)> {
+    use winit::keyboard::{NamedKey, SmolStr};
+    let back = match input.key {
+        Key::Named(NamedKey::Backspace) => true,
+        Key::Named(NamedKey::Delete) => false,
+        _ => return None,
+    };
+    if reach::Reach::of(input.mods) != reach::Reach::Line {
+        return None;
+    }
+    // Those programs use neither of the two modes, as with Shift+Enter below.
+    let native = cfg!(windows)
+        && mode.win32_input
+        && mode.kitty.is_empty()
+        && !mode.alt_screen
+        && !mode.bracketed_paste;
+    Some(match (native, back) {
+        (true, true) => (Key::Named(NamedKey::Home), KeyCode::Home, ""),
+        (true, false) => (Key::Named(NamedKey::End), KeyCode::End, ""),
+        (false, true) => (
+            Key::Character(SmolStr::new_static("u")),
+            KeyCode::KeyU,
+            "\x15",
+        ),
+        (false, false) => (
+            Key::Character(SmolStr::new_static("k")),
+            KeyCode::KeyK,
+            "\x0b",
+        ),
+    })
+}
+
 /// Bytes to send to the PTY for a key, or `None` if the key produces no
 /// input. Precedence: kitty > modifyOtherKeys (modified Enter) >
 /// win32-input-mode > xterm. Under kitty, keys the protocol leaves unchanged
 /// use xterm's encoding.
 pub fn encode_key(input: &KeyInput, mode: &KeyboardMode) -> Option<Vec<u8>> {
+    if let Some((key, physical, text)) = line_deletion(input, mode) {
+        let input = KeyInput {
+            key: &key,
+            text: Some(text).filter(|t| !t.is_empty()),
+            physical: Some(physical),
+            key_without_mods: Some(&key),
+            location: KeyLocation::Standard,
+            mods: Mods {
+                lctrl: true,
+                caps_lock: input.mods.caps_lock,
+                num_lock: input.mods.num_lock,
+                ..Mods::default()
+            },
+            state: input.state,
+        };
+        return encode_plain(&input, mode);
+    }
+    encode_plain(input, mode)
+}
+
+fn encode_plain(input: &KeyInput, mode: &KeyboardMode) -> Option<Vec<u8>> {
     if !mode.kitty.is_empty() {
         if let Some(bytes) = encode_kitty(input, mode.kitty) {
             return Some(bytes);
@@ -287,6 +345,61 @@ mod tests {
             kitty: flags,
             ..KeyboardMode::default()
         }
+    }
+
+    /// The modifier of the lines on this platform.
+    fn line_mods() -> Mods {
+        let mac = cfg!(target_os = "macos");
+        Mods {
+            lalt: !mac,
+            lsuper: mac,
+            ..Mods::default()
+        }
+    }
+
+    #[test]
+    fn deleting_a_line_sends_what_programs_know() {
+        let back = Key::Named(NamedKey::Backspace);
+        let delete = Key::Named(NamedKey::Delete);
+        let send = |key: &Key, mode: KeyboardMode| {
+            let bytes = encode_key(&press(key, None, line_mods()), &mode).expect("bytes");
+            String::from_utf8(bytes).expect("text")
+        };
+        let plain = KeyboardMode::default();
+        assert_eq!(send(&back, plain), "\x15");
+        assert_eq!(send(&delete, plain), "\x0b");
+        let kitty = kitty(KittyFlags::DISAMBIGUATE);
+        assert_eq!(send(&back, kitty), "\x1b[117;5u");
+        assert_eq!(send(&delete, kitty), "\x1b[107;5u");
+        // Without the modifier they are what they were.
+        let input = press(&back, None, Mods::default());
+        assert_eq!(encode_key(&input, &plain), Some(b"\x7f".to_vec()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn deleting_a_line_in_the_consoles_of_windows() {
+        let send = |key: NamedKey, bracketed_paste: bool| {
+            let mode = KeyboardMode {
+                win32_input: true,
+                bracketed_paste,
+                ..KeyboardMode::default()
+            };
+            let key = Key::Named(key);
+            let bytes = encode_key(&press(&key, None, line_mods()), &mode).expect("bytes");
+            let text = String::from_utf8(bytes).expect("text");
+            let record = text.trim_start_matches("\x1b[").trim_end_matches('_');
+            let fields: Vec<u32> = record.split(';').map(|n| n.parse().unwrap()).collect();
+            // Virtual key, character and modifiers, without the lock keys of
+            // whoever runs this.
+            (fields[0], fields[2], fields[4] & !0xe0)
+        };
+        assert_eq!(send(NamedKey::Backspace, false), (0x24, 0, 0x108));
+        assert_eq!(send(NamedKey::Delete, false), (0x23, 0, 0x108));
+        let (_, character, mods) = send(NamedKey::Backspace, true);
+        assert_eq!((character, mods), (0x15, 8));
+        let (_, character, mods) = send(NamedKey::Delete, true);
+        assert_eq!((character, mods), (0x0b, 8));
     }
 
     #[test]

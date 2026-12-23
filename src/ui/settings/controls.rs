@@ -12,6 +12,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::CursorIcon;
 
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::ui::design::{self, BODY, CAPTION, SPACE, metric_input_h, metric_row_compact_h};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -235,41 +236,27 @@ impl LineEdit {
         self.cursor += clean.len();
     }
 
-    fn prev_boundary(&self) -> usize {
-        self.text[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map_or(0, |(i, _)| i)
-    }
-
-    fn next_boundary(&self) -> usize {
-        self.text[self.cursor..]
-            .chars()
-            .next()
-            .map_or(self.cursor, |c| self.cursor + c.len_utf8())
-    }
-
-    pub fn backspace(&mut self) -> bool {
+    pub fn backspace(&mut self, reach: Reach) -> bool {
         if self.take_selection() {
             return true;
         }
         if self.cursor == 0 {
             return false;
         }
-        let start = self.prev_boundary();
+        let start = reach.back(&self.text, self.cursor);
         self.text.replace_range(start..self.cursor, "");
         self.cursor = start;
         true
     }
 
-    pub fn delete(&mut self) -> bool {
+    pub fn delete(&mut self, reach: Reach) -> bool {
         if self.take_selection() {
             return true;
         }
         if self.cursor >= self.text.len() {
             return false;
         }
-        let end = self.next_boundary();
+        let end = reach.forward(&self.text, self.cursor);
         self.text.replace_range(self.cursor..end, "");
         true
     }
@@ -280,19 +267,19 @@ impl LineEdit {
         match key {
             Key::Named(NamedKey::Enter) => EditOutcome::Submit,
             Key::Named(NamedKey::Escape) => EditOutcome::Cancel,
-            Key::Named(NamedKey::Backspace) => changed(self.backspace()),
-            Key::Named(NamedKey::Delete) => changed(self.delete()),
+            Key::Named(NamedKey::Backspace) => changed(self.backspace(Reach::of(mods))),
+            Key::Named(NamedKey::Delete) => changed(self.delete(Reach::of(mods))),
             Key::Named(NamedKey::ArrowLeft) => {
                 if std::mem::take(&mut self.all_selected) {
                     self.cursor = 0;
                 } else {
-                    self.cursor = self.prev_boundary();
+                    self.cursor = Reach::of_arrow(mods).back(&self.text, self.cursor);
                 }
                 EditOutcome::Moved
             }
             Key::Named(NamedKey::ArrowRight) => {
                 self.all_selected = false;
-                self.cursor = self.next_boundary();
+                self.cursor = Reach::of_arrow(mods).forward(&self.text, self.cursor);
                 EditOutcome::Moved
             }
             Key::Named(NamedKey::Home) => {

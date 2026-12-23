@@ -9,6 +9,7 @@ use crate::ai::models::batch_notice;
 use crate::bindings::Action;
 use crate::config::patch::{self, ConfigPatch, parse_path};
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::ui::layout::Rect;
 use crate::ui::state::WidgetId;
 
@@ -931,7 +932,7 @@ impl SettingsState {
                 Key::Named(NamedKey::Escape) if !self.search.is_empty() => self.search.clear(),
                 Key::Named(NamedKey::Escape | NamedKey::Enter | NamedKey::Tab) => self.focus = None,
                 Key::Named(NamedKey::Backspace) => {
-                    self.search.pop();
+                    Reach::of(mods).pop(&mut self.search);
                 }
                 _ => match text.filter(|t| !t.chars().any(char::is_control)) {
                     Some(t) if !cmd && !t.is_empty() => {

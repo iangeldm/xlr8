@@ -17,6 +17,7 @@ use crate::config::theme::ResolvedUiTokens;
 use crate::editor::InputEditor;
 use crate::files::tree::{DirState, FileTree, FlatRow, GitBadge, NodeId, NodeKind, ROOT};
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::ui::design::{
     CAPTION, Elevation, ICON_FILE, ICON_SM, LABEL, LABEL_STRONG, SPACE, metric_row_compact_h,
     radius_md, radius_sm,
@@ -173,11 +174,6 @@ impl InlineEdit {
         } else {
             mods.ctrl() && !mods.alt() && !mods.super_key()
         };
-        let word = if mac {
-            mods.alt() && !mods.ctrl() && !mods.super_key()
-        } else {
-            cmd
-        };
         let before = self.editor.text().len();
         let ed = &mut self.editor;
         match key {
@@ -185,24 +181,14 @@ impl InlineEdit {
             Key::Named(NamedKey::Enter) => return InlineKey::Commit,
             Key::Named(NamedKey::ContextMenu) => return InlineKey::Menu,
             Key::Named(NamedKey::F10) if shift => return InlineKey::Menu,
-            Key::Named(NamedKey::Backspace) if word => {
-                ed.delete_word_backward();
-            }
             Key::Named(NamedKey::Backspace) => {
-                ed.backspace();
-            }
-            Key::Named(NamedKey::Delete) if word => {
-                ed.delete_word_forward();
+                ed.erase_back(Reach::of(mods));
             }
             Key::Named(NamedKey::Delete) => {
-                ed.delete_forward();
+                ed.erase_forward(Reach::of(mods));
             }
-            Key::Named(NamedKey::ArrowLeft) if mac && cmd => ed.move_home(shift),
-            Key::Named(NamedKey::ArrowRight) if mac && cmd => ed.move_end(shift),
-            Key::Named(NamedKey::ArrowLeft) if word => ed.move_word_left(shift),
-            Key::Named(NamedKey::ArrowRight) if word => ed.move_word_right(shift),
-            Key::Named(NamedKey::ArrowLeft) => ed.move_left(shift),
-            Key::Named(NamedKey::ArrowRight) => ed.move_right(shift),
+            Key::Named(NamedKey::ArrowLeft) => ed.go_left(Reach::of_arrow(mods), shift),
+            Key::Named(NamedKey::ArrowRight) => ed.go_right(Reach::of_arrow(mods), shift),
             Key::Named(NamedKey::Home | NamedKey::ArrowUp) => ed.move_home(shift),
             Key::Named(NamedKey::End | NamedKey::ArrowDown) => ed.move_end(shift),
             Key::Character(c) if cmd => match c.to_ascii_lowercase().as_str() {

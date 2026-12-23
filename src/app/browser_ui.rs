@@ -14,6 +14,7 @@ use crate::browser::view::{self, BrowserEvent};
 use crate::browser::{PageKey, PageMessage, UrlField, ZOOM_STEP, resolve_input};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::ports::PortState;
 use crate::ui::browser_panel::{BrowserPart, Server};
 use crate::ui::float::{PanelKind, PanelMode};
@@ -279,8 +280,8 @@ impl App {
                     }
                 }
             }
-            Key::Named(NamedKey::Backspace) => field.backspace(),
-            Key::Named(NamedKey::Delete) => field.delete(),
+            Key::Named(NamedKey::Backspace) => field.backspace(Reach::of(mods)),
+            Key::Named(NamedKey::Delete) => field.delete(Reach::of(mods)),
             Key::Named(NamedKey::ArrowLeft) => field.left(),
             Key::Named(NamedKey::ArrowRight) => field.right(),
             Key::Named(NamedKey::Home) => field.home(),

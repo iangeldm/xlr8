@@ -15,6 +15,7 @@ pub mod render;
 use std::ops::Range;
 use std::path::PathBuf;
 
+use crate::input::reach::Reach;
 use crate::shell::profiles::ShellKind;
 use crate::ui::layout::Rect;
 
@@ -531,6 +532,57 @@ impl InputEditor {
         true
     }
 
+    /// `Backspace` with its modifiers: a character, a word or up to the start
+    /// of the line (or the selection).
+    pub fn erase_back(&mut self, reach: Reach) -> bool {
+        match reach {
+            Reach::Char => self.backspace(),
+            Reach::Word => self.delete_word_backward(),
+            Reach::Line if self.has_selection() => self.backspace(),
+            Reach::Line => self.erase(reach.back(&self.text, self.cursor)..self.cursor),
+        }
+    }
+
+    /// `Delete` with its modifiers.
+    pub fn erase_forward(&mut self, reach: Reach) -> bool {
+        match reach {
+            Reach::Char => self.delete_forward(),
+            Reach::Word => self.delete_word_forward(),
+            Reach::Line if self.has_selection() => self.delete_forward(),
+            Reach::Line => self.erase(self.cursor..reach.forward(&self.text, self.cursor)),
+        }
+    }
+
+    fn erase(&mut self, range: std::ops::Range<usize>) -> bool {
+        if range.is_empty() {
+            return false;
+        }
+        self.push_undo();
+        self.cursor = range.start;
+        self.text.replace_range(range, "");
+        self.anchor = None;
+        self.edited();
+        true
+    }
+
+    /// `←` with its modifiers.
+    pub fn go_left(&mut self, reach: Reach, extend: bool) {
+        match reach {
+            Reach::Char => self.move_left(extend),
+            Reach::Word => self.move_word_left(extend),
+            Reach::Line => self.move_home(extend),
+        }
+    }
+
+    /// `→` with its modifiers.
+    pub fn go_right(&mut self, reach: Reach, extend: bool) {
+        match reach {
+            Reach::Char => self.move_right(extend),
+            Reach::Word => self.move_word_right(extend),
+            Reach::Line => self.move_end(extend),
+        }
+    }
+
     /// Clears the editor after submitting a command.
     pub fn clear(&mut self) {
         self.text.clear();
@@ -911,7 +963,7 @@ fn normalize_newlines(s: &str) -> String {
     s.replace("\r\n", "\n").replace('\r', "\n")
 }
 
-fn prev_char_boundary(s: &str, byte: usize) -> usize {
+pub(crate) fn prev_char_boundary(s: &str, byte: usize) -> usize {
     if byte == 0 {
         return 0;
     }
@@ -922,7 +974,7 @@ fn prev_char_boundary(s: &str, byte: usize) -> usize {
     i
 }
 
-fn next_char_boundary(s: &str, byte: usize) -> usize {
+pub(crate) fn next_char_boundary(s: &str, byte: usize) -> usize {
     if byte >= s.len() {
         return s.len();
     }
@@ -950,7 +1002,7 @@ fn classify_char(c: char) -> CharClass {
     }
 }
 
-fn prev_word_boundary(s: &str, byte: usize) -> usize {
+pub(crate) fn prev_word_boundary(s: &str, byte: usize) -> usize {
     let mut i = byte.min(s.len());
     if i == 0 {
         return 0;
@@ -982,7 +1034,7 @@ fn prev_word_boundary(s: &str, byte: usize) -> usize {
     i
 }
 
-fn next_word_boundary(s: &str, byte: usize) -> usize {
+pub(crate) fn next_word_boundary(s: &str, byte: usize) -> usize {
     let mut i = byte.min(s.len());
     if i >= s.len() {
         return s.len();
@@ -1052,6 +1104,32 @@ fn word_bounds_at(s: &str, byte: usize) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_and_selecting_up_to_the_edges_of_the_line() {
+        let mut ed = InputEditor::with_text("one two\nthree four");
+        ed.set_cursor_at_line_col(1, 6, false);
+        ed.go_left(Reach::Line, true);
+        assert_eq!(ed.selected_text(), Some("three "));
+        ed.go_right(Reach::Line, true);
+        assert_eq!(ed.selected_text(), Some("four"));
+        // With a selection, only it goes.
+        assert!(ed.erase_back(Reach::Line));
+        assert_eq!(ed.text(), "one two\nthree ");
+        assert!(ed.erase_back(Reach::Line));
+        assert_eq!(ed.text(), "one two\n");
+        // From the start of the line it joins the one before.
+        assert!(ed.erase_back(Reach::Line));
+        assert_eq!((ed.text(), ed.cursor()), ("one two", 7));
+        assert!(!ed.erase_forward(Reach::Line));
+        assert!(ed.undo() && ed.undo());
+        assert_eq!(ed.text(), "one two\nthree ");
+        ed.set_cursor_at_line_col(0, 3, false);
+        assert!(ed.erase_forward(Reach::Line));
+        assert_eq!((ed.text(), ed.cursor()), ("one\nthree ", 3));
+        ed.set_cursor_at_line_col(0, 0, false);
+        assert!(!ed.erase_back(Reach::Line));
+    }
 
     #[test]
     fn insert_delete_and_unicode() {

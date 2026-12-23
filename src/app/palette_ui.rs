@@ -5,6 +5,7 @@ use super::tabs_ui::SpawnSlot;
 use super::*;
 use crate::files::ops::{ALREADY_EXISTS, FsOpKind, FsOpOutcome};
 use crate::files::worker::{FsRequest, FsWorker};
+use crate::input::reach::Reach;
 use crate::project::ProjectEvent;
 use crate::project::commands::upsert;
 use crate::project::files::{FileIndex, QUICK_INDEX, new_entry};
@@ -1170,7 +1171,7 @@ impl App {
             Key::Named(NamedKey::Backspace) => {
                 if let Prompt::Palette(p) = &mut self.prompt {
                     p.button = None;
-                    if p.query.pop().is_some() {
+                    if Reach::of(mods).pop(&mut p.query) {
                         p.refilter();
                     } else if p.mode != p.opened {
                         let mode = p.opened;

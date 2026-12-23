@@ -17,6 +17,7 @@ use winit::window::{CursorIcon, Window, WindowId};
 
 use crate::app_state::AppState;
 use crate::bench::{self, BENCH_BYTES, BenchKey, BenchKind, BenchReport, FrameStats};
+use crate::input::reach::Reach;
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
@@ -3579,10 +3580,9 @@ impl App {
             }
             Key::Named(NamedKey::Backspace) => {
                 if let Some(tab) = self.tabs.active_mut() {
-                    let changed = if word_mod {
-                        tab.editor.delete_word_backward()
-                    } else {
-                        tab.editor.backspace_with(quotes(tab))
+                    let changed = match Reach::of(mods) {
+                        Reach::Char => tab.editor.backspace_with(quotes(tab)),
+                        reach => tab.editor.erase_back(reach),
                     };
                     if changed {
                         self.schedule_redraw();
@@ -3591,10 +3591,9 @@ impl App {
             }
             Key::Named(NamedKey::Delete) => {
                 if let Some(tab) = self.tabs.active_mut() {
-                    let changed = if word_mod {
-                        tab.editor.delete_word_forward()
-                    } else {
-                        tab.editor.delete_forward_with(quotes(tab))
+                    let changed = match Reach::of(mods) {
+                        Reach::Char => tab.editor.delete_forward_with(quotes(tab)),
+                        reach => tab.editor.erase_forward(reach),
                     };
                     if changed {
                         self.schedule_redraw();
@@ -3603,11 +3602,7 @@ impl App {
             }
             Key::Named(NamedKey::ArrowLeft) => {
                 if let Some(tab) = self.tabs.active_mut() {
-                    if word_mod {
-                        tab.editor.move_word_left(mods.shift());
-                    } else {
-                        tab.editor.move_left(mods.shift());
-                    }
+                    tab.editor.go_left(Reach::of_arrow(mods), mods.shift());
                     self.schedule_redraw();
                 }
             }
@@ -3629,11 +3624,7 @@ impl App {
                     return;
                 }
                 if let Some(tab) = self.tabs.active_mut() {
-                    if word_mod {
-                        tab.editor.move_word_right(mods.shift());
-                    } else {
-                        tab.editor.move_right(mods.shift());
-                    }
+                    tab.editor.go_right(Reach::of_arrow(mods), mods.shift());
                     self.schedule_redraw();
                 }
             }
@@ -6457,7 +6448,7 @@ impl App {
         match &event.logical_key {
             Key::Named(NamedKey::ArrowDown) => state.next(),
             Key::Named(NamedKey::ArrowUp) => state.prev(),
-            Key::Named(NamedKey::Backspace) => state.backspace(history, now),
+            Key::Named(NamedKey::Backspace) => state.backspace(Reach::of(mods), history, now),
             Key::Named(NamedKey::Enter) => {
                 let command = state.selected_command(history).map(str::to_owned);
                 let tab_id = state.tab;
@@ -6598,7 +6589,7 @@ impl App {
                 self.schedule_redraw();
             }
             Key::Named(NamedKey::Backspace) => {
-                self.sidebar.filter_mut_for(section).pop();
+                Reach::of(mods).pop(self.sidebar.filter_mut_for(section));
                 self.files_filter_changed();
                 self.schedule_redraw();
             }
@@ -6652,7 +6643,7 @@ impl App {
             }
             Key::Named(NamedKey::Backspace) => {
                 if let Prompt::RenameTab { text, .. } = &mut self.prompt {
-                    text.pop();
+                    Reach::of(mods).pop(text);
                     self.schedule_redraw();
                 }
             }
@@ -6719,7 +6710,7 @@ impl App {
             Key::Named(NamedKey::Enter) if mods.shift() => SearchStep::Newer,
             Key::Named(NamedKey::Enter) => SearchStep::Older,
             Key::Named(NamedKey::Backspace) => {
-                state.query.pop();
+                Reach::of(mods).pop(&mut state.query);
                 SearchStep::Query
             }
             _ if alt_toggle("c") => {

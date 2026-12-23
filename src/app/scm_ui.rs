@@ -23,6 +23,7 @@ use crate::files::diff::DiffMode;
 use crate::files::document;
 use crate::git::ChangeKind;
 use crate::input::Mods;
+use crate::input::reach::Reach;
 use crate::scm::autofetch::FetchConditions;
 use crate::scm::ops::{CheckoutMode, CommitFollowUp, ConflictSide, ScmError, ScmOp, ScmReply};
 use crate::scm::output;
@@ -1873,7 +1874,7 @@ impl App {
             }
             Key::Named(NamedKey::Enter) => Some(picker.accept()),
             Key::Named(NamedKey::Backspace) => {
-                picker.backspace();
+                picker.backspace(Reach::of(mods));
                 None
             }
             _ => {

@@ -6,6 +6,7 @@
 
 use crate::config::theme::Theme;
 use crate::git::RepoInfo;
+use crate::input::reach::Reach;
 use crate::renderer::Renderer;
 use crate::ui::design::*;
 use crate::ui::icons::Icon;
@@ -445,8 +446,8 @@ impl BranchPicker {
         self.refilter();
     }
 
-    pub fn backspace(&mut self) {
-        self.query.pop();
+    pub fn backspace(&mut self, reach: Reach) {
+        reach.pop(&mut self.query);
         self.refilter();
     }
 
@@ -999,7 +1000,7 @@ mod tests {
         assert_eq!(picker.accept(), PickOutcome::Stay);
         assert_eq!(picker.query, "feature/login");
         assert_eq!(picker.accept(), PickOutcome::Stay, "same name: nothing");
-        picker.backspace();
+        picker.backspace(Reach::Char);
         picker.type_text("n page");
         assert_eq!(
             picker.accept(),
@@ -1092,12 +1093,12 @@ mod tests {
 
         let mut picker = BranchPicker::for_repo(PickPurpose::Publish, "my-app");
         assert_eq!(picker.query, "my-app");
-        picker.backspace();
-        picker.backspace();
-        picker.backspace();
-        picker.backspace();
-        picker.backspace();
-        picker.backspace();
+        picker.backspace(Reach::Char);
+        picker.backspace(Reach::Char);
+        picker.backspace(Reach::Char);
+        picker.backspace(Reach::Char);
+        picker.backspace(Reach::Char);
+        picker.backspace(Reach::Char);
         picker.type_text("org/tool");
         picker.accept();
         picker.type_text("A tool");

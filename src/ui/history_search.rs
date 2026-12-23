@@ -12,6 +12,7 @@ use std::path::Path;
 use crate::config::theme::Theme;
 use crate::event::TabId;
 use crate::history::{History, HistoryEntry};
+use crate::input::reach::Reach;
 use crate::renderer::Renderer;
 #[allow(unused_imports)]
 use crate::ui::design::*;
@@ -85,8 +86,8 @@ impl HistorySearchState {
         self.refilter(history, now, false);
     }
 
-    pub fn backspace(&mut self, history: &History, now: u64) {
-        if self.query.pop().is_some() {
+    pub fn backspace(&mut self, reach: Reach, history: &History, now: u64) {
+        if reach.pop(&mut self.query) {
             self.refilter(history, now, false);
         }
     }
@@ -443,11 +444,11 @@ mod tests {
         s.push_str("go t", &h, NOW);
         assert_eq!(commands(&s, &h), ["cargo test"]);
         // Shorter query: a full search again.
-        s.backspace(&h, NOW);
-        s.backspace(&h, NOW);
-        s.backspace(&h, NOW);
-        s.backspace(&h, NOW);
-        s.backspace(&h, NOW);
+        s.backspace(Reach::Char, &h, NOW);
+        s.backspace(Reach::Char, &h, NOW);
+        s.backspace(Reach::Char, &h, NOW);
+        s.backspace(Reach::Char, &h, NOW);
+        s.backspace(Reach::Char, &h, NOW);
         assert_eq!(s.query, "ca");
         assert_eq!(s.results_len(), 3);
     }

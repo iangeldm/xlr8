@@ -12,6 +12,7 @@ use winit::keyboard::{Key, NamedKey};
 use crate::editor::InputEditor;
 use crate::editor::render::{DocLayout, DocMark, render_document};
 use crate::input::Mods;
+use crate::input::reach::Reach;
 #[allow(unused_imports)]
 use crate::ui::design::*;
 use crate::ui::layout::{Rect, rgba};
@@ -251,11 +252,6 @@ impl JsonPage {
         } else {
             mods.ctrl() && !mods.alt() && !mods.super_key()
         };
-        let word = if mac {
-            mods.alt() && !mods.ctrl() && !mods.super_key()
-        } else {
-            mods.ctrl() && !mods.alt() && !mods.super_key()
-        };
         let shift = mods.shift();
         let ed = &mut self.editor;
         let mut changed = false;
@@ -301,23 +297,13 @@ impl JsonPage {
                 changed = true;
             }
             Key::Named(NamedKey::Backspace) => {
-                changed = if word {
-                    ed.delete_word_backward()
-                } else {
-                    ed.backspace()
-                }
+                changed = ed.erase_back(Reach::of(mods));
             }
             Key::Named(NamedKey::Delete) => {
-                changed = if word {
-                    ed.delete_word_forward()
-                } else {
-                    ed.delete_forward()
-                }
+                changed = ed.erase_forward(Reach::of(mods));
             }
-            Key::Named(NamedKey::ArrowLeft) if word => ed.move_word_left(shift),
-            Key::Named(NamedKey::ArrowLeft) => ed.move_left(shift),
-            Key::Named(NamedKey::ArrowRight) if word => ed.move_word_right(shift),
-            Key::Named(NamedKey::ArrowRight) => ed.move_right(shift),
+            Key::Named(NamedKey::ArrowLeft) => ed.go_left(Reach::of_arrow(mods), shift),
+            Key::Named(NamedKey::ArrowRight) => ed.go_right(Reach::of_arrow(mods), shift),
             Key::Named(NamedKey::ArrowUp) => {
                 ed.move_up(shift);
             }
