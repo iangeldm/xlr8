@@ -1475,6 +1475,10 @@ fn parse_code_actions_response(val: &Value, current_file: &Path) -> Vec<CodeActi
 }
 
 #[cfg(test)]
+#[path = "server_tests.rs"]
+mod server_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

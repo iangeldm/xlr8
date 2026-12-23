@@ -235,6 +235,9 @@ pub struct BenchReport {
     /// echoes it).
     pub key_to_present_classic_ms_mean: f64,
     pub key_to_present_classic_ms_p99: f64,
+    /// `--bench typing` only (SPEC 40): the same in the code editor.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<CodeTypingReport>,
     /// `--bench files` only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<FilesBenchReport>,
@@ -360,11 +363,104 @@ pub fn prepare_files_repo() -> io::Result<FilesRepo> {
         repo.root.join(repo.diff_file),
         bench_source(FILES_BIG_LINES, None),
     )?;
+    bench_commit(&repo.root);
+    std::fs::write(
+        repo.root.join(repo.diff_file),
+        bench_source(FILES_BIG_LINES, Some(7)),
+    )?;
+    Ok(repo)
+}
+
+/// Lines of the file typed in by the code phase of `--bench typing`.
+pub const TYPING_CODE_LINES: usize = 10_000;
+
+/// The code phase of `--bench typing` (SPEC 40): a key typed into a
+/// 10 000-line `.tsx` full of colors, with its language server running.
+#[derive(Debug, Default, Clone, Serialize)]
+pub struct CodeTypingReport {
+    pub key_to_present_ms_mean: f64,
+    pub key_to_present_ms_p99: f64,
+    pub key_to_present_ms_max: f64,
+    /// Whether a language server was ready while typing.
+    pub server_ready: bool,
+    /// Frames and CPU of 10 s without touching anything.
+    pub idle_redraws: u32,
+    pub idle_cpu_pct: f64,
+}
+
+/// The project the code phase of `--bench typing` opens, removed on drop.
+#[derive(Debug)]
+pub struct TypingProject {
+    pub root: PathBuf,
+    pub file: PathBuf,
+}
+
+impl Drop for TypingProject {
+    fn drop(&mut self) {
+        if let Err(err) = std::fs::remove_dir_all(&self.root) {
+            log::warn!("bench: cannot remove {}: {err}", self.root.display());
+        }
+    }
+}
+
+/// `.tsx` source of `lines` lines with a color every fourth one.
+pub fn typing_source(lines: usize) -> String {
+    let mut out = String::with_capacity(lines * 40);
+    for i in 0..lines {
+        let color = (i * 2_654_435) & 0x00ff_ffff;
+        let line = match i % 8 {
+            0 => format!("export function Item{i}(props: {{ size: number }}) {{\n"),
+            1 => format!("  const accent = \"#{color:06x}\";\n"),
+            2 => "  const wide = props.size > 10;\n".to_owned(),
+            3 => "  return (\n".to_owned(),
+            4 => format!("    <div title=\"{i}\" className={{wide ? \"a\" : \"b\"}}>\n"),
+            5 => format!("      <span style={{{{ color: \"#{color:06x}\" }}}}>{{accent}}</span>\n"),
+            6 => "    </div>\n".to_owned(),
+            _ => "  );}\n".to_owned(),
+        };
+        out.push_str(&line);
+    }
+    out
+}
+
+/// Writes the project of the code phase to the temp directory, committed and
+/// then edited on one line of every hundred when `git` is there.
+pub fn prepare_typing_project() -> io::Result<TypingProject> {
+    let root = std::env::temp_dir().join(format!("xlr8-bench-typing-{}", std::process::id()));
+    if root.exists() {
+        std::fs::remove_dir_all(&root)?;
+    }
+    std::fs::create_dir_all(&root)?;
+    let project = TypingProject {
+        file: root.join("big.tsx"),
+        root,
+    };
+    std::fs::write(
+        project.root.join("tsconfig.json"),
+        r#"{ "compilerOptions": { "jsx": "preserve", "module": "esnext", "target": "esnext" } }"#,
+    )?;
+    let source = typing_source(TYPING_CODE_LINES);
+    std::fs::write(&project.file, &source)?;
+    bench_commit(&project.root);
+    let edited: String = source
+        .lines()
+        .enumerate()
+        .map(|(i, line)| match i % 100 {
+            50 => format!("{line} // edited\n"),
+            _ => format!("{line}\n"),
+        })
+        .collect();
+    std::fs::write(&project.file, edited)?;
+    Ok(project)
+}
+
+/// Makes `root` a repository with everything in it committed.
+fn bench_commit(root: &Path) -> bool {
     let git = |args: &[&str]| {
         std::process::Command::new("git")
             .args(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
             .args(args)
-            .current_dir(&repo.root)
+            .current_dir(root)
             .env("GIT_AUTHOR_NAME", "xlr8 bench")
             .env("GIT_AUTHOR_EMAIL", "bench@xlr8.invalid")
             .env("GIT_COMMITTER_NAME", "xlr8 bench")
@@ -379,11 +475,7 @@ pub fn prepare_files_repo() -> io::Result<FilesRepo> {
     if !committed {
         log::warn!("bench: git unavailable or failed; the diff compares with nothing");
     }
-    std::fs::write(
-        repo.root.join(repo.diff_file),
-        bench_source(FILES_BIG_LINES, Some(7)),
-    )?;
-    Ok(repo)
+    committed
 }
 
 /// `--bench files` results (SPEC 13), in milliseconds.

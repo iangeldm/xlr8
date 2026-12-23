@@ -240,7 +240,8 @@ impl Drop for WindowsJob {
 /// Live stdio JSON-RPC connection to a spawned language server process.
 pub struct LspTransport {
     tx: Sender<OutboundFrame>,
-    guard: ProcessGuard,
+    /// `None` in the tests: there is no process behind it.
+    guard: Option<ProcessGuard>,
     writer_thread: Option<JoinHandle<()>>,
     reader_thread: Option<JoinHandle<()>>,
 }
@@ -317,10 +318,23 @@ impl LspTransport {
 
         Ok(Self {
             tx,
-            guard,
+            guard: Some(guard),
             writer_thread: Some(writer_thread),
             reader_thread: Some(reader_thread),
         })
+    }
+
+    /// A connection whose outgoing messages arrive at the receiver.
+    #[cfg(test)]
+    pub fn fake() -> (Self, Receiver<OutboundFrame>) {
+        let (tx, rx) = mpsc::channel();
+        let transport = Self {
+            tx,
+            guard: None,
+            writer_thread: None,
+            reader_thread: None,
+        };
+        (transport, rx)
     }
 
     /// Sends a JSON-RPC request (`id`, `method`, `params`).
@@ -368,7 +382,9 @@ impl LspTransport {
         if let Some(h) = self.writer_thread.take() {
             let _ = h.join();
         }
-        self.guard.kill_tree();
+        if let Some(guard) = &mut self.guard {
+            guard.kill_tree();
+        }
         if let Some(h) = self.reader_thread.take() {
             let _ = h.join();
         }
@@ -378,7 +394,9 @@ impl LspTransport {
 impl Drop for LspTransport {
     fn drop(&mut self) {
         let _ = self.tx.send(OutboundFrame::Shutdown);
-        self.guard.kill_tree();
+        if let Some(guard) = &mut self.guard {
+            guard.kill_tree();
+        }
     }
 }
 

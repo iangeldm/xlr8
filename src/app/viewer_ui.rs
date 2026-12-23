@@ -2643,26 +2643,32 @@ impl App {
                 if typed.is_empty() {
                     return false;
                 }
-                let mut chars = typed.chars();
-                let edited = if let (Some(ch), None) = (chars.next(), chars.next()) {
-                    self.active_file_view_mut()
-                        .and_then(|v| v.buffer.as_mut())
-                        .and_then(|b| b.type_char(ch, opts))
-                } else {
-                    self.active_file_view_mut()
-                        .and_then(|v| v.buffer.as_mut())
-                        .and_then(|b| b.insert_text(&typed))
-                };
-                if let Some(line) = edited {
-                    self.note_active_buffer_edited(line);
-                    let ce = &self.settings.config.code_editor;
-                    if ce.word_completions || ce.snippets.enabled || ce.lsp.enabled {
-                        self.editor_refresh_completion(true);
-                    }
-                }
+                self.editor_type_text(&typed);
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Types `typed` at the cursor of the active editor, as the keyboard does.
+    pub(super) fn editor_type_text(&mut self, typed: &str) {
+        let opts = self.editor_options();
+        let mut chars = typed.chars();
+        let edited = if let (Some(ch), None) = (chars.next(), chars.next()) {
+            self.active_file_view_mut()
+                .and_then(|v| v.buffer.as_mut())
+                .and_then(|b| b.type_char(ch, opts))
+        } else {
+            self.active_file_view_mut()
+                .and_then(|v| v.buffer.as_mut())
+                .and_then(|b| b.insert_text(typed))
+        };
+        if let Some(line) = edited {
+            self.note_active_buffer_edited(line);
+            let ce = &self.settings.config.code_editor;
+            if ce.word_completions || ce.snippets.enabled || ce.lsp.enabled {
+                self.editor_refresh_completion(true);
+            }
         }
     }
 

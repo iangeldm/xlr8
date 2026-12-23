@@ -207,6 +207,22 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "fails until SPEC 40 step 5"]
+    fn a_monorepo_uses_the_typescript_of_its_root() {
+        let tmp = std::env::temp_dir().join(format!("xlr8-astro-mono-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let tsdk = tmp.join("node_modules").join("typescript").join("lib");
+        let package = tmp.join("packages").join("web");
+        std::fs::create_dir_all(&tsdk).unwrap();
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::create_dir_all(tmp.join(".git")).unwrap();
+        std::fs::write(tsdk.join("tsserver.js"), "// mock").unwrap();
+        let found = resolve_astro_tsdk(&package.join("a.astro"), &package, None);
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(found, Some(tsdk));
+    }
+
+    #[test]
     fn manual_tsdk_override_takes_priority() {
         let tmp = std::env::temp_dir().join(format!("xlr8-astro-ov-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);

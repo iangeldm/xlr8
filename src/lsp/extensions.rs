@@ -341,6 +341,25 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "fails until SPEC 40 step 5"]
+    fn a_typescript_without_tsserver_is_not_a_good_install() {
+        let root = std::env::temp_dir().join(format!("xlr8-ext-ts7-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let modules = root.join("typescript-lsp").join("node_modules");
+        std::fs::create_dir_all(modules.join(".bin")).unwrap();
+        std::fs::create_dir_all(modules.join("typescript").join("lib")).unwrap();
+        let bin = if cfg!(windows) {
+            "typescript-language-server.cmd"
+        } else {
+            "typescript-language-server"
+        };
+        std::fs::write(modules.join(".bin").join(bin), "").unwrap();
+        let status = detect_status(&EXTENSIONS[0], Some(&root));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_ne!(status, ExtensionStatus::InstalledManaged);
+    }
+
+    #[test]
     fn extension_catalog_has_unique_ids_and_non_empty_metadata() {
         let mut ids = std::collections::HashSet::new();
         for ext in EXTENSIONS {

@@ -764,6 +764,21 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "fails until SPEC 40 step 7"]
+    fn dollars_directives_and_dashes_belong_to_the_prefix() {
+        let of = |line: &str| prefix_before_cursor(line, line.len()).map(|(s, _)| s);
+        assert_eq!(of("const $opt"), Some(6));
+        assert_eq!(of("<div class:li"), Some(5));
+        assert_eq!(of("<div aria-la"), Some(5));
+    }
+
+    #[test]
+    #[ignore = "fails until SPEC 40 step 7"]
+    fn the_word_is_found_from_its_start_too() {
+        assert_eq!(current_word_span("copyToClipboard", 0), Some((0, 15)));
+    }
+
+    #[test]
     fn requires_two_char_prefix_for_auto_trigger_but_allows_manual() {
         let buf = CodeBuffer::from_str_with_meta("let alpha = 1;\nlet a", None);
         assert!(complete_words(&buf, 1, 5, true).is_none());

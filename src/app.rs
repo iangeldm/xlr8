@@ -95,6 +95,7 @@ mod api_ui;
 mod bench_api_ui;
 mod bench_remote_ui;
 mod bench_ssh_ui;
+mod bench_typing;
 mod settings_text_ui;
 #[cfg(feature = "sql")]
 mod sql_ui;
@@ -776,6 +777,12 @@ enum TypingPhase {
     Editor,
     /// Keys go through the PTY and the shell echoes them.
     Classic,
+    /// Waiting for the code file and its language server (SPEC 40).
+    CodeOpen,
+    /// Keys go to the code editor of Files.
+    Code,
+    /// Nothing is touched: counts frames and CPU.
+    CodeIdle,
 }
 
 /// State of `xlr8 --bench typing`: keys are injected one at a time, the
@@ -794,6 +801,8 @@ struct TypingRun {
     deadline: Option<Instant>,
     editor: FrameStats,
     classic: FrameStats,
+    /// The code editor of Files (SPEC 40).
+    code: bench_typing::CodeRun,
 }
 
 impl TypingRun {
@@ -806,6 +815,7 @@ impl TypingRun {
             deadline: Some(Instant::now() + TYPING_EDITOR_TIMEOUT),
             editor: FrameStats::default(),
             classic: FrameStats::default(),
+            code: bench_typing::CodeRun::default(),
         }
     }
 }
@@ -2557,6 +2567,9 @@ impl App {
             return;
         };
         match typing.phase {
+            TypingPhase::CodeOpen | TypingPhase::Code | TypingPhase::CodeIdle => {
+                self.bench_code_frame(now);
+            }
             TypingPhase::WaitEditor => {
                 if mode == InputMode::Editor {
                     log::info!("bench: input editor up, measuring it");
@@ -2588,7 +2601,7 @@ impl App {
                     }
                     self.schedule_redraw();
                 } else {
-                    self.finish_bench(event_loop);
+                    self.bench_code_open(event_loop);
                 }
             }
         }
@@ -2598,7 +2611,7 @@ impl App {
     /// gives up on the editor (no shell integration, or blocks off) or
     /// injects the next key into the input editor or the PTY. The key's
     /// arrival here is the start of the measured latency.
-    fn bench_typing_tick(&mut self, now: Instant) {
+    fn bench_typing_tick(&mut self, now: Instant, event_loop: &ActiveEventLoop) {
         let Some(typing) = self.bench.as_mut().and_then(|r| r.typing.as_mut()) else {
             return;
         };
@@ -2606,6 +2619,13 @@ impl App {
             return;
         }
         typing.deadline = None;
+        if matches!(
+            typing.phase,
+            TypingPhase::CodeOpen | TypingPhase::Code | TypingPhase::CodeIdle
+        ) {
+            self.bench_code_tick(now, event_loop);
+            return;
+        }
         if typing.phase == TypingPhase::WaitEditor {
             log::warn!(
                 "bench: no input editor after {} s (shell integration or blocks off), measuring classic mode only",
@@ -2701,6 +2721,7 @@ impl App {
                 .typing
                 .as_ref()
                 .map_or(0.0, |t| bench::ms(t.classic.p99())),
+            code: run.typing.as_ref().and_then(|t| t.code.report()),
             files: run
                 .files
                 .as_ref()
@@ -8644,7 +8665,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.first_frame.is_some() {
             self.detect_editors(false);
         }
-        self.bench_typing_tick(now);
+        self.bench_typing_tick(now, event_loop);
         self.bench_files_tick(now, event_loop);
         self.bench_perf_tick(now, event_loop);
         self.bench_api_tick(now, event_loop);
