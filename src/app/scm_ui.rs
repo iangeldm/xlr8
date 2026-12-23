@@ -668,7 +668,7 @@ impl App {
                         | ScmMenuAction::UndoLastCommit
                 )
             ) {
-                item.tone = crate::ui::context_menu::MenuTone::Danger;
+                item.danger = true;
             }
         }
         self.show_context_menu(FileMenu {

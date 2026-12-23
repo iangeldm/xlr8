@@ -27,17 +27,6 @@ pub enum MenuIcon {
     Brand(Brand),
 }
 
-/// How an item warns of what it does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum MenuTone {
-    #[default]
-    Normal,
-    /// Red icon and text, no fill: it can be undone.
-    Caution,
-    /// It deletes or closes something: white on a red strip.
-    Danger,
-}
-
 /// One entry of a [`ContextMenu`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct MenuItem<A> {
@@ -50,7 +39,9 @@ pub struct MenuItem<A> {
     pub shortcut: Option<&'static str>,
     /// Disabled items render muted and cannot be selected or activated.
     pub enabled: bool,
-    pub tone: MenuTone,
+    /// It deletes or closes something: red icon and text, and white on red
+    /// while it is selected.
+    pub danger: bool,
 }
 
 impl<A> MenuItem<A> {
@@ -62,19 +53,13 @@ impl<A> MenuItem<A> {
             separator: false,
             shortcut: None,
             enabled: true,
-            tone: MenuTone::Normal,
+            danger: false,
         }
     }
 
     /// Marks the item as destructive.
     pub fn danger(mut self) -> Self {
-        self.tone = MenuTone::Danger;
-        self
-    }
-
-    /// Marks the item as destructive but easy to undo.
-    pub fn caution(mut self) -> Self {
-        self.tone = MenuTone::Caution;
+        self.danger = true;
         self
     }
 
@@ -257,23 +242,18 @@ pub fn render_context_menu<A: Copy>(
             rect,
         );
         let alpha = if item.enabled { 1.0 } else { 0.4 };
-        let tone = if item.enabled {
-            item.tone
-        } else {
-            MenuTone::Normal
-        };
-        let danger = tone == MenuTone::Danger;
-        if danger {
-            let strength = if selected { 1.0 } else { 0.72 };
-            p.rect(row, rgba(DANGER, strength), None, p.s(radius_md()), rect);
+        let danger = item.danger && item.enabled;
+        let filled = danger && selected;
+        if filled {
+            p.rect(row, rgba(DANGER, 1.0), None, p.s(radius_md()), rect);
         }
         if let Some(icon) = item.icon {
             let slot = Rect::new(row.x + row_pad, row.y, icon_px, row.h);
-            let color = match (tone, selected) {
-                (MenuTone::Danger, _) => WHITE,
-                (MenuTone::Caution, _) => t.error,
-                (MenuTone::Normal, true) => t.accent,
-                (MenuTone::Normal, false) => t.text_muted,
+            let color = match (danger, selected) {
+                (true, true) => WHITE,
+                (true, false) => t.error,
+                (false, true) => t.accent,
+                (false, false) => t.text_muted,
             };
             match icon {
                 MenuIcon::Glyph(icon) => p.icon(icon, slot, icon_px, rgba(color, alpha), rect),
@@ -290,7 +270,7 @@ pub fn render_context_menu<A: Copy>(
                 right,
                 row.y,
                 row.h,
-                if danger {
+                if filled {
                     rgba(WHITE, 0.85)
                 } else {
                     rgba(t.text_muted, 0.85 * alpha)
@@ -302,10 +282,10 @@ pub fn render_context_menu<A: Copy>(
         let w = (right - x).max(0.0);
         if w > 4.0 {
             let shaped = p.styled(&item.label, BODY, Some(w));
-            let fg = match tone {
-                MenuTone::Danger => rgba(WHITE, 1.0),
-                MenuTone::Caution => rgba(t.error, 1.0),
-                MenuTone::Normal => p.fg(alpha),
+            let fg = match (filled, danger) {
+                (true, _) => rgba(WHITE, 1.0),
+                (false, true) => rgba(t.error, 1.0),
+                (false, false) => p.fg(alpha),
             };
             p.emit_centered_y(&shaped, x, row.y, row.h, fg, rect);
         }
@@ -375,11 +355,9 @@ mod tests {
     }
 
     #[test]
-    fn tones_and_logos_of_an_item() {
+    fn danger_and_logos_of_an_item() {
         let item = MenuItem::new("Move to Trash", Some(Icon::Trash), 1);
-        assert_eq!(item.tone, MenuTone::Normal);
-        assert_eq!(item.clone().caution().tone, MenuTone::Caution);
-        assert_eq!(item.clone().danger().tone, MenuTone::Danger);
+        assert!(!item.danger && item.clone().danger().danger);
         // Without a logo the icon stays.
         let plain = item.clone().brand(None);
         assert_eq!(plain.icon, Some(MenuIcon::Glyph(Icon::Trash)));

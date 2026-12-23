@@ -1129,7 +1129,7 @@ impl App {
                     )
                     .shortcut("Del")
                     .group()
-                    .caution(),
+                    .danger(),
                 );
                 items.push(
                     MenuItem::new(

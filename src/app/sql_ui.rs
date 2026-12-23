@@ -1244,7 +1244,9 @@ impl App {
                 )
                 .group(),
                 MenuItem::new("Disconnect", None, SqlMenuAction::Disconnect),
-                MenuItem::new("Delete", Some(Icon::Trash), SqlMenuAction::Delete).group(),
+                MenuItem::new("Delete", Some(Icon::Trash), SqlMenuAction::Delete)
+                    .danger()
+                    .group(),
             ]);
         } else if row.identifier().is_some() {
             items.push(MenuItem::new(
