@@ -404,12 +404,14 @@ fn render_extensions(
             ExtensionStatus::NotInstalled => "Not installed",
             ExtensionStatus::InstalledManaged => "Installed",
             ExtensionStatus::InstalledExternal => "Installed (PATH)",
+            ExtensionStatus::NeedsRepair => "Needs repair: TypeScript without tsserver.js",
             ExtensionStatus::Busy => "Working\u{2026}",
         };
         let status_color = match status {
             ExtensionStatus::InstalledManaged | ExtensionStatus::InstalledExternal => {
                 rgba(t.success, 1.0)
             }
+            ExtensionStatus::NeedsRepair => rgba(t.warning, 1.0),
             ExtensionStatus::Busy => rgba(t.accent, 1.0),
             ExtensionStatus::NotInstalled => rgba(t.text_muted, 0.9),
         };
@@ -448,14 +450,18 @@ fn render_extensions(
         let btn_x = (x + w - card_pad - p.s(96.0)).max(tx + text_w + p.s(SPACE[2]));
         let btn_y = y + (card_h - p.s(28.0)) * 0.5;
         match status {
-            ExtensionStatus::NotInstalled => {
+            ExtensionStatus::NotInstalled | ExtensionStatus::NeedsRepair => {
                 controls::draw_button(
                     p,
                     ui,
                     hits,
                     btn_x,
                     btn_y,
-                    "Install",
+                    if status == ExtensionStatus::NeedsRepair {
+                        "Repair"
+                    } else {
+                        "Install"
+                    },
                     None,
                     ButtonStyle::Primary,
                     WidgetId::SettingsButton(SettingsButton::InstallExtension(i as u16)),

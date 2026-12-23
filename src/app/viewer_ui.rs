@@ -1230,6 +1230,8 @@ impl App {
                     buf.external_state = crate::files::code_buffer::ExternalFileState::Synced;
                 }
             }
+            ViewerAction::LspStrip => self.lsp_press_strip(),
+            ViewerAction::LspStripDismiss => self.lsp_dismiss_strip(),
             ViewerAction::BannerReload => {
                 let target = self
                     .active_file_view()
@@ -3964,6 +3966,7 @@ impl App {
             mgr.send(crate::lsp::manager::LspCommand::UpdateConfig(
                 self.settings.config.code_editor.lsp.clone(),
             ));
+            self.lsp_refresh_strips();
         }
         let mut to_validate = Vec::new();
         for tab in self.tabs.tabs_mut() {

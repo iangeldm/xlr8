@@ -123,6 +123,8 @@ pub enum ExtensionStatus {
     InstalledManaged,
     /// Detected in system `PATH` (installed outside xlr8).
     InstalledExternal,
+    /// Managed, but its TypeScript has no `tsserver.js` (SPEC 40).
+    NeedsRepair,
     /// Install or uninstall command is currently running in the background.
     Busy,
 }
@@ -191,7 +193,14 @@ fn detect_status(spec: &ExtensionSpec, root: Option<&Path>) -> ExtensionStatus {
         let npm_bin = dir.join("node_modules").join(".bin");
         let go_bin = dir.join("bin");
         if has_binary_in(&npm_bin, spec.binary) || has_binary_in(&go_bin, spec.binary) {
-            return ExtensionStatus::InstalledManaged;
+            let wants_ts = matches!(spec.method, InstallMethod::Npm(pkgs)
+                if pkgs.iter().any(|p| p.starts_with("typescript@")));
+            let tsserver = dir.join("node_modules/typescript/lib/tsserver.js");
+            return if wants_ts && !tsserver.is_file() {
+                ExtensionStatus::NeedsRepair
+            } else {
+                ExtensionStatus::InstalledManaged
+            };
         }
     }
     if find_in_path(spec.binary).is_some() {
@@ -274,6 +283,16 @@ fn build_silent_command(program: &str, args: &[&str]) -> Command {
     }
 }
 
+/// The program that installs `spec`, when it is not in `PATH`.
+pub fn missing_tool(spec: &ExtensionSpec) -> Option<&'static str> {
+    let (program, name) = match spec.method {
+        InstallMethod::Npm(_) => ("npm", "npm (Node.js)"),
+        InstallMethod::Rustup(_) => ("rustup", "rustup"),
+        InstallMethod::GoInstall(_) => ("go", "Go"),
+    };
+    find_in_path(program).is_none().then_some(name)
+}
+
 /// Installs the extension identified by `id` into xlr8's managed directory.
 /// Intended to run on a background thread (never on the UI thread).
 pub fn install_extension(id: &str) -> Result<String, String> {
@@ -341,7 +360,6 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "fails until SPEC 40 step 5"]
     fn a_typescript_without_tsserver_is_not_a_good_install() {
         let root = std::env::temp_dir().join(format!("xlr8-ext-ts7-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -354,9 +372,12 @@ mod tests {
             "typescript-language-server"
         };
         std::fs::write(modules.join(".bin").join(bin), "").unwrap();
-        let status = detect_status(&EXTENSIONS[0], Some(&root));
+        let before = detect_status(&EXTENSIONS[0], Some(&root));
+        std::fs::write(modules.join("typescript/lib/tsserver.js"), "").unwrap();
+        let after = detect_status(&EXTENSIONS[0], Some(&root));
         let _ = std::fs::remove_dir_all(&root);
-        assert_ne!(status, ExtensionStatus::InstalledManaged);
+        assert_eq!(before, ExtensionStatus::NeedsRepair);
+        assert_eq!(after, ExtensionStatus::InstalledManaged);
     }
 
     #[test]

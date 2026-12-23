@@ -13,6 +13,7 @@ pub mod manager;
 pub mod nav;
 pub mod protocol;
 pub mod registry;
+pub mod strip;
 pub mod sync;
 pub mod transport;
 pub mod utf16;

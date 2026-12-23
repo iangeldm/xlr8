@@ -117,6 +117,8 @@ pub enum ResolveOutcome {
     NotApplicable,
     /// Profile matched and binary was found.
     Found(ResolvedServer),
+    /// xlr8's own installation has no TypeScript the server can use.
+    NeedsRepair { key: ServerKey, server_name: String },
     /// Profile matched, but no installed binary was found.
     Missing {
         key: ServerKey,
@@ -185,6 +187,18 @@ impl BinaryCache {
                         }
                         _ => user_init.cloned(),
                     };
+                    let needs_ts =
+                        matches!(key.language, LspLanguage::Astro | LspLanguage::TypeScript);
+                    if needs_ts
+                        && !super::astro::names_typescript(init_options.as_ref())
+                        && super::extensions::extensions_root()
+                            .is_some_and(|dir| Path::new(&command).starts_with(dir))
+                    {
+                        return ResolveOutcome::NeedsRepair {
+                            key,
+                            server_name: profile.language.short_label().to_owned(),
+                        };
+                    }
                     ResolveOutcome::Found(ResolvedServer {
                         key,
                         server_name: profile.language.short_label().to_owned(),
@@ -386,7 +400,7 @@ mod tests {
         std::fs::create_dir_all(&tsdk).unwrap();
         std::fs::create_dir_all(&src_dir).unwrap();
         std::fs::write(tmp.join("astro.config.mjs"), "export default {};").unwrap();
-        std::fs::write(tsdk.join("tsserverlibrary.js"), "// mock").unwrap();
+        std::fs::write(tsdk.join("tsserver.js"), "// mock").unwrap();
 
         let bin_name = if cfg!(windows) {
             "astro-ls.cmd"

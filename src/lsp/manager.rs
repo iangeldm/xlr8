@@ -8,7 +8,7 @@
 
 #![allow(dead_code)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
@@ -23,8 +23,8 @@ use crate::event::UserEvent;
 
 use super::protocol::{
     CodeActionItem, CompletionEntry, FileChangeType, FileEvent, HoverInfo, IncomingMessage,
-    LspDiagnostic, LspLanguage, LspLocation, LspPosition, LspRange, LspTextEdit,
-    ParsedServerCapabilities, PublishDiagnosticsParams, ServerKey, ServerState, SignatureHelpInfo,
+    LspDiagnostic, LspLocation, LspPosition, LspRange, LspTextEdit, ParsedServerCapabilities,
+    PublishDiagnosticsParams, ServerKey, ServerState, SignatureHelpInfo,
     TextDocumentContentChangeEvent, TextDocumentSyncKind, extract_markup_text,
     parse_completion_item,
 };
@@ -149,11 +149,6 @@ pub enum LspEvent {
         server_name: String,
         state: ServerState,
         capabilities: Option<ParsedServerCapabilities>,
-    },
-    MissingBinaryOnce {
-        language: LspLanguage,
-        server_name: String,
-        install_hint: String,
     },
     Diagnostics {
         path: PathBuf,
@@ -330,7 +325,6 @@ struct ManagerCore<F> {
     cache: BinaryCache,
     servers: HashMap<ServerKey, ManagedServer>,
     file_to_key: HashMap<PathBuf, ServerKey>,
-    warned_missing: HashSet<LspLanguage>,
     next_rpc_id: u64,
     self_tx: Sender<ManagerMsg>,
     emit: F,
@@ -343,7 +337,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             cache: BinaryCache::default(),
             servers: HashMap::new(),
             file_to_key: HashMap::new(),
-            warned_missing: HashSet::new(),
             next_rpc_id: 1,
             self_tx,
             emit,
@@ -497,7 +490,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             LspCommand::RestartServer { path } => self.on_restart_server(&path),
             LspCommand::ClearCache => {
                 self.cache.clear();
-                self.warned_missing.clear();
             }
             LspCommand::StopAll => self.stop_all_servers(),
             LspCommand::Shutdown => self.stop_all_servers(),
@@ -513,17 +505,18 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 server_name,
                 install_hint,
             } => {
-                if self.warned_missing.insert(key.language) {
-                    (self.emit)(LspEvent::MissingBinaryOnce {
-                        language: key.language,
-                        server_name: server_name.clone(),
-                        install_hint: install_hint.clone(),
-                    });
-                }
                 (self.emit)(LspEvent::ServerStatus {
                     key,
                     server_name,
                     state: ServerState::Unavailable { install_hint },
+                    capabilities: None,
+                });
+            }
+            ResolveOutcome::NeedsRepair { key, server_name } => {
+                (self.emit)(LspEvent::ServerStatus {
+                    key,
+                    server_name,
+                    state: ServerState::NeedsRepair,
                     capabilities: None,
                 });
             }
@@ -548,8 +541,26 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 if let Some(srv) = self.servers.get_mut(&key) {
                     srv.last_used = Instant::now();
                     srv.idle_since = None;
-                    srv.open_docs.insert(path, doc);
-                    if srv.state == ServerState::Ready
+                    let reopened = srv.open_docs.insert(path.clone(), doc).is_some();
+                    if reopened {
+                        srv.pending_changes.remove(&path);
+                    }
+                    if reopened
+                        && srv.state == ServerState::Ready
+                        && let Some(ref tr) = srv.transport
+                    {
+                        // A document is opened only once: this is its text now.
+                        tr.send_notification(
+                            "textDocument/didChange",
+                            Some(json!({
+                                "textDocument": {
+                                    "uri": uri,
+                                    "version": version.saturating_add(1),
+                                },
+                                "contentChanges": [{ "text": text }],
+                            })),
+                        );
+                    } else if srv.state == ServerState::Ready
                         && let Some(ref tr) = srv.transport
                     {
                         tr.send_notification(
@@ -1691,6 +1702,7 @@ mod server_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lsp::protocol::LspLanguage;
 
     fn dummy_server(
         lang: LspLanguage,
@@ -1923,13 +1935,6 @@ mod tests {
                         if request_id == 3 && info.is_some() {
                             ts_hover_ok = true;
                         }
-                    }
-                    LspEvent::MissingBinaryOnce {
-                        server_name,
-                        install_hint,
-                        ..
-                    } => {
-                        eprintln!("[MISSING] {server_name}: {install_hint}");
                     }
                     _ => {}
                 }

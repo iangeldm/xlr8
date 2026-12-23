@@ -1,6 +1,7 @@
 //! `lsp-manager` against a fake server (SPEC 40): the test reads what it is
 //! sent and writes the answers, without a process.
 
+use super::super::protocol::LspLanguage;
 use super::super::transport::OutboundFrame;
 use super::*;
 
@@ -542,4 +543,38 @@ fn applying_a_recorded_fix_is_one_undo_step() {
     );
     buf.undo();
     assert!(buf.equals_normalized(text));
+}
+
+#[test]
+fn opening_an_open_document_again_only_sends_its_text() {
+    let mut h = Harness::new(
+        LspLanguage::TypeScript,
+        "a.tsx",
+        UNKNOWN_NAME,
+        ServerState::Ready,
+    );
+    // Its server is found without looking for a program.
+    let mut config = LspConfig::default();
+    config.servers.insert(
+        "typescript".to_owned(),
+        crate::config::LspServerConfig {
+            command: std::env::current_exe()
+                .ok()
+                .map(|p| p.to_string_lossy().into_owned()),
+            root_markers: vec!["tsconfig.json".to_owned()],
+            ..Default::default()
+        },
+    );
+    let root = &h.key.root;
+    std::fs::create_dir_all(root).expect("root");
+    std::fs::write(root.join("tsconfig.json"), "{}").expect("marker");
+    h.core.config = config;
+    h.core.handle_command(LspCommand::DidOpen {
+        path: h.path.clone(),
+        version: 4,
+        text: "changed".to_owned(),
+    });
+    let sent = h.sent("textDocument/didChange").expect("its new text");
+    assert_eq!(sent["params"]["contentChanges"][0]["text"], "changed");
+    assert_eq!(h.core.servers.len(), 1);
 }

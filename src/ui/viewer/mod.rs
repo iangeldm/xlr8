@@ -330,6 +330,10 @@ pub enum ViewerAction {
     BannerReload,
     /// «Keep Mine» button in the external-change banner (SPEC 18).
     BannerKeep,
+    /// Install, Repair or Open Settings of the language server strip (SPEC 40).
+    LspStrip,
+    /// «Dismiss» of the language server strip (SPEC 40).
+    LspStripDismiss,
     /// Expands or collapses the Replace row under Find (SPEC 18).
     ToggleReplace,
     /// The Replace input field (SPEC 18).
@@ -935,6 +939,8 @@ pub struct FileView {
     pub lsp_status: Option<String>,
     /// The language server of this file is starting (SPEC 40).
     pub lsp_starting: bool,
+    /// Offers the language server this file lacks (SPEC 40).
+    pub lsp_strip: Option<crate::lsp::strip::LspStrip>,
     /// What this view asked the language server for (SPEC 40).
     pub lsp_asks: crate::lsp::actions::Asks,
     /// Cached LSP completion list for local filtering while popup stays open (SPEC 26).
@@ -1019,6 +1025,7 @@ impl FileView {
             snippet_session: None,
             lsp_status: None,
             lsp_starting: false,
+            lsp_strip: None,
             lsp_asks: Default::default(),
             lsp_completion: None,
             lsp_hover: None,
@@ -2015,15 +2022,12 @@ pub fn render_viewer(
                     .map(|b| b.external_state)
                     .filter(|s| *s != ExternalFileState::Synced)
                 {
-                    let banner_h = p.s(30.0).min(body.h);
-                    let banner = Rect::new(body.x, body.y, body.w, banner_h);
+                    let banner = take_banner(&p, &mut body);
                     render_external_banner(&mut p, ext_state, ui, hits, banner);
-                    body = Rect::new(
-                        body.x,
-                        banner.bottom(),
-                        body.w,
-                        (body.bottom() - banner.bottom()).max(0.0),
-                    );
+                }
+                if let Some(strip) = view.lsp_strip.as_ref().filter(|_| view.is_editable()) {
+                    let banner = take_banner(&p, &mut body);
+                    render_lsp_strip(&mut p, strip, ui, hits, banner);
                 }
                 let show_footer = view.git_output.is_none()
                     && !view.showing_image()
@@ -2974,10 +2978,65 @@ fn render_replace_bar(
     );
 }
 
+/// Takes the height of a banner off the top of `body`.
+fn take_banner(p: &Painter, body: &mut Rect) -> Rect {
+    let banner = Rect::new(body.x, body.y, body.w, p.s(30.0).min(body.h));
+    *body = Rect::new(
+        body.x,
+        banner.bottom(),
+        body.w,
+        (body.bottom() - banner.bottom()).max(0.0),
+    );
+    banner
+}
+
 /// Draws the non-blocking external-change / deletion banner above the code body.
 fn render_external_banner(
     p: &mut Painter,
     state: ExternalFileState,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    banner: Rect,
+) {
+    let buttons: &[(&str, ViewerAction, bool)] = match state {
+        ExternalFileState::ChangedOnDisk => &[
+            ("Keep Mine", ViewerAction::BannerKeep, false),
+            ("Reload", ViewerAction::BannerReload, true),
+        ],
+        _ => &[],
+    };
+    let msg = match state {
+        ExternalFileState::ChangedOnDisk => "Changed on disk",
+        ExternalFileState::DeletedOnDisk => "Deleted on disk — Save to recreate",
+        ExternalFileState::Synced => "",
+    };
+    let color = p.tokens().warning;
+    render_banner(p, color, msg, buttons, ui, hits, banner);
+}
+
+/// Draws the strip that offers the language server of the file (SPEC 40).
+fn render_lsp_strip(
+    p: &mut Painter,
+    strip: &crate::lsp::strip::LspStrip,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    banner: Rect,
+) {
+    let mut buttons = vec![("Dismiss", ViewerAction::LspStripDismiss, false)];
+    if let Some(action) = strip.action {
+        buttons.push((action.label(), ViewerAction::LspStrip, true));
+    }
+    let color = p.tokens().accent;
+    render_banner(p, color, &strip.message, &buttons, ui, hits, banner);
+}
+
+/// A banner over the code: icon, message and buttons (label, action, main),
+/// the last one leftmost.
+fn render_banner(
+    p: &mut Painter,
+    color: crate::config::theme::Rgb,
+    msg: &str,
+    buttons: &[(&str, ViewerAction, bool)],
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     banner: Rect,
@@ -2988,10 +3047,10 @@ fn render_external_banner(
     let t = *p.tokens();
     let hl = p.hairline();
     p.rect(banner, rgba(t.surface, 1.0), None, 0.0, banner);
-    p.rect(banner, rgba(t.warning, 0.14), None, 0.0, banner);
+    p.rect(banner, rgba(color, 0.14), None, 0.0, banner);
     p.rect(
         Rect::new(banner.x, banner.bottom() - hl, banner.w, hl),
-        rgba(t.warning, 0.45),
+        rgba(color, 0.45),
         None,
         0.0,
         banner,
@@ -3001,13 +3060,10 @@ fn render_external_banner(
     let gap = p.s(SPACE[2]);
     let mut right = banner.right() - pad;
 
-    if state == ExternalFileState::ChangedOnDisk {
+    if !buttons.is_empty() {
         let btn_h = p.s(22.0).min((banner.h - p.s(SPACE[2])).max(1.0));
         let by = banner.y + ((banner.h - btn_h) * 0.5).floor();
-        for (label, action, primary) in [
-            ("Keep Mine", ViewerAction::BannerKeep, false),
-            ("Reload", ViewerAction::BannerReload, true),
-        ] {
+        for &(label, action, primary) in buttons {
             let shaped = p.styled(label, CAPTION, None);
             let bw = (shaped.width + p.s(SPACE[3]) * 2.0).ceil();
             right -= bw;
@@ -3057,15 +3113,10 @@ fn render_external_banner(
         Icon::AlertCircle,
         Rect::new(x, banner.y, icon_px, banner.h),
         icon_px,
-        rgba(t.warning, 1.0),
+        rgba(color, 1.0),
         banner,
     );
     x += icon_px + gap;
-    let msg = match state {
-        ExternalFileState::ChangedOnDisk => "Changed on disk",
-        ExternalFileState::DeletedOnDisk => "Deleted on disk — Save to recreate",
-        ExternalFileState::Synced => "",
-    };
     let max_w = (right - gap - x).max(0.0);
     if max_w > 8.0 {
         let shaped = p.styled(msg, LABEL, Some(max_w));

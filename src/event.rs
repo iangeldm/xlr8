@@ -303,6 +303,8 @@ pub enum UserEvent {
     ExtensionsUpdated {
         statuses: Vec<crate::lsp::extensions::ExtensionStatus>,
         toast: Option<(String, bool)>,
+        /// The extension an install ended for, and the tool it lacks.
+        installed: Option<(&'static str, Option<&'static str>)>,
     },
     /// `editor-detect` found these external editors (SPEC 13).
     EditorsDetected(Vec<crate::files::editors::DetectedEditor>),
@@ -781,7 +783,9 @@ impl fmt::Debug for UserEvent {
                 .field("ok", &result.is_ok())
                 .finish(),
             Self::Lsp(ev) => f.debug_tuple("Lsp").field(ev).finish(),
-            Self::ExtensionsUpdated { statuses, toast } => f
+            Self::ExtensionsUpdated {
+                statuses, toast, ..
+            } => f
                 .debug_struct("ExtensionsUpdated")
                 .field("statuses", &statuses.len())
                 .field("toast", &toast.is_some())

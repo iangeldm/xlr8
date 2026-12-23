@@ -13,8 +13,12 @@ use serde_json::{Map, Value, json};
 ///
 /// Resolution order:
 /// 1. Explicit override in `code_editor.lsp.servers.astro.initialization_options.typescript.tsdk`.
-/// 2. Upward search from `file`'s folder through `root` for `node_modules/typescript/lib`.
-/// 3. Common global npm/pnpm/yarn installation paths.
+/// 2. The nearest `node_modules/typescript/lib` from `file`'s folder up to the
+///    root of its repository (up to `root` outside of one).
+/// 3. The extensions installed by xlr8.
+/// 4. Common global npm/pnpm/yarn installation paths.
+///
+/// One without `tsserver.js`, as TypeScript 7, is skipped: both servers need it.
 pub fn resolve_astro_tsdk(
     file: &Path,
     root: &Path,
@@ -22,22 +26,24 @@ pub fn resolve_astro_tsdk(
 ) -> Option<PathBuf> {
     if let Some(manual) = override_tsdk.filter(|s| !s.trim().is_empty()) {
         let p = PathBuf::from(manual);
-        if p.is_dir() {
+        if is_valid_tsdk(&p) {
             return Some(p);
         }
     }
 
-    // Walk upwards from the file's directory up to and including `root`.
-    let mut cur = file.parent();
-    while let Some(dir) = cur {
+    let start = file.parent().unwrap_or(root);
+    let top = start
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(root);
+    for dir in start.ancestors() {
         let candidate = dir.join("node_modules").join("typescript").join("lib");
         if is_valid_tsdk(&candidate) {
             return Some(candidate);
         }
-        if dir == root {
+        if dir == top {
             break;
         }
-        cur = dir.parent();
     }
 
     // Check `root` directly in case `file` was outside `root`.
@@ -60,7 +66,7 @@ pub fn resolve_astro_tsdk(
 }
 
 fn is_valid_tsdk(dir: &Path) -> bool {
-    dir.is_dir() && (dir.join("tsserver.js").is_file() || dir.join("tsserverlibrary.js").is_file())
+    dir.join("tsserver.js").is_file()
 }
 
 fn global_tsdk_candidates() -> Vec<PathBuf> {
@@ -135,6 +141,18 @@ pub fn build_astro_init_options(file: &Path, root: &Path, user_init_opts: Option
     })
 }
 
+/// Whether those options name a TypeScript for the server to use.
+pub fn names_typescript(init_options: Option<&Value>) -> bool {
+    let has = |group: &str, key: &str| {
+        init_options
+            .and_then(|o| o.get(group))
+            .and_then(|g| g.get(key))
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.trim().is_empty())
+    };
+    has("typescript", "tsdk") || has("tsserver", "path")
+}
+
 /// Builds `initializationOptions` for `typescript-language-server`, injecting
 /// `tsserver.path` pointing to a valid `tsserver.js` (workspace, managed
 /// extension, or global TypeScript 5/6) so projects without a hoisted
@@ -149,7 +167,11 @@ pub fn build_typescript_init_options(
         .and_then(|v| v.get("tsserver"))
         .and_then(|t| t.get("path"))
         .and_then(Value::as_str)
-        .filter(|s| !s.trim().is_empty());
+        .filter(|s| {
+            // The file, its `lib` folder or the package.
+            let path = Path::new(s.trim());
+            path.is_file() || is_valid_tsdk(path) || is_valid_tsdk(&path.join("lib"))
+        });
 
     let mut root_obj = user_init_opts
         .and_then(Value::as_object)
@@ -193,7 +215,7 @@ mod tests {
         let pages = tmp.join("src").join("pages");
         std::fs::create_dir_all(&tsdk).unwrap();
         std::fs::create_dir_all(&pages).unwrap();
-        std::fs::write(tsdk.join("tsserverlibrary.js"), "// mock").unwrap();
+        std::fs::write(tsdk.join("tsserver.js"), "// mock").unwrap();
         let file = pages.join("index.astro");
 
         let opts = build_astro_init_options(&file, &tmp, Some(&json!({ "customFlag": true })));
@@ -207,7 +229,24 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "fails until SPEC 40 step 5"]
+    fn a_typescript_without_tsserver_is_skipped() {
+        let tmp = std::env::temp_dir().join(format!("xlr8-astro-ts7-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let lib = |dir: &Path| dir.join("node_modules").join("typescript").join("lib");
+        let package = tmp.join("web");
+        std::fs::create_dir_all(lib(&package)).unwrap();
+        std::fs::create_dir_all(lib(&tmp)).unwrap();
+        std::fs::create_dir_all(tmp.join(".git")).unwrap();
+        // The near one is TypeScript 7: it only has `tsc.js`.
+        std::fs::write(lib(&package).join("tsc.js"), "// mock").unwrap();
+        std::fs::write(lib(&tmp).join("tsserver.js"), "// mock").unwrap();
+        let ts7 = lib(&package);
+        let found = resolve_astro_tsdk(&package.join("a.ts"), &package, ts7.to_str());
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert_eq!(found, Some(lib(&tmp)));
+    }
+
+    #[test]
     fn a_monorepo_uses_the_typescript_of_its_root() {
         let tmp = std::env::temp_dir().join(format!("xlr8-astro-mono-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
@@ -228,6 +267,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         let manual = tmp.join("custom-ts-lib");
         std::fs::create_dir_all(&manual).unwrap();
+        std::fs::write(manual.join("tsserver.js"), "// mock").unwrap();
         let user_opts = json!({ "typescript": { "tsdk": manual.to_string_lossy() } });
         let resolved = build_astro_init_options(&tmp.join("a.astro"), &tmp, Some(&user_opts));
         assert_eq!(

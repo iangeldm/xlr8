@@ -83,7 +83,11 @@ pub struct ServerKey {
 pub enum ServerState {
     Starting,
     Ready,
-    Unavailable { install_hint: String },
+    Unavailable {
+        install_hint: String,
+    },
+    /// Installed by xlr8, but without a usable `tsserver.js` (SPEC 40).
+    NeedsRepair,
     Failed(String),
 }
 

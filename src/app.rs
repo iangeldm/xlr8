@@ -326,6 +326,10 @@ pub struct App {
         crate::lsp::protocol::ServerKey,
         (String, crate::lsp::protocol::ServerState),
     >,
+    /// Installs running or without their tool, by extension id (SPEC 40).
+    lsp_installs: std::collections::HashMap<&'static str, crate::lsp::strip::InstallState>,
+    /// Languages whose missing server strip was dismissed (SPEC 40).
+    lsp_dismissed: std::collections::HashSet<crate::lsp::protocol::LspLanguage>,
     /// Monotonic counter for LSP interactive requests (completion, hover, def, sig, codeAction).
     lsp_next_request_id: u64,
     /// In-memory navigation stack for Go-to-Definition (`F12` / `Alt+←`, SPEC 26).
@@ -1041,6 +1045,8 @@ impl App {
             snippet_index,
             lsp_manager: None,
             lsp_statuses: std::collections::HashMap::new(),
+            lsp_installs: std::collections::HashMap::new(),
+            lsp_dismissed: std::collections::HashSet::new(),
             lsp_next_request_id: 1,
             lsp_nav_stack: crate::lsp::nav::NavStack::default(),
             lsp_pending_jump: None,
@@ -8445,7 +8451,14 @@ impl ApplicationHandler<UserEvent> for App {
                 diagnostics,
             } => self.on_local_diagnostics_ready(doc, version, diagnostics),
             UserEvent::Lsp(ev) => self.on_lsp_event(*ev),
-            UserEvent::ExtensionsUpdated { statuses, toast } => {
+            UserEvent::ExtensionsUpdated {
+                statuses,
+                toast,
+                installed,
+            } => {
+                if let Some((id, missing)) = installed {
+                    self.lsp_install_ended(id, missing);
+                }
                 if let Some(state) = &mut self.settings_ui {
                     state.extension_statuses = statuses;
                 }

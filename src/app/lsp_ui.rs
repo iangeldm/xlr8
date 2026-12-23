@@ -250,6 +250,7 @@ impl App {
                 for view in &mut ed.tabs {
                     view.lsp_status = None;
                     view.lsp_starting = false;
+                    view.lsp_strip = None;
                     view.lsp_diagnostics.clear();
                 }
             }
@@ -591,18 +592,30 @@ impl App {
                 let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
                     statuses,
                     toast: None,
+                    installed: None,
                 });
             });
     }
 
     /// Installs (`install == true`) or uninstalls (`install == false`) an optional
     /// LSP server or linter off the UI thread, then refreshes all statuses.
-    pub(super) fn run_extension_job(&self, id: &'static str, install: bool) {
+    pub(super) fn run_extension_job(&mut self, id: &'static str, install: bool) {
+        if install {
+            self.lsp_installs
+                .insert(id, crate::lsp::strip::InstallState::Running);
+            self.lsp_refresh_strips();
+        }
         let proxy = self.proxy.clone();
         let _ = std::thread::Builder::new()
             .name(format!("ext-{id}"))
             .spawn(move || {
-                let res = if install {
+                let missing = crate::lsp::extensions::EXTENSIONS
+                    .iter()
+                    .find(|e| install && e.id == id)
+                    .and_then(crate::lsp::extensions::missing_tool);
+                let res = if let Some(tool) = missing {
+                    Err(format!("{tool} was not found in PATH."))
+                } else if install {
                     crate::lsp::extensions::install_extension(id)
                 } else {
                     crate::lsp::extensions::uninstall_extension(id)
@@ -616,9 +629,68 @@ impl App {
                         .into_iter()
                         .map(|(_, s)| s)
                         .collect();
-                let _ = proxy
-                    .send_event(crate::event::UserEvent::ExtensionsUpdated { statuses, toast });
+                let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
+                    statuses,
+                    toast,
+                    installed: install.then_some((id, missing)),
+                });
             });
+    }
+
+    /// An install ended: well, badly, or not started for lack of a tool.
+    pub(super) fn lsp_install_ended(&mut self, id: &'static str, missing: Option<&'static str>) {
+        match missing {
+            Some(tool) => {
+                self.lsp_installs
+                    .insert(id, crate::lsp::strip::InstallState::NoTool(tool));
+            }
+            None => {
+                self.lsp_installs.remove(id);
+            }
+        }
+        self.lsp_refresh_strips();
+    }
+
+    /// The button of the strip of the active file (SPEC 40).
+    pub(super) fn lsp_press_strip(&mut self) {
+        use crate::lsp::strip::{StripAction, extension_for};
+        let Some((language, action)) = self
+            .active_file_view()
+            .and_then(|v| v.lsp_strip.as_ref())
+            .and_then(|s| Some((s.language, s.action?)))
+        else {
+            return;
+        };
+        match action {
+            StripAction::Install | StripAction::Repair => {
+                if let Some(ext) = extension_for(language) {
+                    self.run_extension_job(ext.id, true);
+                }
+            }
+            StripAction::Settings => {
+                self.open_settings(crate::ui::settings::fields::SettingsPage::Extensions);
+            }
+        }
+    }
+
+    /// **Dismiss**: not again in this run for that language.
+    pub(super) fn lsp_dismiss_strip(&mut self) {
+        let language = self
+            .active_file_view()
+            .and_then(|v| v.lsp_strip.as_ref())
+            .map(|s| s.language);
+        if let Some(language) = language {
+            self.lsp_dismissed.insert(language);
+            self.lsp_refresh_strips();
+        }
+    }
+
+    /// Updates the label and strip of every open file.
+    pub(super) fn lsp_refresh_strips(&mut self) {
+        for (key, (name, state)) in self.lsp_statuses.clone() {
+            self.refresh_lsp_footer_labels(&key, &name, &state);
+        }
+        self.schedule_redraw();
     }
 
     /// Handles an incoming [`LspEvent`] from `lsp-manager` on the UI thread.
@@ -634,16 +706,6 @@ impl App {
                     .insert(key.clone(), (server_name.clone(), state.clone()));
                 self.refresh_lsp_footer_labels(&key, &server_name, &state);
                 self.schedule_redraw();
-            }
-            LspEvent::MissingBinaryOnce {
-                server_name,
-                install_hint,
-                ..
-            } => {
-                self.push_toast(
-                    ToastKind::Info,
-                    format!("LSP ({server_name}) not found — install with: {install_hint}"),
-                );
             }
             LspEvent::Diagnostics {
                 path,
@@ -914,8 +976,13 @@ impl App {
             ServerState::Starting => Some(format!("LSP: {server_name} (starting\u{2026})")),
             ServerState::Ready => Some(format!("LSP: {server_name}")),
             ServerState::Unavailable { .. } => Some(format!("LSP: {server_name} (missing)")),
+            ServerState::NeedsRepair => Some(format!("LSP: {server_name} (needs repair)")),
             ServerState::Failed(_) => Some(format!("LSP: {server_name} (failed)")),
         };
+        let install = crate::lsp::strip::extension_for(key.language)
+            .and_then(|ext| self.lsp_installs.get(ext.id).copied());
+        let dismissed = self.lsp_dismissed.contains(&key.language)
+            || !self.settings.config.code_editor.lsp.enabled;
         for tab in self.tabs.tabs_mut() {
             if let Some(ed) = tab.view.editor_mut() {
                 for view in &mut ed.tabs {
@@ -924,6 +991,14 @@ impl App {
                     {
                         view.lsp_status = label.clone();
                         view.lsp_starting = *state == ServerState::Starting;
+                        let ext = view.path.extension().unwrap_or_default();
+                        view.lsp_strip = crate::lsp::strip::strip_for(
+                            key.language,
+                            &ext.to_string_lossy().to_ascii_lowercase(),
+                            state,
+                            install,
+                            dismissed,
+                        );
                     }
                 }
             }
