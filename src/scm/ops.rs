@@ -1738,7 +1738,7 @@ mod tests {
 
     #[test]
     fn stash_diff_shows_the_stashed_change() {
-        use crate::files::diff::{DiffMode, load};
+        use crate::files::diff::{DiffJob, DiffMode, load};
         let Some(repo) = TempRepo::new("ops-stash-diff") else {
             return;
         };
@@ -1747,14 +1747,24 @@ mod tests {
         repo.write("a.txt", "two\n");
         repo.write("n.txt", "new\n");
         repo.git(&["stash", "push", "-q", "--include-untracked"]);
-        let tracked = load(repo.path(), "a.txt", None, DiffMode::Stash { index: 0 })
-            .diff
-            .expect("diff");
+        let tracked = load(&DiffJob::of(
+            repo.path(),
+            "a.txt",
+            None,
+            DiffMode::Stash { index: 0 },
+        ))
+        .diff
+        .expect("diff");
         assert_eq!(&*tracked.old_text, "one\n");
         assert_eq!(&*tracked.new_text, "two\n");
-        let untracked = load(repo.path(), "n.txt", None, DiffMode::Stash { index: 0 })
-            .diff
-            .expect("diff");
+        let untracked = load(&DiffJob::of(
+            repo.path(),
+            "n.txt",
+            None,
+            DiffMode::Stash { index: 0 },
+        ))
+        .diff
+        .expect("diff");
         assert_eq!(&*untracked.old_text, "");
         assert_eq!(&*untracked.new_text, "new\n");
     }

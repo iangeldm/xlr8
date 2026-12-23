@@ -539,10 +539,25 @@ fn size_limit(path: &str) -> u64 {
     }
 }
 
-/// Reads both sides of `path` (relative to `repo_root`, `/` separators)
-/// for `mode` and diffs them. `old_path` is the old name of a rename.
-pub fn load(repo_root: &Path, path: &str, old_path: Option<&str>, mode: DiffMode) -> Loaded {
-    let (old, new) = match sides(repo_root, path, old_path, mode) {
+/// Both sides of `job`: from git and the disk, but for the texts it brings.
+fn job_sides(job: &DiffJob) -> Result<(Side, Side), OpenError> {
+    let (root, path) = (&job.repo_root, &job.path);
+    let old_path = job.old_path.as_deref();
+    let Some((new, _)) = &job.new_text else {
+        return sides(root, path, old_path, job.mode);
+    };
+    let old = match &job.old_text {
+        // A side without the file has no text.
+        Some(old) => (!old.is_empty()).then(|| old.as_bytes().to_vec()),
+        None => old_side(root, path, old_path, job.mode)?,
+    };
+    Ok((old, Some(new.as_bytes().to_vec())))
+}
+
+/// Reads both sides of `job` and diffs them.
+pub fn load(job: &DiffJob) -> Loaded {
+    let (path, old_path, mode) = (&*job.path, job.old_path.as_deref(), job.mode);
+    let (old, new) = match job_sides(job) {
         Ok(sides) => sides,
         Err(err) => {
             return Loaded {
@@ -610,6 +625,20 @@ fn binary(side: &Side) -> bool {
         .is_some_and(|b| is_binary(&b[..b.len().min(BINARY_SNIFF)]))
 }
 
+/// The old side of the modes whose new one is the file on disk.
+fn old_side(
+    repo_root: &Path,
+    path: &str,
+    old_path: Option<&str>,
+    mode: DiffMode,
+) -> Result<Side, OpenError> {
+    let spec = match mode {
+        DiffMode::Unstaged => format!(":{path}"),
+        _ => format!("HEAD:{}", old_path.unwrap_or(path)),
+    };
+    git_side(repo_root, &spec)
+}
+
 fn sides(
     repo_root: &Path,
     path: &str,
@@ -618,12 +647,8 @@ fn sides(
 ) -> Result<(Side, Side), OpenError> {
     let head_path = old_path.unwrap_or(path);
     Ok(match mode {
-        DiffMode::All => (
-            git_side(repo_root, &format!("HEAD:{head_path}"))?,
-            work_side(repo_root, path)?,
-        ),
-        DiffMode::Unstaged => (
-            git_side(repo_root, &format!(":{path}"))?,
+        DiffMode::All | DiffMode::Unstaged => (
+            old_side(repo_root, path, old_path, mode)?,
             work_side(repo_root, path)?,
         ),
         DiffMode::Staged => (
@@ -690,6 +715,36 @@ pub struct DiffJob {
     pub path: String,
     pub old_path: Option<String>,
     pub mode: DiffMode,
+    /// The text of the editor instead of the file on disk, and its version.
+    pub new_text: Option<(Arc<str>, u64)>,
+    /// The old side already read: git is not asked again.
+    pub old_text: Option<Arc<str>>,
+}
+
+impl DiffJob {
+    /// The diff of a file as git and the disk have it.
+    #[cfg(test)]
+    pub fn of(repo: &Path, path: &str, old_path: Option<&str>, mode: DiffMode) -> Self {
+        Self {
+            request: 1,
+            view: 1,
+            repo_root: repo.to_owned(),
+            path: path.to_owned(),
+            old_path: old_path.map(str::to_owned),
+            mode,
+            new_text: None,
+            old_text: None,
+        }
+    }
+
+    /// Takes the place of `pending`, an older job of the same view. If that
+    /// one was to read the old side from git, this one does.
+    fn replace(mut self, pending: &mut DiffJob) {
+        if pending.old_text.is_none() {
+            self.old_text = None;
+        }
+        *pending = self;
+    }
 }
 
 /// Handle of the `diff-worker` thread.
@@ -708,14 +763,13 @@ impl DiffWorker {
                     let mut jobs = vec![first];
                     while let Ok(next) = rx.try_recv() {
                         match jobs.iter_mut().find(|j| j.view == next.view) {
-                            Some(slot) => *slot = next,
+                            Some(slot) => next.replace(slot),
                             None => jobs.push(next),
                         }
                     }
                     for job in jobs {
                         let started = std::time::Instant::now();
-                        let loaded =
-                            load(&job.repo_root, &job.path, job.old_path.as_deref(), job.mode);
+                        let loaded = load(&job);
                         log::debug!(
                             "diff: {} ({:?}) in {} ms",
                             job.path,
@@ -724,6 +778,7 @@ impl DiffWorker {
                         );
                         let event = crate::event::UserEvent::DiffReady {
                             request: job.request,
+                            version: job.new_text.map(|(_, version)| version),
                             result: loaded.diff,
                             media: loaded.media.map(Box::new),
                         };
@@ -748,14 +803,35 @@ impl DiffWorker {
 mod tests {
     use super::*;
 
+    /// A newer job takes the pending one's place, and reads the old side if
+    /// that one was going to.
+    #[test]
+    fn a_newer_job_replaces_a_pending_one() {
+        let job = |request: u64, old: Option<&str>| DiffJob {
+            request,
+            old_text: old.map(Arc::from),
+            ..DiffJob::of(Path::new("r"), "f", None, DiffMode::All)
+        };
+        let left = |pending: Option<&str>, next: Option<&str>| {
+            let mut slot = job(1, pending);
+            job(2, next).replace(&mut slot);
+            assert_eq!(slot.request, 2);
+            slot.old_text
+        };
+        assert_eq!(left(Some("a"), Some("a")).as_deref(), Some("a"));
+        assert_eq!(left(None, Some("a")), None);
+        assert_eq!(left(Some("a"), None), None);
+    }
+
     fn load(
         repo: &Path,
         path: &str,
         old_path: Option<&str>,
         mode: DiffMode,
     ) -> Result<DiffModel, OpenError> {
-        super::load(repo, path, old_path, mode).diff
+        super::load(&DiffJob::of(repo, path, old_path, mode)).diff
     }
+
     use std::process::{Command, Stdio};
 
     fn kinds(m: &DiffModel) -> String {
@@ -972,6 +1048,21 @@ mod tests {
         check(DiffMode::Unstaged, &[]);
         check(DiffMode::Staged, &["--cached"]);
 
+        // From memory: the editor's text, and an old side already read, which
+        // need not be what git has.
+        let edited = |old: Option<&str>, new: &str| {
+            let mut job = DiffJob::of(&repo, "f.txt", None, DiffMode::Unstaged);
+            job.new_text = Some((Arc::from(new), 7));
+            job.old_text = old.map(Arc::from);
+            super::load(&job).diff.expect("diff")
+        };
+        assert!(edited(None, &staged_text).unchanged());
+        let added = format!("{staged_text}one more\n");
+        assert_eq!(hunks(&edited(None, &added)), vec![(38, 3, 38, 4)]);
+        assert_eq!(kinds(&edited(Some("a\n"), "b\n")), "-+");
+        assert_eq!(kinds(&edited(Some(""), "b\n")), "+");
+        assert_eq!(kinds(&edited(Some("a\n"), "")), "-");
+
         // The rename compares with the old path.
         let renamed = load(&repo, "new.txt", Some("old.txt"), DiffMode::All).expect("diff");
         assert_eq!(hunks(&renamed), vec![(6, 5, 6, 5)]);
@@ -994,7 +1085,7 @@ mod tests {
             Err(OpenError::Binary { .. })
         ));
         assert!(
-            super::load(&repo, "b.bin", None, DiffMode::All)
+            super::load(&DiffJob::of(&repo, "b.bin", None, DiffMode::All))
                 .media
                 .is_none()
         );
@@ -1013,7 +1104,7 @@ mod tests {
             })
         };
         let shown = |path: &str, old: Option<&str>, mode| {
-            let loaded = super::load(&repo, path, old, mode);
+            let loaded = super::load(&DiffJob::of(&repo, path, old, mode));
             loaded.media.map(|m| (bytes(&m.old), bytes(&m.new)))
         };
         for name in ["changed.png", "gone.png", "before.png"] {
@@ -1027,7 +1118,12 @@ mod tests {
         put("added.png", &gif);
         std::fs::remove_file(repo.join("gone.png")).unwrap();
         git(&["mv", "before.png", "after.png"]);
-        let moved = super::load(&repo, "after.png", Some("before.png"), DiffMode::All);
+        let moved = super::load(&DiffJob::of(
+            &repo,
+            "after.png",
+            Some("before.png"),
+            DiffMode::All,
+        ));
         assert!(moved.diff.expect("diff").unchanged());
         let moved = moved.media.expect("the picture");
         assert!(moved.renamed && moved.old.is_none());
@@ -1053,7 +1149,7 @@ mod tests {
         git(&["add", "changed.png"]);
         assert_eq!(shown("changed.png", None, DiffMode::Staged), both);
         // An SVG has its pictures and its lines.
-        let drawing = super::load(&repo, "drawing.svg", None, all);
+        let drawing = super::load(&DiffJob::of(&repo, "drawing.svg", None, all));
         assert_eq!(kinds(&drawing.diff.expect("diff")), "-+");
         let new = drawing.media.and_then(|m| m.new).expect("a drawing");
         assert_eq!(new.text.as_deref(), Some("<svg width=\"2\"/>\n"));

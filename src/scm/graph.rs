@@ -550,7 +550,7 @@ mod tests {
 
     #[test]
     fn commit_files_of_normal_root_and_merge_commits() {
-        use crate::files::diff::{CommitId, DiffMode, load};
+        use crate::files::diff::{CommitId, DiffJob, DiffMode, load};
         let Some(repo) = TempRepo::new("graph-commit-files") else {
             return;
         };
@@ -578,17 +578,27 @@ mod tests {
         let files = commit_files(repo.path(), &root, false).expect("root files");
         assert_eq!(files[0].stat, Some((3, 0)));
         let id = CommitId::new(&root).expect("id");
-        let diff = load(repo.path(), "a.txt", None, DiffMode::Commit { hash: id })
-            .diff
-            .expect("diff");
+        let diff = load(&DiffJob::of(
+            repo.path(),
+            "a.txt",
+            None,
+            DiffMode::Commit { hash: id },
+        ))
+        .diff
+        .expect("diff");
         assert_eq!(&*diff.old_text, "");
         assert_eq!(&*diff.new_text, "1\n2\n3\n");
 
         // Against the first parent.
         let id = CommitId::new(&change).expect("id");
-        let diff = load(repo.path(), "a.txt", None, DiffMode::Commit { hash: id })
-            .diff
-            .expect("diff");
+        let diff = load(&DiffJob::of(
+            repo.path(),
+            "a.txt",
+            None,
+            DiffMode::Commit { hash: id },
+        ))
+        .diff
+        .expect("diff");
         assert_eq!(&*diff.old_text, "1\n2\n3\n");
         assert_eq!(&*diff.new_text, "1\nTWO\n3\n");
 

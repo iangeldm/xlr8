@@ -8525,9 +8525,10 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::SearchDone { request, matches } => self.on_search_done(request, matches),
             UserEvent::DiffReady {
                 request,
+                version,
                 result,
                 media,
-            } => self.on_diff_ready(request, result, media),
+            } => self.on_diff_ready(request, version, result, media),
             UserEvent::MediaOpened {
                 doc,
                 details,

@@ -240,6 +240,9 @@ pub enum UserEvent {
     /// `diff-worker` computed a diff for the diff view (SPEC 13).
     DiffReady {
         request: u64,
+        /// The version of the editor's text it was computed on; `None`: the
+        /// file on disk.
+        version: Option<u64>,
         result: Result<crate::files::diff::DiffModel, crate::files::document::OpenError>,
         /// Both versions of an image, SVG or PDF (SPEC 39).
         media: Option<Box<crate::files::diff::MediaVersions>>,

@@ -125,6 +125,8 @@ impl App {
             path: view.rel.clone(),
             old_path: view.old_path.clone(),
             mode: view.mode,
+            new_text: None,
+            old_text: None,
         };
         let proxy = &self.proxy;
         self.diff_worker
@@ -151,6 +153,7 @@ impl App {
     pub(super) fn on_diff_ready(
         &mut self,
         request: u64,
+        _version: Option<u64>,
         result: Result<DiffModel, OpenError>,
         media: Option<Box<MediaVersions>>,
     ) {
