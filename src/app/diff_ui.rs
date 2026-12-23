@@ -5,6 +5,8 @@
 
 use std::path::PathBuf;
 
+use std::time::Instant;
+
 use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
@@ -14,9 +16,27 @@ use crate::files::diff::{DiffJob, DiffMode, DiffModel, DiffWorker, MediaVersions
 use crate::files::document::OpenError;
 use crate::files::highlight::{HighlightRequest, HighlightWorker};
 use crate::input::Mods;
+use crate::media::MediaKind;
+use crate::tabs::Tab;
 use crate::ui::anim::AnimKey;
 use crate::ui::viewer::code::modeled_range;
-use crate::ui::viewer::{DiffLayout, DiffView, TabView};
+use crate::ui::viewer::{DiffLayout, DiffView, FileView, TabView};
+
+/// The lines of `view` that show in `rows` and are not highlighted yet.
+pub(super) fn missing_highlights(
+    view: &mut FileView,
+    rows: std::ops::Range<usize>,
+) -> Option<HighlightRequest> {
+    let doc = view.doc_id?;
+    let range = view.lines_of_rows(rows);
+    let cache = &mut view.highlight;
+    if cache.plain || cache.pending || cache.doc != Some(doc) {
+        return None;
+    }
+    let (first, last) = cache.missing(range)?;
+    cache.pending = true;
+    Some(HighlightRequest::Range { doc, first, last })
+}
 
 impl App {
     /// The layout asked for: `Alt+V` this run, else `diff.default_view`;
@@ -45,6 +65,60 @@ impl App {
             .and_then(|v| v.hunk_target(forward));
         if let Some(target) = target {
             self.viewer_scroll_to(target, true);
+            // The cursor goes along.
+            if let Some(diff) = self.active_tab_mut().and_then(|t| t.view.diff_mut())
+                && diff.edited().is_some()
+            {
+                diff.start_editing(None);
+            }
+        }
+    }
+
+    /// Gives the keyboard to the new side of the active diff (SPEC 40), on
+    /// `line` (from 0) or on the first change on screen.
+    pub(super) fn edit_diff(&mut self, line: Option<usize>) -> bool {
+        let Some(diff) = self.active_tab_mut().and_then(|t| t.view.diff_mut()) else {
+            return false;
+        };
+        if !diff.start_editing(line) {
+            return false;
+        }
+        if let Some(search) = &mut diff.search {
+            search.focused = false;
+        }
+        self.ensure_editor_cursor_visible();
+        self.schedule_redraw();
+        true
+    }
+
+    /// `Esc` with nothing else to close: back to reading.
+    pub(super) fn stop_editing_diff(&mut self) -> bool {
+        let Some(diff) = self.active_tab_mut().and_then(|t| t.view.diff_mut()) else {
+            return false;
+        };
+        let was_editing = std::mem::take(&mut diff.editing);
+        self.schedule_redraw();
+        was_editing
+    }
+
+    /// A press on the active diff: on the new side, it is where the editing
+    /// starts. `false`: there is nothing to edit there.
+    pub(super) fn diff_press(&mut self, pos: [f32; 2]) -> bool {
+        let Some(diff) = self.active_tab_mut().and_then(|t| t.view.diff_mut()) else {
+            return true;
+        };
+        let new_side = diff.live_editor().map(|e| e.layout.body);
+        if !new_side.is_some_and(|side| side.contains(pos[0], pos[1])) {
+            return false;
+        }
+        if let Some(search) = &mut diff.search {
+            search.focused = false;
+            search.replace_focused = false;
+        }
+        diff.edited().is_some() || {
+            let top = diff.scroll().max(0.0) as usize;
+            let line = diff.live_editor().map(|e| e.line_at(top).0);
+            diff.start_editing(line)
         }
     }
 
@@ -88,7 +162,7 @@ impl App {
             self.prompt = super::Prompt::None;
         }
         if let Some(i) = self.tabs.active_index() {
-            self.request_diff_at(i);
+            self.request_diff_at(i, false);
         }
         self.sync_watch();
         self.schedule_redraw();
@@ -106,8 +180,83 @@ impl App {
         self.open_diff(root, file.path, file.old_path, DiffMode::All, None);
     }
 
-    /// Asks `diff-worker` for the diff of the view in tab `i`.
-    pub(super) fn request_diff_at(&mut self, i: usize) {
+    /// Reads the file the diff in tab `i` shows, to edit it there (SPEC 40).
+    fn load_diff_editor(&mut self, i: usize) {
+        let diff = self.tabs.tabs().get(i).and_then(|t| t.view.diff());
+        let Some(diff) = diff.filter(|d| d.shows_file() && d.editor.is_none()) else {
+            return;
+        };
+        // A picture has nothing to edit.
+        let kind = MediaKind::detect(&diff.path, &[]);
+        if kind.is_some_and(|kind| kind != MediaKind::Svg) {
+            return;
+        }
+        let (path, rel) = (diff.path.clone(), diff.rel.clone());
+        let (request, open) = self.request_text(path.clone());
+        let tab = self.tabs.tabs_mut().get_mut(i);
+        if let Some(diff) = tab.and_then(|t| t.view.diff_mut()) {
+            diff.set_editor(FileView::new(path, rel, request));
+        }
+        if let Some(text) = open {
+            self.on_file_loaded(request, Ok(text));
+        }
+    }
+
+    /// The file `request` read is in: the diff that shows it follows.
+    pub(super) fn diff_file_loaded(&mut self, request: u64) {
+        let asked = |t: &Tab| {
+            let diff = t.view.diff().and_then(|d| d.editor.as_ref());
+            diff.is_some_and(|e| e.request == request)
+        };
+        let Some(i) = self.tabs.tabs().iter().position(asked) else {
+            return;
+        };
+        let Some(diff) = self.tabs.tabs_mut()[i].view.diff_mut() else {
+            return;
+        };
+        if !diff.has_no_text() {
+            if diff.file_loaded() {
+                self.request_diff_at(i, true);
+            }
+            return;
+        }
+        let was_live = diff.live;
+        if let Some(mut editor) = diff.drop_editor() {
+            self.forget_file_highlight(&mut editor);
+            if was_live {
+                self.lsp_file_closed(&editor.path);
+            }
+        }
+        if was_live {
+            self.request_diff_at(i, false);
+        }
+    }
+
+    /// Computes again the diffs whose text changed a moment ago. Returns when
+    /// the next one is due.
+    pub(super) fn diff_timers_tick(&mut self, now: Instant) -> Option<Instant> {
+        let mut next: Option<Instant> = None;
+        let mut due = Vec::new();
+        for (i, tab) in self.tabs.tabs_mut().iter_mut().enumerate() {
+            let Some(diff) = tab.view.diff_mut() else {
+                continue;
+            };
+            match diff.diff_due {
+                Some(at) if now >= at => due.push(i),
+                Some(at) => next = Some(next.map_or(at, |next| next.min(at))),
+                None => {}
+            }
+        }
+        for i in due {
+            self.request_diff_at(i, true);
+        }
+        next
+    }
+
+    /// Asks `diff-worker` for the diff of the view in tab `i`. With
+    /// `same_old`, only the new side changed since the last one.
+    pub(super) fn request_diff_at(&mut self, i: usize, same_old: bool) {
+        self.load_diff_editor(i);
         self.viewer_request += 1;
         let request = self.viewer_request;
         let Some(tab) = self.tabs.tabs_mut().get_mut(i) else {
@@ -117,7 +266,21 @@ impl App {
         let Some(view) = tab.view.diff_mut().filter(|v| !v.texts) else {
             return;
         };
+        view.conflicted = self.changes.as_ref().is_some_and(|c| {
+            let conflict = Some(crate::git::ChangeKind::Conflict);
+            c.repo_root == view.repo_root
+                && c.files
+                    .iter()
+                    .any(|f| f.path == view.rel && f.unstaged == conflict)
+        });
         view.request = request;
+        view.diff_due = None;
+        view.asked = Some(Instant::now());
+        let new_text = view
+            .buffer()
+            .map(|b| (b.to_arc_text_and_line_starts().0, b.version));
+        let old = view.model.as_ref().filter(|m| m.mode == view.mode);
+        let old_text = old.filter(|_| same_old).map(|m| m.old_text.clone());
         let job = DiffJob {
             request,
             view: view_id,
@@ -125,8 +288,8 @@ impl App {
             path: view.rel.clone(),
             old_path: view.old_path.clone(),
             mode: view.mode,
-            new_text: None,
-            old_text: None,
+            new_text,
+            old_text,
         };
         let proxy = &self.proxy;
         self.diff_worker
@@ -145,7 +308,7 @@ impl App {
             .map(|(i, _)| i)
             .collect();
         for i in open {
-            self.request_diff_at(i);
+            self.request_diff_at(i, false);
         }
     }
 
@@ -153,7 +316,7 @@ impl App {
     pub(super) fn on_diff_ready(
         &mut self,
         request: u64,
-        _version: Option<u64>,
+        version: Option<u64>,
         result: Result<DiffModel, OpenError>,
         media: Option<Box<MediaVersions>>,
     ) {
@@ -171,32 +334,49 @@ impl App {
         let Some(view) = tab.view.diff_mut() else {
             return;
         };
-        let texts = |v: &DiffView| {
-            v.model
-                .as_ref()
-                .map(|m| (m.old_text.clone(), m.new_text.clone()))
+        if let Some(asked) = view.asked.take() {
+            view.took = asked.elapsed();
+        }
+        let texts = |v: &DiffView| match &v.model {
+            Some(m) => (Some(m.old_text.clone()), Some(m.new_text.clone())),
+            None => (None, None),
         };
         let before = texts(view);
-        view.apply(result);
+        let scroll = view.scroll();
+        if !view.apply(result, version) {
+            // The text changed since. Already asked for, but for a file that
+            // was read later than its diff.
+            if version.is_none() {
+                self.request_diff_at(i, true);
+            }
+            return;
+        }
+        let moved = view.scroll() != scroll;
         let viewer_request = &mut self.viewer_request;
         let opens_media = view.apply_media(media.map(|m| *m), || {
             *viewer_request += 1;
             *viewer_request
         });
         let after = texts(view);
-        let changed = match (&before, &after) {
-            (Some((a, b)), Some((c, d))) => a != c || b != d,
-            (None, None) => false,
-            _ => true,
-        };
+        let changed = before != after;
+        // The editor has the new side highlighted already.
+        let changed_sides = [
+            before.0 != after.0,
+            before.1 != after.1 && !view.live || view.live && view.hl_new.doc.is_some(),
+        ];
+        let live = view.live;
+        let id = tab.id.0;
+        if moved {
+            self.ui_state.anims.remove(AnimKey::ViewerScroll(id));
+        }
         let research = view.search.as_ref().is_some_and(|s| !s.query.is_empty());
-        if changed {
-            // Both sides are highlighted from scratch.
-            let closes: Vec<u64> = view
-                .hl_old
-                .reset()
+        if changed_sides.contains(&true) {
+            // A side that changed is highlighted from scratch.
+            let sides = [&mut view.hl_old, &mut view.hl_new];
+            let closes: Vec<u64> = sides
                 .into_iter()
-                .chain(view.hl_new.reset())
+                .zip(changed_sides)
+                .filter_map(|(side, changed)| changed.then(|| side.reset())?)
                 .collect();
             let mut opens = Vec::new();
             if let Some(model) = &view.model {
@@ -218,6 +398,9 @@ impl App {
                         model.new_starts.clone(),
                     ),
                 ] {
+                    if !changed_sides[usize::from(new_side)] || (new_side && live) {
+                        continue;
+                    }
                     self.viewer_request += 1;
                     let doc = self.viewer_request;
                     if new_side {
@@ -263,8 +446,11 @@ impl App {
             return;
         }
         let range = modeled_range(top, view.layout.visible_lines(), view.row_count(view.shown));
-        let (old, new) = view.lines_in(range);
+        let (old, new) = view.lines_in(range.clone());
         let mut jobs = Vec::new();
+        if let Some(editor) = view.editor.as_deref_mut().filter(|_| view.live) {
+            jobs.extend(missing_highlights(editor, range));
+        }
         for (lines, cache) in [(old, &mut view.hl_old), (new, &mut view.hl_new)] {
             let (Some(doc), Some(&lo), Some(&hi)) =
                 (cache.doc, lines.iter().min(), lines.iter().max())
@@ -299,8 +485,9 @@ impl App {
             return;
         }
         view.mode = mode;
+        view.editing &= view.shows_file();
         view.expanded_folds.clear();
-        self.request_diff_at(i);
+        self.request_diff_at(i, false);
         self.schedule_redraw();
     }
 
@@ -323,11 +510,16 @@ impl App {
         };
         match &tab.view {
             TabView::Diff(v) => {
-                let (path, line) = (v.path.clone(), v.top_new_line());
-                self.open_file(path);
-                if let Some(view) = self.active_tab_mut().and_then(|t| t.view.file_mut()) {
-                    view.scroll_line = line.saturating_sub(1) as f32;
-                }
+                let line = match v.edited() {
+                    Some(editor) => editor.editor_line(),
+                    None => v.top_new_line(),
+                };
+                let path = v.path.clone();
+                self.open_file(path.clone());
+                // Once the file is read, if it was not open.
+                let line = line.saturating_sub(1) as usize;
+                self.lsp_pending_jump = Some((path.clone(), line, 0));
+                self.apply_pending_jump(&path);
             }
             TabView::File(ed) => {
                 let Some(v) = ed.active_view() else {
@@ -374,11 +566,16 @@ impl App {
             return true;
         }
         let plain = !mods.ctrl() && !mods.alt() && !mods.super_key();
+        if plain && event.logical_key == Key::Named(NamedKey::F7) {
+            self.jump_hunk(!mods.shift());
+            return true;
+        }
+        // The rest is typed while editing.
+        if self.active_file_view().is_some() {
+            return false;
+        }
         match &event.logical_key {
-            Key::Named(NamedKey::F7) if plain => {
-                self.jump_hunk(!mods.shift());
-                true
-            }
+            Key::Named(NamedKey::Enter) if plain && !mods.shift() => self.edit_diff(None),
             Key::Character(c) if plain && c.as_str() == "]" => {
                 self.jump_hunk(true);
                 true

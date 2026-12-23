@@ -20,6 +20,7 @@ use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
 use crate::ui::files::search::SearchWidget;
 use crate::ui::sidebar::ToolsTab;
 use crate::ui::toast::ToastKind;
+use crate::ui::viewer::{TabView, paths_equal};
 use crate::ui::widgets::ButtonKind;
 
 impl App {
@@ -60,11 +61,9 @@ impl App {
     /// The text selected in the focused window, or in its input editor.
     pub(super) fn focused_selection(&self) -> Option<String> {
         let tab = self.tabs.active()?;
-        if let Some(editor) = tab.view.editor() {
-            return editor
-                .active_view()
-                .and_then(|view| view.buffer.as_ref())
-                .and_then(|buffer| buffer.selected_text());
+        if matches!(tab.view, TabView::File(_) | TabView::Diff(_)) {
+            let buffer = tab.view.file().and_then(|view| view.buffer.as_ref());
+            return buffer.and_then(|buffer| buffer.selected_text());
         }
         if !tab.view.is_terminal() {
             return None;
@@ -403,12 +402,11 @@ impl App {
         let mut disk = Vec::new();
         for file in plan.drain(..) {
             let open = self.tabs.tabs().iter().find_map(|tab| {
-                let editor = tab.view.editor()?;
-                let at = editor.find_path(&file.path)?;
-                let dirty = editor.tabs[at]
-                    .buffer
-                    .as_ref()
-                    .is_some_and(|b| b.is_dirty());
+                let views = tab.view.file_views();
+                let at = views
+                    .iter()
+                    .position(|v| paths_equal(&v.path, &file.path) && v.git_output.is_none())?;
+                let dirty = views[at].buffer.as_ref().is_some_and(|b| b.is_dirty());
                 dirty.then_some((tab.id, at))
             });
             let Some((tab, at)) = open else {
@@ -431,8 +429,7 @@ impl App {
     ) -> Option<&mut crate::ui::viewer::FileView> {
         self.tabs
             .get_mut(tab)
-            .and_then(|t| t.view.editor_mut())
-            .and_then(|editor| editor.tabs.get_mut(at))
+            .and_then(|t| t.view.file_views_mut().get_mut(at))
     }
 
     fn replace_in_buffer(
@@ -455,22 +452,26 @@ impl App {
         let positions = replace::buffer_edits(&content, &edits);
         let before = self.tabs.active_id();
         self.tabs.activate_id(tab);
+        // The view being edited, for what follows an edit.
+        let mut was_editing = None;
+        match self.tabs.get_mut(tab).map(|t| &mut t.view) {
+            Some(TabView::File(editor)) => editor.active = at,
+            Some(TabView::Diff(diff)) => {
+                was_editing = Some(std::mem::replace(&mut diff.editing, true));
+            }
+            _ => {}
+        }
         let edited = self
-            .tabs
-            .get_mut(tab)
-            .and_then(|t| t.view.editor_mut())
-            .and_then(|editor| {
-                editor.active = at;
-                editor
-                    .tabs
-                    .get_mut(at)?
-                    .buffer
-                    .as_mut()?
-                    .apply_edits_atomic(positions)
-            });
+            .editor_view_mut(tab, at)
+            .and_then(|view| view.buffer.as_mut()?.apply_edits_atomic(positions));
         let line = edited.ok_or_else(|| replace::CHANGED.to_owned());
         if let Ok(line) = line {
             self.note_active_buffer_edited(line);
+        }
+        if let Some(editing) = was_editing
+            && let Some(diff) = self.tabs.get_mut(tab).and_then(|t| t.view.diff_mut())
+        {
+            diff.editing = editing;
         }
         if let Some(before) = before {
             self.tabs.activate_id(before);

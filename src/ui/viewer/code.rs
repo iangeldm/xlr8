@@ -10,7 +10,7 @@ use crate::ui::state::UiState;
 use winit::window::CursorIcon;
 
 use crate::config::theme::{ResolvedSyntax, ResolvedUiTokens, Rgb};
-use crate::files::document::{MAX_PAINTED_CHARS, TAB_WIDTH};
+use crate::files::document::MAX_PAINTED_CHARS;
 use crate::files::highlight::{StyledSpan, SyntaxColor};
 use crate::lint::{Diagnostic, Severity};
 
@@ -165,13 +165,8 @@ fn draw_wavy_underline(p: &mut Painter, x0: f32, uy: f32, w: f32, color: [f32; 4
 }
 
 /// The painted text of `line` in display columns `[first, first + count)`
-/// (tabs expanded to [`TAB_WIDTH`], `…` past [`MAX_PAINTED_CHARS`]), split
+/// (tabs expanded to stops of `tab_size`, `…` past [`MAX_PAINTED_CHARS`]), split
 /// where the color of `spans` changes.
-pub fn painted_runs(line: &str, spans: &[StyledSpan], first: usize, count: usize) -> Vec<Run> {
-    painted_runs_with_tab(line, spans, first, count, TAB_WIDTH)
-}
-
-/// Same as [`painted_runs`] with an explicit `tab_size` stop width.
 pub fn painted_runs_with_tab(
     line: &str,
     spans: &[StyledSpan],
@@ -322,8 +317,31 @@ pub(crate) fn render_code(
     hits: &mut Vec<HitRegion>,
     body: Rect,
 ) {
+    p.base(body, rgba(params.code.colors.background, 1.0), body);
+    render_lines(p, view, params, ui, hits, body, None);
+}
+
+/// The new side of a diff, drawn by its editor over what the diff paints:
+/// the backgrounds, the numbers and the marks (SPEC 40).
+pub(crate) struct DiffFrame {
+    /// Where the text goes in the body.
+    pub text: Rect,
+    /// Being edited: the current line and the selection show.
+    pub editing: bool,
+    pub caret: bool,
+}
+
+/// The lines of `view` in `body`, and all that goes with them.
+pub(crate) fn render_lines(
+    p: &mut Painter,
+    view: &mut FileView,
+    params: &ViewerParams,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    body: Rect,
+    diff: Option<DiffFrame>,
+) {
     let colors = params.code.colors;
-    p.base(body, rgba(colors.background, 1.0), body);
     let line_count = view.line_count();
     if line_count == 0 {
         return;
@@ -332,11 +350,17 @@ pub(crate) fn render_code(
     let tab_size = usize::from(params.tab_size.clamp(1, 8));
     let line_h = view.layout.line_h;
     let char_w = view.layout.char_w;
-    let size = params.editor_font_px / p.scale;
+    let size = match diff {
+        Some(_) => params.font_px / p.scale,
+        None => params.editor_font_px / p.scale,
+    };
     let pad = p.s(SPACE[4]);
     // Extra air between the line numbers and the code (SPEC 22).
     let number_gap = p.s(SPACE[3]);
-    let gutter_w = (gutter_digits(line_count) as f32 * char_w + pad * 2.0 + number_gap).ceil();
+    let gutter_w = match &diff {
+        Some(frame) => frame.text.x - body.x,
+        None => (gutter_digits(line_count) as f32 * char_w + pad * 2.0 + number_gap).ceil(),
+    };
     let text = Rect::new(
         body.x + gutter_w,
         body.y,
@@ -345,15 +369,17 @@ pub(crate) fn render_code(
     );
     view.layout.text = text;
     view.set_swatches(params.color_swatches, tab_size);
-    let fit = (text.w / char_w).floor() as usize;
-    view.set_wrap(
-        params
-            .word_wrap
-            .then_some((fit.saturating_sub(1), tab_size)),
-    );
+    if diff.is_none() {
+        let fit = (text.w / char_w).floor() as usize;
+        view.set_wrap(
+            params
+                .word_wrap
+                .then_some((fit.saturating_sub(1), tab_size)),
+        );
+        push_text_hit(hits, body);
+        view.scroll_x = view.scroll_x.clamp(0.0, view.max_scroll_x());
+    }
     view.sync_hidden();
-    push_text_hit(hits, body);
-    view.scroll_x = view.scroll_x.clamp(0.0, view.max_scroll_x());
     let scroll_x = view.scroll_x;
 
     let top = params.top.max(0.0);
@@ -361,21 +387,22 @@ pub(crate) fn render_code(
     let dy = ((top - first as f32) * line_h).round();
     let rows = (body.h / line_h).ceil() as usize + 1;
     // The line and the stretch of it each row on screen shows.
-    let shown: Vec<(usize, usize, Segment)> = (first..(first + rows).min(view.row_count()))
+    let shown: Vec<(usize, usize, usize, Segment)> = (first..(first + rows).min(view.row_count()))
+        .filter(|&row| view.rows.as_ref().is_none_or(|map| map.shows(row)))
         .map(|row| {
             let (line, sub) = view.line_at(row);
-            (line, sub, view.segment(line, sub))
+            (row - first, line, sub, view.segment(line, sub))
         })
         .collect();
-    if let (Some((first, ..)), Some((last, ..))) = (shown.first(), shown.last()) {
+    if let (Some((_, first, ..)), Some((_, last, ..))) = (shown.first(), shown.last()) {
         view.sync_swatches(*first..=*last);
     }
     let no_colors = LineColors::default();
     let col0 = (scroll_x / char_w).floor() as usize;
     let cols = (text.w / char_w).ceil() as usize + 2;
 
-    let matching = params
-        .bracket_matching
+    let idle = diff.as_ref().is_some_and(|frame| !frame.editing);
+    let matching = (params.bracket_matching && !idle)
         .then(|| view.bracket_pair())
         .flatten()
         .map(|(a, b)| ((a.line, a.byte_col), (b.line, b.byte_col)));
@@ -385,6 +412,7 @@ pub(crate) fn render_code(
             .map(|(a, b)| ((a.line, a.byte_col), (b.line, b.byte_col)));
         let show_caret = view.is_editable()
             && params.focused
+            && diff.as_ref().is_none_or(|frame| frame.caret)
             && view.goto.is_none()
             && !view.search.as_ref().is_some_and(|s| s.focused);
         let caret = show_caret.then_some((buf.cursor.line, buf.cursor.byte_col));
@@ -401,11 +429,18 @@ pub(crate) fn render_code(
         (cur, sel, None)
     };
 
+    let (current, selection) = match idle {
+        true => (None, None),
+        false => (current, selection),
+    };
+
     let muted = rgba(colors.gutter_foreground, 1.0);
     let fg = rgba(colors.gutter_active_foreground, 1.0);
     let sel_color = rgba(colors.selection, 0.9);
     let opacity = crate::ui::design::window_opacity();
-    let current_line_bg = rgba(colors.current_line, if opacity < 1.0 { 0.4 } else { 1.0 });
+    // Over the background of a changed line, which has to show.
+    let soft = opacity < 1.0 || diff.is_some();
+    let current_line_bg = rgba(colors.current_line, if soft { 0.4 } else { 1.0 });
     let bracket_bg = rgba(colors.bracket_match, 1.0);
     let bracket_border = Some(rgba(colors.indent_guide_active, 1.0));
     let bracket_radius = p.s(2.0);
@@ -450,7 +485,7 @@ pub(crate) fn render_code(
         .and_then(|(indents, line)| indents.active(line));
     let guide_w = 1.0;
 
-    for (row, &(i, sub, segment)) in shown.iter().enumerate() {
+    for &(row, i, sub, segment) in &shown {
         let y = body.y + row as f32 * line_h - dy;
         // Display column 0 of the line, as this row draws it.
         let LineColors {
@@ -590,7 +625,7 @@ pub(crate) fn render_code(
             }
         }
 
-        if sub == 0 {
+        if sub == 0 && diff.is_none() {
             let number = format_usize_stack(i + 1, &mut num_buf);
             let shaped = p.text(number, UiFont::Mono, size, WEIGHT_REGULAR, None);
             let nx = body.x + gutter_w - pad - number_gap - shaped.width;
@@ -832,6 +867,11 @@ pub(crate) fn render_code(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::document::TAB_WIDTH;
+
+    fn painted_runs(line: &str, spans: &[StyledSpan], first: usize, count: usize) -> Vec<Run> {
+        painted_runs_with_tab(line, spans, first, count, TAB_WIDTH)
+    }
 
     #[test]
     fn modeled_lines_have_a_margin() {

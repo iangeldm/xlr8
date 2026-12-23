@@ -273,6 +273,9 @@ pub struct CodeBuffer {
     pub disk_mtime: Option<SystemTime>,
     pub external_state: ExternalFileState,
     history: Rc<RefCell<History>>,
+    /// Someone else than the other buffers of the file follows the changes:
+    /// the rows of a diff.
+    pub watched: bool,
     /// Changes the other buffers of the file have not seen; none are kept
     /// while there is no other.
     pending_splices: Vec<LineSplice>,
@@ -301,6 +304,7 @@ impl CodeBuffer {
             disk_mtime: None,
             external_state: ExternalFileState::Synced,
             history: Rc::default(),
+            watched: false,
             pending_splices: Vec::new(),
             pending_lsp_deltas: Vec::new(),
         }
@@ -331,6 +335,7 @@ impl CodeBuffer {
             disk_mtime,
             external_state: ExternalFileState::Synced,
             history: Rc::default(),
+            watched: false,
             pending_splices: Vec::new(),
             pending_lsp_deltas: Vec::new(),
         }
@@ -367,6 +372,7 @@ impl CodeBuffer {
             disk_mtime,
             external_state: ExternalFileState::Synced,
             history: Rc::default(),
+            watched: false,
             pending_splices: Vec::new(),
             pending_lsp_deltas: Vec::new(),
         }
@@ -387,6 +393,7 @@ impl CodeBuffer {
             disk_mtime: self.disk_mtime,
             external_state: self.external_state,
             history: Rc::clone(&self.history),
+            watched: false,
             pending_splices: Vec::new(),
             pending_lsp_deltas: Vec::new(),
         }
@@ -397,7 +404,7 @@ impl CodeBuffer {
     }
 
     fn note_splice(&mut self, start: usize, removed: usize, added: &[String]) {
-        if self.is_shared() {
+        if self.watched || self.is_shared() {
             self.pending_splices.push(LineSplice {
                 start,
                 removed,

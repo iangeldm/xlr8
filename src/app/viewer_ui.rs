@@ -67,6 +67,12 @@ impl App {
         self.active_tab().and_then(|t| t.view.file())
     }
 
+    /// The text of the active view that can be edited, even while a diff only
+    /// shows it.
+    pub(super) fn active_text(&self) -> Option<&FileView> {
+        self.active_tab().and_then(|t| t.view.text())
+    }
+
     pub(super) fn active_file_view_mut(&mut self) -> Option<&mut FileView> {
         self.active_tab_mut().and_then(|t| t.view.file_mut())
     }
@@ -110,19 +116,13 @@ impl App {
             if matches!(self.prompt, Prompt::FilesTree) {
                 self.prompt = Prompt::None;
             }
+            self.apply_pending_jump(&path);
             self.schedule_redraw();
             return;
         }
 
         let relative = self.viewer_relative(&path);
-        // Open in another window too: its text, not the one on disk.
-        let open = self.text_of_open_file(&path);
-        let request = if open.is_some() {
-            self.viewer_request += 1;
-            self.viewer_request
-        } else {
-            self.request_file(path.clone(), false)
-        };
+        let (request, open) = self.request_text(path.clone());
         let new_view = FileView::new(path, relative, request);
         let Some(tab) = self.active_tab_mut() else {
             return;
@@ -150,6 +150,30 @@ impl App {
         }
         self.sync_watch();
         self.schedule_redraw();
+    }
+
+    /// Asks for the text of `path` for a new view, unless another view has it
+    /// open: that one is its text, not the one on disk.
+    pub(super) fn request_text(&mut self, path: PathBuf) -> (u64, Option<Document>) {
+        let open = self.text_of_open_file(&path);
+        if open.is_none() {
+            return (self.request_file(path, false), None);
+        }
+        self.viewer_request += 1;
+        (self.viewer_request, open)
+    }
+
+    /// Goes where a jump to `path` was heading, once the file is there.
+    pub(super) fn apply_pending_jump(&mut self, path: &std::path::Path) {
+        let is_open = self
+            .active_file_view()
+            .is_some_and(|v| v.path == path && v.buffer.is_some());
+        if let Some((_, line, col)) = self
+            .lsp_pending_jump
+            .take_if(|(target, _, _)| is_open && target == path)
+        {
+            self.lsp_jump_to_location(path.to_path_buf(), line, col, false);
+        }
     }
 
     /// The text of `path` in a view that has it open for editing.
@@ -210,8 +234,21 @@ impl App {
         let Some((edit, request)) = found else {
             return;
         };
-        for view in Self::other_views(&mut self.tabs, path, request) {
-            view.follow(&edit, now, on_change, tab_size);
+        for tab in self.tabs.tabs_mut() {
+            if let TabView::Diff(diff) = &mut tab.view {
+                let editor = diff.editor.as_ref().filter(|e| e.path == path);
+                match editor.map(|e| e.request) {
+                    Some(own) if own == request => diff.spliced(&edit.splices, now),
+                    Some(_) => diff.follow(&edit, now, on_change, tab_size),
+                    None => {}
+                }
+                continue;
+            }
+            for view in tab.view.file_views_mut() {
+                if view.path == path && view.request != request {
+                    view.follow(&edit, now, on_change, tab_size);
+                }
+            }
         }
         self.schedule_redraw();
     }
@@ -419,6 +456,7 @@ impl App {
                     text,
                 });
         }
+        self.diff_file_loaded(request);
         self.share_edits(&path);
         let is_open = is_shared || initial_lsp_open.is_some();
         if let Some((path, version, text, line_count)) = initial_lsp_open {
@@ -426,13 +464,8 @@ impl App {
         } else if is_shared {
             self.lsp_label_view_of(&path);
         }
-        if is_open
-            && let Some((ref jump_path, jump_line, jump_col)) = self.lsp_pending_jump
-            && *jump_path == path
-        {
-            let (jl, jc) = (jump_line, jump_col);
-            self.lsp_pending_jump = None;
-            self.lsp_jump_to_location(path.clone(), jl, jc, false);
+        if is_open {
+            self.apply_pending_jump(&path);
         }
         // The matches of a changed text are found again (only the active
         // view searches).
@@ -453,12 +486,7 @@ impl App {
     /// A view left its tab: the worker drops its document(s).
     pub(super) fn forget_highlights(&mut self, mut view: TabView) {
         for file in view.file_views().iter().filter(|v| v.buffer.is_some()) {
-            if Self::other_views(&mut self.tabs, &file.path, 0)
-                .next()
-                .is_none()
-            {
-                self.lsp_notify_did_close(file.path.clone());
-            }
+            self.lsp_file_closed(&file.path);
         }
         let docs: Vec<u64> = match &mut view {
             TabView::File(ed) => ed
@@ -471,6 +499,7 @@ impl App {
                 .reset()
                 .into_iter()
                 .chain(v.hl_new.reset())
+                .chain(v.editor.as_mut().and_then(|e| e.highlight.reset()))
                 .collect(),
             TabView::Api(w) => w
                 .body
@@ -514,7 +543,14 @@ impl App {
         }
     }
 
-    fn forget_file_highlight(&mut self, view: &mut FileView) {
+    /// A view of `path` is gone: with the last one, its server forgets it.
+    pub(super) fn lsp_file_closed(&mut self, path: &std::path::Path) {
+        if Self::other_views(&mut self.tabs, path, 0).next().is_none() {
+            self.lsp_notify_did_close(path.to_path_buf());
+        }
+    }
+
+    pub(super) fn forget_file_highlight(&mut self, view: &mut FileView) {
         if let Some(doc) = view.highlight.reset()
             && let Some(worker) = &self.highlight_worker
         {
@@ -533,25 +569,11 @@ impl App {
         let Some(view) = self.active_file_view_mut() else {
             return;
         };
-        let Some(doc_id) = view.doc_id else {
-            return;
-        };
         let range = modeled_range(top, view.layout.visible_lines(), view.row_count());
-        let range = view.lines_of_rows(range);
-        let cache = &mut view.highlight;
-        if cache.plain || cache.pending || cache.doc != Some(doc_id) {
-            return;
-        }
-        let Some((first, last)) = cache.missing(range) else {
-            return;
-        };
-        cache.pending = true;
-        if let Some(worker) = &self.highlight_worker {
-            worker.request(HighlightRequest::Range {
-                doc: doc_id,
-                first,
-                last,
-            });
+        if let Some(job) = super::diff_ui::missing_highlights(view, range)
+            && let Some(worker) = &self.highlight_worker
+        {
+            worker.request(job);
         }
     }
 
@@ -569,7 +591,13 @@ impl App {
             .iter_mut()
             .flat_map(|t| match &mut t.view {
                 TabView::File(ed) => ed.tabs.iter_mut().map(|v| &mut v.highlight).collect(),
-                TabView::Diff(v) => vec![&mut v.hl_old, &mut v.hl_new],
+                TabView::Diff(v) => {
+                    let editor = v.editor.as_mut().map(|e| &mut e.highlight);
+                    [&mut v.hl_old, &mut v.hl_new]
+                        .into_iter()
+                        .chain(editor)
+                        .collect()
+                }
                 TabView::Api(w) => vec![&mut w.body.highlight, &mut w.response.highlight],
                 #[cfg(feature = "sql")]
                 TabView::Sql(w) => vec![&mut w.editor.highlight],
@@ -691,13 +719,15 @@ impl App {
             .filter(|(_, t)| {
                 t.view
                     .diff()
+                    // The editor reads the file again, and the diff follows.
+                    .filter(|v| v.editor.is_none())
                     .and_then(|v| v.path.parent())
                     .is_some_and(|parent| dirs.iter().any(|d| d == parent))
             })
             .map(|(i, _)| i)
             .collect();
         for i in diffs {
-            self.request_diff_at(i);
+            self.request_diff_at(i, false);
         }
         for (i, j, path, plain) in wanted {
             let request = self.request_file(path, plain);
@@ -716,7 +746,10 @@ impl App {
     /// line or the top visible one.
     pub(super) fn viewer_editor_request(&self) -> Option<EditorRequest> {
         if let Some(diff) = self.active_tab().and_then(|t| t.view.diff()) {
-            let line = diff.model.as_ref().map(|_| diff.top_new_line());
+            let line = diff.model.as_ref().map(|_| match diff.edited() {
+                Some(editor) => editor.editor_line(),
+                None => diff.top_new_line(),
+            });
             return Some(EditorRequest::File(diff.path.clone(), line));
         }
         let view = self.active_file_view().filter(|v| v.git_output.is_none())?;
@@ -874,6 +907,9 @@ impl App {
             self.markdown_press(pos);
             return;
         }
+        if !self.diff_press(pos) {
+            return;
+        }
         if let Some(view) = self.active_file_view_mut() {
             view.completion = None;
         }
@@ -1016,6 +1052,7 @@ impl App {
             view.color_popup = None;
             if let Some((from, line)) = target {
                 self.lsp_nav_stack.push(crate::lsp::nav::NavLocation {
+                    tab: self.tabs.active_id(),
                     path: path.clone(),
                     line: from.line,
                     byte_col: from.byte_col,
@@ -1478,7 +1515,7 @@ impl App {
             ViewerAction::ToggleDiff => self.toggle_file_diff(),
             ViewerAction::ToggleLayout => self.toggle_diff_layout(),
             ViewerAction::BannerKeep => {
-                if let Some(path) = self.active_file_view().map(|v| v.path.clone()) {
+                if let Some(path) = self.active_text().map(|v| v.path.clone()) {
                     for view in Self::other_views(&mut self.tabs, &path, 0) {
                         if let Some(buf) = &mut view.buffer {
                             buf.external_state = ExternalFileState::Synced;
@@ -1490,9 +1527,9 @@ impl App {
             ViewerAction::LspStripDismiss => self.lsp_dismiss_strip(),
             ViewerAction::BannerReload => {
                 let target = self
-                    .active_file_view()
-                    .map(|v| (v.path.clone(), v.force_plain));
-                if let Some((path, force_plain)) = target {
+                    .active_text()
+                    .map(|v| (v.path.clone(), v.force_plain, v.request));
+                if let Some((path, force_plain, asked)) = target {
                     let req = self.request_file(path.clone(), force_plain);
                     // Nothing to keep: the text on disk replaces it, in every
                     // view of the file.
@@ -1502,7 +1539,8 @@ impl App {
                             buf.mark_saved(buf.version, None);
                         }
                     }
-                    if let Some(view) = self.active_file_view_mut() {
+                    let views = Self::other_views(&mut self.tabs, &path, 0);
+                    for view in views.filter(|v| v.request == asked) {
                         view.request = req;
                     }
                 }
@@ -1830,9 +1868,14 @@ impl App {
             Key::Named(NamedKey::Enter) => {
                 let line = text.parse::<usize>().ok();
                 view.goto = None;
-                if let Some(line) = line {
-                    view.go_to_line(line);
-                    let target = view.scroll_line;
+                if let Some(line) = line
+                    && let Some(tab) = self.active_tab_mut()
+                {
+                    tab.view.reveal_line(line.saturating_sub(1));
+                    if let Some(view) = tab.view.file_mut() {
+                        view.go_to_line(line);
+                    }
+                    let target = tab.view.scroll();
                     if let Some(tab) = self.tabs.active_id() {
                         self.ui_state.anims.remove(AnimKey::ViewerScroll(tab.0));
                     }
@@ -1991,9 +2034,9 @@ impl App {
         // In the diff the search lines are inline rows.
         let top = match &tab.view {
             TabView::Diff(v) => match v.shown {
-                crate::ui::viewer::DiffLayout::Inline => v.scroll_row,
+                crate::ui::viewer::DiffLayout::Inline => v.scroll(),
                 crate::ui::viewer::DiffLayout::SideBySide => {
-                    v.inline_of_display(v.scroll_row.floor().max(0.0) as usize) as f32
+                    v.inline_of_display(v.scroll().floor().max(0.0) as usize) as f32
                 }
             },
             view => view.scroll(),
@@ -2025,8 +2068,9 @@ impl App {
             return;
         };
         let layout = tab.view.layout();
-        if let Some(view) = tab.view.file_mut() {
-            view.reveal_line(line as usize);
+        // In a diff it is a row, and always there.
+        if tab.view.diff().is_none() {
+            tab.view.reveal_line(line as usize);
         }
         let (row, text) = match &tab.view {
             TabView::File(ed) => {
@@ -2041,13 +2085,7 @@ impl App {
             }
             TabView::Diff(v) => (
                 v.display_row(line as usize, v.shown) as f32,
-                v.search_text.as_ref().map(|(t, s)| {
-                    let a = s.get(line as usize).copied().unwrap_or(0) as usize;
-                    let b = s
-                        .get(line as usize + 1)
-                        .map_or(t.len(), |&n| (n as usize).saturating_sub(1));
-                    t.get(a..b).unwrap_or("").to_owned()
-                }),
+                Some(v.row_text(line as usize).to_owned()),
             ),
             TabView::Api(w) => {
                 let Some(v) = w.editor() else {
@@ -2083,7 +2121,7 @@ impl App {
             let w = layout.text.w;
             let current = match &tab.view {
                 TabView::File(ed) => ed.active_view().map_or(0.0, |v| v.scroll_x),
-                TabView::Diff(v) => v.scroll_x,
+                TabView::Diff(v) => v.scroll_x(),
                 TabView::Api(w) => w.editor().map_or(0.0, |v| v.scroll_x),
                 #[cfg(feature = "sql")]
                 TabView::Sql(w) => w.editor().map_or(0.0, |v| v.scroll_x),
@@ -2434,7 +2472,7 @@ impl App {
 
     pub(super) fn editor_options(&self) -> EditOptions {
         let cfg = &self.settings.config.code_editor;
-        let indent = self.active_file_view().map_or(
+        let indent = self.active_text().map_or(
             crate::files::indent::FileIndent {
                 tab_size: cfg.tab_size.clamp(1, 8),
                 insert_spaces: cfg.insert_spaces,
@@ -2754,6 +2792,15 @@ impl App {
 
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => {
+                // Out of a diff, once nothing is left to close.
+                let nothing = |v: &FileView| {
+                    v.snippet_session.is_none()
+                        && v.lsp_hover.is_none()
+                        && v.lsp_signature.is_none()
+                };
+                if self.active_file_view().is_some_and(nothing) && self.stop_editing_diff() {
+                    return true;
+                }
                 if let Some(view) = self.active_file_view_mut() {
                     view.snippet_session = None;
                     view.lsp_hover = None;
@@ -3192,11 +3239,12 @@ impl App {
             view.text_changed(edited_from_line, now, on_change);
             rerun_search = view.search.as_ref().is_some_and(|s| !s.query.is_empty());
         }
-        if at_cursor {
-            self.ensure_editor_cursor_visible();
-        }
+        // Before looking for the cursor: the rows of a diff move with it.
         if let Some(path) = self.active_file_view().map(|v| v.path.clone()) {
             self.share_edits(&path);
+        }
+        if at_cursor {
+            self.ensure_editor_cursor_visible();
         }
         if let Some((path, version, deltas, line_count)) = lsp_delta {
             self.lsp_notify_did_change(path, version, deltas, line_count);
@@ -3212,7 +3260,7 @@ impl App {
 
     /// Scrolls the active editor tab vertically and horizontally so its cursor
     /// stays visible.
-    fn ensure_editor_cursor_visible(&mut self) {
+    pub(super) fn ensure_editor_cursor_visible(&mut self) {
         let tab_size = self.editor_options().tab_width();
         let mut stop_anim_for: Option<u64> = None;
         {
@@ -3220,6 +3268,9 @@ impl App {
                 return;
             };
             let tab_id = tab.id.0;
+            if let TabView::Diff(diff) = &mut tab.view {
+                diff.reveal_cursor();
+            }
             let Some(view) = tab.view.file_mut() else {
                 return;
             };
@@ -3266,7 +3317,7 @@ impl App {
     /// editor tabs, returning the earliest remaining timer deadline (or `None`
     /// when idle).
     pub(super) fn editor_timers_tick(&mut self, now: Instant) -> Option<Instant> {
-        let mut next: Option<Instant> = None;
+        let mut next: Option<Instant> = self.diff_timers_tick(now);
         let mut hl_updates: Vec<HighlightRequest> = Vec::new();
         let mut local_lints: Vec<LintRequest> = Vec::new();
         let mut to_save: Vec<(TabId, usize)> = Vec::new();
@@ -3327,7 +3378,7 @@ impl App {
                     }
                 }
                 if let Some(deadline) = view.fold_due {
-                    if !folding {
+                    if !folding || view.in_diff {
                         view.fold_due = None;
                     } else if now >= deadline {
                         view.fold_due = None;
@@ -3954,6 +4005,7 @@ impl App {
         let mut jumped_tab = None;
         if let Some(tab) = self.active_tab_mut() {
             let tab_id = tab.id.0;
+            tab.view.reveal_line(diag.start_line as usize);
             if let Some(view) = tab.view.file_mut() {
                 let line_idx = (diag.start_line as usize).min(view.line_count().saturating_sub(1));
                 if let Some(buf) = &mut view.buffer {
@@ -3967,7 +4019,6 @@ impl App {
                         false,
                     );
                 }
-                view.reveal_line(line_idx);
                 let vis = (view.layout.body.h / view.layout.line_h.max(1.0)).max(1.0);
                 let row = view.row_of(line_idx) as f32;
                 let target = (row - vis * 0.35).clamp(0.0, view.max_scroll_line());

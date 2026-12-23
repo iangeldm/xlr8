@@ -379,7 +379,7 @@ impl App {
                     .unwrap_or_default()
                     .join("/");
                 let mut diff = DiffView::new(path.clone(), root.to_path_buf(), rel, None, *mode, 0);
-                diff.scroll_row = *top_row as f32;
+                diff.set_scroll(*top_row as f32);
                 TabView::Diff(Box::new(diff))
             }
         };
@@ -389,7 +389,7 @@ impl App {
         };
         tab.view = restored;
         if is_diff && let Some(i) = self.tabs.index_of(id) {
-            self.request_diff_at(i);
+            self.request_diff_at(i, false);
         }
         self.sync_watch();
         self.schedule_redraw();
@@ -688,7 +688,7 @@ fn tab_meta(
         TabView::Diff(view) => Some(ViewSnapshot::Diff {
             path: view.path.clone(),
             mode: view.mode,
-            top_row: view.scroll_row.max(0.0) as u32,
+            top_row: view.scroll().max(0.0) as u32,
         }),
     };
     let blocks = {

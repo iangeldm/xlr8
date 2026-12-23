@@ -9447,7 +9447,7 @@ impl App {
                         }
                         {
                             let view = &mut tab.view;
-                            let indent = view.file().map_or(
+                            let indent = view.text().map_or(
                                 crate::files::indent::FileIndent {
                                     tab_size: self.settings.config.code_editor.tab_size,
                                     insert_spaces: self.settings.config.code_editor.insert_spaces,
@@ -10413,7 +10413,7 @@ impl App {
                                 );
                             } else {
                                 let top = tab.view.scroll();
-                                let indent = tab.view.file().map_or(
+                                let indent = tab.view.text().map_or(
                                     crate::files::indent::FileIndent {
                                         tab_size: self.settings.config.code_editor.tab_size,
                                         insert_spaces: self

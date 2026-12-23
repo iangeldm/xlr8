@@ -723,7 +723,14 @@ impl App {
                 TabView::Diff(diff) => {
                     let name = diff.path.file_name().unwrap_or_default();
                     let title = name.to_string_lossy().into_owned();
-                    push(0, title, WindowKind::Diff, Some(&diff.path), true, false);
+                    push(
+                        0,
+                        title,
+                        WindowKind::Diff,
+                        Some(&diff.path),
+                        true,
+                        diff.is_dirty(),
+                    );
                 }
                 TabView::Api(window) => {
                     let title = window.ep.name.clone();

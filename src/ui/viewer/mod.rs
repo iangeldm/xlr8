@@ -12,6 +12,7 @@ pub(crate) use code::render_code;
 pub mod complete;
 pub mod details;
 pub mod diff;
+pub mod diff_edit;
 pub mod markdown;
 pub mod media;
 pub mod pdf;
@@ -110,7 +111,8 @@ impl TabView {
             TabView::Api(window) => window.editor(),
             #[cfg(feature = "sql")]
             TabView::Sql(window) => (!window.grid_focus).then_some(&window.editor),
-            _ => None,
+            TabView::Diff(diff) => diff.edited(),
+            TabView::Terminal => None,
         }
     }
 
@@ -120,7 +122,28 @@ impl TabView {
             TabView::Api(window) => window.editor_mut(),
             #[cfg(feature = "sql")]
             TabView::Sql(window) => (!window.grid_focus).then_some(&mut window.editor),
-            _ => None,
+            TabView::Diff(diff) => diff.edited_mut(),
+            TabView::Terminal => None,
+        }
+    }
+
+    /// The text on screen that can be edited, even if a diff only shows it.
+    pub fn text(&self) -> Option<&FileView> {
+        match self {
+            TabView::Diff(diff) => diff.live_editor(),
+            view => view.file(),
+        }
+    }
+
+    /// Unfolds whatever hides `line` (from 0) of the active file.
+    pub fn reveal_line(&mut self, line: usize) {
+        match self {
+            TabView::Diff(diff) => diff.reveal_line(line),
+            view => {
+                if let Some(file) = view.file_mut() {
+                    file.reveal_line(line);
+                }
+            }
         }
     }
 
@@ -159,18 +182,27 @@ impl TabView {
     pub fn file_views_mut(&mut self) -> &mut [FileView] {
         match self {
             TabView::File(editor) => &mut editor.tabs,
+            TabView::Diff(diff) => {
+                let editor = diff.editor.as_deref_mut();
+                editor.map_or(&mut [], std::slice::from_mut)
+            }
             _ => &mut [],
         }
     }
 
     /// Which of [`Self::file_views`] has the keyboard.
     pub fn active_file(&self) -> Option<usize> {
-        self.editor().map(|ed| ed.active)
+        match self {
+            TabView::File(editor) => Some(editor.active),
+            TabView::Diff(diff) => diff.editor.as_ref().map(|_| 0),
+            _ => None,
+        }
     }
 
     pub fn file_views(&self) -> &[FileView] {
         match self {
             TabView::File(editor) => &editor.tabs,
+            TabView::Diff(diff) => diff.editor.as_deref().map_or(&[], std::slice::from_ref),
             _ => &[],
         }
     }
@@ -183,7 +215,8 @@ impl TabView {
             TabView::Api(window) => vec![&mut window.body, &mut window.response],
             #[cfg(feature = "sql")]
             TabView::Sql(window) => vec![&mut window.editor],
-            TabView::Terminal | TabView::Diff(_) => Vec::new(),
+            TabView::Diff(diff) => diff.editor.as_deref_mut().into_iter().collect(),
+            TabView::Terminal => Vec::new(),
         }
     }
 
@@ -202,7 +235,7 @@ impl TabView {
     pub fn scroll(&self) -> f32 {
         match self {
             TabView::File(ed) => ed.active_view().map_or(0.0, |v| v.scroll_line),
-            TabView::Diff(v) => v.scroll_row,
+            TabView::Diff(v) => v.scroll(),
             TabView::Api(w) => w.editor().map_or(0.0, |v| v.scroll_line),
             #[cfg(feature = "sql")]
             TabView::Sql(w) => w.editor().map_or(0.0, |v| v.scroll_line),
@@ -230,7 +263,7 @@ impl TabView {
                     v.scroll_line = target;
                 }
             }
-            TabView::Diff(v) => v.scroll_row = target,
+            TabView::Diff(v) => v.set_scroll(target),
             TabView::Api(w) => {
                 if let Some(view) = w.editor_mut() {
                     view.scroll_line = target;
@@ -268,7 +301,10 @@ impl TabView {
                     v.scroll_x = (v.scroll_x + dx).clamp(0.0, v.max_scroll_x());
                 }
             }
-            TabView::Diff(v) => v.scroll_x = (v.scroll_x + dx).clamp(0.0, v.max_scroll_x()),
+            TabView::Diff(v) => {
+                let x = (v.scroll_x() + dx).clamp(0.0, v.max_scroll_x());
+                v.set_scroll_x(x);
+            }
             TabView::Api(w) => {
                 if let Some(view) = w.editor_mut() {
                     view.scroll_x = (view.scroll_x + dx).clamp(0.0, view.max_scroll_x());
@@ -310,7 +346,7 @@ impl TabView {
                     .as_ref()
                     .map(|d| (d.text.clone(), d.line_starts.clone()))
             }),
-            TabView::Diff(v) => v.search_text.clone(),
+            TabView::Diff(v) => v.model.is_some().then(|| v.search_text()),
             TabView::Api(w) => w.editor().and_then(|v| {
                 if let Some(buf) = &v.buffer {
                     Some(buf.to_arc_text_and_line_starts())
@@ -979,6 +1015,10 @@ pub struct FileView {
     pub hidden_values: bool,
     /// The lines drawn then, and the text version they come from.
     hidden_lines: (u64, Vec<String>),
+    /// The new side of a diff (SPEC 40): no folds, word wrap nor image.
+    pub in_diff: bool,
+    /// Which line each row shows there.
+    pub rows: Option<diff_edit::RowMap>,
     /// The rows of the long lines while word wrap is on (v1.10.0).
     wrap: crate::files::wrap::WrapMap,
     /// Word wrap: the columns that fit and the tab width; `None` while off.
@@ -1076,6 +1116,8 @@ impl FileView {
             folds: crate::files::fold::Folds::default(),
             hidden_values,
             hidden_lines: (u64::MAX, Vec::new()),
+            in_diff: false,
+            rows: None,
             wrap: crate::files::wrap::WrapMap::default(),
             swatches: swatches::Swatches::default(),
             wrap_at: None,
@@ -1246,7 +1288,6 @@ impl FileView {
     }
 
     /// Line `i` as it is drawn: a `.env` may hide its values.
-    #[cfg(test)]
     pub fn shown_line(&self, i: usize) -> &str {
         if self.hidden_values {
             return self.hidden_lines.1.get(i).map_or("", String::as_str);
@@ -1261,6 +1302,9 @@ impl FileView {
 
     /// Rows on screen terms: the lines not hidden by a fold (SPEC 22).
     pub fn row_count(&self) -> usize {
+        if let Some(rows) = &self.rows {
+            return rows.len();
+        }
         self.folds.visible_count(self.line_count()) + self.wrap.extra()
     }
 
@@ -1326,12 +1370,17 @@ impl FileView {
         if !crate::project::env::holds_values(&self.path) || !self.is_loaded() {
             return false;
         }
-        self.hidden_values = !self.hidden_values;
+        self.set_hidden(!self.hidden_values);
+        true
+    }
+
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden_values = hidden;
         self.hidden_lines = (u64::MAX, Vec::new());
         self.search = None;
         self.completion = None;
+        self.sync_hidden();
         self.sync_wrap();
-        true
     }
 
     pub fn wraps(&self) -> bool {
@@ -1340,11 +1389,17 @@ impl FileView {
 
     /// The first row of `line` on screen terms.
     pub fn row_of(&self, line: usize) -> usize {
+        if let Some(rows) = &self.rows {
+            return rows.row_of(line);
+        }
         self.wrap.row_of(line, self.folds.row_of(line))
     }
 
     /// The line row `row` shows and which row of that line it is.
     pub fn line_at(&self, row: usize) -> (usize, usize) {
+        if let Some(rows) = &self.rows {
+            return (rows.line_at(row), 0);
+        }
         let (row, sub) = self.wrap.unwrap_row(row);
         (self.folds.line_of(row), sub)
     }
@@ -1640,6 +1695,7 @@ impl FileView {
             return None;
         }
         let drawing = self.git_output.is_none()
+            && !self.in_diff
             && result.as_ref().is_ok_and(|doc| {
                 let head = &doc.text.as_bytes()[..doc.text.len().min(SNIFF_BYTES)];
                 MediaKind::detect(&doc.path, head) == Some(MediaKind::Svg)
@@ -1682,6 +1738,7 @@ impl FileView {
                     };
                     self.doc_id = Some(doc.id);
                     if editable {
+                        self.hidden_lines = (u64::MAX, Vec::new());
                         let (ending, bom) = (doc.line_ending, doc.has_utf8_bom);
                         if let Some(buf) = &mut self.buffer {
                             // The other views of the file follow it.
@@ -2008,6 +2065,10 @@ struct HeaderInfo<'a> {
     preview: Option<PreviewToggle>,
     /// An image: whether its details panel is open.
     details: Option<bool>,
+    /// A diff with unsaved changes.
+    dirty: bool,
+    /// The file of a read-only diff: whether it is there to open.
+    open_file: Option<bool>,
 }
 
 /// Draws `view` in `params.area`: header, then the code, the diff or an
@@ -2080,6 +2141,8 @@ pub fn render_viewer(
                 searchable: false,
                 preview: None,
                 details: None,
+                dirty: false,
+                open_file: None,
             };
             render_header(&mut p, &info, params, ui, hits, header);
             drop(info);
@@ -2104,6 +2167,8 @@ pub fn render_viewer(
                 searchable: false,
                 preview: None,
                 details: None,
+                dirty: false,
+                open_file: None,
             };
             render_header(&mut p, &info, params, ui, hits, header);
             drop(info);
@@ -2150,6 +2215,8 @@ pub fn render_viewer(
                     searchable: !view.showing_image()
                         || view.media().is_some_and(|m| m.pdf.is_some()),
                     details: view.showing_image().then_some(params.details_open),
+                    dirty: false,
+                    open_file: None,
                     preview: view
                         .media()
                         .filter(|m| m.kind == MediaKind::Svg)
@@ -2276,28 +2343,7 @@ pub fn render_viewer(
                     if view.buffer.is_some() || view.doc.is_some() {
                         code::render_code(&mut p, view, params, ui, hits, body);
                     }
-                    if view.is_editable()
-                        && let Some(sig) = view.lsp_signature.as_ref()
-                    {
-                        complete::render_signature_bar(&mut p, view, sig, params, body);
-                    }
-                    if view.is_editable()
-                        && let Some(actions) = view.lsp_code_actions.as_ref()
-                    {
-                        complete::render_code_actions_popup(&mut p, view, actions, params, body);
-                    } else if view.is_editable() && view.color_popup.is_some() {
-                        color_popup::render(&mut p, view, params, ui, hits, body);
-                    } else if view.is_editable()
-                        && let Some(popup) = view.completion.as_ref()
-                    {
-                        complete::render_completion_popup(
-                            &mut p, view, popup, params, ui, hits, body,
-                        );
-                    } else if view.lsp_loading() {
-                        complete::render_loading_types(&mut p, view, params, body);
-                    } else if let Some(hover) = view.lsp_hover.as_ref() {
-                        complete::render_hover_card(&mut p, view, hover, params, body);
-                    }
+                    render_popups(&mut p, view, params, ui, hits, body);
                     if let Some(tray) = problems_tray {
                         new_problems_rect = tray;
                         new_problems_scroll_y = problems::render_problems(
@@ -2328,25 +2374,24 @@ pub fn render_viewer(
                     } else {
                         DiffLayout::Inline
                     });
+            let mut params = params.clone();
             if shown != view.shown {
-                // Keep the same rows in view across layouts.
-                let i = view.scroll_row.floor().max(0.0) as usize;
-                let inline = match view.shown {
-                    DiffLayout::Inline => i,
-                    DiffLayout::SideBySide => view.inline_of_display(i),
-                };
-                view.shown = shown;
-                view.scroll_row = view.display_row(inline, shown) as f32;
+                view.set_layout(shown);
+                params.top = view.scroll();
             }
+            let params = &params;
             let info = HeaderInfo {
                 path: &view.path,
                 title: view.title(),
                 search: view.search.as_ref(),
-                goto: None,
+                goto: view.edited().and_then(|v| v.goto.as_deref()),
                 toggle: (!view.texts).then_some(true),
                 diff: (!view.texts).then_some((view.mode, shown)),
                 in_memory: view.texts,
-                read_only: false,
+                read_only: view.is_read_only(),
+                dirty: view.is_dirty(),
+                open_file: (view.is_read_only() && !view.texts)
+                    .then(|| view.model.as_ref().is_some_and(|m| m.on_disk)),
                 media: view.showing_image(),
                 searchable: !view.showing_image() && !view.hidden_values,
                 preview: view
@@ -2360,7 +2405,26 @@ pub fn render_viewer(
                 details: None,
             };
             render_header(&mut p, &info, params, ui, hits, header);
-            view.layout = layout;
+            let mut body = body;
+            if !view.showing_image()
+                && let Some(editor) = view.live_editor()
+            {
+                let disk = editor.buffer.as_ref().map(|b| b.external_state);
+                if let Some(state) = disk.filter(|s| *s != ExternalFileState::Synced) {
+                    let banner = take_banner(&p, &mut body);
+                    render_external_banner(&mut p, state, ui, hits, banner);
+                }
+                let strip = editor.lsp_strip.as_ref();
+                if let Some(strip) = strip.filter(|_| editor.is_editable()) {
+                    let banner = take_banner(&p, &mut body);
+                    render_lsp_strip(&mut p, strip, ui, hits, banner);
+                }
+            }
+            view.layout = ViewerLayout {
+                body,
+                text: body,
+                ..layout
+            };
             if view.showing_image() {
                 diff::render_media(&mut p, view, ui, hits, body);
                 return;
@@ -2369,7 +2433,18 @@ pub fn render_viewer(
                 render_error(&mut p, ui, hits, body, &err, true);
                 return;
             }
-            if view.model.as_ref().is_some_and(|m| m.unchanged()) && view.rows.len() <= 1 {
+            if view.is_deleted() {
+                let banner = take_banner(&p, &mut body);
+                let color = p.tokens().warning;
+                let message = "This file was deleted.";
+                render_banner(&mut p, color, message, &[], ui, hits, banner);
+                view.layout.body = body;
+                view.layout.text = body;
+            }
+            if view.model.as_ref().is_some_and(|m| m.unchanged())
+                && view.rows.len() <= 1
+                && !(view.live && view.was_edited)
+            {
                 widgets::empty_state(
                     &mut p,
                     body,
@@ -2380,7 +2455,42 @@ pub fn render_viewer(
                 return;
             }
             diff::render_diff_body(&mut p, view, params, ui, hits, body);
+            if let Some(editor) = view.edited_mut() {
+                render_popups(&mut p, editor, params, ui, hits, body);
+            }
         }
+    }
+}
+
+/// What the editor shows over the text of `view`: the signature, and one of
+/// the popups at the cursor or the pointer.
+fn render_popups(
+    p: &mut Painter,
+    view: &mut FileView,
+    params: &ViewerParams,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    body: Rect,
+) {
+    if view.is_editable()
+        && let Some(sig) = view.lsp_signature.as_ref()
+    {
+        complete::render_signature_bar(p, view, sig, params, body);
+    }
+    if view.is_editable()
+        && let Some(actions) = view.lsp_code_actions.as_ref()
+    {
+        complete::render_code_actions_popup(p, view, actions, params, body);
+    } else if view.is_editable() && view.color_popup.is_some() {
+        color_popup::render(p, view, params, ui, hits, body);
+    } else if view.is_editable()
+        && let Some(popup) = view.completion.as_ref()
+    {
+        complete::render_completion_popup(p, view, popup, params, ui, hits, body);
+    } else if view.lsp_loading() {
+        complete::render_loading_types(p, view, params, body);
+    } else if let Some(hover) = view.lsp_hover.as_ref() {
+        complete::render_hover_card(p, view, hover, params, body);
     }
 }
 
@@ -2735,6 +2845,15 @@ fn render_header(
         buttons.push((ViewerAction::ToggleSource, icon, format!("{what} ({keys})")));
     }
     match info.toggle {
+        Some(true) if info.open_file.is_some() => buttons.push((
+            ViewerAction::ToggleDiff,
+            Icon::FileCode,
+            if info.open_file == Some(true) {
+                "Open file".to_owned()
+            } else {
+                "The file is not there any more".to_owned()
+            },
+        )),
         Some(true) => buttons.push((
             ViewerAction::ToggleDiff,
             Icon::FileCode,
@@ -2750,6 +2869,20 @@ fn render_header(
     for (action, icon, tip) in buttons {
         right -= button;
         let rect = Rect::new(right, by, button, button);
+        if action == ViewerAction::ToggleDiff && info.open_file == Some(false) {
+            let icon_px = p.s(if compact { ICON_SM } else { ICON_MD });
+            let color = rgba(t.text_muted, 0.4);
+            p.icon(icon, rect, icon_px, color, header);
+            hits.push(HitRegion {
+                id: WidgetId::ViewerAction(action),
+                rect,
+                cursor: CursorIcon::Default,
+                tooltip: Some(tip),
+                enabled: false,
+            });
+            right -= gap;
+            continue;
+        }
         if compact {
             let icon_px = p.s(ICON_SM);
             widgets::bar_button(
@@ -3031,12 +3164,20 @@ fn render_header(
         (shaped, pad_x, w)
     });
     let ro_w = ro_pill.as_ref().map_or(0.0, |(_, _, w)| *w + gap);
-    let max_w = (right - gap - badge_w - ro_w - x).max(0.0);
+    let dot = if info.dirty { p.s(8.0) + gap } else { 0.0 };
+    let max_w = (right - gap - badge_w - ro_w - dot - x).max(0.0);
     let style = if compact { LABEL_STRONG } else { MONO };
     let path = truncate_middle(p, &info.title, max_w, style);
     let fg = p.fg(1.0);
     p.emit_centered_y(&path, x, header.y, header.h, fg, header);
     x += path.width + gap;
+    if info.dirty {
+        let size = p.s(8.0).floor();
+        let y = header.y + ((header.h - size) * 0.5).floor();
+        let color = rgba(t.accent, 1.0);
+        p.rect(Rect::new(x, y, size, size), color, None, size * 0.5, header);
+        x += dot;
+    }
     if let Some(badge) = params.badge {
         let letter = p.styled(badge.letter(), LABEL_STRONG, None);
         let color = rgba(badge_color(&t, badge), 1.0);

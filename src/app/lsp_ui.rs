@@ -484,6 +484,16 @@ impl App {
         let Some(prev) = self.lsp_nav_stack.pop() else {
             return false;
         };
+        // The diff it left is still open.
+        let diff = prev.tab.filter(|&tab| {
+            let diff = self.tabs.get(tab).and_then(|t| t.view.diff());
+            diff.and_then(|diff| diff.live_editor())
+                .is_some_and(|editor| editor.path == prev.path)
+        });
+        if let Some(tab) = diff {
+            self.focus_pane(tab);
+            self.edit_diff(Some(prev.line));
+        }
         self.lsp_jump_to_location(prev.path, prev.line, prev.byte_col as u32, true);
         true
     }
@@ -499,6 +509,9 @@ impl App {
     ) {
         let same_tab = self.active_file_view().is_some_and(|v| v.path == path);
         if same_tab {
+            if let Some(tab) = self.active_tab_mut() {
+                tab.view.reveal_line(line);
+            }
             if let Some(view) = self.active_file_view_mut() {
                 if let Some(buf) = view.buffer.as_mut() {
                     let target_line = line.min(buf.line_count().saturating_sub(1));
@@ -925,6 +938,7 @@ impl App {
                     && let Some(target_path) = crate::lsp::utf16::file_uri_to_path(&first.uri)
                 {
                     self.lsp_nav_stack.push(crate::lsp::nav::NavLocation {
+                        tab: self.tabs.active_id(),
                         path,
                         line: cursor.line,
                         byte_col: cursor.byte_col,

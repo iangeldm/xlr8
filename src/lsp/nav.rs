@@ -9,6 +9,8 @@ const MAX_NAV_STACK: usize = 64;
 /// A saved cursor location for `Alt+←` back-navigation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NavLocation {
+    /// The window it is in: a diff has the same file as the Files one.
+    pub tab: Option<crate::event::TabId>,
     pub path: PathBuf,
     pub line: usize,
     pub byte_col: usize,
@@ -133,11 +135,13 @@ mod tests {
     fn nav_stack_deduplicates_caps_and_pops_lifo() {
         let mut stack = NavStack::default();
         let a = NavLocation {
+            tab: None,
             path: PathBuf::from("/src/a.ts"),
             line: 10,
             byte_col: 4,
         };
         let b = NavLocation {
+            tab: None,
             path: PathBuf::from("/src/b.ts"),
             line: 20,
             byte_col: 0,

@@ -152,7 +152,19 @@ pub struct DiffRow {
     pub words: Vec<(u32, u32)>,
 }
 
+/// A row of the side-by-side view.
+pub type SplitRow = (Option<DiffRow>, Option<DiffRow>);
+
 impl DiffRow {
+    fn added(new_line: u32) -> Self {
+        Self {
+            kind: DiffRowKind::Added,
+            old_line: None,
+            new_line: Some(new_line),
+            words: Vec::new(),
+        }
+    }
+
     fn context(old: usize, new: usize) -> Self {
         Self {
             kind: DiffRowKind::Context,
@@ -188,7 +200,9 @@ pub struct DiffModel {
     pub new_starts: Arc<[u32]>,
     pub hunks: Vec<Hunk>,
     pub rows_inline: Vec<DiffRow>,
-    pub rows_split: Vec<(Option<DiffRow>, Option<DiffRow>)>,
+    pub rows_split: Vec<SplitRow>,
+    /// The file is on disk: it can be opened, and edited where it shows.
+    pub on_disk: bool,
 }
 
 impl DiffModel {
@@ -206,6 +220,183 @@ impl DiffModel {
     pub fn unchanged(&self) -> bool {
         self.hunks.is_empty()
     }
+
+    /// Adds the empty line after the final line break. A diff counts none,
+    /// but an editor has it, and the cursor can be there.
+    pub fn add_last_line(&mut self) {
+        if !self.new_text.is_empty() && !self.new_text.ends_with('\n') {
+            return;
+        }
+        let new = self.new_starts.len() as u32 + 1;
+        let ends = self.old_text.ends_with('\n');
+        let old = ends.then(|| self.old_starts.len() as u32 + 1);
+        // At the end of a folded stretch, it is one line more of it.
+        if let (Some(row), Some(_)) = (self.rows_inline.last_mut(), old)
+            && let DiffRowKind::Folded { lines } = &mut row.kind
+        {
+            *lines += 1;
+            let folded = Some(row.clone());
+            if let Some(last) = self.rows_split.last_mut() {
+                *last = (folded.clone(), folded);
+            }
+            return;
+        }
+        let row = DiffRow {
+            kind: DiffRowKind::Context,
+            old_line: old,
+            new_line: Some(new),
+            words: Vec::new(),
+        };
+        self.rows_inline.push(row.clone());
+        self.rows_split
+            .push((old.is_some().then(|| row.clone()), Some(row)));
+    }
+
+    /// The lines `start..start + removed` (from 0) of the new side are now
+    /// `added` lines: moves the rows, until the diff is computed again.
+    pub fn splice_new(&mut self, start: usize, removed: usize, added: usize) {
+        let to_line = |at: usize| u32::try_from(at).unwrap_or(u32::MAX - 1) + 1;
+        let kept = start + removed.min(added);
+        let splice = RowSplice {
+            touched: to_line(start)..to_line(start + removed),
+            kept: to_line(kept),
+            next: to_line(start + removed),
+            moved: added as i64 - removed as i64,
+        };
+        let mut new_lines = to_line(kept)..to_line(start + added);
+        let mut out = Vec::with_capacity(self.rows_inline.len() + new_lines.len());
+        // Where each row went, for the hunks.
+        let mut moved = Vec::with_capacity(self.rows_inline.len());
+        for row in self.rows_inline.drain(..) {
+            moved.push(out.len() as u32);
+            for row in unfold_part(row, &splice.touched) {
+                if row.new_line.is_some_and(|n| n >= splice.kept) {
+                    out.extend((&mut new_lines).map(DiffRow::added));
+                }
+                out.extend(splice.inline(row));
+            }
+        }
+        out.extend((&mut new_lines).map(DiffRow::added));
+        self.rows_inline = out;
+        for hunk in &mut self.hunks {
+            if let Some(&row) = moved.get(hunk.first_row as usize) {
+                hunk.first_row = row;
+            }
+        }
+
+        let mut new_lines = to_line(kept)..to_line(start + added);
+        let add = |n: u32| (None, Some(DiffRow::added(n)));
+        let mut out = Vec::with_capacity(self.rows_split.len() + new_lines.len());
+        for (left, right) in self.rows_split.drain(..) {
+            let folded = |row: &DiffRow| matches!(row.kind, DiffRowKind::Folded { .. });
+            let pairs = match right {
+                Some(row) if folded(&row) => unfold_part(row, &splice.touched)
+                    .into_iter()
+                    .map(|row| (Some(row.clone()), Some(row)))
+                    .collect(),
+                right => vec![(left, right)],
+            };
+            for (left, right) in pairs {
+                let line = right.as_ref().and_then(|row| row.new_line);
+                if line.is_some_and(|n| n >= splice.kept) {
+                    out.extend((&mut new_lines).map(add));
+                }
+                out.extend(splice.split(left, right));
+            }
+        }
+        out.extend((&mut new_lines).map(add));
+        self.rows_split = out;
+    }
+}
+
+/// What an edit of the new side does to the rows. Lines count from 1.
+struct RowSplice {
+    /// The lines it replaced.
+    touched: std::ops::Range<u32>,
+    /// Those before this one are still a line, with another text.
+    kept: u32,
+    /// The first line after them.
+    next: u32,
+    /// How far the lines after them moved.
+    moved: i64,
+}
+
+impl RowSplice {
+    fn shift(&self, line: u32) -> u32 {
+        u32::try_from(i64::from(line) + self.moved).unwrap_or(1)
+    }
+
+    fn inline(&self, mut row: DiffRow) -> Option<DiffRow> {
+        let Some(line) = row.new_line else {
+            return Some(row);
+        };
+        if line >= self.next {
+            row.new_line = Some(self.shift(line));
+        } else if line >= self.kept {
+            // The line is gone. The other side still has the unchanged ones.
+            row.old_line?;
+            row.kind = DiffRowKind::Deleted;
+            row.new_line = None;
+        } else if line >= self.touched.start {
+            row.words.clear();
+        }
+        Some(row)
+    }
+
+    fn split(&self, left: Option<DiffRow>, right: Option<DiffRow>) -> Option<SplitRow> {
+        let Some(row) = right else {
+            return Some((left, None));
+        };
+        let changed = row.kind == DiffRowKind::Added;
+        let right = match self.inline(row) {
+            Some(row) if row.new_line.is_some() => Some(row),
+            _ => None,
+        };
+        // An unchanged line is the same row on both sides.
+        let left = match &right {
+            Some(row) if !changed => left.map(|_| row.clone()),
+            None if !changed => left.map(|row| DiffRow {
+                kind: DiffRowKind::Deleted,
+                new_line: None,
+                ..row
+            }),
+            _ => left,
+        };
+        (left.is_some() || right.is_some()).then_some((left, right))
+    }
+}
+
+/// `row`, with the lines `touched` of the new side out of the fold. Nothing
+/// in `touched`: folded in two there.
+fn unfold_part(row: DiffRow, touched: &std::ops::Range<u32>) -> Vec<DiffRow> {
+    let (DiffRowKind::Folded { lines }, Some(new)) = (row.kind, row.new_line) else {
+        return vec![row];
+    };
+    let end = new + lines;
+    let from = touched.start.clamp(new, end);
+    let to = touched.end.clamp(from, end);
+    if from == to && (from == new || from == end) {
+        return vec![row];
+    }
+    let mut out = Vec::new();
+    out.extend(fold_part(&row, 0, from - new));
+    out.extend(
+        fold_part(&row, from - new, to - from)
+            .iter()
+            .flat_map(unfold),
+    );
+    out.extend(fold_part(&row, to - new, end - to));
+    out
+}
+
+/// `lines` lines of the folded `row`, after the first `skip`.
+pub fn fold_part(row: &DiffRow, skip: u32, lines: u32) -> Option<DiffRow> {
+    (lines > 0).then(|| DiffRow {
+        kind: DiffRowKind::Folded { lines },
+        old_line: row.old_line.map(|n| n + skip),
+        new_line: row.new_line.map(|n| n + skip),
+        words: Vec::new(),
+    })
 }
 
 /// Line `n` (1-based) of `text` split at `starts` (see [`split_starts`]).
@@ -427,6 +618,7 @@ pub fn compute(
         hunks,
         rows_inline: rows,
         rows_split: split,
+        on_disk: true,
     }
 }
 
@@ -586,7 +778,7 @@ pub fn load(job: &DiffJob) -> Loaded {
             .flatten()
             .all(|v| v.kind == MediaKind::Svg)
     });
-    let diff = if same && binary(&new) {
+    let mut diff = if same && binary(&new) {
         Ok(compute(path, old_path, mode, "", ""))
     } else if drawings {
         diff_sides(old, new, path, old_path, mode)
@@ -594,6 +786,9 @@ pub fn load(job: &DiffJob) -> Loaded {
         let size = side_size(&old).max(side_size(&new));
         Err(OpenError::Binary { size })
     };
+    if let Ok(model) = &mut diff {
+        model.on_disk = job.new_text.is_some() || job.repo_root.join(path).is_file();
+    }
     // Only its line ends changed.
     if !renamed && diff.as_ref().is_ok_and(DiffModel::unchanged) {
         media = None;
@@ -802,6 +997,90 @@ impl DiffWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The new side of both layouts, from the lines of `text`.
+    fn check_rows(model: &DiffModel, text: &str, what: &str) {
+        let lines = text.split('\n').count() as u32;
+        let count = |rows: Vec<&DiffRow>| {
+            let mut next = 1;
+            for row in rows {
+                let Some(line) = row.new_line else { continue };
+                assert_eq!(line, next, "{what}: {row:?}");
+                next += match row.kind {
+                    DiffRowKind::Folded { lines } => lines,
+                    _ => 1,
+                };
+            }
+            assert_eq!(next, lines + 1, "{what}");
+        };
+        count(model.rows_inline.iter().collect());
+        let right = model.rows_split.iter().filter_map(|(_, r)| r.as_ref());
+        count(right.collect());
+        // Both keep every line of the old side.
+        let old = |rows: Vec<&DiffRow>| -> u32 {
+            let lines = |row: &DiffRow| match (row.old_line, row.kind) {
+                (None, _) => 0,
+                (_, DiffRowKind::Folded { lines }) => lines,
+                _ => 1,
+            };
+            rows.into_iter().map(lines).sum()
+        };
+        let left = model.rows_split.iter().filter_map(|(l, _)| l.as_ref());
+        let left = old(left.collect());
+        assert_eq!(old(model.rows_inline.iter().collect()), left, "{what}");
+        assert!(left >= model.old_starts.len() as u32, "{what}");
+    }
+
+    #[test]
+    fn rows_move_with_the_lines_typed() {
+        let old = numbered(40);
+        let new = old
+            .replace("line 10\n", "line ten\nextra\n")
+            .replace("line 20\n", "")
+            .replace("line 30\n", "line thirty\n");
+        let model = |old: &str, new: &str| {
+            let mut model = compute("f", None, DiffMode::All, old, new);
+            model.add_last_line();
+            model
+        };
+        check_rows(&model(&old, &new), &new, "as computed");
+        check_rows(&model("", "a\nb\n"), "a\nb\n", "a new file");
+        check_rows(&model("", ""), "", "an empty file");
+        check_rows(&model("a\nb", "a\nb\n"), "a\nb\n", "a line break more");
+        check_rows(&model("a\nb\n", "a\nb"), "a\nb", "a line break less");
+        // Every edit of up to three lines by up to three, everywhere: inside
+        // the folds, across the hunks and at both ends.
+        let lines: Vec<&str> = new.split('\n').collect();
+        let base = model(&old, &new);
+        for start in 0..=lines.len() {
+            for removed in 0..=3.min(lines.len() - start) {
+                for added in 0..=3 {
+                    if removed == lines.len() && added == 0 {
+                        continue;
+                    }
+                    let mut edited = lines.clone();
+                    edited.splice(start..start + removed, vec!["typed"; added]);
+                    let mut moved = base.clone();
+                    moved.splice_new(start, removed, added);
+                    let what = format!("{removed} by {added} at {start}");
+                    check_rows(&moved, &edited.join("\n"), &what);
+                    for hunk in &moved.hunks {
+                        assert!(
+                            (hunk.first_row as usize) < moved.rows_inline.len(),
+                            "{what}"
+                        );
+                    }
+                }
+            }
+        }
+        // `Enter` on a folded line opens just that line.
+        let mut moved = base.clone();
+        moved.splice_new(1, 1, 2);
+        assert_eq!(kinds(&moved)[..5], *"~ +~ ");
+        let mut moved = base;
+        moved.splice_new(0, 0, 1);
+        assert_eq!(moved.rows_split[0].0, None);
+    }
 
     /// A newer job takes the pending one's place, and reads the old side if
     /// that one was going to.

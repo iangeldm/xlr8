@@ -6,14 +6,14 @@
 //! rows that unfold with a click.
 
 use crate::config::code_theme::ResolvedCodeTheme;
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use winit::window::CursorIcon;
 
 use crate::files::diff::{
-    DiffMode, DiffModel, DiffRow, DiffRowKind, MediaVersion, MediaVersions, line_text, unfold,
+    DiffMode, DiffModel, DiffRow, DiffRowKind, MediaVersion, MediaVersions, SplitRow, line_text,
 };
 use crate::files::document::{self, DocId, OpenError};
 use crate::media::{MediaKind, MediaSource};
@@ -24,9 +24,12 @@ use super::super::layout::{Rect, rgba};
 use super::super::state::{HitRegion, UiState, WidgetId};
 use super::super::text::UiFont;
 use super::super::widgets::{Interaction, Painter};
-use super::code::{painted_runs, resolve_color};
+use super::code::{
+    self, column_of_byte_tab, display_columns_tab, painted_runs_with_tab, resolve_color,
+};
+use super::diff_edit::unfold_opened;
 use super::media::{self, MediaView};
-use super::{HighlightCache, ViewerLayout, ViewerParams, ViewerSearch};
+use super::{FileView, HighlightCache, ViewerLayout, ViewerParams, ViewerSearch};
 
 /// How the diff is laid out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,9 +56,6 @@ impl DiffLayout {
 
 /// Columns of the font from which «auto» lays the diff side by side.
 pub const SIDE_BY_SIDE_COLUMNS: f32 = 160.0;
-
-/// A side-by-side row.
-pub type SplitRow = (Option<DiffRow>, Option<DiffRow>);
 
 /// The two versions of an image, SVG or PDF (SPEC 39).
 #[derive(Debug, Default)]
@@ -133,10 +133,12 @@ pub struct DiffView {
     /// The diff in flight (its answer is the one kept).
     pub request: u64,
     /// First visible row (fractional with smooth scrolling: the target).
-    pub scroll_row: f32,
-    pub scroll_x: f32,
-    /// Folds opened by the user, by the first old line they hide.
-    pub expanded_folds: Vec<u32>,
+    /// While the editor draws the new side, it has both scrolls.
+    pub(super) scroll_row: f32,
+    pub(super) scroll_x: f32,
+    /// Stretches opened by the user: lines `from..to` of the old side, which
+    /// edits do not move.
+    pub expanded_folds: Vec<(u32, u32)>,
     pub search: Option<ViewerSearch>,
     /// Rows with the opened folds unfolded.
     pub rows: Vec<DiffRow>,
@@ -149,15 +151,13 @@ pub struct DiffView {
     /// New-side line (1-based) to show once the diff arrives (from the
     /// file view's «Show diff»).
     pub pending_line: Option<u32>,
-    /// What the search runs on: the inline rows' text, one row per line.
-    pub search_text: Option<(Arc<str>, Arc<[u32]>)>,
-    /// `(new side?, line)` → inline row, for search marks in the split
-    /// layout.
-    row_of_line: HashMap<(bool, u32), u32>,
+    /// Line of each side (from 0) → inline row.
+    row_of_old: Vec<u32>,
+    row_of_new: Vec<u32>,
     /// Inline row → split row.
     split_of_row: Vec<u32>,
     /// Widest line of either side, in display columns.
-    max_columns: usize,
+    pub(super) max_columns: usize,
     /// Each hunk: its first changed inline row and what it changes.
     pub hunks: Vec<(usize, HunkKind)>,
     /// Two texts with no file or repository behind them (SPEC 28).
@@ -168,6 +168,25 @@ pub struct DiffView {
     pub hidden_values: bool,
     /// The lines of each side with their values hidden, while they are.
     hidden: Option<HiddenSides>,
+    /// Tab width of both sides.
+    tab: usize,
+    /// In a merge conflict: its hunks are not staged one by one.
+    pub conflicted: bool,
+    /// The file on disk, in the modes that show it (SPEC 40).
+    pub editor: Option<Box<FileView>>,
+    /// The editor draws the new side: it has the text of the diff.
+    pub live: bool,
+    /// The new side has the keyboard.
+    pub editing: bool,
+    /// It had it: with nothing left to show, the text still does.
+    pub was_edited: bool,
+    /// When to compute the diff again.
+    pub diff_due: Option<Instant>,
+    /// The version of the editor's text the diff is of.
+    pub(super) model_version: Option<u64>,
+    /// When the diff in flight was asked for, and how long the last one took.
+    pub asked: Option<Instant>,
+    pub took: Duration,
 }
 
 /// Both sides of a `.env` with its values hidden.
@@ -218,6 +237,16 @@ impl DiffView {
         Self {
             hidden_values,
             hidden: None,
+            tab: document::TAB_WIDTH,
+            conflicted: false,
+            editor: None,
+            live: false,
+            editing: false,
+            was_edited: false,
+            diff_due: None,
+            model_version: None,
+            asked: None,
+            took: Duration::ZERO,
             path,
             repo_root,
             rel,
@@ -237,8 +266,8 @@ impl DiffView {
             hl_old: HighlightCache::default(),
             hl_new: HighlightCache::default(),
             pending_line: None,
-            search_text: None,
-            row_of_line: HashMap::new(),
+            row_of_old: Vec::new(),
+            row_of_new: Vec::new(),
             split_of_row: Vec::new(),
             max_columns: 0,
             hunks: Vec::new(),
@@ -320,6 +349,16 @@ impl DiffView {
     }
 
     /// The header's title: the path, or «old → new» for a rename.
+    /// Why the new side cannot be edited, unless it is still loading.
+    pub fn is_read_only(&self) -> bool {
+        !self.showing_image() && !(self.shows_file() && self.editor.is_some())
+    }
+
+    /// The file shown was deleted.
+    pub fn is_deleted(&self) -> bool {
+        self.shows_file() && self.model.as_ref().is_some_and(|m| !m.on_disk)
+    }
+
     pub fn title(&self) -> String {
         let title = match &self.old_path {
             Some(old) => format!("{old} → {}", self.rel),
@@ -332,28 +371,42 @@ impl DiffView {
         }
     }
 
-    /// A diff arrived: a new mode or text keeps the scroll (clamped) and
-    /// the opened folds.
-    pub fn apply(&mut self, result: Result<DiffModel, OpenError>) {
+    /// A diff arrived, of the version `version` of the editor's text
+    /// (`None`: of the file on disk). What is on screen stays where it is,
+    /// and the opened folds open. `false`: the text is another one by now,
+    /// and nothing changed.
+    pub fn apply(&mut self, result: Result<DiffModel, OpenError>, version: Option<u64>) -> bool {
+        if let Ok(model) = &result
+            && !self.fits(&model.new_text, version)
+        {
+            return false;
+        }
+        let anchor = self.anchor();
         match result {
             Ok(model) => {
                 self.model = Some(model);
                 self.error = None;
                 self.sync_hidden();
+                self.settle_editor();
                 self.rebuild();
+                self.reveal_cursor();
                 if let Some(line) = self.pending_line.take() {
                     let row = self.row_of_new_line(line, self.shown);
-                    self.scroll_row = row as f32;
+                    self.set_scroll(row as f32);
+                    self.restore(None);
+                } else {
+                    self.restore(anchor);
                 }
-                self.scroll_row = self.scroll_row.clamp(0.0, self.max_scroll());
             }
             Err(err) => {
                 self.model = None;
+                self.settle_editor();
                 self.rows.clear();
                 self.split.clear();
                 self.error = Some(err);
             }
         }
+        true
     }
 
     /// What the lines are drawn as, and how wide they are.
@@ -372,7 +425,7 @@ impl DiffView {
         let widest = |new_side: bool, count: usize| {
             (1..=count as u32)
                 .map(|n| side_line(model, self.hidden.as_ref(), new_side, n))
-                .map(document::display_columns)
+                .map(|line| display_columns_tab(line, self.tab))
                 .max()
                 .unwrap_or(0)
         };
@@ -393,36 +446,60 @@ impl DiffView {
             return false;
         }
         self.hidden_values = !self.hidden_values;
+        if let Some(editor) = &mut self.editor {
+            editor.set_hidden(self.hidden_values);
+        }
+        self.editing &= !self.hidden_values;
         // What was found would tell the values.
         self.search = None;
-        self.scroll_x = 0.0;
+        self.set_scroll_x(0.0);
         self.sync_hidden();
         self.rebuild();
         true
     }
 
-    /// Rows of the model with the opened folds unfolded, and the search
-    /// text.
+    /// The text the inline row `i` shows.
+    pub fn row_text(&self, i: usize) -> &str {
+        let (Some(row), Some(model)) = (self.rows.get(i), &self.model) else {
+            return "";
+        };
+        let hidden = self.hidden.as_ref();
+        match (row.kind, row.old_line, row.new_line) {
+            (DiffRowKind::Folded { .. }, _, _) => "",
+            (DiffRowKind::Deleted, Some(o), _) => side_line(model, hidden, false, o),
+            (_, _, Some(n)) => match self.live_editor() {
+                Some(editor) => editor.shown_line(n as usize - 1),
+                None => side_line(model, hidden, true, n),
+            },
+            _ => "",
+        }
+    }
+
+    /// What the search runs on: the text of the inline rows, one per line.
+    pub fn search_text(&self) -> (Arc<str>, Arc<[u32]>) {
+        let mut text = String::new();
+        let mut starts = Vec::with_capacity(self.rows.len());
+        for i in 0..self.rows.len() {
+            starts.push(text.len() as u32);
+            text.push_str(self.row_text(i));
+            text.push('\n');
+        }
+        (Arc::from(text), Arc::from(starts))
+    }
+
+    /// Rows of the model with the opened folds unfolded.
     pub fn rebuild(&mut self) {
         let Some(model) = &self.model else {
+            self.sync_row_map();
             return;
         };
-        let open = |row: &DiffRow| {
-            matches!(row.kind, DiffRowKind::Folded { .. })
-                && row
-                    .old_line
-                    .is_some_and(|l| self.expanded_folds.contains(&l))
-        };
+        let opened = &self.expanded_folds;
         let mut rows = Vec::with_capacity(model.rows_inline.len());
         // Model row → its first row here (folds may have opened).
         let mut moved = Vec::with_capacity(model.rows_inline.len());
         for row in &model.rows_inline {
             moved.push(rows.len());
-            if open(row) {
-                rows.extend(unfold(row));
-            } else {
-                rows.push(row.clone());
-            }
+            unfold_opened(row, opened, &mut rows);
         }
         // Each hunk: its first changed row and what it changes.
         let mut hunks = Vec::with_capacity(model.hunks.len());
@@ -448,37 +525,31 @@ impl DiffView {
             hunks.push((first, kind));
         }
         let mut split = Vec::with_capacity(model.rows_split.len());
+        let mut parts = Vec::new();
         for (l, r) in &model.rows_split {
             match l {
-                Some(row) if open(row) => {
-                    split.extend(unfold(row).into_iter().map(|c| (Some(c.clone()), Some(c))));
+                Some(row) if matches!(row.kind, DiffRowKind::Folded { .. }) => {
+                    unfold_opened(row, opened, &mut parts);
+                    split.extend(parts.drain(..).map(|c| (Some(c.clone()), Some(c))));
                 }
                 _ => split.push((l.clone(), r.clone())),
             }
         }
-        // Search text and the row maps.
-        let mut text = String::new();
-        let mut starts = Vec::with_capacity(rows.len());
-        let mut row_of_line = HashMap::new();
+        // The row maps; the lines of a fold are in its row.
+        let (mut row_of_old, mut row_of_new) = (Vec::new(), Vec::new());
         for (i, row) in rows.iter().enumerate() {
-            starts.push(text.len() as u32);
-            let hidden = self.hidden.as_ref();
-            let line = match (row.kind, row.old_line, row.new_line) {
-                (DiffRowKind::Folded { .. }, _, _) => "",
-                (DiffRowKind::Deleted, Some(o), _) => side_line(model, hidden, false, o),
-                (_, _, Some(n)) => side_line(model, hidden, true, n),
-                _ => "",
+            let lines = match row.kind {
+                DiffRowKind::Folded { lines } => lines as usize,
+                _ => 1,
             };
-            text.push_str(line);
-            text.push('\n');
-            if matches!(row.kind, DiffRowKind::Folded { .. }) {
-                continue;
-            }
-            if let Some(o) = row.old_line {
-                row_of_line.insert((false, o), i as u32);
-            }
-            if let Some(n) = row.new_line {
-                row_of_line.insert((true, n), i as u32);
+            for (line, map) in [
+                (row.old_line, &mut row_of_old),
+                (row.new_line, &mut row_of_new),
+            ] {
+                if let Some(line) = line {
+                    map.resize((line as usize - 1).max(map.len()), i as u32);
+                    map.resize(map.len() + lines, i as u32);
+                }
             }
         }
         let mut split_of_row = vec![0u32; rows.len()];
@@ -487,8 +558,12 @@ impl DiffView {
                 let Some(row) = cell else {
                     continue;
                 };
-                let line = if new_side { row.new_line } else { row.old_line };
-                if let Some(&i) = line.and_then(|l| row_of_line.get(&(new_side, l))) {
+                let (line, map) = if new_side {
+                    (row.new_line, &row_of_new)
+                } else {
+                    (row.old_line, &row_of_old)
+                };
+                if let Some(&i) = line.and_then(|l| map.get(l as usize - 1)) {
                     split_of_row[i as usize] = s as u32;
                 }
             }
@@ -496,9 +571,28 @@ impl DiffView {
         self.rows = rows;
         self.split = split;
         self.hunks = hunks;
-        self.row_of_line = row_of_line;
+        self.row_of_old = row_of_old;
+        self.row_of_new = row_of_new;
         self.split_of_row = split_of_row;
-        self.search_text = Some((Arc::from(text), Arc::from(starts)));
+        self.sync_row_map();
+    }
+
+    /// The inline row of `line` (from 1) of a side, or of the fold that
+    /// hides it.
+    pub(super) fn inline_row(&self, new_side: bool, line: u32) -> Option<usize> {
+        let map = if new_side {
+            &self.row_of_new
+        } else {
+            &self.row_of_old
+        };
+        map.get((line as usize).checked_sub(1)?)
+            .map(|&row| row as usize)
+    }
+
+    /// The same row in the layout on screen.
+    pub(super) fn row_showing(&self, new_side: bool, line: u32) -> Option<usize> {
+        self.inline_row(new_side, line)
+            .map(|row| self.display_row(row, self.shown))
     }
 
     /// Opens the fold at display row `row` of the shown layout.
@@ -508,12 +602,12 @@ impl DiffView {
             DiffLayout::SideBySide => self.split.get(row).and_then(|(l, _)| l.as_ref()),
         };
         if let Some(DiffRow {
-            kind: DiffRowKind::Folded { .. },
+            kind: DiffRowKind::Folded { lines },
             old_line: Some(line),
             ..
         }) = fold
         {
-            self.expanded_folds.push(*line);
+            self.expanded_folds.push((*line, line + lines));
             self.rebuild();
         }
     }
@@ -533,7 +627,8 @@ impl DiffView {
         if self.model.is_none() {
             return 0.0;
         }
-        let w = (self.max_columns as f32 + 2.0) * self.layout.char_w;
+        let columns = self.live_editor().map_or(0, |e| e.max_columns);
+        let w = (self.max_columns.max(columns) as f32 + 2.0) * self.layout.char_w;
         (w - self.layout.text.w).max(0.0)
     }
 
@@ -548,7 +643,7 @@ impl DiffView {
     /// The hunk at the top of the view: the last one starting at most
     /// [`CONTEXT`](crate::files::diff::CONTEXT) rows below the top row.
     pub fn current_hunk(&self) -> Option<usize> {
-        let top = self.scroll_row.floor().max(0.0) as usize + crate::files::diff::CONTEXT;
+        let top = self.scroll().floor().max(0.0) as usize + crate::files::diff::CONTEXT;
         let rows = self.hunk_rows();
         let before = rows.iter().take_while(|&&r| r <= top).count();
         (!rows.is_empty()).then(|| before.saturating_sub(1))
@@ -564,7 +659,7 @@ impl DiffView {
     /// change with the context above it. `None` past the last (first).
     pub fn hunk_target(&self, forward: bool) -> Option<f32> {
         let rows = self.hunk_rows();
-        let top = self.scroll_row.floor().max(0.0) as usize + crate::files::diff::CONTEXT;
+        let top = self.scroll().floor().max(0.0) as usize + crate::files::diff::CONTEXT;
         let row = if forward {
             rows.iter().copied().find(|&r| r > top)?
         } else {
@@ -607,7 +702,7 @@ impl DiffView {
     /// New-side line (1-based) at the top of the view: the file view opens
     /// there.
     pub fn top_new_line(&self) -> u32 {
-        let first = self.scroll_row.floor().max(0.0) as usize;
+        let first = self.scroll().floor().max(0.0) as usize;
         let new_line = |r: &DiffRow| r.new_line;
         let found = match self.shown {
             DiffLayout::Inline => self.rows.iter().skip(first).find_map(new_line),
@@ -666,9 +761,16 @@ pub(super) fn render_diff_body(
         return;
     };
     let search = view.search.take();
+    let stale = view.is_stale();
     let hidden = view.hidden.take();
+    let tab = usize::from(params.tab_size.clamp(1, 8));
+    if std::mem::replace(&mut view.tab, tab) != tab {
+        view.sync_hidden();
+    }
+    let mut editor = view.editor.take_if(|_| view.live);
     let code = params.code;
     p.base(body, rgba(code.colors.background, 1.0), body);
+    super::push_text_hit(hits, body);
     let line_h = view.layout.line_h;
     let char_w = view.layout.char_w;
     // In a mosaic window: one line number (the new one, the old one on a
@@ -685,9 +787,20 @@ pub(super) fn render_diff_body(
     let first = top.floor() as usize;
     let dy = ((top - first as f32) * line_h).round();
     let count = (body.h / line_h).ceil() as usize + 1;
-    let col0 = (view.scroll_x / char_w).floor() as usize;
-    let shift = view.scroll_x - col0 as f32 * char_w;
-    let size = params.font_px / p.scale;
+    let scroll_x = editor.as_ref().map_or(view.scroll_x, |e| e.scroll_x);
+    let col0 = (scroll_x / char_w).floor() as usize;
+    let geo = |cols: usize| Geo {
+        line_h,
+        char_w,
+        scroll_x,
+        size: params.font_px / p.scale,
+        col0,
+        cols,
+        shift: scroll_x - col0 as f32 * char_w,
+        tab,
+    };
+    // Where the new side is, and its text in there.
+    let (new_side, new_text);
 
     match view.shown {
         DiffLayout::Inline => {
@@ -698,7 +811,8 @@ pub(super) fn render_diff_body(
             let gutter = num_w * columns + sign_w;
             let text = Rect::new(body.x + gutter, body.y, (body.w - gutter).max(0.0), body.h);
             view.layout.text = text;
-            let cols = (text.w / char_w).ceil() as usize + 2;
+            (new_side, new_text) = (body, text);
+            let geo = geo((text.w / char_w).ceil() as usize + 2);
             for k in 0..count {
                 let i = first + k;
                 let Some(row) = view.rows.get(i).cloned() else {
@@ -731,13 +845,12 @@ pub(super) fn render_diff_body(
                     text_clip: text,
                 };
                 let matches = search.as_ref().map(|s| (s, i as u32));
-                let geo = Geo::of(view, size, col0, cols, shift);
                 let hl = if new_side {
                     &mut view.hl_new
                 } else {
                     &mut view.hl_old
                 };
-                let texts = (&model, hidden.as_ref());
+                let texts = Texts::of(&model, hidden.as_ref(), editor.as_deref());
                 paint_cell(p, &code, hl, &geo, texts, &cell, matches, y);
             }
         }
@@ -756,7 +869,8 @@ pub(super) fn render_diff_body(
                 body.h,
             );
             view.layout.text = text_l;
-            let cols = (text_l.w / char_w).ceil() as usize + 2;
+            (new_side, new_text) = (right, text_r);
+            let geo = geo((text_l.w / char_w).ceil() as usize + 2);
             let line = p.hairline();
             p.rect(
                 Rect::new(right.x - line, body.y, line, body.h),
@@ -811,36 +925,52 @@ pub(super) fn render_diff_body(
                         text_clip: text_rect,
                     };
                     let matches = search.as_ref().and_then(|s| {
-                        let inline = line_no.and_then(|n| view.row_of_line.get(&(new_side, n)))?;
-                        Some((s, *inline))
+                        let inline = view.inline_row(new_side, line_no?)?;
+                        Some((s, inline as u32))
                     });
-                    let geo = Geo::of(view, size, col0, cols, shift);
                     let hl = if new_side {
                         &mut view.hl_new
                     } else {
                         &mut view.hl_old
                     };
-                    let texts = (&model, hidden.as_ref());
+                    let texts = Texts::of(&model, hidden.as_ref(), editor.as_deref());
                     paint_cell(p, &code, hl, &geo, texts, &cell, matches, y);
                 }
             }
         }
     }
-    super::push_text_hit(hits, body);
+    if let Some(editor) = &mut editor {
+        let text = Rect::new(new_text.x, body.y, new_text.w, body.h);
+        editor.layout = ViewerLayout {
+            body: new_side,
+            text,
+            ..view.layout
+        };
+        let searching = search.as_ref().is_some_and(|s| s.focused);
+        let frame = code::DiffFrame {
+            text,
+            editing: view.editing,
+            caret: view.editing && !searching,
+        };
+        code::render_lines(p, editor, params, ui, hits, new_side, Some(frame));
+    }
     // Hunk buttons on top of the text (SPEC 17): Unstaged and Staged only.
-    if matches!(view.mode, DiffMode::Unstaged | DiffMode::Staged) {
+    if matches!(view.mode, DiffMode::Unstaged | DiffMode::Staged) && !view.conflicted {
         let rows = view.hunk_rows();
         for (k, row) in rows.into_iter().enumerate() {
             if row < first || row >= first + count {
                 continue;
             }
             let y = body.y + (row - first) as f32 * line_h - dy;
-            hunk_buttons(p, ui, hits, view.mode, k, y, line_h, body);
+            hunk_buttons(p, ui, hits, view.mode, k, y, line_h, body, stale);
         }
     }
     view.model = Some(model);
     view.search = search;
     view.hidden = hidden;
+    if editor.is_some() {
+        view.editor = editor;
+    }
 }
 
 /// Where one line of the diff is painted.
@@ -865,18 +995,27 @@ struct Geo {
     col0: usize,
     cols: usize,
     shift: f32,
+    tab: usize,
 }
 
-impl Geo {
-    fn of(view: &DiffView, size: f32, col0: usize, cols: usize, shift: f32) -> Self {
+/// Where the lines of both sides come from.
+struct Texts<'a> {
+    model: &'a DiffModel,
+    hidden: Option<&'a HiddenSides>,
+    /// Draws the new side itself, over what this file does.
+    editor: Option<&'a FileView>,
+}
+
+impl<'a> Texts<'a> {
+    fn of(
+        model: &'a DiffModel,
+        hidden: Option<&'a HiddenSides>,
+        editor: Option<&'a FileView>,
+    ) -> Self {
         Self {
-            line_h: view.layout.line_h,
-            char_w: view.layout.char_w,
-            scroll_x: view.scroll_x,
-            size,
-            col0,
-            cols,
-            shift,
+            model,
+            hidden,
+            editor,
         }
     }
 }
@@ -887,7 +1026,7 @@ fn paint_cell(
     code: &ResolvedCodeTheme,
     hl: &mut HighlightCache,
     geo: &Geo,
-    (model, hidden): (&DiffModel, Option<&HiddenSides>),
+    texts: Texts,
     cell: &Cell,
     search: Option<(&ViewerSearch, u32)>,
     y: f32,
@@ -938,13 +1077,23 @@ fn paint_cell(
     let Some(n) = number else {
         return;
     };
-    let line = side_line(model, hidden, cell.new_side, n);
+    let hidden = texts.hidden;
+    let editor = texts.editor.filter(|_| cell.new_side);
+    let index = n as usize - 1;
+    let line = match editor {
+        Some(editor) => editor.line_str(index),
+        None => side_line(texts.model, hidden, cell.new_side, n),
+    };
+    // The editor leaves room for the swatches of the colors.
+    let column = |byte: u32| {
+        let column = column_of_byte_tab(line, byte as usize, geo.tab);
+        editor.map_or(column, |e| e.place_of(index, column).1)
+    };
     let origin = cell.text_x - geo.scroll_x;
     // The part of a hidden value that changed, and its colors, tell of it.
     let words = if hidden.is_some() { &[] } else { &*row.words };
     for &(a, b) in words {
-        let from = document::column_of_byte(line, a as usize);
-        let to = document::column_of_byte(line, b as usize);
+        let (from, to) = (column(a), column(b));
         let x0 = origin + from as f32 * char_w;
         let w = to.saturating_sub(from).max(1) as f32 * char_w;
         p.rect(
@@ -958,8 +1107,7 @@ fn paint_cell(
     if let Some((search, inline)) = search {
         let (base, found) = search.on_line(inline);
         for (k, &(_, a, b)) in found.iter().enumerate() {
-            let from = document::column_of_byte(line, a as usize);
-            let to = document::column_of_byte(line, b as usize);
+            let (from, to) = (column(a), column(b));
             let color = if search.current == Some(base + k) {
                 rgba(t.accent, 0.55)
             } else {
@@ -976,11 +1124,14 @@ fn paint_cell(
             );
         }
     }
+    if editor.is_some() {
+        return;
+    }
     let spans = match hidden {
         Some(_) => &[],
         None => hl.get(n - 1).unwrap_or(&[]),
     };
-    for run in painted_runs(line, spans, col0, cols) {
+    for run in painted_runs_with_tab(line, spans, col0, cols, geo.tab) {
         if run.text.trim_end().is_empty() {
             continue;
         }
@@ -1007,6 +1158,7 @@ fn hunk_buttons(
     y: f32,
     line_h: f32,
     body: Rect,
+    stale: bool,
 ) {
     let t = *p.tokens();
     let actions: &[(HunkAction, &str)] = match mode {
@@ -1030,7 +1182,7 @@ fn hunk_buttons(
         let rect = Rect::new(right, y + 1.0, w, h);
         right -= gap;
         let id = WidgetId::DiffHunk(u16::try_from(k).unwrap_or(u16::MAX), action);
-        let hovered = ui.hovered == Some(id);
+        let hovered = !stale && ui.hovered == Some(id);
         let fill = if hovered {
             rgba(t.accent, 1.0)
         } else {
@@ -1040,7 +1192,7 @@ fn hunk_buttons(
         let color = if hovered {
             rgba(t.on_accent, 1.0)
         } else {
-            p.fg(0.9)
+            p.fg(if stale { 0.4 } else { 0.9 })
         };
         p.emit_centered_y(
             &shaped,
@@ -1059,7 +1211,8 @@ fn hunk_buttons(
                 HunkAction::Unstage => "Unstage this hunk".to_owned(),
                 HunkAction::Discard => "Discard this hunk".to_owned(),
             }),
-            enabled: true,
+            // Until the diff is of the text on screen.
+            enabled: !stale,
         });
     }
 }
@@ -1221,7 +1374,7 @@ mod tests {
                 mode,
                 0,
             );
-            v.apply(Ok(compute(path, old_path, mode, old, new)));
+            v.apply(Ok(compute(path, old_path, mode, old, new)), None);
             v
         };
         let drawn = |v: &DiffView| {
@@ -1232,7 +1385,7 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join("\n")
             };
-            let found = v.search_text.as_ref().map_or("", |(text, _)| text);
+            let (found, _) = v.search_text();
             format!("{}\n{}\n{found}", side(false, 2), side(true, 3))
         };
         let hash = crate::files::diff::CommitId::new("abcd1234").expect("a hash");
@@ -1333,7 +1486,7 @@ mod tests {
             DiffMode::All,
             1,
         );
-        v.apply(Ok(compute("f.txt", None, DiffMode::All, &old, &new)));
+        v.apply(Ok(compute("f.txt", None, DiffMode::All, &old, &new)), None);
         v
     }
 
@@ -1347,7 +1500,7 @@ mod tests {
         v.expand(0);
         assert_eq!(v.rows.len(), folded);
         assert_eq!(v.rows[0].kind, DiffRowKind::Context);
-        assert_eq!(v.expanded_folds, vec![1]);
+        assert_eq!(v.expanded_folds, vec![(1, 2)]);
         // The middle fold.
         let mid = v
             .rows
@@ -1370,26 +1523,29 @@ mod tests {
         );
         // A new diff keeps the opened folds.
         let old = numbered(40);
-        v.apply(Ok(compute("f.txt", None, DiffMode::All, &old, &old)));
+        v.apply(Ok(compute("f.txt", None, DiffMode::All, &old, &old)), None);
         assert_eq!(v.expanded_folds.len(), 2);
     }
 
     #[test]
     fn lines_and_search_text_follow_the_rows() {
         let mut v = view();
-        let (text, starts) = v.search_text.clone().unwrap();
+        let (text, starts) = v.search_text();
         assert_eq!(starts.len(), v.rows.len());
         assert!(text.contains("line five\n"));
         // From the file view: line 30 of the new side.
         v.pending_line = Some(7);
         let old = numbered(40);
-        v.apply(Ok(compute(
-            "f.txt",
+        v.apply(
+            Ok(compute(
+                "f.txt",
+                None,
+                DiffMode::All,
+                &old,
+                &old.replace("line 5\n", "line five\n"),
+            )),
             None,
-            DiffMode::All,
-            &old,
-            &old.replace("line 5\n", "line five\n"),
-        )));
+        );
         let row = v.scroll_row as usize;
         assert_eq!(v.rows[row].new_line, Some(7));
         assert_eq!(v.top_new_line(), 7);

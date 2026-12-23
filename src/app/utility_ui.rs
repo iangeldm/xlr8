@@ -34,7 +34,8 @@ impl App {
         let Some(tab) = self.tabs.active() else {
             return (None, None);
         };
-        if let Some(view) = tab.view.editor().and_then(|e| e.active_view()) {
+        let is_code = tab.view.editor().is_some() || tab.view.diff().is_some();
+        if let Some(view) = tab.view.file().filter(|_| is_code) {
             let text = view
                 .buffer
                 .as_ref()
@@ -300,8 +301,7 @@ impl App {
         let edited = self
             .tabs
             .get_mut(source.tab)
-            .and_then(|t| t.view.editor_mut())
-            .and_then(|e| e.active_view_mut())
+            .and_then(|t| t.view.file_mut())
             .and_then(|view| view.buffer.as_mut())
             .and_then(|buffer| {
                 let (start, end) = buffer.selection()?;
