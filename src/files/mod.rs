@@ -14,6 +14,8 @@ pub mod fold;
 pub mod highlight;
 pub mod indent;
 pub mod lorem;
+#[allow(dead_code)] // Used by the next step.
+pub mod markup;
 pub mod ops;
 pub mod reveal;
 pub mod snippets;
