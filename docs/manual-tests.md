@@ -136,3 +136,17 @@ Linux and macOS, with at least one editor installed.
 | macOS version | Date | Steps 1–7 | Notes |
 | --- | --- | --- | --- |
 |  |  |  |  |
+
+## Images in diffs
+
+1. Change a PNG tracked by git and click it in Source Control. Turn
+   `Ctrl+wheel` (`Cmd+wheel` on macOS) over one side, then drag it.
+   - **Expected:** both sides zoom around the same point and move together.
+2. Right click **Before**, choose Copy image and paste it in another program.
+   - **Expected:** the old version, at its full size.
+3. In a repository with Git LFS, change a PNG it tracks and open its diff.
+   - **Expected:** the side git only has a pointer for says so.
+
+| System | Version | Date | Steps 1–3 | Notes |
+| --- | --- | --- | --- | --- |
+|  |  |  |  |  |

@@ -63,6 +63,23 @@ hunk and the **Staged** view **Unstage**. xlr8 asks git for the same hunk
 the file changed meanwhile, a toast says «Hunk changed, refreshing» and the
 diff is computed again.
 
+### Images
+
+The diff of an image, an SVG or a PDF shows its versions, with the same formats
+as [Files](editor.md#images-and-pdf): **Before** and **After**, only **Added** or
+**Deleted**, or **Renamed, same content**. It works in All, Unstaged and Staged,
+and in the diffs of commits and stashes.
+
+- `Alt+V` puts them side by side or one above the other.
+- Zoom, dragging, pages and Pause / Play act on both sides at once, with the
+  same keys as in Files. Dimensions, size and zoom are under each one.
+- An SVG opens with its images; `Ctrl+Shift+V` (`Cmd+Shift+V`) or the header's
+  button switches to its lines.
+- Right click: Copy image (the side under the pointer) and Copy path. Reveal and
+  Open with system viewer show on the side that is the file on disk.
+- Up to 64 MB per version. A file kept by Git LFS says so. Other binary files
+  show «Binary file changed».
+
 ### Discarding
 
 Every discard asks first («Don't ask again» sets

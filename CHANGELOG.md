@@ -26,6 +26,7 @@ A calmer terminal, an input that closes your quotes, Stats as an instrument pane
 - **Files:** a button in the header opens the project search, and an arrow or `Esc` goes back to the tree. Both keep their state. `Ctrl+Alt+F` is the same.
 - **Move to Trash** is red text without a fill, so only **Delete Permanently** is a red strip.
 - **SQL panel:** rows like those of Files, an icon per kind of object and a database icon for the tab.
+- **Images in diffs:** Source Control shows changed images, SVG and PDF as Files does, instead of «Binary file changed»: before and after, or only the added or deleted picture. It works in every diff, also of commits and stashes. Both sides zoom and move together, and an SVG switches to its lines with `Ctrl+Shift+V`.
 - **Windows of their own** have xlr8's title bar, with minimize, maximize and close, instead of the system's gray one. The content reaches the edges, without a border: the only lines left are the one under the title and the one above the input.
 - **Naming a file in Files** (rename, new file, new folder) is a full text field: select with the mouse or `Shift`, double click a word, copy, cut, paste, undo, move by word, and a right-click menu.
 - The empty states of the side panels are centered under their header.

@@ -104,6 +104,7 @@ Clicking an image, an SVG or a PDF in Files opens it as one more tab of the file
 - **Right click:** Copy image (the page under the pointer in a PDF), Copy path, Reveal in file manager, Open with system viewer.
 - Files changed on disk reload by themselves, and open media tabs come back with the session.
 - Image textures take at most 256 MB of video memory; those of hidden tabs are freed first.
+- **In diffs:** the diff of an image, SVG or PDF shows its versions; see [Source Control](source-control.md#images).
 
 ## Markdown preview
 

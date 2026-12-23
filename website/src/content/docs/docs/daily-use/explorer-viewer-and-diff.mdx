@@ -67,6 +67,7 @@ Opening a file from **Changes** (or choosing _Open diff_ from the context menu) 
 - **Inline or side-by-side:** controlled by `diff.default_view` (`"auto"` uses side-by-side when the viewer is at least 160 columns wide and inline below that; `"inline"` or `"side_by_side"` force a mode). Press `Alt+V` (`Option+V` on macOS) to toggle at any time.
 - **Word-level highlighting:** specific modified words within a line are highlighted with `ui.diff_added_word` / `ui.diff_deleted_word`, with syntax highlighting layered on top.
 - **Collapsible context and navigation:** unchanged regions collapse into clickable `⋯ N unchanged lines` rows. Use `F7` / `Shift+F7` or `]` / `[` to jump between hunks (also marked on the scrollbar). A header button toggles between the diff and the full file at the same line.
+- **Images, SVG and PDF:** the diff shows the versions before and after, or only the added or deleted one, also in commits and stashes. Both sides zoom and move together. `Ctrl+Shift+V` (`Cmd+Shift+V`) switches an SVG between its images and its lines.
 
 ### Fixed shortcuts inside the code and diff viewer
 

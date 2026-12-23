@@ -35,6 +35,7 @@ Salen de leer el código. El paso 1 del plan las confirma con un test que falla 
 | Estados vacíos altos | `panel_empty` (`src/ui/widgets.rs`) los coloca al 30 % del alto del panel (`PANEL_EMPTY_TOP`). |
 | Una ventana independiente se atasca al cambiar de monitor | Con monitores de distinta escala, Windows pide el tamaño nuevo a mitad del arrastre (`WM_DPICHANGED`). La ventana principal lo aplaza hasta soltar (`src/ui/chrome/win.rs`); las independientes no tenían esa corrección y saltaban entre dos tamaños. Además, 350 ms quieta sobre la ventana principal bastaban para acoplarla a mitad del arrastre. |
 | `F2` no renombra el archivo elegido con el ratón | Un clic abre el archivo y el teclado pasa a su ventana. `F2` solo lo atendía el árbol con el foco, así que llegaba a `rename_tab` y renombraba la pestaña. |
+| Los diffs no enseñan las imágenes | `diff::load` (`src/files/diff.rs`) devolvía `OpenError::Binary` con cualquier binario y el visor pintaba «Binary file changed». El visor de imágenes solo sabía abrir archivos del disco, no las versiones que guarda git. |
 | Modelos con error 404 | `parse_models` (`src/ai/models.rs`) no filtra. El 2026-12-22, 91 de los 487 modelos que devuelve OpenRouter son `:batch`. |
 
 ---
@@ -130,6 +131,8 @@ Los textos de la interfaz van en inglés, como en el resto de la app.
 42. **`Ctrl+Alt+F`** y su acción no cambian.
 
 El renombrado se añadió durante la revisión (puntos 90 a 93, en la sección Q).
+
+Las imágenes en los diffs se añadieron durante la revisión (puntos 94 a 100, en la sección R).
 
 #### I. Stats
 
@@ -236,6 +239,18 @@ Añadido a petición del usuario durante la revisión.
 91. **Campo de texto completo** al renombrar y al crear archivos o carpetas: cursor y selección con el ratón, doble clic elige la palabra y triple clic todo, `Shift` amplía, `Ctrl+←/→` va por palabras y `Ctrl+Backspace`/`Ctrl+Delete` las borran.
 92. **Copiar, cortar, pegar, elegir todo, deshacer y rehacer** con sus atajos. Lo pegado se queda en una línea.
 93. **Clic derecho**, `Shift+F10` o la tecla Menú abren Cut, Copy, Paste y Select all sin perder la selección.
+
+#### R. Source Control: imágenes en los diffs
+
+Añadido a petición del usuario durante la revisión.
+
+94. **El diff de una imagen, un SVG o un PDF enseña sus versiones**, con los mismos formatos que Files: «Before» y «After» si cambió, solo «Added» o «Deleted» si se añadió o se borró, y «Renamed, same content» si solo cambió de nombre.
+95. **En todos los diffs:** All, Unstaged, Staged, commits y stashes. Cada lado sale de la versión que compara el diff, no del archivo actual.
+96. **Lado a lado o una encima de otra**, según la disposición del diff (`Alt+V`).
+97. **Zoom, arrastre, páginas y animaciones a la vez en los dos lados**, con las teclas y la rueda de Files. Bajo cada imagen, sus medidas, su peso y el zoom.
+98. **SVG:** abre con las imágenes; `Ctrl+Shift+V` o el botón de la cabecera cambian a sus líneas.
+99. **Clic derecho:** Copy image copia el lado bajo el puntero, y Copy path. Reveal y Open with system viewer solo aparecen en el lado que es el archivo del disco.
+100. **Límites:** 64 MB por versión. Si Git LFS guarda el archivo, lo dice en vez de enseñar un error de lectura. Los demás binarios siguen con «Binary file changed».
 
 ### Fuera de alcance
 
@@ -360,6 +375,7 @@ pub enum MenuTone {
 20. **Cierre** (puntos 77 a 80).
 21. **Ventanas independientes** (puntos 81 a 89).
 22. **Renombrar en Files** (puntos 90 a 93): `InlineEdit` pasa a usar `InputEditor`.
+23. **Imágenes en los diffs** (puntos 94 a 100): los decodificadores leen también de memoria y `DiffView` lleva un `MediaView` por lado.
 
 ---
 
@@ -449,6 +465,15 @@ pub enum MenuTone {
 - [x] El ratón coloca el cursor, selecciona al arrastrar y elige con doble y triple clic. (test)
 - [x] El menú del clic derecho conserva la selección y sus acciones funcionan.
 
+### Imágenes en los diffs
+
+- [x] Una imagen cambiada, añadida, borrada o renombrada se ve en su diff.
+- [x] Staged, commits y renombrados usan la versión que toca. (test)
+- [x] Un SVG cambia entre sus imágenes y sus líneas; un PDF enseña sus páginas.
+- [x] Guardar la imagen actualiza el diff; una versión que no cambió no se vuelve a leer. (test)
+- [x] El menú del lado antiguo no ofrece abrir el archivo del disco.
+- [ ] El zoom con `Ctrl+rueda` mueve los dos lados. **Pendiente:** prueba a mano en `docs/manual-tests.md`.
+
 ### SQL
 
 - [x] El icono de la pestaña es una base de datos y su alto dibujado no pasa del mayor de las otras pestañas.
@@ -494,6 +519,13 @@ Seis ejecuciones alternadas frente a la v1.13.1, en la misma máquina y por medi
 
 - **Sí:** reutilizar `InputEditor` en el campo de Files. **No:** ampliar su editor propio, que repetía parte de lo mismo.
 - **Sí:** que el archivo bajo el puntero gane a `rename_tab`. **No:** mirar solo el elegido en el árbol: con el foco en una terminal, `F2` cambiaría un archivo que no se está mirando.
+
+**Tomadas al añadir la sección R:**
+
+- **Sí:** guardar en la vista los bytes comprimidos de cada versión mientras el diff está abierto: volver a pintarla o copiarla no depende de git ni del archivo actual. **No:** pedirlos otra vez.
+- **Sí:** los dos lados se mueven juntos, para comparar el mismo punto.
+- **No:** panel de detalles ni búsqueda en PDF dentro del diff: están en Files, a un clic con «Show file».
+- **Sí:** `git show --no-textconv`: un conversor configurado para imágenes daría texto en vez de la imagen.
 
 **Propuestas, se confirman al aprobar la spec:**
 
@@ -655,3 +687,4 @@ Los marcados «(test)» pasan en la suite. Los visuales se miraron en Windows co
 - **Acciones del panel SQL:** cubiertas por los tests de la SPEC 37 y, a mano, abrir una conexión SQLite. No se probó con un servidor PostgreSQL.
 - **Ventanas independientes:** en tres cruces, 0 cambios de tamaño frente a 3 antes, y el paso más lento baja de 24 a 5 ms. Al soltar pasa de 615×867 a 769×1084. Vistas la terminal, un archivo y el panel de herramientas; SQL y API no se miraron en su propia ventana.
 - **Renombrar en Files:** visto con clic, `F2`, selección con el ratón, cortar, pegar y elegir todo desde el menú, guardar y crear un archivo. Con el foco en una terminal, `F2` renombra la pestaña. Los atajos de teclado del campo los cubre el test. `F2` con el puntero sobre otro archivo no se vio en la app: la prueba no mueve el ratón real.
+- **Imágenes en los diffs:** vistos un PNG cambiado, añadido, borrado y renombrado, un GIF animado, un SVG y un PDF, en tema oscuro y claro, lado a lado y uno encima de otro. Commits y Staged los cubre el test con un repositorio real. No se vieron en la app el zoom con `Ctrl+rueda`, Copy image ni un archivo de Git LFS.

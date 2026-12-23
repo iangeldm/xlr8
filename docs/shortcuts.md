@@ -129,7 +129,8 @@ Inside the panel (fixed keys):
 | `viewer_zoom_fit` | — | — | Images and PDF: fit (also `Ctrl+0` / `Cmd+0` there) |
 | `viewer_zoom_actual` | — | — | Images and PDF: 100 % (also `Ctrl+1` / `Cmd+1` there) |
 
-With an image or a PDF focused:
+With an image or a PDF focused (in a diff, both sides move together; there is no
+PDF search there):
 
 | Key (Windows / Linux) | macOS | What it does |
 | --- | --- | --- |
