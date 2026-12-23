@@ -260,11 +260,16 @@ impl App {
 
     /// Requests semantic completions from `lsp-manager` (cancelling any stale
     /// in-flight request for the active file first).
-    pub(super) fn lsp_request_completion(&mut self, trigger_char: Option<String>) {
+    pub(super) fn lsp_request_completion(
+        &mut self,
+        trigger_char: Option<String>,
+        whole_word: bool,
+    ) {
         let req_data = self.active_file_view().and_then(|v| {
             let buf = v.buffer.as_ref()?;
-            let line = buf.cursor.line;
-            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), buf.cursor.byte_col);
+            let spot = v.completion_spot(whole_word)?;
+            let line = spot.line;
+            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), spot.end);
             let prev_id = v.lsp_completion.as_ref().map(|c| c.request_id);
             Some((
                 v.path.clone(),
@@ -274,9 +279,10 @@ impl App {
                     character: utf16,
                 },
                 prev_id,
+                spot,
             ))
         });
-        let Some((path, doc_version, pos, prev_id)) = req_data else {
+        let Some((path, doc_version, pos, prev_id, spot)) = req_data else {
             return;
         };
         if !self.lsp_is_file_supported(&path) {
@@ -306,16 +312,12 @@ impl App {
             {
                 view.lsp_asks
                     .add(AskKind::Completion, req_id, doc_version, buf.cursor);
-                let prefix_start_byte = crate::files::complete::prefix_before_cursor(
-                    buf.line(buf.cursor.line),
-                    buf.cursor.byte_col,
-                )
-                .map_or(buf.cursor.byte_col, |(s, _)| s);
                 view.lsp_completion = Some(crate::lsp::completion::LspCompletionSession {
                     request_id: req_id,
                     doc_version,
-                    line: buf.cursor.line,
-                    prefix_start_byte,
+                    line: spot.line,
+                    prefix_start_byte: spot.start,
+                    whole_word_end: whole_word.then_some(spot.end),
                     is_incomplete: true,
                     items: Vec::new(),
                 });
@@ -753,78 +755,38 @@ impl App {
                     && let Some(buf) = view.buffer.as_ref()
                 {
                     let line = buf.cursor.line;
-                    let byte_col = buf.cursor.byte_col;
-                    let (prefix_start_byte, prefix) =
-                        crate::files::complete::prefix_before_cursor(buf.line(line), byte_col)
-                            .unwrap_or((byte_col, ""));
-                    let lsp_cands = crate::lsp::completion::filter_and_rank_local(
+                    let asked = view.lsp_completion.as_ref();
+                    let had_items = asked.is_some_and(|s| !s.items.is_empty());
+                    let whole_word_end = asked.and_then(|s| s.whole_word_end);
+                    let start = view
+                        .completion_spot(whole_word_end.is_some())
+                        .map_or(buf.cursor.byte_col, |spot| spot.start);
+                    let prefix_start_byte = crate::lsp::completion::word_start_for_server(
                         &items,
-                        prefix,
-                        crate::bench::SPEC26_MAX_COMPLETION_ITEMS,
+                        line,
+                        buf.line(line),
+                        start,
                     );
-                    let lang = crate::files::snippets::language_id_for_path(&view.path);
-                    let snip_cands: Vec<crate::files::complete::WordCandidate> = snippet_index
-                        .candidates(lang, prefix)
-                        .into_iter()
-                        .map(|s| {
-                            crate::files::complete::WordCandidate::snippet_item(
-                                s.prefix.clone(),
-                                s.description.clone(),
-                                s.body_text.clone(),
-                            )
-                        })
-                        .collect();
-                    let line_str = buf.line(line);
-                    let after_member_dot = byte_col > 0
-                        && line_str.is_char_boundary(byte_col)
-                        && line_str[..byte_col].trim_end().ends_with('.');
-                    let word_cands = if words_on && !after_member_dot {
-                        crate::files::complete::complete_words(buf, line, byte_col, false)
-                            .map_or_else(Vec::new, |(_, w)| w)
-                    } else {
-                        Vec::new()
-                    };
-                    let merged = crate::lsp::completion::merge_completion_candidates(
-                        snip_cands,
-                        lsp_cands,
-                        word_cands,
-                        crate::bench::SPEC26_MAX_COMPLETION_ITEMS,
-                    );
-                    let had_lsp_items = view
-                        .lsp_completion
-                        .as_ref()
-                        .is_some_and(|s| !s.items.is_empty());
                     view.lsp_completion = Some(crate::lsp::completion::LspCompletionSession {
                         request_id,
                         doc_version,
                         line,
                         prefix_start_byte,
+                        whole_word_end,
                         is_incomplete,
                         items,
                     });
-                    if merged.is_empty() {
-                        view.completion = None;
-                    } else {
-                        let keep_word = had_lsp_items
-                            .then(|| {
-                                view.completion
-                                    .as_ref()
-                                    .and_then(|p| p.selected_word().map(ToOwned::to_owned))
-                            })
-                            .flatten();
-                        let selected = keep_word
-                            .and_then(|w| merged.iter().position(|c| c.word == w))
-                            .unwrap_or(0);
-                        resolve_focused = merged.get(selected).is_some_and(|c| {
-                            c.resolve_payload.is_some() && c.documentation.is_none()
-                        });
-                        view.completion = Some(crate::files::complete::EditorCompletionPopup {
-                            prefix_start_byte,
-                            line,
-                            candidates: merged,
-                            selected,
-                        });
-                    }
+                    let opts = crate::ui::viewer::suggest::SuggestOptions {
+                        snippets: &snippet_index,
+                        words: words_on,
+                        asked: whole_word_end.is_some(),
+                    };
+                    view.suggest_with_server(&opts, had_items);
+                    resolve_focused = view
+                        .completion
+                        .as_ref()
+                        .and_then(|p| p.candidates.get(p.selected))
+                        .is_some_and(|c| c.resolve_payload.is_some() && c.documentation.is_none());
                     self.schedule_redraw();
                 }
                 if resolve_focused {

@@ -20,8 +20,35 @@ pub struct LspCompletionSession {
     pub doc_version: u64,
     pub line: usize,
     pub prefix_start_byte: usize,
+    /// End of the word it was asked for with `Ctrl+Space`; `None` completes
+    /// up to the cursor.
+    pub whole_word_end: Option<usize>,
     pub is_incomplete: bool,
     pub items: Vec<CompletionEntry>,
+}
+
+/// Where the word being completed starts, given that xlr8 takes it from
+/// `start`: a server can count more marks as part of it, as in
+/// `background-color` inside the `<style>` of a page.
+pub fn word_start_for_server(
+    items: &[CompletionEntry],
+    line: usize,
+    text: &str,
+    start: usize,
+) -> usize {
+    items
+        .iter()
+        .filter_map(|item| item.replaces_from)
+        .filter(|from| from.line as usize == line)
+        .map(|from| utf16_to_byte_col(text, from.character))
+        .min()
+        .filter(|&from| {
+            text.get(from..start).is_some_and(|more| {
+                more.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '$' | '@'))
+            })
+        })
+        .unwrap_or(start)
 }
 
 /// Filters and ranks `items` locally against `prefix` in < 0.2 ms.
@@ -258,6 +285,7 @@ mod tests {
                 detail: Some("(id: string) => User".to_owned()),
                 documentation: None,
                 insert_text: format!("symbolItem_{i}"),
+                replaces_from: None,
                 is_snippet: false,
                 additional_edits: Vec::new(),
                 resolve_payload: None,
@@ -281,6 +309,25 @@ mod tests {
         assert!(
             avg_us < budget_us,
             "LSP local filter took {avg_us:.2} µs (budget < {budget_us:.0} µs)"
+        );
+    }
+
+    #[test]
+    fn the_server_says_where_the_word_starts() {
+        let mut item = CompletionEntry::named("background-color");
+        let start = |item: &CompletionEntry| {
+            word_start_for_server(std::slice::from_ref(item), 3, "  background-co", 13)
+        };
+        assert_eq!(start(&item), 13);
+        item.replaces_from = Some(LspPosition {
+            line: 3,
+            character: 2,
+        });
+        assert_eq!(start(&item), 2);
+        // A range that takes the dot of a member stays out.
+        assert_eq!(
+            word_start_for_server(std::slice::from_ref(&item), 3, "a .tit", 3),
+            3
         );
     }
 
@@ -360,6 +407,7 @@ mod tests {
             detail: None,
             documentation: None,
             insert_text: label.to_owned(),
+            replaces_from: None,
             is_snippet: false,
             additional_edits: Vec::new(),
             resolve_payload: None,

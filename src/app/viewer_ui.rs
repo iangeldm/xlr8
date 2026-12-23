@@ -4048,132 +4048,31 @@ impl App {
                 view.completion = None;
                 return;
             }
-            let lang = crate::files::snippets::language_id_for_path(&view.path);
-            let line = buf.cursor.line;
-            let byte_col = buf.cursor.byte_col;
-            let line_str = buf.line(line);
-
-            // Detect LSP trigger character immediately before the cursor.
-            let prev_char = if byte_col > 0 && line_str.is_char_boundary(byte_col) {
-                line_str[..byte_col].chars().next_back()
-            } else {
-                None
-            };
-            let trigger_char = prev_char
+            // A character the server completes after, just before the cursor.
+            let trigger_char = buf
+                .line(buf.cursor.line)
+                .get(..buf.cursor.byte_col)
+                .and_then(|before| before.chars().next_back())
                 .filter(|&c| crate::lsp::completion::is_lsp_trigger_char(c))
                 .map(|c| c.to_string());
-
-            // Reuse local LSP cache while typing (`auto_trigger == true`) when
-            // `is_incomplete == false` on the same line/prefix; explicit `Ctrl+Space`
-            // always requests fresh completions from the language server.
-            let cached_lsp = view.lsp_completion.as_ref().and_then(|sess| {
-                if auto_trigger
-                    && !sess.is_incomplete
-                    && trigger_char.is_none()
-                    && sess.line == line
-                    && byte_col >= sess.prefix_start_byte
-                    && !sess.items.is_empty()
-                {
-                    let prefix = &line_str[sess.prefix_start_byte..byte_col.min(line_str.len())];
-                    Some((
-                        sess.prefix_start_byte,
-                        crate::lsp::completion::filter_and_rank_local(
-                            &sess.items,
-                            prefix,
-                            crate::bench::SPEC26_MAX_COMPLETION_ITEMS,
-                        ),
-                    ))
-                } else {
-                    None
-                }
-            });
-
-            if let Some((prefix_start_byte, lsp_cands)) = cached_lsp {
-                let prefix = &line_str[prefix_start_byte..byte_col.min(line_str.len())];
-                let snip_cands: Vec<crate::files::complete::WordCandidate> = snippet_index
-                    .candidates(lang, prefix)
-                    .into_iter()
-                    .map(|s| {
-                        crate::files::complete::WordCandidate::snippet_item(
-                            s.prefix.clone(),
-                            s.description.clone(),
-                            s.body_text.clone(),
-                        )
-                    })
-                    .collect();
-                let word_cands = if words_on || !auto_trigger {
-                    crate::files::complete::complete_words(buf, line, byte_col, false)
-                        .map_or_else(Vec::new, |(_, w)| w)
-                } else {
-                    Vec::new()
-                };
-                let merged = crate::lsp::completion::merge_completion_candidates(
-                    snip_cands,
-                    lsp_cands,
-                    word_cands,
-                    crate::bench::SPEC26_MAX_COMPLETION_ITEMS,
-                );
-                if merged.is_empty() {
-                    view.completion = None;
-                } else {
-                    view.completion = Some(crate::files::complete::EditorCompletionPopup {
-                        prefix_start_byte,
-                        line,
-                        candidates: merged,
-                        selected: 0,
-                    });
-                }
+            let opts = crate::ui::viewer::suggest::SuggestOptions {
+                snippets: &snippet_index,
+                words: words_on,
+                asked: !auto_trigger,
+            };
+            // Typing narrows the server's last list; `Ctrl+Space` always asks
+            // for a new one.
+            if auto_trigger && trigger_char.is_none() && view.completion_is_cached() {
+                view.suggest_with_server(&opts, false);
             } else {
-                // Instant local fallback (relative import paths, snippets + words) while LSP answers.
-                // Never show noisy local `abc` words right after a member-access `.`.
-                let after_dot = prev_char == Some('.');
-                if let Some((prefix_start_byte, candidates)) =
-                    crate::files::complete::complete_relative_import_paths(
-                        line_str, byte_col, &view.path,
-                    )
-                    .or_else(|| {
-                        if after_dot {
-                            None
-                        } else {
-                            crate::files::complete::complete_with_snippets(
-                                buf,
-                                line,
-                                byte_col,
-                                auto_trigger,
-                                lang,
-                                &snippet_index,
-                                words_on || !auto_trigger,
-                            )
-                        }
-                    })
-                {
-                    let keep_word = view
-                        .completion
-                        .as_ref()
-                        .and_then(|p| p.selected_word().map(ToOwned::to_owned));
-                    let selected = keep_word
-                        .and_then(|w| candidates.iter().position(|c| c.word == w))
-                        .unwrap_or(0);
-                    view.completion = Some(crate::files::complete::EditorCompletionPopup {
-                        prefix_start_byte,
-                        line,
-                        candidates,
-                        selected,
-                    });
-                } else {
-                    view.completion = None;
-                }
-
-                // Trigger async LSP completion on manual invoke, trigger char, or >= 2-char prefix.
-                let prefix_len = crate::files::complete::prefix_before_cursor(line_str, byte_col)
-                    .map_or(0, |(_, p)| p.chars().count());
-                if !auto_trigger || trigger_char.is_some() || prefix_len >= 2 {
+                view.suggest_local(&opts);
+                if !auto_trigger || trigger_char.is_some() || view.asks_server_while_typing() {
                     need_lsp_request = Some(trigger_char);
                 }
             }
         }
         if let Some(trigger) = need_lsp_request {
-            self.lsp_request_completion(trigger);
+            self.lsp_request_completion(trigger, !auto_trigger);
         }
         self.schedule_redraw();
     }
@@ -4200,7 +4099,8 @@ impl App {
             {
                 let line = popup.line.min(buf.line_count().saturating_sub(1));
                 let end_byte = if buf.cursor.line == line {
-                    buf.cursor.byte_col.max(popup.prefix_start_byte)
+                    let end = buf.cursor.byte_col.max(popup.prefix_end_byte);
+                    end.min(buf.line(line).len())
                 } else {
                     popup.prefix_start_byte
                 };

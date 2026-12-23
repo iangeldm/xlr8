@@ -405,6 +405,8 @@ pub struct CompletionEntry {
     pub detail: Option<String>,
     pub documentation: Option<String>,
     pub insert_text: String,
+    /// Start of the text the server means to replace.
+    pub replaces_from: Option<LspPosition>,
     pub is_snippet: bool,
     pub additional_edits: Vec<LspTextEdit>,
     pub resolve_payload: Option<Value>,
@@ -437,6 +439,11 @@ pub fn parse_completion_item(item: &Value) -> Option<CompletionEntry> {
         .get("insertTextFormat")
         .and_then(Value::as_u64)
         .is_some_and(|f| f == 2);
+
+    let replaces_from = item
+        .get("textEdit")
+        .and_then(|te| te.get("range").or_else(|| te.get("insert")))
+        .and_then(|range| serde_json::from_value(range.get("start")?.clone()).ok());
 
     let raw_insert = item
         .get("textEdit")
@@ -475,10 +482,18 @@ pub fn parse_completion_item(item: &Value) -> Option<CompletionEntry> {
         detail,
         documentation,
         insert_text,
+        replaces_from,
         is_snippet,
         additional_edits,
         resolve_payload,
     })
+}
+
+#[cfg(test)]
+impl CompletionEntry {
+    pub fn named(label: &str) -> Self {
+        parse_completion_item(&serde_json::json!({ "label": label })).expect("a label is enough")
+    }
 }
 
 /// Extracts plain/markdown string from LSP `MarkupContent | MarkedString | MarkedString[]`.

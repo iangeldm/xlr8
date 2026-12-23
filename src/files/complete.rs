@@ -351,6 +351,8 @@ pub fn complete_relative_import_paths(
 #[allow(dead_code)]
 pub struct EditorCompletionPopup {
     pub prefix_start_byte: usize,
+    /// End of what accepting replaces: the cursor, or the end of its word.
+    pub prefix_end_byte: usize,
     pub line: usize,
     pub candidates: Vec<WordCandidate>,
     pub selected: usize,
@@ -375,65 +377,120 @@ impl EditorCompletionPopup {
 
 #[inline]
 fn is_ident_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'$'
 }
 
 #[inline]
 fn is_ident_start_byte(b: u8) -> bool {
-    b.is_ascii_alphabetic() || b == b'_'
+    b.is_ascii_alphabetic() || b == b'_' || b == b'$'
 }
 
 #[inline]
 fn is_ident_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
+    c.is_alphanumeric() || c == '_' || c == '$'
 }
 
 #[inline]
 fn is_ident_start_char(c: char) -> bool {
-    c.is_alphabetic() || c == '_'
+    c.is_alphabetic() || c == '_' || c == '$'
 }
 
-/// Extracts the identifier prefix immediately before `byte_col` on `line`,
-/// returning `(prefix_start_byte, prefix_slice)`.
-pub fn prefix_before_cursor(line: &str, byte_col: usize) -> Option<(usize, &str)> {
+/// Which marks join a word besides letters, digits, `_` and `$`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Joins {
+    Nothing,
+    /// CSS: `background-color`, `--accent`.
+    Dashes,
+    /// Inside a tag: `aria-label`, `class:list`.
+    DashesAndColons,
+}
+
+impl Joins {
+    fn at(before: &str, language: &str) -> Self {
+        match language {
+            "css" => Self::Dashes,
+            "html" | "astro" | "typescriptreact" | "javascriptreact" | "markdown"
+                if ends_in_a_tag(before) =>
+            {
+                Self::DashesAndColons
+            }
+            _ => Self::Nothing,
+        }
+    }
+
+    fn holds(self, ch: char) -> bool {
+        is_ident_char(ch)
+            || (ch == '-' && self != Self::Nothing)
+            || (ch == ':' && self == Self::DashesAndColons)
+    }
+}
+
+/// Whether `before` ends inside a tag opened on the same line, out of its
+/// strings and `{…}`.
+fn ends_in_a_tag(before: &str) -> bool {
+    let bytes = before.as_bytes();
+    let mut in_tag = false;
+    let mut depth = 0usize;
+    let mut quote = None;
+    for (i, &b) in bytes.iter().enumerate() {
+        if !in_tag {
+            in_tag = b == b'<'
+                && bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic)
+                // `Array<T` is code.
+                && !(i > 0 && is_ident_byte(bytes[i - 1]));
+            continue;
+        }
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None => match b {
+                b'"' | b'\'' | b'`' => quote = Some(b),
+                b'{' => depth += 1,
+                b'}' => depth = depth.saturating_sub(1),
+                b'>' if depth == 0 => in_tag = false,
+                _ => {}
+            },
+        }
+    }
+    in_tag && depth == 0 && quote.is_none()
+}
+
+/// Extracts the word typed immediately before `byte_col` on `line`, returning
+/// `(prefix_start_byte, prefix_slice)`. `$` always belongs to it; `-` and `:`
+/// do where `language` (as in [`super::snippets::language_id_for_path`]) and
+/// the text before them say so.
+pub fn prefix_before_cursor<'a>(
+    line: &'a str,
+    byte_col: usize,
+    language: &str,
+) -> Option<(usize, &'a str)> {
     let end = byte_col.min(line.len());
-    if !line.is_char_boundary(end) {
-        return None;
-    }
-    let before = &line[..end];
-    let mut start = end;
-    for (idx, ch) in before.char_indices().rev() {
-        if is_ident_char(ch) {
-            start = idx;
-        } else {
-            break;
-        }
-    }
-    if start == end {
-        return None;
-    }
-    let prefix = &line[start..end];
-    // Require the identifier to begin with a letter or `_` (not a number literal).
-    let first = prefix.chars().next()?;
-    if !is_ident_start_char(first) {
-        return None;
-    }
-    Some((start, prefix))
+    let before = line.get(..end)?;
+    let joins = Joins::at(before, language);
+    let start = before
+        .char_indices()
+        .rev()
+        .take_while(|&(_, ch)| joins.holds(ch))
+        .last()?
+        .0;
+    let prefix = &before[start..];
+    // Not a number literal.
+    prefix
+        .chars()
+        .find(|&c| c != '-')
+        .is_none_or(is_ident_start_char)
+        .then_some((start, prefix))
 }
 
-/// Returns the byte range `(start, end)` of the full identifier containing the
-/// cursor on `line`, if any.
-fn current_word_span(line: &str, byte_col: usize) -> Option<(usize, usize)> {
-    let (start, _) = prefix_before_cursor(line, byte_col)?;
-    let mut end = byte_col.min(line.len());
-    for (rel, ch) in line[end..].char_indices() {
-        if is_ident_char(ch) {
-            end += rel + ch.len_utf8();
-        } else {
-            break;
-        }
-    }
-    Some((start, end))
+/// Returns the byte range `(start, end)` of the whole word the cursor is in or
+/// touches on `line`, if any.
+pub fn word_span(line: &str, byte_col: usize, language: &str) -> Option<(usize, usize)> {
+    let col = byte_col.min(line.len());
+    let joins = Joins::at(line.get(..col)?, language);
+    let end = line[col..]
+        .find(|ch| !joins.holds(ch))
+        .map_or(line.len(), |rel| col + rel);
+    prefix_before_cursor(line, end, language).map(|(start, _)| (start, end))
 }
 
 /// Computes up to [`MAX_CANDIDATES`] word completions from `buf` for the
@@ -446,12 +503,14 @@ pub fn complete_words(
     cursor_line: usize,
     cursor_byte_col: usize,
     require_min_prefix: bool,
+    language: &str,
 ) -> Option<(usize, Vec<WordCandidate>)> {
     if cursor_line >= buf.line_count() {
         return None;
     }
     let cur_line_str = buf.line(cursor_line);
-    let (prefix_start, prefix) = match prefix_before_cursor(cur_line_str, cursor_byte_col) {
+    let (prefix_start, prefix) = match prefix_before_cursor(cur_line_str, cursor_byte_col, language)
+    {
         Some(pair) => pair,
         None if !require_min_prefix => (cursor_byte_col.min(cur_line_str.len()), ""),
         None => return None,
@@ -461,7 +520,7 @@ pub fn complete_words(
         return None;
     }
 
-    let exclude_span = current_word_span(cur_line_str, cursor_byte_col);
+    let exclude_span = word_span(cur_line_str, cursor_byte_col, language);
     let prefix_is_ascii = prefix.is_ascii();
     let prefix_bytes = prefix.as_bytes();
     let prefix_first_lower = prefix_bytes.first().map(u8::to_ascii_lowercase);
@@ -662,6 +721,25 @@ pub fn single_char_snippet_trigger<'a>(
     Some((start, &line[start..end]))
 }
 
+/// The snippets that complete `prefix`, as rows of the popup.
+pub fn snippet_candidates(
+    snippets: &super::snippets::SnippetIndex,
+    language: &str,
+    prefix: &str,
+) -> Vec<WordCandidate> {
+    snippets
+        .candidates(language, prefix)
+        .into_iter()
+        .map(|s| {
+            WordCandidate::snippet_item(
+                s.prefix.clone(),
+                s.description.clone(),
+                s.body_text.clone(),
+            )
+        })
+        .collect()
+}
+
 /// Combines per-language snippets and local word completions into a single
 /// ranked candidate list.
 pub fn complete_with_snippets(
@@ -682,24 +760,15 @@ pub fn complete_with_snippets(
     if let Some((trigger_start, trigger_str)) =
         single_char_snippet_trigger(cur_line_str, cursor_byte_col, language, snippets)
     {
-        let snip_cands: Vec<WordCandidate> = snippets
-            .candidates(language, trigger_str)
-            .into_iter()
-            .map(|s| {
-                WordCandidate::snippet_item(
-                    s.prefix.clone(),
-                    s.description.clone(),
-                    s.body_text.clone(),
-                )
-            })
-            .collect();
+        let snip_cands = snippet_candidates(snippets, language, trigger_str);
         if !snip_cands.is_empty() {
             return Some((trigger_start, snip_cands));
         }
     }
 
     // 2. Identifier prefix (or empty prefix on manual Ctrl+Space).
-    let (prefix_start, prefix) = match prefix_before_cursor(cur_line_str, cursor_byte_col) {
+    let (prefix_start, prefix) = match prefix_before_cursor(cur_line_str, cursor_byte_col, language)
+    {
         Some(pair) => pair,
         None if !auto_trigger => (cursor_byte_col.min(cur_line_str.len()), ""),
         None => return None,
@@ -709,20 +778,11 @@ pub fn complete_with_snippets(
         return None;
     }
 
-    let mut combined: Vec<WordCandidate> = snippets
-        .candidates(language, prefix)
-        .into_iter()
-        .map(|s| {
-            WordCandidate::snippet_item(
-                s.prefix.clone(),
-                s.description.clone(),
-                s.body_text.clone(),
-            )
-        })
-        .collect();
+    let mut combined = snippet_candidates(snippets, language, prefix);
 
     if include_words
-        && let Some((_, words)) = complete_words(buf, cursor_line, cursor_byte_col, auto_trigger)
+        && let Some((_, words)) =
+            complete_words(buf, cursor_line, cursor_byte_col, auto_trigger, language)
     {
         for w in words {
             combined.push(w);
@@ -753,7 +813,7 @@ mod tests {
             "let ren\n",              // line 5: cursor typing `ren`
         );
         let buf = CodeBuffer::from_str_with_meta(src, None);
-        let (start, cands) = complete_words(&buf, 5, 7, true).expect("candidates");
+        let (start, cands) = complete_words(&buf, 5, 7, true, "rust").expect("candidates");
         assert_eq!(start, 4);
         let words: Vec<&str> = cands.iter().map(|c| c.word.as_str()).collect();
         assert_eq!(
@@ -764,25 +824,42 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "fails until SPEC 40 step 7"]
     fn dollars_directives_and_dashes_belong_to_the_prefix() {
-        let of = |line: &str| prefix_before_cursor(line, line.len()).map(|(s, _)| s);
-        assert_eq!(of("const $opt"), Some(6));
-        assert_eq!(of("<div class:li"), Some(5));
-        assert_eq!(of("<div aria-la"), Some(5));
+        let of = |line: &str, lang| prefix_before_cursor(line, line.len(), lang).map(|(s, _)| s);
+        assert_eq!(of("const $opt", "typescript"), Some(6));
+        for lang in ["astro", "html", "typescriptreact"] {
+            assert_eq!(of("<div class:li", lang), Some(5));
+            assert_eq!(of("<div aria-la", lang), Some(5));
+            assert_eq!(of("<div a={b} data-", lang), Some(11));
+            // Code, not attributes.
+            assert_eq!(of("<div a={x-yz", lang), Some(10));
+            assert_eq!(of("<p>a-bc", lang), Some(5));
+            assert_eq!(of("new Map<K, a-bc", lang), Some(13));
+        }
+        assert_eq!(of("a-bc", "typescript"), Some(2));
+        assert_eq!(of("  background-co", "css"), Some(2));
+        assert_eq!(of("var(--acc", "css"), Some(4));
+        assert_eq!(of("margin: -5", "css"), None);
+        assert_eq!(of("a:hov", "css"), Some(2));
     }
 
     #[test]
-    #[ignore = "fails until SPEC 40 step 7"]
     fn the_word_is_found_from_its_start_too() {
-        assert_eq!(current_word_span("copyToClipboard", 0), Some((0, 15)));
+        for col in [0, 4, 15] {
+            assert_eq!(
+                word_span("copyToClipboard(x)", col, "typescript"),
+                Some((0, 15))
+            );
+        }
+        assert_eq!(word_span("a = b", 2, "typescript"), None);
+        assert_eq!(word_span("<a aria-label", 5, "html"), Some((3, 13)));
     }
 
     #[test]
     fn requires_two_char_prefix_for_auto_trigger_but_allows_manual() {
         let buf = CodeBuffer::from_str_with_meta("let alpha = 1;\nlet a", None);
-        assert!(complete_words(&buf, 1, 5, true).is_none());
-        let (_, manual) = complete_words(&buf, 1, 5, false).expect("manual trigger");
+        assert!(complete_words(&buf, 1, 5, true, "rust").is_none());
+        let (_, manual) = complete_words(&buf, 1, 5, false, "rust").expect("manual trigger");
         assert_eq!(manual[0].word, "alpha");
     }
 
@@ -805,7 +882,8 @@ mod tests {
         let mut result_len = 0;
         for _ in 0..5 {
             let t0 = Instant::now();
-            let (_, cands) = complete_words(&buf, cursor_line, 7, true).expect("candidates");
+            let (_, cands) =
+                complete_words(&buf, cursor_line, 7, true, "rust").expect("candidates");
             let dt = t0.elapsed();
             result_len = cands.len();
             if dt < best {

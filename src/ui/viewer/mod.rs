@@ -16,6 +16,7 @@ pub mod media;
 pub mod pdf;
 pub mod pdf_text;
 pub mod problems;
+pub mod suggest;
 
 use crate::ui::api::window::ApiWindow;
 #[cfg(feature = "sql")]
