@@ -118,18 +118,9 @@ fn reveal_now(path: &Path) -> Result<(), String> {
 #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
 pub fn file_uri(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
-    let mut out = String::from("file://");
-    if !text.starts_with('/') {
-        out.push('/');
-    }
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+    let slash = if text.starts_with('/') { "" } else { "/" };
+    let path = crate::encoding::percent_encode(&text, |b| b == b'/');
+    format!("file://{slash}{path}")
 }
 
 #[cfg(test)]
