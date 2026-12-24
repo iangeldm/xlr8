@@ -12,7 +12,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Changed
 
-- Firma «Developed by Verlun» al final del pie. Licencias y titular a nombre de Verlun.
+- Firma «Developed by Verlun» en el pie, a la izquierda, debajo del logo. Licencias y titular a nombre de Verlun.
 - Dependencias a su última versión exacta y acciones de CI fijadas por SHA.
 - Las descargas apuntan a `v1.12.0`.
 
