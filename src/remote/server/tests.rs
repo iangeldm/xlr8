@@ -347,5 +347,11 @@ fn stopping_closes_the_port() {
     let mut h = harness();
     let port = h.server.port();
     h.server.stop();
-    assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
+    // Other tests run at the same time: one may hold the port for a moment,
+    // as its own or in a process it is starting.
+    let deadline = Instant::now() + WAIT;
+    while let Err(err) = TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
+        assert!(Instant::now() < deadline, "the port is still taken: {err}");
+        thread::sleep(Duration::from_millis(20));
+    }
 }
