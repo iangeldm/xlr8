@@ -15,22 +15,14 @@ use winit::window::{CursorIcon, Window, WindowId};
 use crate::app_state::AppState;
 use crate::bench::{self};
 use crate::key_select::KeySelection;
-use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::term::TermMode;
 
 use crate::bindings::{self, Action, Platform};
-use crate::blocks::render::{
-    BlocksRenderContext, format_duration, render_blocks_sticky, render_blocks_surfaces,
-};
-use crate::blocks::{
-    BlockId, BlockMetrics, InputMode, abs_line_to_grid_line, compute_input_mode,
-    detect_banner_lines,
-};
+use crate::blocks::{BlockId, InputMode, compute_input_mode};
 use crate::clipboard::{ClipboardKind, ClipboardWorker, PasteTarget};
 use crate::config::theme;
 use crate::config::{LayoutMode, Settings};
 use crate::editor::highlight::CommandIndex;
-use crate::editor::render::{EditorRenderContext, render_editor};
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
 use crate::git::GitWorker;
@@ -40,36 +32,34 @@ use crate::history::{FinishedCommand, History, unix_secs};
 use crate::input::Mods;
 use crate::links::Link;
 use crate::pointer::PointerState;
-use crate::renderer::{FontParams, Highlights, ProjectedRow, RenderError, Renderer};
+use crate::renderer::{FontParams, Renderer};
 use crate::scm::ScmWorker;
 use crate::scroll::WheelAccel;
 use crate::session::{Launch, TermSession, TermSize};
 use crate::shell::detect::RealSystem;
 use crate::shell::integration::{build_command, new_nonce};
 use crate::shell::profiles::{Profile, detect_all, merge, resolve_startup};
-use crate::shell::record::{AbsLine, CommandState};
 use crate::suggest::SuggestionEngine;
-use crate::tabs::{Tab, TabActivity, TabManager};
-use crate::ui::anim::{self, AnimKey};
-use crate::ui::chrome::{self};
-use crate::ui::completion_popup::{CompletionPopup, render_completion_popup};
-use crate::ui::design;
-use crate::ui::history_search::{HistorySearchState, render_history_search};
+use crate::tabs::{Tab, TabManager};
+use crate::ui::anim::AnimKey;
+#[cfg(windows)]
+use crate::ui::chrome;
+use crate::ui::completion_popup::CompletionPopup;
+use crate::ui::history_search::HistorySearchState;
 use crate::ui::icons::Icon;
 use crate::ui::layout::Rect;
-use crate::ui::motion::{OverlayKind, OverlayMotion};
+use crate::ui::motion::OverlayMotion;
 use crate::ui::palette::{
-    self, FilesCommand, PaletteButton, PaletteEntry, PaletteKind, PaletteMode, PaletteState,
+    FilesCommand, PaletteButton, PaletteEntry, PaletteKind, PaletteMode, PaletteState,
 };
 use crate::ui::primitives::UiDrawList;
-use crate::ui::profile_menu::{self, ProfileMenuState};
-use crate::ui::scm::ScmView;
-use crate::ui::scrollbars::{ScrollTarget, Scrollbars, row_metrics};
+use crate::ui::profile_menu::ProfileMenuState;
+use crate::ui::scrollbars::Scrollbars;
+use crate::ui::settings::SettingsState;
 use crate::ui::settings::fields::SettingsPage;
 use crate::ui::settings::worker::SettingsJob;
 use crate::ui::settings::worker::SettingsWorker;
-use crate::ui::settings::{PageContext, SettingsState, render_settings};
-use crate::ui::sidebar::{self, SidebarParams, SidebarSection, SidebarState, SidebarTabItem};
+use crate::ui::sidebar::{SidebarSection, SidebarState};
 use crate::ui::state::{UiState, WidgetId};
 
 mod actions;
@@ -127,13 +117,12 @@ mod tools_ui;
 mod update_ui;
 mod utility_ui;
 mod viewer_ui;
-use crate::ui::stats::{StatsData, StatsPanelState, render_stats_panel};
+use crate::ui::stats::StatsPanelState;
 use crate::ui::statusbar;
 use crate::ui::text::TextCache;
-use crate::ui::toast::{ToastKind, ToastManager, render_toasts};
-use crate::ui::topbar::{self, TabBarLayout, TabItem, TopbarParams};
-use crate::ui::welcome::{WelcomeState, render_welcome};
-use crate::ui::widgets::{Painter, ScrollMetrics};
+use crate::ui::toast::{ToastKind, ToastManager};
+use crate::ui::topbar::TabBarLayout;
+use crate::ui::welcome::WelcomeState;
 pub use bench_run::BenchRun;
 use bench_run::TYPING_EDITOR_TIMEOUT;
 use bench_run::TYPING_KEY_GAP;

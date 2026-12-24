@@ -11,7 +11,6 @@ use crate::blocks::render::{
     BlocksRenderContext, format_duration, render_blocks_sticky, render_blocks_surfaces,
 };
 use crate::blocks::{BlockMetrics, InputMode, abs_line_to_grid_line, detect_banner_lines};
-use crate::config::theme;
 use crate::editor::render::{EditorRenderContext, render_editor};
 use crate::event::TabId;
 use crate::history::unix_secs;
@@ -19,6 +18,8 @@ use crate::renderer::{Highlights, ProjectedRow, RenderError};
 use crate::shell::record::{AbsLine, CommandState};
 use crate::tabs::{Tab, TabActivity};
 use crate::ui::anim::{self, AnimKey};
+#[cfg(windows)]
+use crate::ui::chrome;
 use crate::ui::completion_popup::render_completion_popup;
 use crate::ui::history_search::render_history_search;
 use crate::ui::icons::Icon;
@@ -35,7 +36,7 @@ use crate::ui::toast::render_toasts;
 use crate::ui::topbar::{self, TabItem, TopbarParams};
 use crate::ui::welcome::render_welcome;
 use crate::ui::widgets::{Painter, ScrollMetrics};
-use crate::ui::{chrome, design, palette, profile_menu, statusbar};
+use crate::ui::{design, palette, profile_menu, statusbar};
 
 use super::bench_run::BenchRun;
 use super::{
