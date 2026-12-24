@@ -216,7 +216,7 @@ What is sent: the staged diff (with nothing staged, the unstaged diff and the
 names of the untracked files), cut to `source_control.ai.max_diff_kb` KB (with
 the full file list when cut), and the subjects of the last
 `source_control.ai.recent_commits` commits as a style guide. Files that look
-like secrets (`.env*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `*.p12`,
+like secrets (`.env*`, `*.env`, `.dev.vars*`, `*.pem`, `*.key`, `id_rsa*`, `id_ed25519*`, `*.p12`,
 `*.pfx`) are sent **by name only**. The request carries only your key and the
 `X-Title: xlr8` header. The bundled prompt asks for Conventional Commits in
 English; `source_control.ai.system_prompt` replaces it.

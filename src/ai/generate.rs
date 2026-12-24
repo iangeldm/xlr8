@@ -3,8 +3,8 @@
 //!
 //! - The staged diff (`git diff --cached`); with nothing staged, the
 //!   unstaged diff and the names of the untracked files.
-//! - Files that look like secrets (`.env*`, `*.pem`, `*.key`, `id_rsa*`,
-//!   `id_ed25519*`, `*.p12`, `*.pfx`) are sent by name only.
+//! - Files that look like secrets (`.env*`, `*.env`, `.dev.vars*`, `*.pem`,
+//!   `*.key`, `id_rsa*`, `id_ed25519*`, `*.p12`, `*.pfx`) are sent by name only.
 //! - The diff is cut to `max_diff_kb`; when cut, the full list of files with
 //!   their `+N −M` is added.
 //! - The last `recent_commits` subjects go along as a style guide.
@@ -62,6 +62,8 @@ pub fn is_secret(path: &str) -> bool {
         .trim_matches('"')
         .to_ascii_lowercase();
     name.starts_with(".env")
+        || name.starts_with(".dev.vars")
+        || crate::project::env::holds_values(std::path::Path::new(&name))
         || name.starts_with("id_rsa")
         || name.starts_with("id_ed25519")
         || [".pem", ".key", ".p12", ".pfx"]
@@ -410,6 +412,11 @@ mod tests {
         for path in [
             ".env",
             ".env.local",
+            "deploy/prod.env",
+            "Staging.ENV",
+            ".dev.vars",
+            "worker/.dev.vars.production",
+            "\"a\\303\\261o/prod.env\"",
             "certs/server.pem",
             "id_rsa",
             "id_ed25519.pub",
@@ -419,7 +426,13 @@ mod tests {
         ] {
             assert!(is_secret(path), "{path}");
         }
-        for path in ["src/env.rs", "keys.rs", "README.md", "environment.ts"] {
+        for path in [
+            "src/env.rs",
+            "keys.rs",
+            "README.md",
+            "environment.ts",
+            "prod.env.example",
+        ] {
             assert!(!is_secret(path), "{path}");
         }
         let (system, user) = build_messages(&input(DIFF, 60), None);
