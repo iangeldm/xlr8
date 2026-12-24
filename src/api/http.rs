@@ -111,6 +111,12 @@ pub enum Error {
     Other(String),
 }
 
+impl From<String> for Error {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
+
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -485,12 +491,23 @@ fn receive(
     deadline: Instant,
     response: &mut Response,
 ) -> Result<(), Error> {
-    let mut file = match &request.save_to {
-        Some(path) => Some(
-            File::create(path).map_err(|err| Error::Other(format!("{}: {err}", path.display())))?,
-        ),
-        None => None,
-    };
+    match &request.save_to {
+        // What the file held stays until the download ends well.
+        Some(path) => crate::files::ops::replace_file(path, |file| {
+            read_body(reply, request, cancel, deadline, response, Some(file))
+        }),
+        None => read_body(reply, request, cancel, deadline, response, None),
+    }
+}
+
+fn read_body(
+    reply: ureq::Response,
+    request: &Request,
+    cancel: &AtomicBool,
+    deadline: Instant,
+    response: &mut Response,
+    mut file: Option<&File>,
+) -> Result<(), Error> {
     let mut reader = reply.into_reader();
     let mut block = vec![0; BLOCK];
     loop {
@@ -721,11 +738,18 @@ mod tests {
             flag.store(true, Ordering::Relaxed);
         });
         let started = Instant::now();
-        let request = Request::new(Method::Get, &base);
+        let mut request = Request::new(Method::Get, &base);
+        let dir = crate::api::store::TempDir::new("cancel");
+        let out = dir.0.join("out");
+        std::fs::write(&out, "before").expect("write");
+        request.save_to = Some(out.clone());
         assert_eq!(
             send(&request, &cancel, &Roots::default()),
             Err(Error::Cancelled)
         );
+        // Half a download replaces nothing and leaves nothing.
+        assert_eq!(std::fs::read(&out).expect("read"), b"before");
+        assert_eq!(std::fs::read_dir(&dir.0).expect("dir").count(), 1);
         assert!(started.elapsed() < Duration::from_millis(1_000));
     }
 

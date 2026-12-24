@@ -2,13 +2,15 @@
 //! creates or removes the one HTTPS route xlr8 owns. Blocking; only the
 //! `remote-ts` thread calls it.
 
-use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::Receiver;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+use crate::scm::exec::{collect, drain};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -112,23 +114,6 @@ impl Cli for Installed {
     }
 }
 
-fn drain(pipe: Option<impl Read + Send + 'static>) -> std::sync::mpsc::Receiver<Vec<u8>> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    if let Some(mut pipe) = pipe {
-        let _ = thread::Builder::new()
-            .name("remote-ts".into())
-            .spawn(move || {
-                let mut chunk = [0u8; 4096];
-                while let Ok(n @ 1..) = pipe.read(&mut chunk) {
-                    if tx.send(chunk[..n].to_vec()).is_err() {
-                        break;
-                    }
-                }
-            });
-    }
-    rx
-}
-
 fn run_with_timeout(program: &PathBuf, args: &[&str], limit: Duration) -> Result<Output, Error> {
     let mut command = Command::new(program);
     command
@@ -147,8 +132,8 @@ fn run_with_timeout(program: &PathBuf, args: &[&str], limit: Duration) -> Result
         std::io::ErrorKind::PermissionDenied => Error::Permission,
         _ => Error::Failed(err.to_string()),
     })?;
-    let out = drain(child.stdout.take());
-    let err = drain(child.stderr.take());
+    let out = child.stdout.take().map(drain);
+    let err = child.stderr.take().map(drain);
     let until = Instant::now() + limit;
     let status = loop {
         match child.try_wait() {
@@ -161,15 +146,11 @@ fn run_with_timeout(program: &PathBuf, args: &[&str], limit: Duration) -> Result
         let _ = child.kill();
         let _ = child.wait();
     }
-    // Bounded: a grandchild may keep a pipe open.
-    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
-        let mut bytes = Vec::new();
-        while let Ok(chunk) = rx.recv_timeout(Duration::from_millis(500)) {
-            bytes.extend(chunk);
-        }
+    let text = |rx: Option<Receiver<Vec<u8>>>| {
+        let bytes = rx.map(|rx| collect(&rx)).unwrap_or_default();
         String::from_utf8_lossy(&bytes).into_owned()
     };
-    let (stdout, stderr) = (collect(out), collect(err));
+    let (stdout, stderr) = (text(out), text(err));
     match status {
         Some(status) => Ok(Output {
             success: status.success(),

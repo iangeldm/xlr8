@@ -294,16 +294,9 @@ pub fn set(path: &Path, key: &str, value: &Secret, quote: bool) -> Result<(), St
     }
     let text = std::fs::read_to_string(path).map_err(failed)?;
     let text = with_value(&text, key, &value.0, quote)?;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    let written = std::fs::write(&tmp, text)
-        .and_then(|()| std::fs::set_permissions(&tmp, meta.permissions()))
-        .and_then(|()| std::fs::rename(&tmp, path));
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written.map_err(failed)
+    crate::files::ops::write_file_atomic(path, text.as_bytes())
+        .map(|_| ())
+        .map_err(|e| format!("Cannot write {}: {e}", name()))
 }
 
 /// `text` with `key` set to `value`. Only a key whose value is one line is

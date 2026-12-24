@@ -57,7 +57,7 @@ pub enum AiReply {
 /// Handle to the `ai-worker` thread (started the first time it is needed).
 pub struct AiWorker {
     tx: mpsc::Sender<(AiJob, Arc<AtomicBool>)>,
-    /// The running job's cancel flag.
+    /// The cancel flag of the last generation.
     current: Arc<AtomicBool>,
 }
 
@@ -173,14 +173,19 @@ impl AiWorker {
     pub fn send(&mut self, job: AiJob) {
         if matches!(job, AiJob::Generate { .. }) {
             self.current.store(true, Ordering::Release);
-            self.current = Arc::new(AtomicBool::new(false));
+            self.current = Arc::default();
         }
-        if self.tx.send((job, Arc::clone(&self.current))).is_err() {
+        let cancel = match job {
+            AiJob::Generate { .. } => Arc::clone(&self.current),
+            // Cancelling a generation leaves the rest alone.
+            _ => Arc::default(),
+        };
+        if self.tx.send((job, cancel)).is_err() {
             log::warn!("ai-worker is gone");
         }
     }
 
-    /// Cancels the running job.
+    /// Cancels the generation.
     pub fn cancel(&self) {
         self.current.store(true, Ordering::Release);
     }
@@ -220,6 +225,8 @@ mod tests {
         let mut worker = AiWorker::spawn_with(Some(dir.clone()), move |reply| {
             let _ = tx.send(reply);
         });
+        // A cancelled generation does not take later jobs with it.
+        worker.cancel();
         worker.send(AiJob::Models { force: false });
         let reply = rx.recv_timeout(Duration::from_secs(10)).expect("reply");
         assert_eq!(reply, AiReply::Models(Ok((vec![model], true))));

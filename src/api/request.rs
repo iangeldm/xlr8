@@ -102,6 +102,34 @@ impl Context<'_> {
     }
 }
 
+/// The variables the request of `endpoint` names, also in its auth and its
+/// proxy, whose secrets may themselves be `{{variable}}`.
+fn names(project: &ApiProject, endpoint: &Endpoint, store: &Secrets) -> BTreeSet<String> {
+    let mut found: Vec<String> = texts(endpoint).into_iter().map(str::to_owned).collect();
+    let (auth, owner, _) = project.effective_auth(&endpoint.id);
+    if let Some(field) = auth.secret_field() {
+        found.extend(store.get(&auth_account(&project.id, &owner, field)));
+    }
+    match auth {
+        Auth::Basic { username } => found.push(username),
+        Auth::ApiKey { name, .. } => found.push(name),
+        Auth::Inherit | Auth::None | Auth::Bearer => {}
+    }
+    if let Some(proxy) = &project.proxy
+        && !proxy.url.trim().is_empty()
+    {
+        found.push(proxy.url.clone());
+        if proxy.username.as_deref().is_some_and(|u| !u.is_empty()) {
+            found.extend(store.get(&proxy_account(&project.id)));
+        }
+    }
+    found
+        .iter()
+        .flat_map(|text| tokens(text))
+        .filter_map(|t| t.name.map(str::to_owned))
+        .collect()
+}
+
 /// Builds the request of `endpoint_id`. `secrets == None` is masked mode.
 pub fn prepare(
     project: &ApiProject,
@@ -120,41 +148,19 @@ pub fn prepare(
         secrets,
         used: Vec::new(),
     };
-    // The `.env` values it names (SPEC 32), read only to send them: masked,
-    // `{{env.X}}` stays as written.
-    if let Some(env) = env.filter(|_| secrets.is_some()) {
-        let named: BTreeSet<&str> = texts(endpoint)
-            .into_iter()
-            .flat_map(tokens)
-            .filter_map(|t| t.name?.strip_prefix("env."))
-            .collect();
-        if !named.is_empty() {
+    if let Some(store) = secrets {
+        // Only the secret variables this request names are read.
+        let named = names(project, endpoint, store);
+        // The `.env` values (SPEC 32): masked, `{{env.X}}` stays as written.
+        if let Some(env) = env.filter(|_| named.iter().any(|n| n.starts_with("env."))) {
             for pair in env.pairs() {
-                if named.contains(pair.key.as_str()) {
+                let name = format!("env.{}", pair.key);
+                if named.contains(&name) {
                     let value = pair.value.0;
-                    cx.used.push((format!("env.{}", pair.key), value.clone()));
-                    cx.vars.add_env(&pair.key, Some(value));
+                    cx.vars.add_env(&pair.key, Some(value.clone()));
+                    cx.used.push((name, value));
                 }
             }
-        }
-    }
-    if let Some(store) = secrets {
-        // Only the secret variables this request names.
-        let mut named: BTreeSet<String> = texts(endpoint)
-            .into_iter()
-            .flat_map(tokens)
-            .filter_map(|t| t.name.map(str::to_owned))
-            .collect();
-        // An auth secret may itself be `{{variable}}`.
-        let (auth, owner, _) = project.effective_auth(endpoint_id);
-        if let Some(field) = auth.secret_field()
-            && let Some(value) = store.get(&auth_account(&project.id, &owner, field))
-        {
-            named.extend(
-                tokens(&value)
-                    .into_iter()
-                    .filter_map(|t| t.name.map(str::to_owned)),
-            );
         }
         let wanted: Vec<(String, String)> = cx
             .vars
@@ -411,6 +417,10 @@ mod tests {
             !sent.secrets.iter().any(|(_, v)| v == "x"),
             "only the named"
         );
+        // Also in the auth, which keeps its secret in the keyring.
+        secrets.set(&auth_account(&p.id, &p.id, "token"), "{{env.TOKEN}}");
+        let sent = prepare(&p, &local, None, &id, &config, Some(&secrets), Some(&env)).unwrap();
+        assert_eq!(sent.request.header("authorization"), Some("Bearer s3cret"));
         let copied = prepare(&p, &local, None, &id, &config, None, Some(&env)).unwrap();
         assert_eq!(copied.request.url, "http://localhost/a?k={{env.TOKEN}}");
         let _ = std::fs::remove_dir_all(&dir);

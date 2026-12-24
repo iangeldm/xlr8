@@ -114,10 +114,14 @@ impl<'a> Body<'a> {
             .map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
     }
 
-    pub fn str(&mut self) -> Option<&'a str> {
+    /// The bytes up to a zero, which is taken too.
+    fn cstr(&mut self) -> Option<&'a [u8]> {
         let end = self.0.iter().position(|&b| b == 0)?;
-        let text = self.take(end + 1)?;
-        std::str::from_utf8(&text[..end]).ok()
+        self.take(end + 1).map(|text| &text[..end])
+    }
+
+    pub fn str(&mut self) -> Option<&'a str> {
+        std::str::from_utf8(self.cstr()?).ok()
     }
 
     pub fn rest(&mut self) -> &'a [u8] {
@@ -160,10 +164,12 @@ pub fn server_error(body: &[u8]) -> ServerError {
     let mut body = Body(body);
     let mut error = ServerError::default();
     while let Some(field) = body.u8().filter(|&f| f != 0) {
-        let Some(value) = body.str() else { break };
+        let Some(value) = body.cstr() else { break };
+        // Before the login the server writes in its own encoding.
+        let value = String::from_utf8_lossy(value);
         match field {
-            b'M' => error.message = value.to_owned(),
-            b'C' => error.code = value.to_owned(),
+            b'M' => error.message = value.into_owned(),
+            b'C' => error.code = value.into_owned(),
             b'P' => error.position = value.parse().ok(),
             _ => {}
         }
@@ -207,6 +213,9 @@ mod tests {
                 position: Some(8),
             }
         );
+        let latin1 = server_error(b"C28P01\0Mautenticaci\xf3n fallida\0\0");
+        assert_eq!(latin1.code, "28P01");
+        assert_eq!(latin1.message, "autenticaci\u{fffd}n fallida");
         assert_eq!(affected("INSERT 0 3"), Some(3));
         assert_eq!(affected("UPDATE 2"), Some(2));
         assert_eq!(affected("CREATE TABLE"), None);

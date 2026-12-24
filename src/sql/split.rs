@@ -206,7 +206,8 @@ fn scan(sql: &str) -> Vec<Piece> {
                 quote_end(bytes, i, b'\'', escapes)
             }
             b'"' | b'`' => quote_end(bytes, i, b, false),
-            b'[' => quote_end(bytes, i, b']', false),
+            // `[a name]` of SQLite, or an array: `]]` closes two.
+            b'[' => memchr::memchr(b']', &bytes[i..]).map_or(bytes.len(), |n| i + n + 1),
             b'$' => dollar_end(bytes, i).unwrap_or(i + 1),
             _ if is_word(b) => {
                 let mut j = i + 1;
@@ -263,6 +264,10 @@ mod tests {
             ]
         );
         assert_eq!(split("select [a;b], `c;d`"), ["select [a;b], `c;d`"]);
+        assert_eq!(
+            split("select array[[1,2],[3,4]]; select a[b[1]]; select 2"),
+            ["select array[[1,2],[3,4]]", "select a[b[1]]", "select 2"]
+        );
     }
 
     #[test]

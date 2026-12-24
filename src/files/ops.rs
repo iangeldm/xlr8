@@ -14,7 +14,7 @@
 //!   supports explicit permanent deletion, without ever deleting a symlink's
 //!   target or a filesystem root.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -422,6 +422,19 @@ pub fn delete(path: &Path, to_trash: bool) -> Result<FsOpOutcome, String> {
 /// preserves existing file permissions on Unix. Returns the resulting file's
 /// `mtime` when available.
 pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<Option<SystemTime>, String> {
+    replace_file(path, |mut file| {
+        file.write_all(bytes)
+            .map_err(|err| format!("Cannot write file: {err}"))
+    })?;
+    Ok(fs::metadata(path).ok().and_then(|m| m.modified().ok()))
+}
+
+/// Gives `write` a temporary file next to `path` that takes its place once
+/// `write` ends well. Otherwise what `path` held stays as it was.
+pub fn replace_file<T, E: From<String>>(
+    path: &Path,
+    write: impl FnOnce(&File) -> Result<T, E>,
+) -> Result<T, E> {
     check_valid_target(path)?;
     // A link keeps pointing at the file it shares.
     let target = path
@@ -438,51 +451,46 @@ pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<Option<SystemTime>
         fs::create_dir_all(parent).map_err(|e| format!("Cannot create parent folder: {e}"))?;
     }
     let existing_perms = fs::metadata(path).ok().map(|m| m.permissions());
+    let (tmp_path, tmp_file) = temporary_in(parent)?;
+    let written = write(&tmp_file).and_then(|done| {
+        tmp_file
+            .sync_data()
+            .map_err(|err| format!("Cannot write file: {err}"))?;
+        Ok(done)
+    });
+    drop(tmp_file);
+    let replaced = written.and_then(|done| {
+        if let Some(perms) = existing_perms {
+            let _ = fs::set_permissions(&tmp_path, perms);
+        }
+        fs::rename(&tmp_path, path).map_err(|err| format!("Cannot replace target file: {err}"))?;
+        Ok(done)
+    });
+    if replaced.is_err() {
+        let _ = fs::remove_file(&tmp_path);
+    }
+    replaced
+}
+
+/// A new file of ours in `folder`.
+fn temporary_in(folder: &Path) -> Result<(PathBuf, File), String> {
     let pid = std::process::id();
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-
-    let mut tmp_path = None;
-    let mut tmp_file = None;
     for attempt in 0u32..32 {
-        let candidate = parent.join(format!(".xlr8-tmp-{pid}-{nanos}-{attempt}"));
+        let candidate = folder.join(format!(".xlr8-tmp-{pid}-{nanos}-{attempt}"));
         match OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&candidate)
         {
-            Ok(file) => {
-                tmp_path = Some(candidate);
-                tmp_file = Some(file);
-                break;
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Ok(file) => return Ok((candidate, file)),
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(err) => return Err(format!("Cannot create temporary file: {err}")),
         }
     }
-    let (tmp_path, mut tmp_file) = match (tmp_path, tmp_file) {
-        (Some(p), Some(f)) => (p, f),
-        _ => return Err("Cannot allocate temporary file for atomic save".to_owned()),
-    };
-
-    let write_res = tmp_file
-        .write_all(bytes)
-        .and_then(|()| tmp_file.sync_data());
-    drop(tmp_file);
-    if let Err(err) = write_res {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!("Cannot write file: {err}"));
-    }
-    if let Some(perms) = existing_perms {
-        let _ = fs::set_permissions(&tmp_path, perms);
-    }
-    if let Err(err) = fs::rename(&tmp_path, path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(format!("Cannot replace target file: {err}"));
-    }
-    let mtime = fs::metadata(path).ok().and_then(|m| m.modified().ok());
-    Ok(mtime)
+    Err("Cannot allocate temporary file for atomic save".to_owned())
 }
 
 fn display_name(path: &Path) -> String {

@@ -106,7 +106,14 @@ fn a_window_runs_exports_and_leaves_no_threads() {
         panic!("export");
     };
     assert!(result.is_err());
-    assert!(!out.exists());
+    // The file it was going to replace is still there, and nothing else.
+    assert!(std::fs::read_to_string(&out).is_ok_and(|t| t.starts_with("n\r\n1")));
+    let left = std::fs::read_dir(&dir).expect("dir").flatten();
+    assert!(
+        !left
+            .into_iter()
+            .any(|e| { e.file_name().to_string_lossy().starts_with(".xlr8-tmp") })
+    );
 
     drop((worker, export, state));
     wait_for_no_threads();

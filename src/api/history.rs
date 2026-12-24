@@ -62,6 +62,9 @@ pub fn push(dir: &Path, endpoint: &str, entry: HistoryEntry, keep: u32) -> io::R
 /// `text` with each secret value written back as `{{name}}`.
 pub fn redact(text: &str, secrets: &[(String, String)]) -> String {
     let mut out = text.to_owned();
+    // The longest first: one may be the start of another.
+    let mut secrets: Vec<_> = secrets.iter().collect();
+    secrets.sort_by_key(|(_, value)| std::cmp::Reverse(value.len()));
     for (name, value) in secrets {
         if value.is_empty() {
             continue;
@@ -72,7 +75,7 @@ pub fn redact(text: &str, secrets: &[(String, String)]) -> String {
         let escaped = escaped
             .get(1..escaped.len().saturating_sub(1))
             .unwrap_or("");
-        for form in [value.as_str(), escaped] {
+        for form in [value.as_str(), escaped, &super::url::encode(value)] {
             if !form.is_empty() && out.contains(form) {
                 out = out.replace(form, &shown);
             }
@@ -163,6 +166,16 @@ mod tests {
         let secrets = vec![("p".to_owned(), "a\"b\\c".to_owned())];
         let echo = serde_json::json!({ "got": "a\"b\\c" }).to_string();
         assert_eq!(redact(&echo, &secrets), r#"{"got":"{{p}}"}"#);
+    }
+
+    #[test]
+    fn a_secret_inside_another_and_in_a_url() {
+        let secrets = vec![
+            ("short".to_owned(), "abc".to_owned()),
+            ("long".to_owned(), "abc/def+1".to_owned()),
+        ];
+        assert_eq!(redact("abc/def+1 abc", &secrets), "{{long}} {{short}}");
+        assert_eq!(redact("?k=abc%2Fdef%2B1", &secrets), "?k={{long}}");
     }
 
     #[test]

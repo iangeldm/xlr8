@@ -283,7 +283,7 @@ impl GitCmd {
 }
 
 /// Reads `pipe` to its end on a thread, piece by piece.
-fn drain(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+pub(crate) fn drain(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut buf = vec![0; 64 * 1024];
@@ -301,7 +301,7 @@ fn drain(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
 
 /// What an ended process wrote. Something it left running (a hook that
 /// starts a server) may hold the pipe open: it is not waited for.
-fn collect(rx: &Receiver<Vec<u8>>) -> Vec<u8> {
+pub(crate) fn collect(rx: &Receiver<Vec<u8>>) -> Vec<u8> {
     let mut out = Vec::new();
     while let Ok(piece) = rx.recv_timeout(PIPE_GRACE) {
         out.extend_from_slice(&piece);

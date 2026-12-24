@@ -341,7 +341,11 @@ fn handle_connection(
         return;
     };
 
-    let content_type = mime_type(&canon);
+    let content_type = match mime_type(&canon) {
+        // The page says its own encoding.
+        _ if is_html_path(&canon) && std::str::from_utf8(&bytes).is_err() => "text/html",
+        known => known,
+    };
     let body = if is_html_path(&canon) {
         inject_reload_script(bytes)
     } else {
@@ -388,22 +392,17 @@ fn write_status(stream: &mut TcpStream, status: &str, body: &str) {
     let _ = stream.flush();
 }
 
-fn inject_reload_script(bytes: Vec<u8>) -> Vec<u8> {
-    let Ok(html) = String::from_utf8(bytes) else {
-        return Vec::new();
-    };
-    let lower = html.to_ascii_lowercase();
-    if let Some(pos) = lower.rfind("</body>").or_else(|| lower.rfind("</html>")) {
-        let mut out = String::with_capacity(html.len() + RELOAD_SCRIPT.len());
-        out.push_str(&html[..pos]);
-        out.push_str(RELOAD_SCRIPT);
-        out.push_str(&html[pos..]);
-        out.into_bytes()
-    } else {
-        let mut out = html;
-        out.push_str(RELOAD_SCRIPT);
-        out.into_bytes()
+fn inject_reload_script(mut html: Vec<u8>) -> Vec<u8> {
+    // The script is ASCII: UTF-16 cannot take it.
+    if html.starts_with(&[0xFF, 0xFE]) || html.starts_with(&[0xFE, 0xFF]) {
+        return html;
     }
+    let lower = html.to_ascii_lowercase();
+    let at = memchr::memmem::rfind(&lower, b"</body>")
+        .or_else(|| memchr::memmem::rfind(&lower, b"</html>"))
+        .unwrap_or(html.len());
+    html.splice(at..at, RELOAD_SCRIPT.bytes());
+    html
 }
 
 fn mime_type(path: &Path) -> &'static str {
@@ -491,6 +490,15 @@ mod tests {
         let mut resp = String::new();
         stream.read_to_string(&mut resp).expect("read");
         resp
+    }
+
+    #[test]
+    fn a_page_that_is_not_utf8_is_served() {
+        let page = inject_reload_script(b"<BODY>caf\xe9</BODY></html>".to_vec());
+        assert!(page.starts_with(b"<BODY>caf\xe9<script>"), "{page:?}");
+        assert!(page.ends_with(b"</script></BODY></html>"));
+        let utf16 = b"\xff\xfe<\0".to_vec();
+        assert_eq!(inject_reload_script(utf16.clone()), utf16);
     }
 
     #[test]

@@ -58,6 +58,8 @@ pub fn is_secret(path: &str) -> bool {
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(path)
+        // Git quotes the names it escapes.
+        .trim_matches('"')
         .to_ascii_lowercase();
     name.starts_with(".env")
         || name.starts_with("id_rsa")
@@ -67,24 +69,36 @@ pub fn is_secret(path: &str) -> bool {
             .any(|ext| name.ends_with(ext))
 }
 
+/// What stands for the content of a secret file.
+const NOT_SENT: &str = "(secret-looking file: content not sent)\n";
+
 /// The diff with each secret file's section replaced by a one-line note.
 pub fn strip_secrets(diff: &str) -> String {
     let mut out = String::with_capacity(diff.len());
     let mut skipping = false;
     for line in diff.split_inclusive('\n') {
         if let Some(rest) = line.strip_prefix("diff --git ") {
-            // `a/path b/path`: the new path decides.
+            // `a/path b/path`: the new path.
+            let rest = rest.trim_end();
             let path = rest
-                .trim_end()
                 .rsplit_once(" b/")
-                .map_or(rest.trim_end(), |(_, b)| b);
+                .or_else(|| rest.rsplit_once(" \"b/"))
+                .map_or(rest, |(_, b)| b);
             skipping = is_secret(path);
             if skipping {
-                out.push_str(&format!(
-                    "diff --git a/{path} b/{path}\n(secret-looking file: content not sent)\n"
-                ));
+                out.push_str(&format!("diff --git a/{path} b/{path}\n{NOT_SENT}"));
                 continue;
             }
+        } else if !skipping
+            && let Some(old) = line
+                .strip_prefix("rename from ")
+                .or_else(|| line.strip_prefix("copy from "))
+            && is_secret(old.trim_end())
+        {
+            // The lines it had are still secret under another name.
+            skipping = true;
+            out.push_str(line);
+            out.push_str(NOT_SENT);
         }
         if !skipping {
             out.push_str(line);
@@ -242,12 +256,20 @@ pub fn collect_input(repo: &Path, recent: u32, max_diff_kb: u32) -> PromptInput 
             .run();
         out.success().then(|| out.stdout_text())
     };
-    let staged_diff = git(&["diff", "--cached", "--no-color", "--no-ext-diff"]).unwrap_or_default();
+    // The prefixes tell a file's name, whatever `diff.noprefix` says.
+    let plain = [
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    let staged_diff = git(&[&plain[..], &["--cached"]].concat()).unwrap_or_default();
     let staged = !staged_diff.trim().is_empty();
     let diff = if staged {
         staged_diff
     } else {
-        git(&["diff", "--no-color", "--no-ext-diff"]).unwrap_or_default()
+        git(&plain).unwrap_or_default()
     };
     let numstat_args: &[&str] = if staged {
         &["diff", "--cached", "--numstat"]
@@ -408,6 +430,19 @@ mod tests {
         let body = request_body("m/x", &system, &user);
         assert!(!body.to_string().contains("super-secret-value"));
         assert_eq!(body["stream"], true);
+    }
+
+    #[test]
+    fn a_renamed_or_quoted_secret_file_is_not_sent() {
+        let renamed = "diff --git a/.env b/config.txt\nsimilarity index 90%\n\
+                       rename from .env\nrename to config.txt\n--- a/.env\n+++ b/config.txt\n\
+                       @@ -1 +1 @@\n-TOKEN=old-secret\n+TOKEN=new-secret\n\
+                       diff --git a/b.rs b/b.rs\n+kept\n";
+        let sent = strip_secrets(renamed);
+        assert!(!sent.contains("-secret"), "{sent}");
+        assert!(sent.contains("rename from .env") && sent.contains("+kept"));
+        let quoted = "diff --git \"a/a\\tb.key\" \"b/a\\tb.key\"\n+private\n";
+        assert!(!strip_secrets(quoted).contains("private"));
     }
 
     #[test]

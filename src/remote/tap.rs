@@ -305,6 +305,11 @@ impl Outbox {
                 tab,
                 alt_screen: captured.alt_screen,
             });
+            // It stopped watching before the tap was on.
+            let watched = matches!(&self.state().watch, Some((_, w)) if Arc::ptr_eq(w, source));
+            if !watched {
+                source.tap().deactivate();
+            }
         });
     }
 }

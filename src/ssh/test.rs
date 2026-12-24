@@ -1,12 +1,12 @@
 //! «Test Connection» of the SSH page (SPEC 36): a non-interactive `ssh`
 //! that runs `exit`, on the `ssh-test` thread.
 
-use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::{NO_PROGRAM, SshTarget, command};
+use crate::scm::exec::{collect, drain};
 
 /// `ssh` is killed after this.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -65,17 +65,14 @@ pub fn connect(program: Option<&Path>, target: &SshTarget) -> String {
         Ok(child) => child,
         Err(err) => return format!("Cannot run ssh: {err}"),
     };
+    let stderr = child.stderr.take().map(drain);
     let deadline = Instant::now() + TIMEOUT;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let mut stderr = String::new();
-                if let Some(mut pipe) = child.stderr.take()
-                    && let Err(err) = pipe.read_to_string(&mut stderr)
-                {
-                    log::debug!("ssh-test: {err}");
-                }
-                return result(status.success(), &stderr);
+                // A connection it shares may outlive it and hold the pipe.
+                let stderr = stderr.map(|rx| collect(&rx)).unwrap_or_default();
+                return result(status.success(), &String::from_utf8_lossy(&stderr));
             }
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));

@@ -200,6 +200,8 @@ pub fn file(config_dir: &Path) -> PathBuf {
 pub struct Loaded {
     pub connections: Vec<SqlConnection>,
     pub warnings: Vec<String>,
+    /// The file is there and could not be read: it must not be replaced.
+    pub unread: bool,
 }
 
 /// A missing file is empty; an unreadable one is set aside as `.bad`; an
@@ -214,6 +216,7 @@ pub fn load(config_dir: &Path) -> Loaded {
             loaded
                 .warnings
                 .push(format!("Cannot read {}: {err}", path.display()));
+            loaded.unread = true;
             return loaded;
         }
     };
@@ -222,11 +225,11 @@ pub fn load(config_dir: &Path) -> Loaded {
         #[serde(default)]
         connections: Vec<serde_json::Value>,
     }
+    let mut bad = path.clone().into_os_string();
+    bad.push(".bad");
     let raw: Raw = match serde_json::from_str(&text) {
         Ok(raw) => raw,
         Err(err) => {
-            let mut bad = path.clone().into_os_string();
-            bad.push(".bad");
             let _ = fs::rename(&path, bad);
             loaded.warnings.push(format!(
                 "{FILE} could not be read and was renamed to {FILE}.bad: {err}"
@@ -257,6 +260,10 @@ pub fn load(config_dir: &Path) -> Loaded {
             )),
             None => loaded.connections.push(connection),
         }
+    }
+    if !loaded.warnings.is_empty() {
+        // The next save writes only the ones that loaded.
+        let _ = fs::copy(&path, bad);
     }
     loaded
 }
@@ -406,6 +413,19 @@ mod tests {
         let names: Vec<_> = loaded.connections.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["a", "d"]);
         assert_eq!(loaded.warnings.len(), 4);
+        // The next save drops the skipped ones: a copy keeps them.
+        let bad = dir.join(DIR).join("connections.json.bad");
+        assert!(fs::read_to_string(bad).is_ok_and(|t| t.contains("\"xx\"")));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_says_so() {
+        let dir = temp("unread");
+        assert!(!load(&dir).unread, "a missing file is just empty");
+        // A folder cannot be read as a file.
+        fs::create_dir_all(file(&dir)).expect("folder");
+        assert!(load(&dir).unread);
         let _ = fs::remove_dir_all(dir);
     }
 

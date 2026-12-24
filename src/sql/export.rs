@@ -22,6 +22,9 @@ impl Format {
     }
 }
 
+/// What a cancelled export answers.
+pub const CANCELLED: &str = "Export cancelled";
+
 /// Rows between two progress reports.
 const PROGRESS_EVERY: u64 = 20_000;
 
@@ -178,7 +181,7 @@ impl<W: Write> RowSink for Export<'_, W> {
 
     fn row(&mut self, cells: &[Cell<'_>]) -> Result<Flow, String> {
         if self.cancel.load(Ordering::Relaxed) {
-            return Err("Export cancelled".to_owned());
+            return Err(CANCELLED.to_owned());
         }
         self.write_row(cells).map_err(io)?;
         self.rows += 1;

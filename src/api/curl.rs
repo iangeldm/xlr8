@@ -1,6 +1,8 @@
 //! cURL (SPEC 28): a command from a request, and a request from a pasted
 //! command (bash quoting, or cmd's with `^`).
 
+use std::collections::VecDeque;
+
 use super::http::Payload;
 use super::model::{Auth, Body, Endpoint, FormField, FormValue, KeyValue, Method};
 use super::multipart::Part;
@@ -52,11 +54,15 @@ pub fn export(prepared: &Prepared) -> String {
         )),
         Payload::Multipart(parts) => {
             for part in parts {
-                let field = match part {
-                    Part::Text { name, value } => format!("{name}={value}"),
-                    Part::File { name, path } => format!("{name}=@{}", path.display()),
+                let (flag, field) = match part {
+                    // `-F` would read a file.
+                    Part::Text { name, value } if value.starts_with(['@', '<']) => {
+                        ("--form-string", format!("{name}={value}"))
+                    }
+                    Part::Text { name, value } => ("-F", format!("{name}={value}")),
+                    Part::File { name, path } => ("-F", format!("{name}=@{}", path.display())),
                 };
-                lines.push(format!("-F {}", quote(&field)));
+                lines.push(format!("{flag} {}", quote(&field)));
             }
         }
     }
@@ -211,6 +217,48 @@ fn is_cmd(text: &str) -> bool {
     text.contains("^\"") || text.lines().any(|l| l.trim_end().ends_with(" ^"))
 }
 
+/// The one-letter options that take a value.
+const WITH_VALUE: &str = "XHdFubAeomwxcTrEDUCKtyYzQP";
+/// Long options that take a value and are left out: without this the value
+/// would pass for the URL.
+const IGNORED_WITH_VALUE: [&str; 27] = [
+    "--output",
+    "--max-time",
+    "--connect-timeout",
+    "--write-out",
+    "--proxy",
+    "--proxy-user",
+    "--proxy-header",
+    "--noproxy",
+    "--cookie-jar",
+    "--upload-file",
+    "--range",
+    "--cert",
+    "--cert-type",
+    "--key",
+    "--cacert",
+    "--capath",
+    "--ciphers",
+    "--dump-header",
+    "--resolve",
+    "--connect-to",
+    "--interface",
+    "--unix-socket",
+    "--limit-rate",
+    "--max-redirs",
+    "--max-filesize",
+    "--retry",
+    "--retry-delay",
+];
+
+/// The first letter of `-abc` and what follows it.
+fn short_flag(word: &str) -> Option<(&str, &str)> {
+    let letters = word.strip_prefix('-')?;
+    let first = letters.chars().next().filter(|&c| c != '-')?;
+    let (flag, rest) = letters.split_at(first.len_utf8());
+    (!rest.is_empty()).then_some((flag, rest))
+}
+
 /// An endpoint read from a command.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parsed {
@@ -227,8 +275,11 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
     } else {
         words_bash(text)
     };
-    let mut words = words.into_iter();
-    if !words.next().is_some_and(|w| w == "curl" || w == "curl.exe") {
+    let mut words = VecDeque::from(words);
+    if !words
+        .pop_front()
+        .is_some_and(|w| w == "curl" || w == "curl.exe")
+    {
         return Err("Not a curl command".to_owned());
     }
     let mut method = None;
@@ -242,19 +293,31 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
     let mut insecure = false;
     let mut follow = false;
     let mut ignored = Vec::new();
-    while let Some(word) = words.next() {
+    while let Some(word) = words.pop_front() {
         // `--long=value` and `-XPOST`.
         let (flag, joined) = if word.starts_with("--") {
             match word.split_once('=') {
                 Some((f, v)) => (f.to_owned(), Some(v.to_owned())),
                 None => (word.clone(), None),
             }
-        } else if word.len() > 2 && word.starts_with('-') && "XHdFubAe".contains(&word[1..2]) {
-            (word[..2].to_owned(), Some(word[2..].to_owned()))
+        } else if let Some((flag, rest)) = short_flag(&word) {
+            let joined = if WITH_VALUE.contains(flag) {
+                Some(rest.to_owned())
+            } else {
+                // `-sSL` is `-s -S -L`.
+                words.push_front(format!("-{rest}"));
+                None
+            };
+            (format!("-{flag}"), joined)
         } else {
             (word.clone(), None)
         };
-        let mut value = || joined.clone().or_else(|| words.next()).unwrap_or_default();
+        let mut value = || {
+            joined
+                .clone()
+                .or_else(|| words.pop_front())
+                .unwrap_or_default()
+        };
         match flag.as_str() {
             "-X" | "--request" => {
                 let name = value();
@@ -278,15 +341,22 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
                 }
             }
             "--data-raw" => data.push(value()),
+            "--json" => {
+                data.push(value());
+                for name in ["Content-Type", "Accept"] {
+                    headers.push(KeyValue::new(name, "application/json"));
+                }
+            }
             "--data-urlencode" => {
                 let v = value();
                 let (key, value) = v.split_once('=').unwrap_or(("", &v));
                 urlencoded.push(KeyValue::new(key, value));
             }
-            "-F" | "--form" => {
+            "-F" | "--form" | "--form-string" => {
                 let v = value();
                 let (key, value) = v.split_once('=').unwrap_or((&v, ""));
-                let value = match value.strip_prefix('@') {
+                let file = value.strip_prefix('@').filter(|_| flag != "--form-string");
+                let value = match file {
                     Some(path) => FormValue::File(path.split(';').next().unwrap_or(path).into()),
                     None => FormValue::Text(value.to_owned()),
                 };
@@ -305,8 +375,9 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
             "-I" | "--head" => method = Some(Method::Head),
             "--compressed" => {}
             "--url" => url = Some(value()),
-            "-o" | "--output" | "-m" | "--max-time" | "--connect-timeout" | "-w"
-            | "--write-out" | "-x" | "--proxy" => {
+            f if IGNORED_WITH_VALUE.contains(&f)
+                || (f.len() == 2 && WITH_VALUE.contains(&f[1..])) =>
+            {
                 value();
                 ignored.push(flag);
             }
@@ -496,10 +567,26 @@ mod tests {
             }
         );
         assert!(p.endpoint.options.insecure_tls);
-        assert_eq!(p.ignored, ["-sS"]);
+        assert_eq!(p.ignored, ["-s", "-S"]);
         assert!(parse("curl -H 'a: b'").is_err());
         assert!(parse("wget x").is_err());
         assert!(is_curl("  curl 'x'") && !is_curl("curling x"));
+    }
+
+    #[test]
+    fn joined_flags_and_values_that_are_not_the_url() {
+        let p = parse("curl -sSLk --retry 3 -o out.txt -é https://a.dev/x").expect("parsed");
+        assert_eq!(p.endpoint.url, "https://a.dev/x");
+        assert!(p.endpoint.options.insecure_tls);
+        assert_eq!(p.endpoint.options.follow_redirects, None);
+        let p = parse("curl --json '{\"a\":1}' https://a.dev").expect("parsed");
+        assert_eq!(p.endpoint.method, Method::Post);
+        assert!(matches!(p.endpoint.body, Body::Json { .. }));
+        let p = parse("curl --form-string a=@b https://a.dev").expect("parsed");
+        let Body::FormData { fields } = p.endpoint.body else {
+            panic!("form");
+        };
+        assert_eq!(fields[0].value, FormValue::Text("@b".to_owned()));
     }
 
     #[test]

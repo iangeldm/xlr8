@@ -559,9 +559,11 @@ pub fn start_export(
         );
         // Nothing left to cancel.
         *lock(&canceller) = None;
-        if result.is_err() {
-            let _ = std::fs::remove_file(&file);
-        }
+        // The engine has its own words for it.
+        let result = result.map_err(|err| match cancel.load(Ordering::SeqCst) {
+            true => export::CANCELLED.to_owned(),
+            false => err,
+        });
         sink(SqlEvent::ExportDone {
             window,
             result: result.map(|rows| (rows, file)),
@@ -584,13 +586,15 @@ fn export_to(
         OpenError::Failed(err) => err.to_string(),
     })?;
     *lock(canceller) = Some(engine.canceller());
-    let out = std::fs::File::create(file).map_err(|e| format!("Cannot write the file: {e}"))?;
     let mut progress = |rows| sink(SqlEvent::ExportProgress { window, rows });
-    let mut writer = export::Export::new(out, export::Format::of(file), cancel, &mut progress);
-    engine
-        .execute(sql, &mut writer)
-        .map_err(|err| err.to_string())?;
-    writer.finish()
+    // What the file held stays until the export ends well.
+    crate::files::ops::replace_file(file, |out| {
+        let mut writer = export::Export::new(out, export::Format::of(file), cancel, &mut progress);
+        engine
+            .execute(sql, &mut writer)
+            .map_err(|err| err.to_string())?;
+        writer.finish()
+    })
 }
 
 pub struct ExportHandle {
@@ -613,9 +617,7 @@ impl std::fmt::Debug for ExportHandle {
 /// Closing the window stops its export.
 impl Drop for ExportHandle {
     fn drop(&mut self) {
-        if lock(&self.canceller).is_some() {
-            self.cancel();
-        }
+        self.cancel();
     }
 }
 
@@ -781,10 +783,13 @@ fn serve_io(
     data_dir: &std::path::Path,
     sink: &Sink,
 ) {
+    // `connections.json` is there and could not be read.
+    let mut unread = false;
     while let Ok(job) = rx.recv() {
         match job {
             IoJob::Load => {
                 let loaded = store::load(config_dir);
+                unread = loaded.unread;
                 sink(SqlEvent::ConnectionsLoaded {
                     connections: loaded.connections,
                     warnings: loaded.warnings,
@@ -796,7 +801,13 @@ fn serve_io(
                 password,
                 forget,
             } => {
-                if let Err(err) = store::save(config_dir, &connections) {
+                let saved = if unread {
+                    // It would replace connections nobody has seen.
+                    Err(format!("{} could not be read", store::FILE))
+                } else {
+                    store::save(config_dir, &connections)
+                };
+                if let Err(err) = saved {
                     sink(SqlEvent::Failed(format!(
                         "Cannot save the connections: {err}"
                     )));

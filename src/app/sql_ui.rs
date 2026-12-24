@@ -532,7 +532,7 @@ impl App {
                     w.export.done = result.as_ref().ok().cloned();
                 }
                 if let Err(message) = result
-                    && message != "Export cancelled"
+                    && message != crate::sql::export::CANCELLED
                 {
                     self.push_toast(ToastKind::Error, format!("Export failed: {message}"));
                 }
