@@ -37,7 +37,7 @@ The **Changes** panel lists files modified relative to `HEAD`, grouped into **St
 Opening a file from **Files** displays it in place of the terminal inside the same tab: **your shell keeps running in the background** and the PTY preserves its exact size.
 
 - **Syntax highlighting (~200 grammars):** powered by `syntect` and `two-face` on a `highlight-worker` thread. It detects the language by extension, filename, or _shebang_, uses checkpoints every 256 lines to highlight only what's visible, and pulls colors from your active theme (`ui.syntax.*` or ANSI palette), so switching themes recolors the file instantly.
-- **Encoding and safe limits:** supports UTF-8 and UTF-16 with BOM. Binary files, files over 5 MB or 100,000 lines (with an option to open in plain text), and files over 64 MB display dedicated states without freezing the app.
+- **Encoding and safe limits:** supports UTF-8 and UTF-16 with BOM, and saves each file in the one it had. Binary files, files over 5 MB or 100,000 lines (with an option to open in plain text), and files over 64 MB display dedicated states without freezing the app.
 - **Automatic reload:** if an AI agent or your editor modifies the file on disk, the viewer refreshes automatically.
 - **Per-line actions:** a menu on every line lets you copy text, copy `path:line`, or open that file at that exact line in your external editor.
 
