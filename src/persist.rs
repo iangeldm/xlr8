@@ -129,15 +129,32 @@ impl JsonWriter {
 
     /// Writes `contents` atomically (creating the parent directory), clears
     /// the pending write and remembers the new `mtime`. On error the write
-    /// stays pending so a later attempt retries it.
+    /// is tried again after the usual wait.
     pub fn write(&mut self, path: &Path, contents: &str) -> io::Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+        let written = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| write_atomic(path, contents.as_bytes()));
+        match written {
+            Ok(()) => {
+                self.pending.remove(path);
+                self.note_read(path);
+            }
+            Err(_) => self.postpone(path),
         }
-        write_atomic(path, contents.as_bytes())?;
-        self.pending.remove(path);
-        self.note_read(path);
-        Ok(())
+        written
+    }
+
+    /// Starts the wait of a pending write over.
+    pub fn postpone(&mut self, path: &Path) {
+        if self.pending.remove(path).is_some() {
+            self.mark_dirty(path, Instant::now());
+        }
+    }
+
+    /// Forgets what is known of `path`: if it exists, it counts as changed.
+    pub fn note_unread(&mut self, path: &Path) {
+        self.known_mtime.insert(path.to_path_buf(), None);
     }
 }
 
@@ -202,6 +219,24 @@ mod tests {
         assert_eq!(w.next_due(), Some(t0 + 2 * S));
         assert_eq!(w.due(t0 + 3 * S), vec![PathBuf::from("a.json")]);
         assert_eq!(w.pending_paths().len(), 2);
+    }
+
+    #[test]
+    fn a_failed_write_waits_before_the_next_try() {
+        let dir = temp_dir("json-writer-fails");
+        // A folder where the file goes: it cannot be replaced.
+        let path = dir.join("x.json");
+        std::fs::create_dir_all(path.join("inside")).expect("folder");
+        let mut w = JsonWriter::new();
+        let Some(long_ago) = Instant::now().checked_sub(60 * S) else {
+            return;
+        };
+        w.mark_dirty(&path, long_ago);
+        assert_eq!(w.due(Instant::now()).len(), 1);
+        assert!(w.write(&path, "{}").is_err());
+        assert!(w.is_pending(&path));
+        assert!(w.due(Instant::now()).is_empty(), "it would never rest");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

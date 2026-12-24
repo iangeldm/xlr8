@@ -144,12 +144,19 @@ impl<F: FnMut(Loaded)> Store<F> {
         let max = config.max_entries;
         let history = read_or_quarantine(&config.history_file, &mut warnings, |t| {
             History::from_json(t, max)
-        })
-        .unwrap_or_else(|| History::new(max));
-        writer.note_read(&config.history_file);
-        let stats = read_or_quarantine(&config.stats_file, &mut warnings, Stats::from_json)
-            .unwrap_or_default();
-        writer.note_read(&config.stats_file);
+        });
+        // One that could not be read is read again before writing over it.
+        match &history {
+            Ok(_) => writer.note_read(&config.history_file),
+            Err(_) => writer.note_unread(&config.history_file),
+        }
+        let history = history.ok().flatten().unwrap_or_else(|| History::new(max));
+        let stats = read_or_quarantine(&config.stats_file, &mut warnings, Stats::from_json);
+        match &stats {
+            Ok(_) => writer.note_read(&config.stats_file),
+            Err(_) => writer.note_unread(&config.stats_file),
+        }
+        let stats = stats.ok().flatten().unwrap_or_default();
         on_loaded(Loaded {
             history: history.clone(),
             stats: stats.clone(),
@@ -236,11 +243,21 @@ impl<F: FnMut(Loaded)> Store<F> {
         let mut adopted = false;
         for path in paths {
             if *path == self.config.history_file {
-                adopted |= self.reload_history_if_changed();
-                self.write_history();
+                match self.reload_history_if_changed() {
+                    Ok(reloaded) => {
+                        adopted |= reloaded;
+                        self.write_history();
+                    }
+                    Err(_) => self.writer.postpone(path),
+                }
             } else if *path == self.config.stats_file {
-                adopted |= self.reload_stats_if_changed();
-                self.write_stats();
+                match self.reload_stats_if_changed() {
+                    Ok(reloaded) => {
+                        adopted |= reloaded;
+                        self.write_stats();
+                    }
+                    Err(_) => self.writer.postpone(path),
+                }
             }
         }
         if adopted {
@@ -254,15 +271,15 @@ impl<F: FnMut(Loaded)> Store<F> {
 
     /// External `history.json`: start from it and replay the unsaved
     /// changes (a merge of both).
-    fn reload_history_if_changed(&mut self) -> bool {
+    fn reload_history_if_changed(&mut self) -> std::io::Result<bool> {
         let path = self.config.history_file.clone();
         if !self.writer.externally_modified(&path) {
-            return false;
+            return Ok(false);
         }
         log::info!("history: {} changed outside xlr8; merging", path.display());
         let max = self.config.max_entries;
         let mut warnings = Vec::new();
-        let mut history = read_or_quarantine(&path, &mut warnings, |t| History::from_json(t, max))
+        let mut history = read_or_quarantine(&path, &mut warnings, |t| History::from_json(t, max))?
             .unwrap_or_else(|| History::new(max));
         for warning in warnings {
             log::warn!("history: {warning}");
@@ -276,14 +293,14 @@ impl<F: FnMut(Loaded)> Store<F> {
             }
         }
         self.history = history;
-        true
+        Ok(true)
     }
 
     /// External `stats.json`: adopt it and replay the unsaved changes.
-    fn reload_stats_if_changed(&mut self) -> bool {
+    fn reload_stats_if_changed(&mut self) -> std::io::Result<bool> {
         let path = self.config.stats_file.clone();
         if !self.writer.externally_modified(&path) {
-            return false;
+            return Ok(false);
         }
         log::info!(
             "history: {} changed outside xlr8; adopting it",
@@ -291,7 +308,7 @@ impl<F: FnMut(Loaded)> Store<F> {
         );
         let mut warnings = Vec::new();
         let mut stats =
-            read_or_quarantine(&path, &mut warnings, Stats::from_json).unwrap_or_default();
+            read_or_quarantine(&path, &mut warnings, Stats::from_json)?.unwrap_or_default();
         for warning in warnings {
             log::warn!("history: {warning}");
         }
@@ -302,7 +319,7 @@ impl<F: FnMut(Loaded)> Store<F> {
             }
         }
         self.stats = stats;
-        true
+        Ok(true)
     }
 
     fn write_history(&mut self) {
@@ -327,29 +344,29 @@ impl<F: FnMut(Loaded)> Store<F> {
 
 /// Reads and parses `path`. Missing → `None`. Unreadable as JSON or of an
 /// unknown version → renamed to `<stem>.corrupt-<unix_ts>.json`, a warning,
-/// and `None` (start empty).
+/// and `None` (start empty). An error: it is there, but cannot be read now.
 fn read_or_quarantine<T, E: std::fmt::Display>(
     path: &Path,
     warnings: &mut Vec<String>,
     parse: impl FnOnce(&str) -> Result<T, E>,
-) -> Option<T> {
+) -> std::io::Result<Option<T>> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(err) if err.kind() == std::io::ErrorKind::InvalidData => {
             quarantine(path, &format!("not UTF-8 ({err})"), warnings);
-            return None;
+            return Ok(None);
         }
         Err(err) => {
             log::warn!("history: cannot read {}: {err}", path.display());
-            return None;
+            return Err(err);
         }
     };
     match parse(&text) {
-        Ok(value) => Some(value),
+        Ok(value) => Ok(Some(value)),
         Err(err) => {
             quarantine(path, &err.to_string(), warnings);
-            None
+            Ok(None)
         }
     }
 }
@@ -491,6 +508,42 @@ mod tests {
         store.shutdown(Duration::from_secs(5));
         // Nothing changed: nothing written.
         assert!(!dir.join("stats.json").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_history_that_cannot_be_read_yet_is_not_lost() {
+        let dir = temp_dir("store-locked");
+        let path = dir.join("history.json");
+        let mut h = History::new(1000);
+        h.record(&finished("cargo test", true));
+        std::fs::write(&path, h.to_json()).expect("write");
+        // Another program has it, for a moment.
+        #[cfg(windows)]
+        let lock = {
+            use std::os::windows::fs::OpenOptionsExt;
+            let mut open = std::fs::OpenOptions::new();
+            open.read(true).share_mode(0).open(&path).expect("lock")
+        };
+        #[cfg(unix)]
+        let allow = |mode: u32| {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("mode");
+        };
+        #[cfg(unix)]
+        allow(0o000);
+        let (mut store, rx) = spawn(config(&dir, 60_000));
+        rx.recv_timeout(Duration::from_secs(5)).expect("loaded");
+        #[cfg(windows)]
+        drop(lock);
+        #[cfg(unix)]
+        allow(0o600);
+        store.send(StoreEvent::Record(finished("local", true)));
+        store.shutdown(Duration::from_secs(5));
+
+        let history = read_history(&dir);
+        assert!(history.get("cargo test").is_some());
+        assert!(history.get("local").is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
