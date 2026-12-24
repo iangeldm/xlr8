@@ -1446,3 +1446,60 @@ What is over its limit:
   16 ms of CPU in three windows of 10 s (0–0.16 %) and `v1.14.0` 16, 172 and
   16 ms. Windows counts this time in steps of 15.6 ms, so a window with one
   step already reads 0.16 %.
+
+## SPEC 41 — Code review (`v1.15.0` baseline → `v1.15.1`)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release builds, a
+throwaway profile. Six runs of each build, alternated; medians, with the range
+in brackets where it matters. `perf` and `typing` were measured on `c472ea8`,
+before the emoji of a text shared one draw (`208a3c0`), and not again after it.
+
+| Metric | `v1.15.0` | `v1.15.1` | |
+| ------ | --------- | --------- | - |
+| binary size | `46,048,768` B | `45,963,264` B | −84 KiB |
+| `first_frame_ms` | `1,413` | `1,410` | −0.2 % |
+| `idle_rss_bytes` | `249.8` MB | `250.6` MB | +0.3 % |
+| `idle_private_bytes` | `253.4` MB | `255.2` MB | +0.7 % |
+| 10 tabs, RSS / private | `254.4` / `277.1` MB | `255.2` / `278.1` MB | +0.3 % / +0.4 % |
+| `idle_threads` / `idle_redraws` | `28` / `0` | `28` / `0` | |
+| `idle_cpu_pct` | `1.88` | `1.56` | |
+| `context_menu_open_ms` | `4.32` | `3.75` | −13 % |
+| `tab_uncached_ms` | `1.66` | `1.40` | −16 % |
+| code editor `key_to_present` mean / p99 | `2.18` / `4.17` ms | `2.18` / `4.04` ms | 0 % / −3.2 % |
+| editable diff mean / p99 | `2.26` / `4.24` ms | `2.25` / `4.15` ms | −0.6 % / −2.2 % |
+| editable diff, slowest key | `16.09` ms | `16.71` ms | +3.9 % |
+| input editor mean / p99 | `1.60` / `3.00` ms | `1.58` / `2.86` ms | −1.5 % / −4.5 % |
+| classic mean / p99 | `6.29` / `17.16` ms | `6.30` / `17.11` ms | +0.1 % / −0.3 % |
+
+### `--bench files`, three batches
+
+Six alternated pairs each. The first ran `c472ea8`; the other two, the final
+code. A game and its recorder started halfway through the second batch and
+stayed open during the whole third one. The third alternates the builds every
+two minutes, so the load falls on both alike.
+
+| Metric | First | Second | Third |
+| ------ | ----- | ------ | ----- |
+| `scroll_frame_p99_ms` | `2.04` → `2.18` (**+6.9 %**) | `2.49` → `2.76` (**+10.9 %**) | `2.62` → `2.59` (−1.0 %) |
+| `open_10k_lines_ms` | `71.7` → `71.4` (−0.3 %) | `72.9` → `82.6` (**+13.4 %**) | `66.0` → `65.3` (−1.0 %) |
+| `diff_large_ms` | `125.6` → `126.3` (+0.6 %) | `135.6` → `165.2` (**+21.9 %**) | `170.0` → `169.6` (−0.2 %) |
+| `tree_first_rows_ms` | `46.5` → `28.2` (−39 %) | `51.0` → `60.3` (**+18.4 %**) | `82.5` → `59.8` (−28 %) |
+| `index_50k_ms` | `1,537` → `1,521` (−1.0 %) | `1,600` → `1,629` (+1.8 %) | `1,557` → `1,595` (+2.4 %) |
+| `ui_frame_p99_during_index_ms` | `5.81` → `4.56` (−22 %) | `3.48` → `3.32` (−4.6 %) | `3.43` → `3.65` (**+6.2 %**) |
+
+What is over its limit:
+
+- **The scroll of the viewer is not settled.** It went up in two of the three
+  batches, 0.14 and 0.27 ms, and not in the third. The ranges overlap in all of
+  them, but over the 18 pairs the median is +5.8 % and `v1.15.1` loses 12. A
+  reading of the changes to the viewer, the text and the renderer found no new
+  work per frame. In the first batch the highlighting, which turns off when 256
+  lines take over 50 ms, stayed on in two runs of `v1.15.1` and in none of
+  `v1.15.0`, and colored lines cost more to draw. It has to be measured again
+  on an idle machine.
+- The other rises appear in one batch only, with the game open.
+
+A file full of emoji, in color since `v1.15.1`: with one draw per emoji its
+scroll went from `2.11` to `2.39` ms (+13 %, six pairs). With one draw per text
+(`208a3c0`), three pairs gave `2.81` (2.05–7.30) → `2.35` (2.04–2.54) ms. Three
+pairs this spread out show no loss, not a gain.

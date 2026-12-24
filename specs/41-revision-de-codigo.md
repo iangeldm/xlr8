@@ -1,6 +1,6 @@
 # SPEC 41 — Revisión de código
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 04 (recarga de la configuración), SPEC 12 (iconos y sistema de diseño), SPEC 20 (`--bench perf`), SPEC 22 (resaltado y gramáticas), SPEC 32 (valores de `.env`), SPEC 33 (cambios en Remote), SPEC 38 (tests con carga), SPEC 40 (emojis en color de Markdown)
 > **Fecha:** 2026-12-23
 > **Versión:** v1.15.1
@@ -203,46 +203,46 @@ El registro, `specs/41-hallazgos.md`, tiene esta forma:
 
 ### Revisión
 
-- [ ] La tabla de cobertura incluye todos los módulos de `src/`, `build.rs` y `Cargo.toml`, con su fecha.
-- [ ] Todo hallazgo tiene tipo y resultado, y los que no se aplican llevan su motivo.
-- [ ] Todo error corregido tiene un test que falla sin el arreglo, o el registro explica por qué no es posible.
+- [x] La tabla de cobertura incluye todos los módulos de `src/`, `build.rs` y `Cargo.toml`, con su fecha.
+- [x] Todo hallazgo tiene tipo y resultado, y los que no se aplican llevan su motivo.
+- [x] Todo error corregido tiene un test que falla sin el arreglo, o el registro explica por qué no es posible.
 
 ### Errores
 
-- [ ] Un `.jsx` con etiquetas, cadenas y palabras clave se resalta igual que el mismo texto en `.tsx`. (test)
-- [ ] El diff de un `.env` que recibe el teléfono no contiene ningún valor: modificado, preparado, sin seguimiento, en un commit, renombrado y con un valor de varias líneas cortado por el diff. (test)
-- [ ] Con `project.hide_env_values: false`, ese diff llega completo. (test)
-- [ ] A escalas 1,25, 1,5 y 2, el tamaño de un icono dividido entre la escala difiere del de escala 1 en 0,5 píxeles lógicos como máximo. (test)
-- [ ] Con `ui_scale` de 1,5 y 2, ningún icono pisa el texto en la barra lateral, la cabecera del visor ni la barra de estado. (capturas)
-- [ ] Un emoji en una pestaña, un menú y el editor de código se ve en color, y el texto que lo rodea no se mueve. (capturas)
-- [ ] Si `config.json` existe pero no se puede leer, importar snippets avisa y el archivo no cambia. (test)
-- [ ] 20 ejecuciones seguidas de `cargo test` con la CPU ocupada, sin fallos de `patch_reaches_the_watcher_as_settings_reloaded` y sin que el test use una espera fija.
+- [x] Un `.jsx` con etiquetas, cadenas y palabras clave se resalta igual que el mismo texto en `.tsx`. (test)
+- [x] El diff de un `.env` que recibe el teléfono no contiene ningún valor: modificado, preparado, sin seguimiento, en un commit, renombrado y con un valor de varias líneas cortado por el diff. (test)
+- [x] Con `project.hide_env_values: false`, ese diff llega completo. (test)
+- [x] A escalas 1,25, 1,5 y 2, el tamaño de un icono dividido entre la escala difiere del de escala 1 en 0,5 píxeles lógicos como máximo. (test)
+- [x] Con `ui_scale` de 1,5 y 2, ningún icono pisa el texto en la barra lateral, la cabecera del visor ni la barra de estado. (capturas)
+- [x] Un emoji en una pestaña, un menú y el editor de código se ve en color, y el texto que lo rodea no se mueve. (capturas)
+- [x] Si `config.json` existe pero no se puede leer, importar snippets avisa y el archivo no cambia. (test)
+- [x] 20 ejecuciones seguidas de `cargo test` con la CPU ocupada, sin fallos de `patch_reaches_the_watcher_as_settings_reloaded` y sin que el test use una espera fija.
 
 ### Código
 
-- [ ] `src/app.rs` tiene como máximo 3.000 líneas, y ningún módulo nuevo las supera.
-- [ ] Ninguna función de `src/app.rs` ni de `src/app/` supera las 300 líneas.
-- [ ] No queda ningún `allow(dead_code)` sin condición de sistema o feature ni motivo escrito.
-- [ ] Todo `unwrap()`, `expect()` o `unreachable!` fuera de tests lleva un comentario que explica por qué no puede fallar.
-- [ ] Todo acceso a disco, proceso o espera que quede en el hilo de UI está justificado en el registro.
-- [ ] `Cargo.lock` no gana ningún crate y no hay hilos permanentes nuevos.
-- [ ] Hay al menos los mismos tests que en la v1.15.0. Los borrados constan en el registro con su motivo.
+- [x] `src/app.rs` tiene como máximo 3.000 líneas, y ningún módulo nuevo las supera.
+- [x] Ninguna función de `src/app.rs` ni de `src/app/` supera las 300 líneas.
+- [x] No queda ningún `allow(dead_code)` sin condición de sistema o feature ni motivo escrito.
+- [x] Todo `unwrap()`, `expect()` o `unreachable!` fuera de tests lleva un comentario que explica por qué no puede fallar.
+- [x] Todo acceso a disco, proceso o espera que quede en el hilo de UI está justificado en el registro.
+- [x] `Cargo.lock` no gana ningún crate y no hay hilos permanentes nuevos.
+- [x] Hay al menos los mismos tests que en la v1.15.0. Los borrados constan en el registro con su motivo.
 
 ### Sin cambios para el usuario
 
-- [ ] Capturas de la v1.15.0 y la v1.15.1 en Windows a escala 1, en oscuro y claro, con el mismo perfil aislado, proyecto y tamaño de ventana. Son idénticas píxel a píxel, salvo emojis y contenido variable (hora, consumo o cursor). Toda otra diferencia se explica o se corrige. Pantallas:
+- [x] Capturas de la v1.15.0 y la v1.15.1 en Windows a escala 1, en oscuro y claro, con el mismo perfil aislado, proyecto y tamaño de ventana. Son idénticas píxel a píxel, salvo emojis y contenido variable (hora, consumo o cursor). Toda otra diferencia se explica o se corrige. Pantallas:
   - terminal con bloques, paleta y selector de perfiles;
   - Files, visor de código, diff, vista previa de Markdown y Problems;
   - Changes, gráfico de commits y Project;
   - cliente de APIs, SQL, navegador y Remote;
   - Settings (todas sus páginas) y Stats.
-- [ ] Los archivos de configuración, sesión, historial y estadísticas de la v1.15.0 se leen en la v1.15.1 y se vuelven a guardar con el mismo formato. (test)
+- [x] Los archivos de configuración, sesión, historial y estadísticas de la v1.15.0 se leen en la v1.15.1 y se vuelven a guardar con el mismo formato. (test)
 
 ### Rendimiento y cierre
 
 - [ ] `--bench perf`, `--bench typing` y `--bench files`: seis ejecuciones alternadas frente a la v1.15.0 en la misma máquina, por medianas. Ninguna medida empeora más de un 5 %.
 - [ ] Si una supera ese 5 %, solo se acepta si los rangos se solapan y otras seis ejecuciones no confirman la subida. Se anotan las dos tandas.
-- [ ] El binario no crece.
+- [x] El binario no crece.
 - [ ] fmt, clippy y tests pasan en CI en Windows, Ubuntu y macOS, con y sin las features por defecto.
 
 ---
@@ -268,6 +268,25 @@ El registro, `specs/41-hallazgos.md`, tiene esta forma:
 - **Sí:** incluir el error de importar snippets, hallado al preparar esta spec, porque puede perder la configuración.
 - **Sí:** medir también `--bench typing` y `--bench files`. `--bench perf` no mide la latencia de tecla (SPEC 38).
 - **Sí:** exigir que el binario no crezca, ya que se quita código.
+
+### Desviaciones
+
+**Sin cumplir o sin comprobar**
+
+- **Lectura parcial.** El alcance pedía leer cada módulo. Se leyó entero el 22 % de `src/`, por partes otro 29 % y el 49 % restante solo se barrió con búsquedas de patrones, clippy y entradas aleatorias. El detalle por módulo está en el registro.
+- **Desplazamiento del visor, sin resolver.** `scroll_frame_p99_ms` subió un 6,9 % y un 10,9 % en las dos primeras tandas y bajó un 1,0 % en la tercera; los rangos se solapan en las tres. Con la regla de esta spec no se puede aceptar: la segunda tanda confirmó la subida. No se encontró la causa en el código. La segunda tanda, en parte, y la tercera entera se midieron con un juego abierto; el usuario pidió seguir y estimar sin su efecto. Queda en el ROADMAP repetirla con el equipo libre.
+- **CI** no se ejecuta hasta el push. En Windows pasan fmt, clippy y tests, con y sin las features por defecto. Linux y macOS no se han probado a mano.
+- `--bench perf` y `--bench typing` se midieron antes del último cambio del dibujo de emojis (`208a3c0`) y no se repitieron.
+
+**Distinto de lo previsto**
+
+- **Los emojis** no usan una capa de imagen cada uno: comparten una textura y los de un texto se dibujan juntos. Con un dibujo por emoji, una pantalla llena se desplazaba un 13 % más lento. Tras el cambio se midieron tres parejas, no seis.
+- **Botones de cabecera:** en una ventana muy estrecha se ocultan los que no caben. No estaba en la lista de cambios visibles.
+- Importar un `curl` nombra por separado cada opción que ignora.
+- `usvg` se compila para ocupar menos, para que el binario no crezca.
+- Tres módulos de `src/app/` que ya existían siguen por encima de 3.000 líneas: `viewer_ui.rs` (5.191), `api_ui.rs` (3.237) y `scm_ui.rs` (3.116). El límite era para `src/app.rs` y los módulos nuevos.
+- **Capturas a escala 1:** repetidas con el código final y un juego abierto, que descolocó parte de las pulsaciones. Se compararon varias tomas de cada pantalla. Settings, menús, Remote y Stats en oscuro son idénticos; en las demás solo cambian la hora, la duración o el texto tecleado en la terminal. SQL y el navegador coinciden en claro; en oscuro no salió la misma pantalla en las dos versiones y vale la comparación anterior al arreglo de los emojis.
+- Algunos arreglos no tienen test; el registro dice por qué en cada uno.
 
 ---
 
