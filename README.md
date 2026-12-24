@@ -11,7 +11,7 @@
   <a href="https://github.com/iangeldm/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangeldm/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
-  <a href="https://buymeacoffee.com/iangelmanuel"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-iangelmanuel-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
+  <a href="https://buymeacoffee.com/iangeldm"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-iangeldm-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
 </p>
 
 <p>
@@ -270,7 +270,7 @@ Contributions, bug reports, themes, and pull requests are welcome. Please read:
 If `xlr8` is useful in your daily workflow and you'd like to support its development:
 
 <p>
-  <a href="https://buymeacoffee.com/iangelmanuel">
+  <a href="https://buymeacoffee.com/iangeldm">
     <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20xlr8-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee">
   </a>
 </p>
