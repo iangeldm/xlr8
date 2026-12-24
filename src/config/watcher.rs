@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use winit::event_loop::EventLoopProxy;
@@ -22,15 +22,28 @@ use crate::event::UserEvent;
 pub const DEBOUNCE: Duration = Duration::from_millis(25);
 
 /// Starts the `config-watch` thread. `None` (logged) when the thread or the
-/// watcher cannot start: xlr8 then runs without hot reload.
-pub fn spawn(paths: Paths, proxy: EventLoopProxy<UserEvent>) -> Option<JoinHandle<()>> {
-    spawn_with(paths, move |event| proxy.send_event(event).is_ok())
+/// watcher cannot start: xlr8 then runs without hot reload. `loaded_at` is
+/// when the settings in use were read.
+pub fn spawn(
+    paths: Paths,
+    loaded_at: SystemTime,
+    proxy: EventLoopProxy<UserEvent>,
+) -> Option<JoinHandle<()>> {
+    spawn_with(
+        paths,
+        loaded_at,
+        || {},
+        move |event| proxy.send_event(event).is_ok(),
+    )
 }
 
 /// [`spawn`] with any event sink; `send` returns `false` once nobody listens
-/// (tests use a channel instead of the event loop).
+/// (tests use a channel instead of the event loop). `listening` runs once
+/// every later change will be seen.
 pub fn spawn_with(
     paths: Paths,
+    loaded_at: SystemTime,
+    listening: impl FnOnce() + Send + 'static,
     send: impl Fn(UserEvent) -> bool + Send + 'static,
 ) -> Option<JoinHandle<()>> {
     std::thread::Builder::new()
@@ -73,6 +86,12 @@ pub fn spawn_with(
             let mut debounce = Debounce::default();
             // What the pending burst touched.
             let (mut settings, mut code_themes) = (false, false);
+            listening();
+            // What was saved while xlr8 started, before this could see it.
+            if changed_since(&paths, loaded_at) {
+                settings = true;
+                debounce.event(Instant::now());
+            }
             loop {
                 let received = match debounce.deadline() {
                     None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -107,6 +126,19 @@ pub fn spawn_with(
         })
         .map_err(|err| log::warn!("config: cannot start the config-watch thread: {err}"))
         .ok()
+}
+
+/// Whether `config.json` or a theme was written after `since`.
+fn changed_since(paths: &Paths, since: SystemTime) -> bool {
+    let newer = |path: &Path| {
+        std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|at| at > since)
+    };
+    newer(&paths.config_file())
+        || crate::config::theme::theme_files(&paths.themes_dir())
+            .iter()
+            .any(|path| newer(path))
 }
 
 /// Reads everything again: the settings, or the error that keeps the last
@@ -254,6 +286,57 @@ mod tests {
         assert_eq!(d.poll(t0 + ms(30)), Some(t0));
         d.event(t0 + ms(200));
         assert_eq!(d.poll(t0 + ms(230)), Some(t0 + ms(200)));
+    }
+
+    /// A change saved while xlr8 starts, after it read the settings and before
+    /// the watcher listens (SPEC 41).
+    #[test]
+    fn a_change_before_the_watcher_listens_is_not_lost() {
+        let dir = crate::persist::temp_dir("watch-early");
+        let paths = Paths {
+            config_dir: dir.join("config"),
+            data_dir: dir.join("data"),
+        };
+        std::fs::create_dir_all(paths.themes_dir()).unwrap();
+        let loaded_at = SystemTime::now() - ms(1_000);
+        std::fs::write(paths.config_file(), r#"{ "font": { "size": 21 } }"#).unwrap();
+        let (tx, rx) = mpsc::channel();
+        spawn_with(
+            paths.clone(),
+            loaded_at,
+            || {},
+            move |event| tx.send(event).is_ok(),
+        )
+        .expect("watcher starts");
+        match rx.recv_timeout(ms(5_000)) {
+            Ok(UserEvent::SettingsReloaded { settings, .. }) => {
+                assert!((settings.config.font.size - 21.0).abs() < f32::EPSILON);
+            }
+            other => panic!("the change was lost: {:?}", other.is_ok()),
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_what_changed_since_the_load_reloads() {
+        let dir = crate::persist::temp_dir("watch-since");
+        let paths = Paths {
+            config_dir: dir.join("config"),
+            data_dir: dir.join("data"),
+        };
+        std::fs::create_dir_all(paths.themes_dir()).unwrap();
+        std::fs::write(paths.config_file(), "{}").unwrap();
+        std::fs::write(paths.themes_dir().join("a.json"), "{}").unwrap();
+        let (before, after) = (
+            SystemTime::now() - ms(60_000),
+            SystemTime::now() + ms(60_000),
+        );
+        assert!(changed_since(&paths, before));
+        assert!(!changed_since(&paths, after));
+        std::fs::remove_file(paths.config_file()).unwrap();
+        assert!(changed_since(&paths, before), "a theme counts too");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!changed_since(&paths, before));
     }
 
     fn paths() -> Paths {

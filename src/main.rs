@@ -136,6 +136,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     } else {
         None
     };
+    let loaded_at = std::time::SystemTime::now();
     let (paths, mut settings) = load_settings();
     // `--bench session` (SPEC 14): a synthetic session in a temp folder,
     // restored at startup and saved every second; never the user's.
@@ -292,7 +293,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         None => bench,
     };
     if let Some(paths) = paths {
-        config::watcher::spawn(paths, event_loop.create_proxy());
+        config::watcher::spawn(paths, loaded_at, event_loop.create_proxy());
     }
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = App::new(

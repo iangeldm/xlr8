@@ -960,15 +960,22 @@ mod tests {
         let (tx, rx) = mpsc::channel::<UserEvent>();
         let tx = Arc::new(Mutex::new(tx));
         let watch_tx = Arc::clone(&tx);
-        let _watcher = crate::config::watcher::spawn_with(paths.clone(), move |event| {
-            watch_tx
-                .lock()
-                .map(|tx| tx.send(event).is_ok())
-                .unwrap_or(false)
-        })
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let _watcher = crate::config::watcher::spawn_with(
+            paths.clone(),
+            std::time::SystemTime::now(),
+            move || {
+                let _ = ready_tx.send(());
+            },
+            move |event| {
+                watch_tx
+                    .lock()
+                    .map(|tx| tx.send(event).is_ok())
+                    .unwrap_or(false)
+            },
+        )
         .expect("watcher starts");
-        // Let the OS watcher settle before the write.
-        std::thread::sleep(ms(100));
+        ready_rx.recv().expect("the watcher listens");
 
         let worker_tx = Arc::clone(&tx);
         let worker = SettingsWorker::spawn(paths.clone(), move |event| {
