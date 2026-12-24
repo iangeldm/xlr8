@@ -24,32 +24,17 @@ pub trait Vault: Send + Sync {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Keyring;
 
-impl Keyring {
-    fn entry(account: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(SERVICE, account).map_err(|err| err.to_string())
-    }
-}
-
 impl Vault for Keyring {
     fn get(&self, account: &str) -> Result<Option<String>, String> {
-        match Self::entry(account)?.get_password() {
-            Ok(secret) => Ok(Some(secret)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(err) => Err(err.to_string()),
-        }
+        crate::vault::get(SERVICE, account)
     }
 
     fn set(&self, account: &str, secret: &str) -> Result<(), String> {
-        Self::entry(account)?
-            .set_password(secret)
-            .map_err(|err| err.to_string())
+        crate::vault::set(SERVICE, account, secret)
     }
 
     fn delete(&self, account: &str) -> Result<(), String> {
-        match Self::entry(account)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(err) => Err(err.to_string()),
-        }
+        crate::vault::delete(SERVICE, account)
     }
 }
 

@@ -165,7 +165,7 @@ fn bundled_roots() -> rustls::RootCertStore {
 }
 
 /// Accepts any certificate: the endpoint's «accept unverified
-/// certificates» option.
+/// certificates» option, and PostgreSQL's `prefer` and `require`.
 #[derive(Debug)]
 struct AcceptAny(Arc<rustls::crypto::CryptoProvider>);
 
@@ -214,26 +214,34 @@ impl rustls::client::danger::ServerCertVerifier for AcceptAny {
     }
 }
 
+fn tls_config(request: &Request, roots: &Roots) -> Result<Arc<rustls::ClientConfig>, Error> {
+    let store = if request.insecure_tls {
+        None
+    } else if request.use_system_certs {
+        Some(roots.get())
+    } else {
+        Some(Arc::new(bundled_roots()))
+    };
+    client_config(store).map_err(Error::Tls)
+}
+
+/// TLS that trusts `roots`; `None` accepts any certificate.
 // `ureq` builds rustls with ring; the deprecation is about post-quantum key
 // exchange, which the other provider would add at the cost of a second one.
 #[allow(deprecated)]
-fn tls_config(request: &Request, roots: &Roots) -> Result<Arc<rustls::ClientConfig>, Error> {
+pub(crate) fn client_config(
+    roots: Option<Arc<rustls::RootCertStore>>,
+) -> Result<Arc<rustls::ClientConfig>, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let builder = rustls::ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()
-        .map_err(|err| Error::Tls(err.to_string()))?;
-    let config = if request.insecure_tls {
-        builder
+        .map_err(|err| err.to_string())?;
+    let config = match roots {
+        Some(roots) => builder.with_root_certificates(roots).with_no_client_auth(),
+        None => builder
             .dangerous()
             .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
-            .with_no_client_auth()
-    } else {
-        let store = if request.use_system_certs {
-            roots.get()
-        } else {
-            Arc::new(bundled_roots())
-        };
-        builder.with_root_certificates(store).with_no_client_auth()
+            .with_no_client_auth(),
     };
     Ok(Arc::new(config))
 }

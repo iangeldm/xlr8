@@ -443,9 +443,9 @@ impl App {
         }
     }
 
-    /// Requests `textDocument/definition` at the current cursor (`F12` / `Ctrl+Click`).
-    pub(super) fn lsp_request_definition_at_cursor(&mut self) {
-        let target = self.active_file_view().and_then(|v| {
+    /// The file of the focused editor and its cursor, as the servers count.
+    fn lsp_cursor_position(&self) -> Option<(PathBuf, crate::lsp::protocol::LspPosition)> {
+        self.active_file_view().and_then(|v| {
             let buf = v.buffer.as_ref()?;
             let line = buf.cursor.line;
             let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), buf.cursor.byte_col);
@@ -456,8 +456,12 @@ impl App {
                     character: utf16,
                 },
             ))
-        });
-        let Some((path, pos)) = target else {
+        })
+    }
+
+    /// Requests `textDocument/definition` at the current cursor (`F12` / `Ctrl+Click`).
+    pub(super) fn lsp_request_definition_at_cursor(&mut self) {
+        let Some((path, pos)) = self.lsp_cursor_position() else {
             return;
         };
         let req_id = self.lsp_alloc_request_id();
@@ -565,19 +569,7 @@ impl App {
         if !self.settings.config.code_editor.lsp.signature_help {
             return;
         }
-        let target = self.active_file_view().and_then(|v| {
-            let buf = v.buffer.as_ref()?;
-            let line = buf.cursor.line;
-            let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), buf.cursor.byte_col);
-            Some((
-                v.path.clone(),
-                crate::lsp::protocol::LspPosition {
-                    line: line as u32,
-                    character: utf16,
-                },
-            ))
-        });
-        let Some((path, pos)) = target else {
+        let Some((path, pos)) = self.lsp_cursor_position() else {
             return;
         };
         let req_id = self.lsp_alloc_request_id();

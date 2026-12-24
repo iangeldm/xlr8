@@ -411,7 +411,6 @@ impl App {
 
     /// Opens the highlighting of the editors that just loaded.
     fn api_open_highlights(&mut self) {
-        use crate::files::highlight::{HighlightRequest, HighlightWorker};
         let mut open = Vec::new();
         for tab in self.tabs.tabs_mut() {
             if let TabView::Api(w) = &mut tab.view {
@@ -421,29 +420,27 @@ impl App {
                     } else {
                         &mut w.response
                     };
-                    let version = view.buffer.as_ref().map_or(0, |b| b.version);
-                    view.highlight.reset();
-                    view.highlight.version = version;
-                    view.highlight.doc = Some(hl.doc);
-                    view.highlight.pending = true;
-                    view.prev_line_count = view.line_count();
-                    open.push(HighlightRequest::Open {
-                        doc: hl.doc,
-                        path: hl.path,
-                        text: hl.text,
-                        line_starts: hl.line_starts,
-                    });
+                    open.push(view.open_highlight(hl));
                 }
             }
         }
-        if open.is_empty() {
+        self.send_highlights(open);
+    }
+
+    /// Sends `requests` to `highlight-worker`, which starts with the first.
+    pub(super) fn send_highlights(
+        &mut self,
+        requests: Vec<crate::files::highlight::HighlightRequest>,
+    ) {
+        use crate::files::highlight::HighlightWorker;
+        if requests.is_empty() {
             return;
         }
         let proxy = &self.proxy;
         let worker = self
             .highlight_worker
             .get_or_insert_with(|| HighlightWorker::spawn(proxy.clone()));
-        for request in open {
+        for request in requests {
             worker.request(request);
         }
     }

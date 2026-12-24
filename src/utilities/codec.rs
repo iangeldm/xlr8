@@ -48,32 +48,13 @@ pub fn base64_decode(text: &str) -> Result<Vec<OutputRow>, String> {
 
 /// A URL component: everything but the unreserved characters of RFC 3986.
 pub fn url_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
+    crate::encoding::percent_encode(text, |_| false)
 }
 
 /// `%XX` to bytes; a `+` stays a `+`, as in a path component.
 pub fn url_decode(text: &str) -> Result<String, String> {
-    let mut out = Vec::with_capacity(text.len());
-    let mut bytes = text.bytes();
-    while let Some(byte) = bytes.next() {
-        if byte != b'%' {
-            out.push(byte);
-            continue;
-        }
-        let digit = |b: Option<u8>| b.and_then(|b| char::from(b).to_digit(16));
-        match (digit(bytes.next()), digit(bytes.next())) {
-            (Some(high), Some(low)) => out.push((high * 16 + low) as u8),
-            _ => return Err("A % is not followed by two hex digits".to_owned()),
-        }
-    }
+    let out = crate::encoding::percent_decode(text)
+        .ok_or_else(|| "A % is not followed by two hex digits".to_owned())?;
     String::from_utf8(out).map_err(|_| "The result is not text".to_owned())
 }
 

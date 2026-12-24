@@ -361,23 +361,12 @@ impl App {
                         }
                     };
                     self.panel_rects.push((section, rect));
-                    let scm_ai = ai_ui::ai_button_for(
+                    let (scm_ai, scm_busy, scm_busy_label) = ai_ui::scm_progress(
                         self.ai_generating.is_some(),
                         &self.settings.config.source_control.ai.model,
                         self.ai_key_status.as_ref(),
+                        &self.scm_pending,
                     );
-                    let scm_busy: Vec<_> =
-                        self.scm_pending.iter().map(|p| p.target.clone()).collect();
-                    let scm_busy_label = self
-                        .scm_pending
-                        .iter()
-                        .find(|p| {
-                            matches!(
-                                p.target,
-                                crate::ui::scm::ScmTarget::Commit | crate::ui::scm::ScmTarget::Sync
-                            )
-                        })
-                        .map(|p| p.label);
                     let params = SidebarParams {
                         tabs: &sidebar_items,
                         windows: session_windows,
@@ -590,23 +579,12 @@ impl App {
                     );
                 }
                 crate::ui::float::PanelKind::Explorer => {
-                    let scm_ai = ai_ui::ai_button_for(
+                    let (scm_ai, scm_busy, scm_busy_label) = ai_ui::scm_progress(
                         self.ai_generating.is_some(),
                         &self.settings.config.source_control.ai.model,
                         self.ai_key_status.as_ref(),
+                        &self.scm_pending,
                     );
-                    let scm_busy: Vec<_> =
-                        self.scm_pending.iter().map(|p| p.target.clone()).collect();
-                    let scm_busy_label = self
-                        .scm_pending
-                        .iter()
-                        .find(|p| {
-                            matches!(
-                                p.target,
-                                crate::ui::scm::ScmTarget::Commit | crate::ui::scm::ScmTarget::Sync
-                            )
-                        })
-                        .map(|p| p.label);
                     let params = SidebarParams {
                         tabs: &[],
                         windows: &[],

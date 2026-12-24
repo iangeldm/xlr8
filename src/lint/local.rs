@@ -826,7 +826,7 @@ fn match_rust_char_literal(chars: &[char], start: usize) -> Option<usize> {
 
 /// Converts a byte range `[start, end)` in `text` to 0-based `(start_line, start_col, end_line, end_col)`
 /// using character columns, guaranteeing `end_col >= start_col + 1` on a single line.
-fn byte_span_to_line_col(text: &str, start: usize, end: usize) -> (u32, u32, u32, u32) {
+pub(super) fn byte_span_to_line_col(text: &str, start: usize, end: usize) -> (u32, u32, u32, u32) {
     let clamped_start = start.min(text.len());
     let clamped_end = end.max(clamped_start).min(text.len());
     let (sl, sc) = byte_offset_to_line_col(text, clamped_start);

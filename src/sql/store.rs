@@ -156,14 +156,6 @@ pub fn expand_home(path: &str) -> PathBuf {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
-}
-
 /// A new connection id.
 pub fn new_id() -> String {
     use ring::rand::SecureRandom as _;
@@ -174,7 +166,7 @@ pub fn new_id() -> String {
             .map_or(0, |d| d.as_nanos() as u64);
         bytes = nanos.to_le_bytes();
     }
-    hex(&bytes)
+    crate::encoding::hex(&bytes)
 }
 
 /// The id of a temporary connection: the hash of the canonical path.
@@ -184,7 +176,7 @@ pub fn path_id(path: &Path) -> String {
         &ring::digest::SHA256,
         canonical.to_string_lossy().as_bytes(),
     );
-    hex(&digest.as_ref()[..8])
+    crate::encoding::hex(&digest.as_ref()[..8])
 }
 
 fn valid_id(id: &str) -> bool {

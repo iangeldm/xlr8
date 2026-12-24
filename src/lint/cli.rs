@@ -319,19 +319,7 @@ pub(crate) fn resolve_binary(
         cur = dir.parent();
     }
 
-    // Check xlr8-managed extensions (`<data_dir>/extensions/*/node_modules/.bin`, `bin`).
-    for dir in crate::lsp::extensions::managed_bin_dirs() {
-        if let Some(found) = find_executable_in_dir(&dir, command) {
-            return Some(found);
-        }
-    }
-
-    for dir in path_dirs {
-        if let Some(found) = find_executable_in_dir(dir, command) {
-            return Some(found);
-        }
-    }
-    None
+    managed_or_in_path(command, path_dirs)
 }
 
 /// Resolves a Python tool (e.g. `ruff`) checking `.venv` first, then `PATH`.
@@ -358,19 +346,16 @@ pub(crate) fn resolve_python_binary(
         cur = dir.parent();
     }
 
-    // Check xlr8-managed extensions (`<data_dir>/extensions/*/node_modules/.bin`, `bin`).
-    for dir in crate::lsp::extensions::managed_bin_dirs() {
-        if let Some(found) = find_executable_in_dir(&dir, command) {
-            return Some(found);
-        }
-    }
+    managed_or_in_path(command, path_dirs)
+}
 
-    for dir in path_dirs {
-        if let Some(found) = find_executable_in_dir(dir, command) {
-            return Some(found);
-        }
-    }
-    None
+/// Looks in the extensions xlr8 manages
+/// (`<data_dir>/extensions/*/node_modules/.bin`, `bin`), then in `path_dirs`.
+fn managed_or_in_path(command: &str, path_dirs: &[PathBuf]) -> Option<PathBuf> {
+    crate::lsp::extensions::managed_bin_dirs()
+        .iter()
+        .chain(path_dirs)
+        .find_map(|dir| find_executable_in_dir(dir, command))
 }
 
 fn find_executable_in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
@@ -508,7 +493,7 @@ fn parse_biome(
             .and_then(|arr| {
                 let start = arr.first()?.as_u64()? as usize;
                 let end = arr.get(1)?.as_u64()? as usize;
-                src_text.map(|t| byte_span_to_line_col(t, start, end))
+                src_text.map(|t| super::local::byte_span_to_line_col(t, start, end))
             })
             .unwrap_or((0, 0, 0, 1));
 
@@ -885,34 +870,6 @@ fn extract_json_array(s: &str) -> Option<&str> {
     let start = s.find('[')?;
     let end = s.rfind(']')?;
     (end >= start).then(|| &s[start..=end])
-}
-
-fn byte_span_to_line_col(text: &str, start: usize, end: usize) -> (u32, u32, u32, u32) {
-    let clamped_start = start.min(text.len());
-    let clamped_end = end.max(clamped_start).min(text.len());
-    let (sl, sc) = byte_offset_to_line_col(text, clamped_start);
-    let (el, mut ec) = byte_offset_to_line_col(text, clamped_end);
-    if el == sl && ec <= sc {
-        ec = sc + 1;
-    }
-    (sl, sc, el, ec)
-}
-
-fn byte_offset_to_line_col(text: &str, byte_offset: usize) -> (u32, u32) {
-    let mut line: u32 = 0;
-    let mut col: u32 = 0;
-    for (idx, ch) in text.char_indices() {
-        if idx >= byte_offset {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            col = 0;
-        } else {
-            col += 1;
-        }
-    }
-    (line, col)
 }
 
 /// Compares a linter-reported path (relative to `cwd` or absolute) against `target_file`.

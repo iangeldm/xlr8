@@ -17,7 +17,7 @@ use std::time::Duration;
 use winit::event_loop::EventLoopProxy;
 
 use crate::config::contrast::relative_luminance;
-use crate::config::theme::{ResolvedUiTokens, Rgb, Theme};
+use crate::config::theme::{ResolvedUiTokens, Theme};
 use crate::event::UserEvent;
 use crate::media::{DecodedImage, svg};
 use crate::renderer::VRAM_BUDGET;
@@ -108,12 +108,12 @@ impl MermaidThemeColors {
     pub fn from_theme(theme: &Theme, tokens: &ResolvedUiTokens) -> Self {
         Self {
             dark: relative_luminance(theme.background) < 0.25,
-            fg: hex(theme.foreground),
-            fg_muted: hex(tokens.text_muted),
-            surface: hex(tokens.surface),
-            surface_elevated: hex(tokens.surface_elevated),
-            border: hex(tokens.border),
-            accent: hex(tokens.accent),
+            fg: theme.foreground.to_string(),
+            fg_muted: tokens.text_muted.to_string(),
+            surface: tokens.surface.to_string(),
+            surface_elevated: tokens.surface_elevated.to_string(),
+            border: tokens.border.to_string(),
+            accent: tokens.accent.to_string(),
         }
     }
 
@@ -140,10 +140,6 @@ impl MermaidThemeColors {
         t.note_stroke = Cow::Owned(self.border.clone());
         t
     }
-}
-
-fn hex(rgb: Rgb) -> String {
-    format!("#{:02x}{:02x}{:02x}", rgb.0, rgb.1, rgb.2)
 }
 
 /// Stable cache key combining diagram source and active theme colors.

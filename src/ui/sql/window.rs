@@ -20,7 +20,7 @@ use crate::ui::palette::fuzzy_score;
 use crate::ui::settings::controls::LineEdit;
 use crate::ui::state::{HitRegion, UiState, WidgetId};
 use crate::ui::text::UiFont;
-use crate::ui::viewer::{FileView, LoadedHighlight, ViewerLayout, ViewerParams, render_code};
+use crate::ui::viewer::{FileView, LoadedHighlight, ViewerParams, render_embedded};
 use crate::ui::widgets::{self, ButtonKind, Painter};
 
 use super::grid::{self, Grid};
@@ -377,43 +377,6 @@ impl Bar<'_, '_> {
     }
 }
 
-/// `view` in the code editor's painter, filling `area`.
-fn code(
-    p: &mut Painter,
-    view: &mut FileView,
-    params: &ViewerParams,
-    focused: bool,
-    ui: &UiState,
-    hits: &mut Vec<HitRegion>,
-    area: Rect,
-) {
-    if area.w <= 0.0 || area.h <= 0.0 {
-        return;
-    }
-    view.layout = ViewerLayout {
-        area,
-        body: area,
-        text: area,
-        line_h: params.editor_line_h.max(1.0),
-        char_w: view.layout.char_w,
-    };
-    let probe = p.text(
-        &"0".repeat(64),
-        UiFont::Mono,
-        params.editor_font_px / p.scale,
-        crate::ui::design::WEIGHT_REGULAR,
-        None,
-    );
-    view.layout.char_w = (probe.width / 64.0).max(1.0);
-    let mut local = ViewerParams {
-        focused,
-        top: view.scroll_line,
-        ..params.clone()
-    };
-    local.area = area;
-    render_code(p, view, &local, ui, hits, area);
-}
-
 /// Draws the window's content in `area`, under the window's header.
 pub fn draw(
     p: &mut Painter,
@@ -577,7 +540,7 @@ pub fn draw(
         area,
     );
     let focused = params.focused && !win.grid_focus && win.history.is_none();
-    code(p, &mut win.editor, params, focused, ui, hits, editor);
+    render_embedded(p, &mut win.editor, params, focused, ui, hits, editor);
 
     let grab = p.s(6.0);
     let divider = Rect::new(below.x, editor.bottom() - grab * 0.5, below.w, grab);

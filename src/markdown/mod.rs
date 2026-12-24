@@ -353,22 +353,8 @@ pub fn is_data_url(url: &str) -> bool {
 
 /// `text` with its `%20` resolved; as it is if they are not UTF-8.
 pub fn percent_decode(text: &str) -> String {
-    let mut out = Vec::with_capacity(text.len());
-    let mut bytes = text.bytes();
-    while let Some(b) = bytes.next() {
-        let mut ahead = bytes.clone();
-        let digit = |b: Option<u8>| char::from(b?).to_digit(16);
-        if b == b'%'
-            && let Some(high) = digit(ahead.next())
-            && let Some(low) = digit(ahead.next())
-        {
-            out.push((high * 16 + low) as u8);
-            bytes = ahead;
-        } else {
-            out.push(b);
-        }
-    }
-    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+    String::from_utf8(crate::encoding::percent_decode_lossy(text))
+        .unwrap_or_else(|_| text.to_owned())
 }
 
 /// Returns `true` for `.md`, `.markdown` and `.mdx` paths (case-insensitive).

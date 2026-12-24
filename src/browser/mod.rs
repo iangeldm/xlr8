@@ -391,17 +391,7 @@ fn search(text: &str, search_url: &str) -> String {
 
 /// Percent-encodes a query (spaces as `+`).
 pub fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 3);
-    for b in text.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(char::from(b));
-            }
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
+    crate::encoding::percent_encode(text, |b| b == b' ').replace(' ', "+")
 }
 
 /// The port of a local `http(s)` URL (`http://localhost:5173/` → 5173).

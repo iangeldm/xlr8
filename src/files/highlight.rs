@@ -375,6 +375,17 @@ struct DocState {
 }
 
 impl DocState {
+    /// What to tell the interface about lines `first..=last` of `doc`.
+    fn highlighted(&mut self, doc: DocId, first: usize, last: usize, set: &SyntaxSet) -> UserEvent {
+        let lines = self.range(first, last, set);
+        UserEvent::Highlighted {
+            doc,
+            version: self.version,
+            plain: lines.is_none(),
+            lines: lines.unwrap_or_default(),
+        }
+    }
+
     /// Replaces the text after an edit starting at `edited_from_line`,
     /// preserving every checkpoint at or before `edited_from_line`.
     fn update(
@@ -562,20 +573,7 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
                     // colors on the very first frame without a white uncolored flash.
                     let line_count = state.line_starts.len();
                     let last = line_count.saturating_sub(1).min(59);
-                    match state.range(0, last, s) {
-                        Some(lines) => Some(UserEvent::Highlighted {
-                            doc,
-                            version: 0,
-                            lines,
-                            plain: false,
-                        }),
-                        None => Some(UserEvent::Highlighted {
-                            doc,
-                            version: 0,
-                            lines: Vec::new(),
-                            plain: true,
-                        }),
-                    }
+                    Some(state.highlighted(doc, 0, last, s))
                 };
                 docs.insert(doc, state);
                 if let Some(event) = initial_event
@@ -608,23 +606,8 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
                     continue;
                 }
                 if let Some((first, last)) = visible {
-                    let ver = state.version;
                     let s = set.get_or_insert_with(load_syntaxes);
-                    let event = match state.range(first as usize, last as usize, s) {
-                        Some(lines) => UserEvent::Highlighted {
-                            doc,
-                            version: ver,
-                            lines,
-                            plain: false,
-                        },
-                        None => UserEvent::Highlighted {
-                            doc,
-                            version: ver,
-                            lines: Vec::new(),
-                            plain: true,
-                        },
-                    };
-                    if !send(event) {
+                    if !send(state.highlighted(doc, first as usize, last as usize, s)) {
                         break;
                     }
                 }
@@ -658,23 +641,8 @@ fn worker_loop(rx: &mpsc::Receiver<HighlightRequest>, send: &dyn Fn(UserEvent) -
                 let Some(state) = docs.get_mut(&doc) else {
                     continue;
                 };
-                let ver = state.version;
                 let s = set.get_or_insert_with(load_syntaxes);
-                let event = match state.range(first as usize, last as usize, s) {
-                    Some(lines) => UserEvent::Highlighted {
-                        doc,
-                        version: ver,
-                        lines,
-                        plain: false,
-                    },
-                    None => UserEvent::Highlighted {
-                        doc,
-                        version: ver,
-                        lines: Vec::new(),
-                        plain: true,
-                    },
-                };
-                if !send(event) {
+                if !send(state.highlighted(doc, first as usize, last as usize, s)) {
                     break;
                 }
             }

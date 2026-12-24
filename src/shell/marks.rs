@@ -304,7 +304,7 @@ impl MarkScanner {
         let slash = rest.find('/')?;
         let (host, path) = rest.split_at(slash);
         if self.remote {
-            let path = String::from_utf8(percent_decode(path.as_bytes())?).ok()?;
+            let path = String::from_utf8(crate::encoding::percent_decode(path)?).ok()?;
             return Some(Mark::RemoteCwd {
                 host: host.to_owned(),
                 path,
@@ -317,7 +317,7 @@ impl MarkScanner {
             log::debug!("OSC 7 from remote host {host:?} ignored");
             return None;
         }
-        let path = String::from_utf8(percent_decode(path.as_bytes())?).ok()?;
+        let path = String::from_utf8(crate::encoding::percent_decode(path)?).ok()?;
         Some(Mark::Cwd(file_url_path(&path, cfg!(windows))))
     }
 }
@@ -404,23 +404,6 @@ fn unescape(text: &[u8]) -> Option<String> {
         }
     }
     Some(String::from_utf8_lossy(&out).into_owned())
-}
-
-/// Decodes `%HH` escapes; `None` on a malformed one.
-fn percent_decode(bytes: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    Some(out)
 }
 
 /// The URL path as a local path. On Windows `/C:/Users/x` → `C:\Users\x`.

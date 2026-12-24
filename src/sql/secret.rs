@@ -11,30 +11,20 @@ pub fn account(id: &str) -> String {
     format!("password:{id}")
 }
 
-fn entry(id: &str) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, &account(id)).map_err(|err| err.to_string())
-}
-
 /// `Ok(None)`: nothing stored. `Err`: the keyring cannot be used.
 pub fn load(id: &str) -> Result<Option<SecretBytes>, String> {
-    match entry(id)?.get_password() {
-        Ok(secret) => Ok(Some(SecretBytes::new(secret.into_bytes()))),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(err.to_string()),
-    }
+    let secret = crate::vault::get(SERVICE, &account(id))?;
+    Ok(secret.map(|s| SecretBytes::new(s.into_bytes())))
 }
 
 pub fn store(id: &str, secret: &SecretBytes) -> Result<(), String> {
     let text = std::str::from_utf8(secret.expose()).map_err(|_| "not UTF-8".to_owned())?;
-    entry(id)?.set_password(text).map_err(|err| err.to_string())
+    crate::vault::set(SERVICE, &account(id), text)
 }
 
 /// Removing a missing secret is not an error.
 pub fn delete(id: &str) -> Result<(), String> {
-    match entry(id)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(err) => Err(err.to_string()),
-    }
+    crate::vault::delete(SERVICE, &account(id))
 }
 
 #[cfg(test)]

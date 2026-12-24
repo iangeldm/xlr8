@@ -248,18 +248,7 @@ impl App {
             self.dock.set_open(section, true);
             self.sidebar.section = section;
         }
-        if matches!(
-            self.prompt,
-            Prompt::FilesTree
-                | Prompt::FilesInlineEdit
-                | Prompt::ScmList
-                | Prompt::ScmMessage
-                | Prompt::SidebarSearch
-                | Prompt::FloatSearch
-        ) {
-            self.sidebar.files.inline_edit = None;
-            self.prompt = Prompt::None;
-        }
+        self.leave_files_prompt();
         if section != SidebarSection::Sessions {
             self.detect_editors(false);
             self.sync_files_root(false);
@@ -403,12 +392,8 @@ impl App {
         self.schedule_redraw();
     }
 
-    /// A click on the floating explorer's section switcher.
-    pub(super) fn select_sidebar_section(&mut self, section: SidebarSection) {
-        if self.sidebar.section == section {
-            return;
-        }
-        self.sidebar.section = section;
+    /// Takes the keyboard from the panels' lists and fields.
+    fn leave_files_prompt(&mut self) {
         if matches!(
             self.prompt,
             Prompt::FilesTree
@@ -421,6 +406,15 @@ impl App {
             self.sidebar.files.inline_edit = None;
             self.prompt = Prompt::None;
         }
+    }
+
+    /// A click on the floating explorer's section switcher.
+    pub(super) fn select_sidebar_section(&mut self, section: SidebarSection) {
+        if self.sidebar.section == section {
+            return;
+        }
+        self.sidebar.section = section;
+        self.leave_files_prompt();
         if section != SidebarSection::Sessions {
             self.sync_files_root(false);
             self.request_changes();

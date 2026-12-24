@@ -4,10 +4,7 @@
 use ring::digest;
 
 use super::{OutputRow, row};
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
+use crate::encoding::hex;
 
 pub fn all(data: &[u8]) -> Vec<OutputRow> {
     let sha = |algorithm| hex(digest::digest(algorithm, data).as_ref());

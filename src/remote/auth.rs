@@ -35,12 +35,7 @@ pub fn random<const N: usize>() -> Option<[u8; N]> {
 
 /// `d_` + 32 hex.
 pub fn device_id() -> Option<String> {
-    let bytes = random::<16>()?;
-    Some(
-        bytes
-            .iter()
-            .fold(String::from("d_"), |s, b| s + &format!("{b:02x}")),
-    )
+    Some(format!("d_{}", crate::encoding::hex(&random::<16>()?)))
 }
 
 /// The text a device signs on every connection.

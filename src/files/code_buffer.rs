@@ -348,24 +348,7 @@ impl CodeBuffer {
         } else {
             LineEnding::Lf
         };
-        let lines = split_lines_preserving_trailing(text);
-        Self {
-            lines,
-            line_ending,
-            encoding,
-            cursor: CursorPos::default(),
-            anchor: None,
-            preferred_col: None,
-            version: 0,
-            saved_version: 0,
-            disk_mtime,
-            external_state: ExternalFileState::Synced,
-            history: Rc::default(),
-            watched: false,
-            pending_splices: Vec::new(),
-            snippet: None,
-            pending_lsp_deltas: Vec::new(),
-        }
+        Self::from_normalized(text, line_ending, encoding, disk_mtime)
     }
 
     /// Parses raw UTF-8 bytes into a [`CodeBuffer`].
@@ -386,23 +369,12 @@ impl CodeBuffer {
         encoding: Encoding,
         disk_mtime: Option<SystemTime>,
     ) -> Self {
-        let lines = split_lines_preserving_trailing(text);
         Self {
-            lines,
+            lines: split_lines_preserving_trailing(text),
             line_ending,
             encoding,
-            cursor: CursorPos::default(),
-            anchor: None,
-            preferred_col: None,
-            version: 0,
-            saved_version: 0,
             disk_mtime,
-            external_state: ExternalFileState::Synced,
-            history: Rc::default(),
-            watched: false,
-            pending_splices: Vec::new(),
-            snippet: None,
-            pending_lsp_deltas: Vec::new(),
+            ..Self::empty()
         }
     }
 
@@ -413,18 +385,12 @@ impl CodeBuffer {
             lines: self.lines.clone(),
             line_ending: self.line_ending,
             encoding: self.encoding,
-            cursor: CursorPos::default(),
-            anchor: None,
-            preferred_col: None,
             version: self.version,
             saved_version: self.saved_version,
             disk_mtime: self.disk_mtime,
             external_state: self.external_state,
             history: Rc::clone(&self.history),
-            watched: false,
-            pending_splices: Vec::new(),
-            snippet: None,
-            pending_lsp_deltas: Vec::new(),
+            ..Self::empty()
         }
     }
 

@@ -63,32 +63,20 @@ impl fmt::Debug for SecretBytes {
     }
 }
 
-fn entry(profile: &str, kind: SecretKind) -> Result<keyring::Entry, String> {
-    keyring::Entry::new(SERVICE, &kind.account(profile)).map_err(|err| err.to_string())
-}
-
 /// `Ok(None)`: nothing stored. `Err`: the keyring cannot be used.
 pub fn load(profile: &str, kind: SecretKind) -> Result<Option<SecretBytes>, String> {
-    match entry(profile, kind)?.get_password() {
-        Ok(secret) => Ok(Some(SecretBytes::new(secret.into_bytes()))),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(err.to_string()),
-    }
+    let secret = crate::vault::get(SERVICE, &kind.account(profile))?;
+    Ok(secret.map(|s| SecretBytes::new(s.into_bytes())))
 }
 
 pub fn store(profile: &str, kind: SecretKind, secret: &SecretBytes) -> Result<(), String> {
     let text = std::str::from_utf8(secret.expose()).map_err(|_| "not UTF-8".to_owned())?;
-    entry(profile, kind)?
-        .set_password(text)
-        .map_err(|err| err.to_string())
+    crate::vault::set(SERVICE, &kind.account(profile), text)
 }
 
 /// Removing a missing secret is not an error.
 pub fn delete(profile: &str, kind: SecretKind) -> Result<(), String> {
-    match entry(profile, kind)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(err) => Err(err.to_string()),
-    }
+    crate::vault::delete(SERVICE, &kind.account(profile))
 }
 
 /// Removes both secrets of `profile`.

@@ -2332,6 +2332,52 @@ pub fn parse_config(
     })
 }
 
+/// `command` and `args` of a custom linter or formatter; `None` without a
+/// usable command.
+fn command_and_args(
+    r: &mut Reader<'_>,
+    entry: &Map<String, Value>,
+    prefix: &str,
+    disabled: bool,
+) -> Option<(String, Vec<String>)> {
+    let command = match entry.get("command") {
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => {
+            r.warn(
+                join(prefix, "command"),
+                format!("expected a string, found {}; ignored", kind(other)),
+            );
+            return None;
+        }
+        None if disabled => String::new(),
+        None => {
+            r.warn(
+                join(prefix, "command"),
+                "missing required string \"command\"; ignored".to_owned(),
+            );
+            return None;
+        }
+    };
+    let args = match entry.get("args") {
+        None => Vec::new(),
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .filter_map(|v| v.as_str().map(ToOwned::to_owned))
+            .collect(),
+        Some(other) => {
+            r.warn(
+                join(prefix, "args"),
+                format!(
+                    "expected an array of strings, found {}; using []",
+                    kind(other)
+                ),
+            );
+            Vec::new()
+        }
+    };
+    Some((command, args))
+}
+
 fn parse_custom_linters(
     r: &mut Reader<'_>,
     obj: &Map<String, Value>,
@@ -2355,40 +2401,8 @@ fn parse_custom_linters(
             &["command", "args", "format", "pattern", "disabled"],
         );
         let disabled = r.boolean(entry, "disabled", &prefix, false);
-        let command = match entry.get("command") {
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => {
-                r.warn(
-                    join(&prefix, "command"),
-                    format!("expected a string, found {}; ignored", kind(other)),
-                );
-                continue;
-            }
-            None if disabled => String::new(),
-            None => {
-                r.warn(
-                    join(&prefix, "command"),
-                    "missing required string \"command\"; ignored".to_owned(),
-                );
-                continue;
-            }
-        };
-        let args = match entry.get("args") {
-            None => Vec::new(),
-            Some(Value::Array(arr)) => arr
-                .iter()
-                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-                .collect(),
-            Some(other) => {
-                r.warn(
-                    join(&prefix, "args"),
-                    format!(
-                        "expected an array of strings, found {}; using []",
-                        kind(other)
-                    ),
-                );
-                Vec::new()
-            }
+        let Some((command, args)) = command_and_args(r, entry, &prefix, disabled) else {
+            continue;
         };
         let format = match entry.get("format") {
             None => LinterOutputFormat::default(),
@@ -2459,40 +2473,8 @@ fn parse_custom_formatters(
         };
         r.unknown_keys(entry, &prefix, &["command", "args", "disabled"]);
         let disabled = r.boolean(entry, "disabled", &prefix, false);
-        let command = match entry.get("command") {
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => {
-                r.warn(
-                    join(&prefix, "command"),
-                    format!("expected a string, found {}; ignored", kind(other)),
-                );
-                continue;
-            }
-            None if disabled => String::new(),
-            None => {
-                r.warn(
-                    join(&prefix, "command"),
-                    "missing required string \"command\"; ignored".to_owned(),
-                );
-                continue;
-            }
-        };
-        let args = match entry.get("args") {
-            None => Vec::new(),
-            Some(Value::Array(arr)) => arr
-                .iter()
-                .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-                .collect(),
-            Some(other) => {
-                r.warn(
-                    join(&prefix, "args"),
-                    format!(
-                        "expected an array of strings, found {}; using []",
-                        kind(other)
-                    ),
-                );
-                Vec::new()
-            }
+        let Some((command, args)) = command_and_args(r, entry, &prefix, disabled) else {
+            continue;
         };
         out.insert(
             lang.clone(),

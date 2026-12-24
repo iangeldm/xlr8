@@ -422,6 +422,46 @@ fn draw_code_preview(p: &mut Painter, card: &CodeTheme, area: Rect, clip: Rect) 
     }
 }
 
+/// The box of a card of the gallery, with a thicker accent border on the one
+/// in use, and its click.
+fn draw_card(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    rect: Rect,
+    id: WidgetId,
+    is_active: bool,
+    clip: Rect,
+) {
+    let theme = p.theme;
+    let edge = if is_active {
+        rgba(theme.ui.accent, 1.0)
+    } else if ui.hovered == Some(id) {
+        rgba(theme.foreground, 0.35)
+    } else {
+        rgba(theme.ui.border, 1.0)
+    };
+    let radius = p.s(radius_lg());
+    p.rect(
+        rect,
+        rgba(theme.ui.surface_elevated, 1.0),
+        Some(edge),
+        radius,
+        clip,
+    );
+    if is_active {
+        let inner = Rect::new(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0);
+        p.rect(inner, [0.0; 4], Some(edge), radius, clip);
+    }
+    hits.push(HitRegion {
+        id,
+        rect,
+        cursor: CursorIcon::Pointer,
+        tooltip: None,
+        enabled: true,
+    });
+}
+
 /// The «Code theme» section under the gallery. Returns the height used.
 #[allow(clippy::too_many_arguments)]
 fn render_code_themes(
@@ -476,32 +516,7 @@ fn render_code_themes(
         );
         let id = WidgetId::CodeThemeCard(i);
         let is_active = same(active_name, &card.name);
-        let edge = if is_active {
-            rgba(theme.ui.accent, 1.0)
-        } else if ui.hovered == Some(id) {
-            rgba(theme.foreground, 0.35)
-        } else {
-            rgba(theme.ui.border, 1.0)
-        };
-        let radius = p.s(radius_lg());
-        p.rect(
-            rect,
-            rgba(theme.ui.surface_elevated, 1.0),
-            Some(edge),
-            radius,
-            clip,
-        );
-        if is_active {
-            let inner = Rect::new(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0);
-            p.rect(inner, [0.0; 4], Some(edge), radius, clip);
-        }
-        hits.push(HitRegion {
-            id,
-            rect,
-            cursor: CursorIcon::Pointer,
-            tooltip: None,
-            enabled: true,
-        });
+        draw_card(p, ui, hits, rect, id, is_active, clip);
         let inset = p.s(SPACE[3]);
         let preview = Rect::new(
             rect.x + inset,
@@ -596,32 +611,7 @@ pub fn render(
         };
         let is_active = same(active_name, &card.theme.name);
         let id = WidgetId::ThemeCard(i);
-        let edge = if is_active {
-            rgba(theme.ui.accent, 1.0)
-        } else if ui.hovered == Some(id) {
-            rgba(theme.foreground, 0.35)
-        } else {
-            rgba(theme.ui.border, 1.0)
-        };
-        p.rect(
-            rect,
-            rgba(theme.ui.surface_elevated, 1.0),
-            Some(edge),
-            radius,
-            clip,
-        );
-        if is_active {
-            // A thicker accent border.
-            let inner = Rect::new(rect.x + 1.0, rect.y + 1.0, rect.w - 2.0, rect.h - 2.0);
-            p.rect(inner, [0.0; 4], Some(edge), radius, clip);
-        }
-        hits.push(HitRegion {
-            id,
-            rect,
-            cursor: CursorIcon::Pointer,
-            tooltip: None,
-            enabled: true,
-        });
+        draw_card(p, ui, hits, rect, id, is_active, clip);
         let inset = p.s(SPACE[3]);
         let preview = Rect::new(
             rect.x + inset,

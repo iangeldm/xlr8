@@ -689,7 +689,7 @@ impl App {
                     self.schedule_redraw();
                 }
             }
-            Key::Named(NamedKey::ArrowUp) => {
+            Key::Named(arrow @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) => {
                 if let Some(tab) = self.tabs.active_mut() {
                     // Built once per walk: session commands, then the
                     // persistent history by most recent use.
@@ -708,33 +708,11 @@ impl App {
                             navigation_history(&session, self.suggest.history().by_recency());
                     }
                     let history = std::mem::take(&mut tab.history_nav);
-                    let moved = tab.editor.move_up_or_history(mods.shift(), &history);
-                    tab.history_nav = history;
-                    if moved {
-                        self.schedule_redraw();
-                    }
-                }
-            }
-            Key::Named(NamedKey::ArrowDown) => {
-                if let Some(tab) = self.tabs.active_mut() {
-                    // Built once per walk: session commands, then the
-                    // persistent history by most recent use.
-                    if !tab.editor.is_navigating_history() {
-                        let session = {
-                            let log = tab
-                                .session
-                                .command_log()
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner);
-                            session_history(
-                                log.records().iter().filter_map(|r| r.command.as_deref()),
-                            )
-                        };
-                        tab.history_nav =
-                            navigation_history(&session, self.suggest.history().by_recency());
-                    }
-                    let history = std::mem::take(&mut tab.history_nav);
-                    let moved = tab.editor.move_down_or_history(mods.shift(), &history);
+                    let moved = if *arrow == NamedKey::ArrowUp {
+                        tab.editor.move_up_or_history(mods.shift(), &history)
+                    } else {
+                        tab.editor.move_down_or_history(mods.shift(), &history)
+                    };
                     tab.history_nav = history;
                     if moved {
                         self.schedule_redraw();

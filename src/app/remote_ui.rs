@@ -395,18 +395,17 @@ fn history_items(
         .collect()
 }
 
-fn hex(rgb: crate::config::theme::Rgb) -> String {
-    format!("#{:02x}{:02x}{:02x}", rgb.0, rgb.1, rgb.2)
-}
-
 fn theme_colors(theme: &crate::config::theme::Theme) -> ThemeColors {
     let a = &theme.ansi;
     let background = theme.background;
     ThemeColors {
-        background: hex(background),
-        foreground: hex(theme.terminal_foreground.unwrap_or(theme.foreground)),
-        cursor: hex(theme.cursor),
-        selection: hex(theme.selection_background),
+        background: background.to_string(),
+        foreground: theme
+            .terminal_foreground
+            .unwrap_or(theme.foreground)
+            .to_string(),
+        cursor: theme.cursor.to_string(),
+        selection: theme.selection_background.to_string(),
         ansi: [
             a.black,
             a.red,
@@ -425,12 +424,12 @@ fn theme_colors(theme: &crate::config::theme::Theme) -> ThemeColors {
             a.bright_cyan,
             a.bright_white,
         ]
-        .map(hex)
+        .map(|c| c.to_string())
         .to_vec(),
-        panel: hex(theme.ui.surface),
-        border: hex(theme.ui.border),
-        muted: hex(theme.ui.text_muted),
-        accent: hex(theme.ui.accent),
+        panel: theme.ui.surface.to_string(),
+        border: theme.ui.border.to_string(),
+        muted: theme.ui.text_muted.to_string(),
+        accent: theme.ui.accent.to_string(),
         dark: u32::from(background.0) + u32::from(background.1) + u32::from(background.2) < 382,
     }
 }

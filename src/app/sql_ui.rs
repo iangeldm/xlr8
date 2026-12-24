@@ -411,38 +411,15 @@ impl App {
 
     /// Opens the highlighting of the editors that just loaded.
     fn sql_open_highlights(&mut self) {
-        use crate::files::highlight::{HighlightRequest, HighlightWorker};
         let mut open = Vec::new();
         for tab in self.tabs.tabs_mut() {
-            let TabView::Sql(w) = &mut tab.view else {
-                continue;
-            };
-            for hl in std::mem::take(&mut w.pending_highlight) {
-                let view = &mut w.editor;
-                let version = view.buffer.as_ref().map_or(0, |b| b.version);
-                view.highlight.reset();
-                view.highlight.version = version;
-                view.highlight.doc = Some(hl.doc);
-                view.highlight.pending = true;
-                view.prev_line_count = view.line_count();
-                open.push(HighlightRequest::Open {
-                    doc: hl.doc,
-                    path: hl.path,
-                    text: hl.text,
-                    line_starts: hl.line_starts,
-                });
+            if let TabView::Sql(w) = &mut tab.view {
+                for hl in std::mem::take(&mut w.pending_highlight) {
+                    open.push(w.editor.open_highlight(hl));
+                }
             }
         }
-        if open.is_empty() {
-            return;
-        }
-        let proxy = &self.proxy;
-        let worker = self
-            .highlight_worker
-            .get_or_insert_with(|| HighlightWorker::spawn(proxy.clone()));
-        for request in open {
-            worker.request(request);
-        }
+        self.send_highlights(open);
     }
 
     // -----------------------------------------------------------------------

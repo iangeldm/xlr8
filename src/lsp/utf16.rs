@@ -64,11 +64,7 @@ pub fn path_to_file_uri(path: &Path) -> String {
         if keep {
             out.push(b as char);
         } else {
-            out.push('%');
-            let hi = b >> 4;
-            let lo = b & 0x0F;
-            out.push(hex_upper(hi));
-            out.push(hex_upper(lo));
+            out.push_str(&format!("%{b:02X}"));
         }
     }
     out
@@ -77,7 +73,8 @@ pub fn path_to_file_uri(path: &Path) -> String {
 /// Converts a `file://` URI returned by an LSP server back into a local [`PathBuf`].
 pub fn file_uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
-    let decoded = percent_decode(rest);
+    let decoded =
+        String::from_utf8_lossy(&crate::encoding::percent_decode_lossy(rest)).into_owned();
     // On Windows, `file:///C:/foo` or `file:///c%3A/foo` has a leading `/` before `C:`.
     let cleaned = if cfg!(windows) {
         let s = decoded.strip_prefix('/').unwrap_or(&decoded);
@@ -134,42 +131,6 @@ pub fn path_starts_with_root(path: &Path, root: &Path) -> bool {
     {
         path.starts_with(root)
     }
-}
-
-fn hex_upper(nibble: u8) -> char {
-    match nibble {
-        0..=9 => (b'0' + nibble) as char,
-        10..=15 => (b'A' + (nibble - 10)) as char,
-        _ => '0',
-    }
-}
-
-fn from_hex(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (from_hex(bytes[i + 1]), from_hex(bytes[i + 2]))
-        {
-            out.push((hi << 4) | lo);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg(test)]

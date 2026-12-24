@@ -949,6 +949,43 @@ pub(crate) fn paths_equal(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// The text of `view` without a header, filling `area` of another window.
+pub fn render_embedded(
+    p: &mut crate::ui::widgets::Painter,
+    view: &mut FileView,
+    params: &ViewerParams,
+    focused: bool,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    area: Rect,
+) {
+    if area.w <= 0.0 || area.h <= 0.0 {
+        return;
+    }
+    view.layout = ViewerLayout {
+        area,
+        body: area,
+        text: area,
+        line_h: params.editor_line_h.max(1.0),
+        char_w: view.layout.char_w,
+    };
+    let probe = p.text(
+        &"0".repeat(64),
+        crate::ui::text::UiFont::Mono,
+        params.editor_font_px / p.scale,
+        crate::ui::design::WEIGHT_REGULAR,
+        None,
+    );
+    view.layout.char_w = (probe.width / 64.0).max(1.0);
+    let mut local = ViewerParams {
+        focused,
+        top: view.scroll_line,
+        ..params.clone()
+    };
+    local.area = area;
+    render_code(p, view, &local, ui, hits, area);
+}
+
 /// A file open in the editor/viewer.
 /// Metadata handed to `highlight-worker` when [`FileView::apply_loaded`]
 /// accepts a new document (even after freeing [`FileView::doc`] for editable
@@ -1086,6 +1123,25 @@ pub struct FileView {
 }
 
 impl FileView {
+    /// Starts the highlighting of the document it just loaded: the request
+    /// for `highlight-worker`.
+    pub fn open_highlight(
+        &mut self,
+        hl: LoadedHighlight,
+    ) -> crate::files::highlight::HighlightRequest {
+        self.highlight.reset();
+        self.highlight.version = self.buffer.as_ref().map_or(0, |b| b.version);
+        self.highlight.doc = Some(hl.doc);
+        self.highlight.pending = true;
+        self.prev_line_count = self.line_count();
+        crate::files::highlight::HighlightRequest::Open {
+            doc: hl.doc,
+            path: hl.path,
+            text: hl.text,
+            line_starts: hl.line_starts,
+        }
+    }
+
     /// The brackets to mark around the cursor, if any.
     pub fn bracket_pair(&mut self) -> Option<(CursorPos, CursorPos)> {
         let buffer = self.buffer.as_ref()?;

@@ -6,10 +6,8 @@ use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, OnceLock};
 
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::CryptoProvider;
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
+use rustls::pki_types::ServerName;
+use rustls::{ClientConnection, StreamOwned};
 
 use super::wire;
 use crate::sql::store::SslMode;
@@ -75,8 +73,10 @@ pub fn negotiate(mut socket: TcpStream, host: &str, mode: SslMode) -> Result<Str
     }
     let name =
         ServerName::try_from(host.to_owned()).map_err(|_| format!("Invalid host name: {host}"))?;
-    let mut tls = ClientConnection::new(config(mode == SslMode::VerifyFull)?, name)
-        .map_err(|err| format!("TLS: {err}"))?;
+    // `prefer` and `require` encrypt without authenticating the server.
+    let trusted = (mode == SslMode::VerifyFull).then(roots);
+    let config = crate::api::http::client_config(trusted).map_err(|err| format!("TLS: {err}"))?;
+    let mut tls = ClientConnection::new(config, name).map_err(|err| format!("TLS: {err}"))?;
     while tls.is_handshaking() {
         tls.complete_io(&mut socket)
             .map_err(|err| format!("TLS: {err}"))?;
@@ -100,73 +100,4 @@ fn roots() -> Arc<rustls::RootCertStore> {
             Arc::new(store)
         })
         .clone()
-}
-
-// The same provider as the API client: the other would add a second one.
-#[allow(deprecated)]
-fn config(verify: bool) -> Result<Arc<ClientConfig>, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
-        .with_safe_default_protocol_versions()
-        .map_err(|err| format!("TLS: {err}"))?;
-    let config = if verify {
-        builder
-            .with_root_certificates(roots())
-            .with_no_client_auth()
-    } else {
-        builder
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
-            .with_no_client_auth()
-    };
-    Ok(Arc::new(config))
-}
-
-/// Encrypts without authenticating the server (`prefer`, `require`).
-#[derive(Debug)]
-struct AcceptAny(Arc<CryptoProvider>);
-
-impl ServerCertVerifier for AcceptAny {
-    fn verify_server_cert(
-        &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp: &[u8],
-        _now: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(
-            message,
-            cert,
-            dss,
-            &self.0.signature_verification_algorithms,
-        )
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
-    }
 }

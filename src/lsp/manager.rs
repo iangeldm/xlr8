@@ -253,6 +253,13 @@ impl Drop for LspManager {
     }
 }
 
+fn position_params(path: &Path, pos: LspPosition) -> Value {
+    json!({
+        "textDocument": { "uri": path_to_file_uri(path) },
+        "position": pos,
+    })
+}
+
 #[derive(Debug)]
 enum PendingRequestKind {
     Initialize,
@@ -927,6 +934,37 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         }
     }
 
+    /// Sends a request about `path` with the edits before it, if its server
+    /// is ready and `able` to answer. `params` gets the server.
+    fn ask(
+        &mut self,
+        path: &Path,
+        request_id: u64,
+        method: &str,
+        able: impl Fn(&ParsedServerCapabilities) -> bool,
+        params: impl FnOnce(&ManagedServer) -> Value,
+        kind: PendingRequestKind,
+    ) {
+        let Some(key) = self.file_to_key.get(path).cloned() else {
+            return;
+        };
+        self.flush_doc_changes(&key, path);
+        let rpc_id = self.alloc_rpc_id();
+        let Some(srv) = self.servers.get_mut(&key) else {
+            return;
+        };
+        if srv.state != ServerState::Ready || !able(&srv.capabilities) {
+            return;
+        }
+        let Some(tr) = &srv.transport else {
+            return;
+        };
+        tr.send_request(rpc_id, method, Some(params(srv)));
+        srv.last_used = Instant::now();
+        srv.pending_requests.insert(rpc_id, (request_id, kind));
+        srv.ui_to_rpc_id.insert(request_id, rpc_id);
+    }
+
     fn on_completion(
         &mut self,
         path: PathBuf,
@@ -934,39 +972,20 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         pos: LspPosition,
         trigger_char: Option<String>,
     ) {
-        let Some(key) = self.file_to_key.get(&path).cloned() else {
-            return;
-        };
-        self.flush_doc_changes(&key, &path);
-        let rpc_id = self.alloc_rpc_id();
-        let Some(srv) = self.servers.get_mut(&key) else {
-            return;
-        };
-        if srv.state != ServerState::Ready {
-            return;
-        }
-        let Some(ref tr) = srv.transport else {
-            return;
-        };
-        srv.last_used = Instant::now();
         let context = match trigger_char {
             Some(ch) => json!({ "triggerKind": 2, "triggerCharacter": ch }),
             None => json!({ "triggerKind": 1 }),
         };
-        tr.send_request(
-            rpc_id,
+        let mut params = position_params(&path, pos);
+        params["context"] = context;
+        self.ask(
+            &path,
+            request_id,
             "textDocument/completion",
-            Some(json!({
-                "textDocument": { "uri": path_to_file_uri(&path) },
-                "position": pos,
-                "context": context,
-            })),
+            |_| true,
+            |_| params,
+            PendingRequestKind::Completion { path: path.clone() },
         );
-        srv.pending_requests.insert(
-            rpc_id,
-            (request_id, PendingRequestKind::Completion { path }),
-        );
-        srv.ui_to_rpc_id.insert(request_id, rpc_id);
     }
 
     fn on_completion_resolve(&mut self, path: PathBuf, request_id: u64, payload: Value) {
@@ -998,68 +1017,29 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         line: usize,
         byte_col: usize,
     ) {
-        let Some(key) = self.file_to_key.get(&path).cloned() else {
-            return;
-        };
-        self.flush_doc_changes(&key, &path);
-        let rpc_id = self.alloc_rpc_id();
-        let Some(srv) = self.servers.get_mut(&key) else {
-            return;
-        };
-        if srv.state != ServerState::Ready || !srv.capabilities.hover_provider {
-            return;
-        }
-        if let Some(ref tr) = srv.transport {
-            tr.send_request(
-                rpc_id,
-                "textDocument/hover",
-                Some(json!({
-                    "textDocument": { "uri": path_to_file_uri(&path) },
-                    "position": pos,
-                })),
-            );
-            srv.pending_requests.insert(
-                rpc_id,
-                (
-                    request_id,
-                    PendingRequestKind::Hover {
-                        path,
-                        line,
-                        byte_col,
-                    },
-                ),
-            );
-            srv.ui_to_rpc_id.insert(request_id, rpc_id);
-        }
+        self.ask(
+            &path,
+            request_id,
+            "textDocument/hover",
+            |c| c.hover_provider,
+            |_| position_params(&path, pos),
+            PendingRequestKind::Hover {
+                path: path.clone(),
+                line,
+                byte_col,
+            },
+        );
     }
 
     fn on_definition(&mut self, path: PathBuf, request_id: u64, pos: LspPosition) {
-        let Some(key) = self.file_to_key.get(&path).cloned() else {
-            return;
-        };
-        self.flush_doc_changes(&key, &path);
-        let rpc_id = self.alloc_rpc_id();
-        let Some(srv) = self.servers.get_mut(&key) else {
-            return;
-        };
-        if srv.state != ServerState::Ready || !srv.capabilities.definition_provider {
-            return;
-        }
-        if let Some(ref tr) = srv.transport {
-            tr.send_request(
-                rpc_id,
-                "textDocument/definition",
-                Some(json!({
-                    "textDocument": { "uri": path_to_file_uri(&path) },
-                    "position": pos,
-                })),
-            );
-            srv.pending_requests.insert(
-                rpc_id,
-                (request_id, PendingRequestKind::Definition { path }),
-            );
-            srv.ui_to_rpc_id.insert(request_id, rpc_id);
-        }
+        self.ask(
+            &path,
+            request_id,
+            "textDocument/definition",
+            |c| c.definition_provider,
+            |_| position_params(&path, pos),
+            PendingRequestKind::Definition { path: path.clone() },
+        );
     }
 
     fn on_signature_help(
@@ -1069,103 +1049,61 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         pos: LspPosition,
         trigger_char: Option<String>,
     ) {
-        let Some(key) = self.file_to_key.get(&path).cloned() else {
-            return;
-        };
-        self.flush_doc_changes(&key, &path);
-        let rpc_id = self.alloc_rpc_id();
-        let Some(srv) = self.servers.get_mut(&key) else {
-            return;
-        };
-        if srv.state != ServerState::Ready {
-            return;
+        let mut params = position_params(&path, pos);
+        if let Some(ch) = trigger_char {
+            params["context"] =
+                json!({ "triggerKind": 2, "triggerCharacter": ch, "isRetrigger": false });
         }
-        if let Some(ref tr) = srv.transport {
-            let mut params = json!({
-                "textDocument": { "uri": path_to_file_uri(&path) },
-                "position": pos,
-            });
-            if let Some(ch) = trigger_char
-                && let Some(obj) = params.as_object_mut()
-            {
-                obj.insert(
-                    "context".to_owned(),
-                    json!({ "triggerKind": 2, "triggerCharacter": ch, "isRetrigger": false }),
-                );
-            }
-            tr.send_request(rpc_id, "textDocument/signatureHelp", Some(params));
-            srv.pending_requests.insert(
-                rpc_id,
-                (request_id, PendingRequestKind::SignatureHelp { path }),
-            );
-            srv.ui_to_rpc_id.insert(request_id, rpc_id);
-        }
+        self.ask(
+            &path,
+            request_id,
+            "textDocument/signatureHelp",
+            |_| true,
+            |_| params,
+            PendingRequestKind::SignatureHelp { path: path.clone() },
+        );
     }
 
     fn on_code_action(&mut self, path: PathBuf, request_id: u64, range: LspRange) {
-        let Some(key) = self.file_to_key.get(&path).cloned() else {
-            return;
+        let params = |srv: &ManagedServer| {
+            let diagnostics: Vec<&Value> = srv
+                .raw_diagnostics
+                .get(&path)
+                .into_iter()
+                .flatten()
+                .filter(|d| diagnostic_touches(d, range))
+                .collect();
+            json!({
+                "textDocument": { "uri": path_to_file_uri(&path) },
+                "range": range,
+                "context": {
+                    "diagnostics": diagnostics,
+                    "only": ["quickfix", "source.organizeImports"]
+                }
+            })
         };
-        self.flush_doc_changes(&key, &path);
-        let rpc_id = self.alloc_rpc_id();
-        let Some(srv) = self.servers.get_mut(&key) else {
-            return;
-        };
-        if srv.state != ServerState::Ready || !srv.capabilities.code_action_provider {
-            return;
-        }
-        let diagnostics: Vec<&Value> = srv
-            .raw_diagnostics
-            .get(&path)
-            .into_iter()
-            .flatten()
-            .filter(|d| diagnostic_touches(d, range))
-            .collect();
-        if let Some(ref tr) = srv.transport {
-            tr.send_request(
-                rpc_id,
-                "textDocument/codeAction",
-                Some(json!({
-                    "textDocument": { "uri": path_to_file_uri(&path) },
-                    "range": range,
-                    "context": {
-                        "diagnostics": diagnostics,
-                        "only": ["quickfix", "source.organizeImports"]
-                    }
-                })),
-            );
-            srv.pending_requests.insert(
-                rpc_id,
-                (request_id, PendingRequestKind::CodeAction { path }),
-            );
-            srv.ui_to_rpc_id.insert(request_id, rpc_id);
-        }
+        self.ask(
+            &path,
+            request_id,
+            "textDocument/codeAction",
+            |c| c.code_action_provider,
+            params,
+            PendingRequestKind::CodeAction { path: path.clone() },
+        );
     }
 
     fn on_colors(&mut self, path: PathBuf, request_id: u64, doc_version: u64) {
-        let Some(key) = self.file_to_key.get(&path).cloned() else {
-            return;
-        };
-        self.flush_doc_changes(&key, &path);
-        let rpc_id = self.alloc_rpc_id();
-        let Some(srv) = self.servers.get_mut(&key) else {
-            return;
-        };
-        if srv.state != ServerState::Ready || !srv.capabilities.color_provider {
-            return;
-        }
-        if let Some(ref tr) = srv.transport {
-            tr.send_request(
-                rpc_id,
-                "textDocument/documentColor",
-                Some(json!({ "textDocument": { "uri": path_to_file_uri(&path) } })),
-            );
-            srv.pending_requests.insert(
-                rpc_id,
-                (request_id, PendingRequestKind::Colors { path, doc_version }),
-            );
-            srv.ui_to_rpc_id.insert(request_id, rpc_id);
-        }
+        self.ask(
+            &path,
+            request_id,
+            "textDocument/documentColor",
+            |c| c.color_provider,
+            |_| json!({ "textDocument": { "uri": path_to_file_uri(&path) } }),
+            PendingRequestKind::Colors {
+                path: path.clone(),
+                doc_version,
+            },
+        );
     }
 
     fn on_color_texts(
@@ -1175,34 +1113,23 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         range: LspRange,
         [red, green, blue, alpha]: [f32; 4],
     ) {
-        let Some(key) = self.file_to_key.get(&path).cloned() else {
-            return;
-        };
-        self.flush_doc_changes(&key, &path);
-        let rpc_id = self.alloc_rpc_id();
-        let Some(srv) = self.servers.get_mut(&key) else {
-            return;
-        };
-        if srv.state != ServerState::Ready || !srv.capabilities.color_provider {
-            return;
-        }
-        if let Some(ref tr) = srv.transport {
-            let color = json!({ "red": red, "green": green, "blue": blue, "alpha": alpha });
-            tr.send_request(
-                rpc_id,
-                "textDocument/colorPresentation",
-                Some(json!({
+        self.ask(
+            &path,
+            request_id,
+            "textDocument/colorPresentation",
+            |c| c.color_provider,
+            |_| {
+                json!({
                     "textDocument": { "uri": path_to_file_uri(&path) },
-                    "color": color,
+                    "color": { "red": red, "green": green, "blue": blue, "alpha": alpha },
                     "range": range,
-                })),
-            );
-            srv.pending_requests.insert(
-                rpc_id,
-                (request_id, PendingRequestKind::ColorTexts { path, range }),
-            );
-            srv.ui_to_rpc_id.insert(request_id, rpc_id);
-        }
+                })
+            },
+            PendingRequestKind::ColorTexts {
+                path: path.clone(),
+                range,
+            },
+        );
     }
 
     fn on_cancel_request(&mut self, path: &Path, request_id: u64) {

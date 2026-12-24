@@ -29,6 +29,7 @@ mod clipboard;
 mod compat_tests;
 mod config;
 mod editor;
+mod encoding;
 mod event;
 mod files;
 mod git;
@@ -70,6 +71,7 @@ mod ui;
 mod update;
 mod usage;
 mod utilities;
+mod vault;
 mod yaml;
 
 use std::path::{Path, PathBuf};

@@ -150,11 +150,7 @@ fn expected_digest<'a>(sums: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, bytes)
-        .as_ref()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    crate::encoding::hex(ring::digest::digest(&ring::digest::SHA256, bytes).as_ref())
 }
 
 fn get(url: &str) -> Result<Vec<u8>, String> {

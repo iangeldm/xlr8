@@ -10,6 +10,7 @@ use crate::ai::AiError;
 use crate::ai::models::batch_notice;
 use crate::ai::secret::KeyStatus;
 use crate::ai::worker::{AiJob, AiReply, AiWorker};
+use crate::ui::scm::ScmTarget;
 use crate::ui::scm::view::AiButton;
 use crate::ui::toast::ToastKind;
 
@@ -180,6 +181,25 @@ impl App {
         }
         self.schedule_redraw();
     }
+}
+
+/// What Source Control shows of the work under way: the AI button, the
+/// buttons that spin and the label of a commit or sync.
+pub(super) fn scm_progress(
+    generating: bool,
+    model: &str,
+    key: Option<&KeyStatus>,
+    pending: &[super::scm_ui::PendingScm],
+) -> (AiButton, Vec<ScmTarget>, Option<&'static str>) {
+    let label = pending
+        .iter()
+        .find(|p| matches!(p.target, ScmTarget::Commit | ScmTarget::Sync))
+        .map(|p| p.label);
+    (
+        ai_button_for(generating, model, key),
+        pending.iter().map(|p| p.target.clone()).collect(),
+        label,
+    )
 }
 
 /// What the AI button can do: spinning while `generating`; ready with a

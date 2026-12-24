@@ -80,32 +80,17 @@ pub trait SecretStore {
 #[derive(Debug, Default, Clone, Copy)]
 pub struct KeyringStore;
 
-impl KeyringStore {
-    fn entry() -> Result<keyring::Entry, String> {
-        keyring::Entry::new(SERVICE, ACCOUNT).map_err(|err| err.to_string())
-    }
-}
-
 impl SecretStore for KeyringStore {
     fn get(&self) -> Result<Option<ApiKey>, String> {
-        match Self::entry()?.get_password() {
-            Ok(key) => Ok(ApiKey::new(&key)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(err) => Err(err.to_string()),
-        }
+        Ok(crate::vault::get(SERVICE, ACCOUNT)?.and_then(|key| ApiKey::new(&key)))
     }
 
     fn set(&self, key: &ApiKey) -> Result<(), String> {
-        Self::entry()?
-            .set_password(key.expose())
-            .map_err(|err| err.to_string())
+        crate::vault::set(SERVICE, ACCOUNT, key.expose())
     }
 
     fn delete(&self) -> Result<(), String> {
-        match Self::entry()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(err) => Err(err.to_string()),
-        }
+        crate::vault::delete(SERVICE, ACCOUNT)
     }
 }
 

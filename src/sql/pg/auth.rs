@@ -53,19 +53,11 @@ pub fn md5(data: &[u8]) -> [u8; 16] {
     out
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
-}
-
 /// The answer to `AuthenticationMD5Password`.
 pub fn md5_password(user: &str, password: &[u8], salt: [u8; 4]) -> String {
-    let inner = hex(&md5(&[password, user.as_bytes()].concat()));
+    let inner = crate::encoding::hex(&md5(&[password, user.as_bytes()].concat()));
     let outer = md5(&[inner.as_bytes(), &salt].concat());
-    format!("md5{}", hex(&outer))
+    format!("md5{}", crate::encoding::hex(&outer))
 }
 
 /// The client side of one SCRAM-SHA-256 exchange.
@@ -190,7 +182,11 @@ mod tests {
                 "57edf4a22be3c955ac49da2e2107b67a",
             ),
         ] {
-            assert_eq!(hex(&md5(input.as_bytes())), expected, "{input}");
+            assert_eq!(
+                crate::encoding::hex(&md5(input.as_bytes())),
+                expected,
+                "{input}"
+            );
         }
     }
 
