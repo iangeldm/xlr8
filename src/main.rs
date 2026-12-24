@@ -26,6 +26,8 @@ mod bindings;
 mod blocks;
 mod browser;
 mod clipboard;
+#[cfg(test)]
+mod compat_tests;
 mod config;
 mod editor;
 mod event;

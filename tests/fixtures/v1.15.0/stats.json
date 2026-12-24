@@ -1,0 +1,1 @@
+{"version":1,"totals":{"executed":1,"succeeded":1,"failed":0,"interrupted":0,"total_duration_ms":101},"programs":{"ls":{"count":1,"succeeded":1,"total_duration_ms":101}},"dirs":{"C:/Users/test/demo":1},"days":{"2026-12-24":{"active_secs":60,"commands":1}},"slowest":[{"command":"ls","cwd":"C:/Users/test/demo","duration_ms":101,"finished_at":1798106590}]}
