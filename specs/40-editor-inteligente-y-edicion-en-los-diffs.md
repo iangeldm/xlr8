@@ -586,7 +586,7 @@ Seis ejecuciones alternadas frente a la v1.14.0, en la misma máquina y por medi
 - [x] Analizar los colores de una pantalla de 60 líneas tarda menos de 0,2 ms, y calcular el contexto de marcado, menos de 0,1 ms. (test en release)
 - [x] Sin abrir archivos, la memoria en reposo sube como mucho 1 MB y no hay hilos nuevos.
 - [x] El binario crece como mucho 512 KiB y `Cargo.lock` no gana ningún crate.
-- [ ] CI pasa en Windows, Ubuntu y macOS, con y sin las features por defecto. **Pendiente:** necesita el push. En Windows pasan fmt, clippy y tests con y sin las features por defecto.
+- [x] CI pasa en Windows, Ubuntu y macOS, con y sin las features por defecto.
 
 ---
 
@@ -664,7 +664,7 @@ Seis ejecuciones alternadas frente a la v1.14.0, en la misma máquina y por medi
 - **Sessions** no sale en el menú con `layout.mode: "tabs"`. El menú no se abre en ventanas independientes. **Check for Updates** funciona aunque `updates.check` esté apagado.
 - `Alt+Backspace` sustituye al `ESC DEL` que se enviaba a la terminal.
 - Los campos de una línea de Settings y del cliente de APIs no ganan selección parcial con teclado. Los que solo aceptan dígitos ignoran el borrado por palabra y por línea.
-- **`website/src/config/release.ts`** sigue en 1.14.0 hasta que se publique el tag.
+- **`website/src/config/release.ts`** pasó a 1.15.0 después de publicar el tag.
 
 ### Comprobación de los criterios
 
