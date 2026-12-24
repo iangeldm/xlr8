@@ -22,8 +22,8 @@ use alacritty_terminal::term::TermMode;
 use alacritty_terminal::vte::ansi::cursor_icon::CursorIcon;
 use alacritty_terminal::vte::ansi::{
     Attr, CharsetIndex, ClearMode, CursorShape, CursorStyle, Handler, Hyperlink, KeyboardModes,
-    KeyboardModesApplyBehavior, LineClearMode, Mode, ModifyOtherKeys, PrivateMode, Rgb,
-    ScpCharPath, ScpUpdateMode, StandardCharset, TabulationClearMode,
+    KeyboardModesApplyBehavior, LineClearMode, Mode, ModifyOtherKeys, NamedPrivateMode,
+    PrivateMode, Rgb, ScpCharPath, ScpUpdateMode, StandardCharset, TabulationClearMode,
 };
 
 use super::record::AbsLine;
@@ -78,6 +78,9 @@ impl LineCounter {
         if let Some((last_dims, last_line)) = self.last
             && last_dims != dims
         {
+            // `Term::resize` resets the scroll region, and the reflow moves
+            // lines between the screen and the history: the cursor keeps its
+            // absolute line.
             self.region = None;
             if let (Some(before), Some(now)) = (last_line, cursor) {
                 let moved = i64::from(before) - i64::from(now);
@@ -98,19 +101,7 @@ pub struct LineTracker<'a, T> {
 
 impl<'a, T: EventListener> LineTracker<'a, T> {
     pub fn new(term: &'a mut Term<T>, counter: &'a mut LineCounter) -> Self {
-        let dims = (term.columns(), term.screen_lines());
-        if let Some((last_dims, last_line)) = counter.last
-            && last_dims != dims
-        {
-            // `Term::resize` resets the scroll region, and the reflow
-            // moves lines between the screen and the history: the
-            // cursor keeps its absolute line.
-            counter.region = None;
-            if let (Some(before), Some(now)) = (last_line, primary_cursor_line(term)) {
-                let moved = i64::from(before) - i64::from(now);
-                counter.lines_to_history = counter.lines_to_history.saturating_add_signed(moved);
-            }
-        }
+        counter.sync_after_resize(term);
         Self { term, counter }
     }
 
@@ -133,6 +124,13 @@ impl<'a, T: EventListener> LineTracker<'a, T> {
 
     fn primary(&self) -> bool {
         !self.term.mode().contains(TermMode::ALT_SCREEN)
+    }
+
+    /// `CSI ? 3 h` and `l` give the scroll region the whole screen.
+    fn column_mode(&mut self, mode: PrivateMode) {
+        if mode == PrivateMode::Named(NamedPrivateMode::ColumnMode) {
+            self.counter.region = None;
+        }
     }
 
     fn count(&mut self, lines: usize) {
@@ -447,11 +445,13 @@ impl<T: EventListener> Handler for LineTracker<'_, T> {
 
     #[inline]
     fn set_private_mode(&mut self, mode: PrivateMode) {
+        self.column_mode(mode);
         self.term.set_private_mode(mode);
     }
 
     #[inline]
     fn unset_private_mode(&mut self, mode: PrivateMode) {
+        self.column_mode(mode);
         self.term.unset_private_mode(mode);
     }
 
@@ -746,6 +746,10 @@ mod tests {
                 [lines(40), b"\x1b[2J\x1b[2J".to_vec()].concat(),
             ),
             ("clear full", [lines(40), b"\x1b[2J".to_vec()].concat()),
+            (
+                "column mode",
+                [b"\x1b[5;10r\x1b[?3h\x1b[24;1H".to_vec(), lines(30)].concat(),
+            ),
             ("wrap", "x".repeat(80 * 40).into_bytes()),
             ("wrap wide", "界".repeat(40 * 30).into_bytes()),
             (

@@ -458,6 +458,11 @@ impl BlockViewport {
         self.entries.clear();
         let mut y = metrics.block_gap_px;
         self.last_id = records.back().map_or(0, |r| r.id);
+        // The records that were dropped never come back.
+        if self.meta.len() > records.len() * 2 + 64 {
+            let first = records.front().map_or(0, |r| r.id);
+            self.meta.retain(|id, _| id.0 >= first);
+        }
         // The last clear (a `clear` command or `Ctrl+L`): what came before
         // it sits one viewport above what came after (SPEC 12).
         let last_clear = records

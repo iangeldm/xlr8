@@ -165,7 +165,8 @@ struct Worker<E> {
     emit: E,
     /// `mtime`s of what is in the cache (dir, or every file a `cwd` read).
     seen: HashMap<PathBuf, Vec<Option<SystemTime>>>,
-    roots: HashMap<PathBuf, Option<PathBuf>>,
+    /// Project root of each `cwd` that has one.
+    roots: HashMap<PathBuf, PathBuf>,
 }
 
 impl<E: FnMut(WorkerEvent)> Worker<E> {
@@ -261,10 +262,13 @@ impl<E: FnMut(WorkerEvent)> Worker<E> {
 
     fn root_of(&mut self, cwd: &Path) -> Option<PathBuf> {
         if let Some(root) = self.roots.get(cwd) {
-            return root.clone();
+            return Some(root.clone());
         }
         let root = find_project_root(cwd);
-        self.roots.insert(cwd.to_path_buf(), root.clone());
+        // Without one, look again next time: `git init` makes it a project.
+        if let Some(root) = &root {
+            self.roots.insert(cwd.to_path_buf(), root.clone());
+        }
         root
     }
 
@@ -605,6 +609,17 @@ linker = "lld"
         // Without a project only the cwd itself counts.
         let files = read_project_files(&root, None);
         assert_eq!(files.cargo_aliases, ["root-alias"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_folder_becomes_a_project_with_git_init() {
+        let dir = temp_dir("suggest-init");
+        let mut worker = Worker::new(SuggestCache::default(), |_| {});
+        let outside = worker.root_of(&dir);
+        std::fs::create_dir_all(dir.join(".git")).expect(".git");
+        assert_ne!(outside.as_deref(), Some(dir.as_path()));
+        assert_eq!(worker.root_of(&dir).as_deref(), Some(dir.as_path()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

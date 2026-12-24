@@ -227,7 +227,8 @@ impl GlyphAtlas {
                 Some(size) => self.grow(device, queue, size),
                 None if self.entries.is_empty()
                     && self.clusters.is_empty()
-                    && self.builtins.is_empty() =>
+                    && self.builtins.is_empty()
+                    && self.shapes.is_empty() =>
                 {
                     log::warn!("glyph of {}x{} px does not fit in the atlas", w, h);
                     return None;

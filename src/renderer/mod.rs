@@ -198,6 +198,9 @@ pub struct Renderer {
     insets: ViewportInsets,
     /// Rebuild every line on the next update (DPI change, atlas reset).
     full_damage: bool,
+    /// The atlas was emptied while a frame was built: what it had drawn
+    /// before points at nothing, so another frame follows it.
+    glyphs_dropped: bool,
     cursor: CursorState,
     /// When the cursor blink phase changes next; `None` when not blinking.
     next_blink: Option<Instant>,
@@ -432,6 +435,7 @@ impl Renderer {
             padding,
             insets: ViewportInsets::default(),
             full_damage: true,
+            glyphs_dropped: false,
         })
     }
 
@@ -761,6 +765,7 @@ impl Renderer {
         }
         if events.reset {
             self.full_damage = true;
+            self.glyphs_dropped = true;
         }
     }
 
@@ -1044,6 +1049,7 @@ impl Renderer {
         if events.reset {
             // Grid lines point at dropped atlas entries: rebuild next frame.
             self.full_damage = true;
+            self.glyphs_dropped = true;
         }
     }
 
@@ -1134,6 +1140,9 @@ impl Renderer {
         } else {
             self.cursor.tick(Instant::now())
         };
+        if std::mem::take(&mut self.glyphs_dropped) {
+            self.next_blink = Some(Instant::now());
+        }
         let mut cursor = self.cursor.instances(layout, self.palette.cursor);
         let sliding = self.cursor_offset != [0.0; 2];
         if sliding {
