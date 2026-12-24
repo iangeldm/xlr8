@@ -217,7 +217,9 @@ mod tests {
         fs::canonicalize(&dir).unwrap_or(dir)
     }
 
-    /// Waits for the next `FsChanged` naming `dir`.
+    /// Waits for the next `FsChanged` naming `dir` and a file. macOS may tell
+    /// late that the folder itself was created, before it was watched: that
+    /// one names no file.
     fn expect_change(
         rx: &mpsc::Receiver<UserEvent>,
         dir: &Path,
@@ -227,6 +229,7 @@ mod tests {
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             if let Ok(UserEvent::FsChanged { dirs, files }) = rx.recv_timeout(left)
                 && dirs.iter().any(|d| d == dir)
+                && !files.is_empty()
             {
                 return files;
             }

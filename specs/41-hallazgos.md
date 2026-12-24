@@ -187,6 +187,7 @@ Las líneas son las del final de la revisión e incluyen los tests del propio ar
 | 81 | `yaml.rs`, `Cargo.toml` | dependencia | El analizador de YAML estaba dos veces en el binario, que crecía 130 KB frente a la v1.15.0 | Corregido: una sola copia, y `usvg` se compila para ocupar menos. El binario queda por debajo de la v1.15.0 | c472ea8 |
 | 82 | `renderer/mod.rs`, `renderer/image.rs` | rendimiento | Cada emoji en color (hallazgo 6) tenía su textura y su dibujo: una pantalla llena de ellos se desplazaba un 13 % más lento que en la v1.15.0 | Corregido: comparten una textura y se dibujan juntos. Test y capturas | 208a3c0 |
 | 83 | `ui/viewer/` | error | En una línea con resaltado, el texto que sigue a un emoji puede pisar al de al lado | No se aplica: ya pasaba en la v1.15.0 y cambia lo que se ve. Al ROADMAP | — |
+| 84 | `files/watch.rs` | test | En macOS, el test del vigilante de carpetas fallaba a veces: tomaba el aviso tardío de la propia carpeta por el del archivo nuevo | Corregido: espera al aviso que trae archivos. Visto en CI | — |
 
 ## Disco en el hilo de la interfaz
 
