@@ -24,6 +24,40 @@ const BEFORE_VALUE: [&str; 14] = [
     "void", "new", "throw",
 ];
 
+/// What each byte can be part of, looked up once per byte of the window.
+const WORD: u8 = 1;
+const NAME: u8 = 2;
+const ATTR_END: u8 = 4;
+const SPACE: u8 = 8;
+const CLASS: [u8; 256] = {
+    let mut class = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let b = i as u8;
+        if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$') || b >= 0x80 {
+            class[i] |= WORD;
+        }
+        if b.is_ascii_alphanumeric() || matches!(b, b'.' | b':' | b'-' | b'_' | b'$') {
+            class[i] |= NAME;
+        }
+        if b.is_ascii_whitespace() {
+            class[i] |= SPACE | ATTR_END;
+        }
+        if matches!(
+            b,
+            b'=' | b'>' | b'/' | b'{' | b'}' | b'"' | b'\'' | b'<' | b'`' | b','
+        ) {
+            class[i] |= ATTR_END;
+        }
+        i += 1;
+    }
+    class
+};
+
+fn is(b: u8, class: u8) -> bool {
+    CLASS[usize::from(b)] & class != 0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
     Html,
@@ -567,23 +601,17 @@ impl<'a> Scan<'a> {
 
     fn attribute(&mut self, tag: &'a str) -> Stop<'a> {
         let rest = self.rest();
-        let is_end = |b: u8| {
-            b.is_ascii_whitespace()
-                || matches!(
-                    b,
-                    b'=' | b'>' | b'/' | b'{' | b'}' | b'"' | b'\'' | b'<' | b'`' | b','
-                )
-        };
-        let Some(len) = rest.bytes().position(is_end) else {
+        let Some(len) = rest.bytes().position(|b| is(b, ATTR_END)) else {
             return Some(MarkupContext::AttrName { tag });
         };
         let attr = &rest[..len];
-        let after = rest[len..].trim_start();
+        let after = &rest[len..];
+        let after = &after[spaces(after)..];
         let Some(value) = after.strip_prefix('=') else {
             self.i += len;
             return None;
         };
-        let value = value.trim_start();
+        let value = &value[spaces(value)..];
         self.i = self.end - value.len();
         let Some(first) = value.bytes().next() else {
             return Some(MarkupContext::AttrValue { tag, attr });
@@ -649,19 +677,25 @@ impl<'a> Scan<'a> {
     /// Moves past what only tells whether a value was read: words, spaces and
     /// operators.
     fn plain_js(&mut self) {
-        let is_word = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$') || b >= 0x80;
         let bytes = &self.text.as_bytes()[..self.end];
         while let Some(&b) = bytes.get(self.i) {
             match b {
                 b'\'' | b'"' | b'`' | b'/' | b'{' | b'}' | b'<' | b'-' => return,
                 b')' | b']' => self.after_value = true,
-                _ if b.is_ascii_whitespace() => {}
-                _ if is_word(b) => {
+                _ if is(b, SPACE) => {}
+                _ if is(b, WORD) => {
                     let from = self.i;
-                    while bytes.get(self.i + 1).is_some_and(|b| is_word(*b)) {
+                    while bytes.get(self.i + 1).is_some_and(|b| is(*b, WORD)) {
                         self.i += 1;
                     }
-                    self.after_value = !BEFORE_VALUE.contains(&&self.text[from..=self.i]);
+                    let word = &self.text[from..=self.i];
+                    // Few words are as short and start with one of those letters.
+                    self.after_value = !(matches!(word.len(), 2..=7)
+                        && matches!(
+                            b,
+                            b'a' | b'c'..=b'e' | b'i' | b'n' | b'o' | b'r' | b't' | b'v' | b'y'
+                        )
+                        && BEFORE_VALUE.contains(&word));
                 }
                 _ => self.after_value = false,
             }
@@ -760,9 +794,7 @@ fn name_len(text: &str) -> usize {
     if !text.starts_with(|c: char| c.is_ascii_alphabetic() || matches!(c, '_' | '$')) {
         return 0;
     }
-    let is_name =
-        |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b':' | b'-' | b'_' | b'$');
-    match text.bytes().position(|b| !is_name(b)) {
+    match text.bytes().position(|b| !is(b, NAME)) {
         Some(at) if text.as_bytes()[at] < 0x80 => at,
         None => text.len(),
         // Letters of other alphabets.
@@ -774,7 +806,7 @@ fn name_len(text: &str) -> usize {
 
 /// Bytes of white space `text` starts with.
 fn spaces(text: &str) -> usize {
-    let len = text.bytes().position(|b| !b.is_ascii_whitespace());
+    let len = text.bytes().position(|b| !is(b, SPACE));
     len.unwrap_or(text.len())
 }
 
@@ -998,7 +1030,8 @@ mod tests {
         let line = "      <li className=\"item\" onClick={() => go(item.id)}>{item.name}</li>\n";
         let text = format!("return <ul>\n{}|", line.repeat(WINDOW_LINES - 1));
         let w = window("a.tsx", &text);
-        let each = (0..20)
+        // Enough of them for the processor to reach its speed.
+        let each = (0..if cfg!(debug_assertions) { 20 } else { 500 })
             .map(|_| {
                 let started = std::time::Instant::now();
                 assert_eq!(w.place().context, Text);
