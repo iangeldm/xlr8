@@ -430,53 +430,24 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     while let Some(arg) = args.next() {
         let flag = match arg.as_str() {
             "--bench" => {
-                bench = Some(match args.peek().map(String::as_str) {
-                    Some("drawing") => {
-                        args.next();
-                        BenchKind::Drawing
-                    }
-                    Some("typing") => {
-                        args.next();
-                        BenchKind::Typing
-                    }
-                    Some("files") => {
-                        args.next();
-                        BenchKind::Files
-                    }
-                    Some("session") => {
-                        args.next();
-                        BenchKind::Session
-                    }
-                    Some("perf") => {
-                        args.next();
-                        BenchKind::Perf
-                    }
-                    Some("sql") if cfg!(feature = "sql") => {
-                        args.next();
-                        BenchKind::Sql
-                    }
-                    Some("project") => {
-                        args.next();
-                        BenchKind::Project
-                    }
-                    Some("workspace") => {
-                        args.next();
-                        BenchKind::Workspace
-                    }
-                    Some("ssh") => {
-                        args.next();
-                        BenchKind::Ssh
-                    }
-                    Some("api") => {
-                        args.next();
-                        BenchKind::Api
-                    }
-                    Some("remote") => {
-                        args.next();
-                        BenchKind::Remote
-                    }
-                    _ => BenchKind::Throughput,
-                });
+                let named = match args.peek().map(String::as_str) {
+                    Some("drawing") => Some(BenchKind::Drawing),
+                    Some("typing") => Some(BenchKind::Typing),
+                    Some("files") => Some(BenchKind::Files),
+                    Some("session") => Some(BenchKind::Session),
+                    Some("perf") => Some(BenchKind::Perf),
+                    Some("sql") if cfg!(feature = "sql") => Some(BenchKind::Sql),
+                    Some("project") => Some(BenchKind::Project),
+                    Some("workspace") => Some(BenchKind::Workspace),
+                    Some("ssh") => Some(BenchKind::Ssh),
+                    Some("api") => Some(BenchKind::Api),
+                    Some("remote") => Some(BenchKind::Remote),
+                    _ => None,
+                };
+                if named.is_some() {
+                    args.next();
+                }
+                bench = Some(named.unwrap_or(BenchKind::Throughput));
                 continue;
             }
             "--list-profiles" => {

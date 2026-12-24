@@ -99,7 +99,7 @@ pub fn open(
 }
 
 /// Draws page `index` at `scale` pixels per point, on white, within
-/// `max_side` and `max_bytes`, reusing the document's `RenderCache`.
+/// `max_side` and `max_bytes`.
 pub fn render(
     opened: &OpenedPdf,
     index: u32,

@@ -1,8 +1,6 @@
 //! Images, SVG and PDF shown in the file window (SPEC 23): which files are
 //! media, and the types the `media-worker` thread answers with.
 
-// SVG, PDF and animations arrive with the next steps of SPEC 23.
-
 pub mod details;
 pub mod pdf;
 pub mod raster;
