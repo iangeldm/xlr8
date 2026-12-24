@@ -70,7 +70,16 @@ language server answering. Its results go in the `code` object:
 | ----- | ------- |
 | `key_to_present_ms_mean`, `_p99`, `_max` | Code editor. |
 | `server_ready` | Whether a language server was answering. |
-| `idle_redraws`, `idle_cpu_pct` | 5 s with the file open and no key. |
+| `idle_redraws`, `idle_cpu_pct` | 10 s with the file open and no key, after 10 s to settle. |
+
+The last phase types the same in the editable diff of a 10,000-line file, with
+a pause every 25 keys for the diff to be computed again. Its results go in the
+`diff` object, with the fields above and:
+
+| Field (`diff` object) | Meaning |
+| ----- | ------- |
+| `arrivals` | Diffs that arrived between keys. |
+| `arrival_ms_max` | The longest that taking one in and drawing it took. |
 
 `bytes` and `mb_per_s` are `0` in this bench; `frames` and the frame times
 cover the whole run.
@@ -1382,6 +1391,58 @@ once. Not alternated with the baseline, so small differences say little.
 | `diff_large_ms` | `202.0` ms | `214.8` ms |
 | `ui_frame_p99_during_index_ms` | `3.01` ms | `6.57` ms |
 
-Three numbers are worse and are not explained yet: the private memory at idle
-(+11 MB), the classic input and the frames while indexing. The last two come
-from one run each. The final comparison repeats them alternating both builds.
+Three numbers are worse here: the private memory at idle (+11 MB), the classic
+input and the frames while indexing. None of them is worse in the final
+comparison, which alternates both builds.
+
+### Final comparison (step 32)
+
+Six runs of each build, alternated; medians. The code phase of `--bench typing`
+was added to the `v1.14.0` build to have a baseline. The input editor and
+classic rows of `typing` join two sessions of six runs, one of them before the
+last fixes, which do not touch those inputs: the mean of the input editor gave
+−6 % in one and +9 % in the other. `perf` and `files` were
+measured before the last fixes of the code editor (`683bf9a`); `typing`, after
+them. The low-pane palette, the text of About and a
+scanner of tags 27 % faster (320 dense lines: median 99 → 72 µs) came after all
+of them.
+
+| Metric | `v1.14.0` | `v1.15.0` | |
+| ------ | --------- | --------- | - |
+| code editor `key_to_present` mean | `3.01` ms | `3.05` ms | +1.2 % |
+| code editor `key_to_present` p99 | `6.64` ms | `6.49` ms | −2.2 % |
+| code editor idle redraws | `1` (0–2) | `0` (0–0) | |
+| editable diff `key_to_present` mean / p99 | — | `3.34` / `6.65` ms | p99 +2.5 % over the code editor |
+| editable diff, longest arrival | — | `5.77` ms (5.30–8.19) | |
+| editable diff idle redraws | — | `0` (0–3) | |
+| input editor mean / p99 | `1.90` / `4.04` ms | `1.88` / `3.60` ms | −1.5 % / −11 % |
+| classic mean / p99 | `3.60` / `12.00` ms | `3.46` / `11.76` ms | −3.9 % / −2.0 % |
+| binary size | `46,264,832` B | `46,048,768` B | −211 KiB |
+| `first_frame_ms` | `1,818` | `1,796` | −1.2 % |
+| `idle_rss_bytes` | `249.7` MB | `249.7` MB | 0 % |
+| `idle_private_bytes` | `245.6` MB | `244.6` MB | −0.4 % |
+| `idle_threads` / `idle_redraws` | `28` / `0` | `28` / `0` | |
+| `idle_cpu_pct` | `2.03` | `1.88` | |
+| `context_menu_open_ms` | `4.60` | `4.43` | −3.7 % |
+| `tab_uncached_ms` | `1.59` (1.13–5.57) | `1.70` (1.33–1.98) | **+7.0 %**, ranges overlap |
+| `tree_first_rows_ms` | `41.4` | `42.0` | +1.5 % |
+| `index_50k_ms` | `1,475` | `1,452` | −1.6 % |
+| `open_10k_lines_ms` | `67.8` | `70.4` | +3.8 % |
+| `scroll_frame_p99_ms` | `2.38` | `2.33` | −2.1 % |
+| `diff_large_ms` | `209.8` | `146.3` | −30 % |
+| `ui_frame_p99_during_index_ms` | `3.19` | `3.20` | +0.3 % |
+| longest frame of `--bench files` | `32.2` | `34.9` | **+8.5 %**, one frame per run |
+
+What is over its limit:
+
+- Two numbers are more than 5 % worse: `tab_uncached_ms`, 0.1 ms with a spread
+  many times larger, and the longest frame of `--bench files`. Neither has a
+  limit in this document.
+- One of the six runs of the diff had an arrival of `8.19` ms, over the 8 ms
+  limit, and another one drew 3 frames at rest.
+- The CPU at rest is over 0.1 % in every bench, `v1.14.0` included (`1.48` %
+  against `1.17` % in the code phase). In the normal app, with a file and an
+  editable diff open in two tabs and no key pressed, `v1.15.0` used 0, 16 and
+  16 ms of CPU in three windows of 10 s (0–0.16 %) and `v1.14.0` 16, 172 and
+  16 ms. Windows counts this time in steps of 15.6 ms, so a window with one
+  step already reads 0.16 %.

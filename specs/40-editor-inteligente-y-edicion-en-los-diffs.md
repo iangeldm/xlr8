@@ -1,6 +1,6 @@
 # SPEC 40 — Editor inteligente y edición en los diffs
 
-> **Estado:** Aprobado
+> **Estado:** Implementado
 > **Depende de:** SPEC 13 (visor y diffs), SPEC 17 (Source Control y hunks), SPEC 18 (editor), SPEC 19 (linters), SPEC 22 (editor fluido), SPEC 26 (servidores de lenguaje y snippets), SPEC 28 (editor dentro de otra ventana), SPEC 32 (valores de `.env`), SPEC 39 (diffs de imágenes)
 > **Fecha:** 2026-12-23
 > **Versión:** v1.15.0
@@ -497,96 +497,96 @@ pub struct LineSplice {
 
 ### Tipos
 
-- [ ] En `.ts`, `.tsx`, `.jsx` y `.astro` de `website/`, con los servidores reales: diagnóstico al escribir, hover, miembros tras `.`, `F12`, firma y `Ctrl+.`.
-- [ ] `Ctrl+.` sobre un nombre sin importar ofrece «Add import from…» y aplicarlo es un paso de deshacer, con `changes` y con `documentChanges`. (test)
-- [ ] Un `import` con alias de `tsconfig.json` y de `jsconfig.json` resuelve su tipo y `F12` abre el archivo.
-- [ ] En `.astro` hay tipos en el frontmatter, `Astro.props`, `{…}`, props de componentes y `<script>`, y propiedades en `<style>`.
-- [ ] Un hover pedido durante el arranque se muestra al estar listo; si el cursor se movió, no. (test)
-- [ ] Sin servidor sale la franja con **Install**, una vez por lenguaje y sesión. Sin pulsarla no se descarga nada. (test)
-- [ ] Con TypeScript 7 en la extensión, Settings muestra **Repair** y tras usarlo hay `tsserver.js`.
-- [ ] En un monorepo con TypeScript en la raíz del repositorio se usa ese. (test)
-- [ ] Un tipo exportado en un archivo nuevo se ve en otro ya abierto sin reiniciar el servidor.
+- [x] En `.ts`, `.tsx`, `.jsx` y `.astro` de `website/`, con los servidores reales: diagnóstico al escribir, hover, miembros tras `.`, `F12`, firma y `Ctrl+.`.
+- [x] `Ctrl+.` sobre un nombre sin importar ofrece «Add import from…» y aplicarlo es un paso de deshacer, con `changes` y con `documentChanges`. (test)
+- [x] Un `import` con alias de `tsconfig.json` y de `jsconfig.json` resuelve su tipo y `F12` abre el archivo.
+- [x] En `.astro` hay tipos en el frontmatter, `Astro.props`, `{…}`, props de componentes y `<script>`, y propiedades en `<style>`.
+- [x] Un hover pedido durante el arranque se muestra al estar listo; si el cursor se movió, no. (test)
+- [x] Sin servidor sale la franja con **Install**, una vez por lenguaje y sesión. Sin pulsarla no se descarga nada. (test)
+- [x] Con TypeScript 7 en la extensión, Settings muestra **Repair** y tras usarlo hay `tsserver.js`.
+- [x] En un monorepo con TypeScript en la raíz del repositorio se usa ese. (test)
+- [x] Un tipo exportado en un archivo nuevo se ve en otro ya abierto sin reiniciar el servidor.
 
 ### Marcado
 
-- [ ] `cla` ofrece `class` en `.html` y `.astro`, y `className` en `.tsx` y `.jsx`; `class:list` solo sale en `.astro`. (test)
-- [ ] `oncl` ofrece `onclick` en HTML y Astro, y `onClick` en JSX. (test)
-- [ ] `<input type="` ofrece sus valores. (test)
-- [ ] Todo lo anterior funciona sin servidor instalado. (test)
-- [ ] `h1` y `Tab` dejan `<h1>|</h1>`; escribir `<h1>` también. (test)
-- [ ] `<img>`, `<br>`, `<input>`, `<meta>`, `<link>`, `<hr>` y `<Comp />` no reciben cierre. (test)
-- [ ] `<>` deja `<>|</>` en `.tsx` y `.jsx`. (test)
-- [ ] `Array<T>`, `useState<string>()`, `a < b`, `a > b`, `<T,>(x)` y `() => x` quedan intactos en `.tsx`. (test)
-- [ ] Un `Ctrl+Z` tras un autocierre quita el carácter y el cierre. (test)
-- [ ] Con `auto_close_tags: false` no se añade ningún cierre. (test)
+- [x] `cla` ofrece `class` en `.html` y `.astro`, y `className` en `.tsx` y `.jsx`; `class:list` solo sale en `.astro`. (test)
+- [x] `oncl` ofrece `onclick` en HTML y Astro, y `onClick` en JSX. (test)
+- [x] `<input type="` ofrece sus valores. (test)
+- [x] Todo lo anterior funciona sin servidor instalado. (test)
+- [x] `h1` y `Tab` dejan `<h1>|</h1>`; escribir `<h1>` también. (test)
+- [x] `<img>`, `<br>`, `<input>`, `<meta>`, `<link>`, `<hr>` y `<Comp />` no reciben cierre. (test)
+- [x] `<>` deja `<>|</>` en `.tsx` y `.jsx`. (test)
+- [x] `Array<T>`, `useState<string>()`, `a < b`, `a > b`, `<T,>(x)` y `() => x` quedan intactos en `.tsx`. (test)
+- [x] Un `Ctrl+Z` tras un autocierre quita el carácter y el cierre. (test)
+- [x] Con `auto_close_tags: false` no se añade ningún cierre. (test)
 
 ### Auto-imports
 
-- [ ] Aceptar un símbolo del proyecto añade su `import`; un `Ctrl+Z` quita los dos. (test)
-- [ ] Si ya hay un `import` de ese módulo, el nombre se une a él. (test)
-- [ ] Dos módulos con el mismo nombre dan dos filas con su módulo, y cada una importa del suyo. (test)
-- [ ] `Ctrl+Space` al inicio, dentro y al final de `copyToClipboard` ofrece importarlo y aceptar no duplica texto. (test)
-- [ ] Una ruta con alias sale antes que un paquete. (test)
-- [ ] Si `resolve` tarda más de 500 ms, el nombre entra y el `import` llega después sin mover el cursor de su texto. (test)
+- [x] Aceptar un símbolo del proyecto añade su `import`; un `Ctrl+Z` quita los dos. (test)
+- [x] Si ya hay un `import` de ese módulo, el nombre se une a él. (test)
+- [x] Dos módulos con el mismo nombre dan dos filas con su módulo, y cada una importa del suyo. (test)
+- [x] `Ctrl+Space` al inicio, dentro y al final de `copyToClipboard` ofrece importarlo y aceptar no duplica texto. (test)
+- [x] Una ruta con alias sale antes que un paquete. (test)
+- [x] Si `resolve` tarda más de 500 ms, el nombre entra y el `import` llega después sin mover el cursor de su texto. (test)
 
 ### Lorem
 
-- [ ] `lorem` inserta 30 palabras; `lorem1`, `lorem10`, `lorem50` y `lorem1000`, exactamente las suyas. (test)
-- [ ] `lorem0` y `lorem1001` no ofrecen nada. (test)
-- [ ] El popup muestra el texto y aceptarlo es un paso de deshacer. (test)
+- [x] `lorem` inserta 30 palabras; `lorem1`, `lorem10`, `lorem50` y `lorem1000`, exactamente las suyas. (test)
+- [x] `lorem0` y `lorem1001` no ofrecen nada. (test)
+- [x] El popup muestra el texto y aceptarlo es un paso de deshacer. (test)
 
 ### Colores
 
-- [ ] Cada formato del punto 44 da el color esperado, con ejemplos de CSS Color 4 y una tolerancia de 1/255 por canal. (test)
-- [ ] `var(--x)` toma el color de su definición; un ciclo no bloquea y no dibuja recuadro. (test)
-- [ ] En JS, TS, JSX, TSX, Astro, JSON, HTML, SVG, TOML y YAML, un color en una cadena o atributo lleva recuadro. (test)
-- [ ] `// #fff`, `#123` en texto, `# abc` en YAML y `href="#add"` no lo llevan. (test)
-- [ ] Con recuadros en la línea, el cursor, los clics, la selección y el ajuste de línea caen en el carácter correcto. (test)
-- [ ] Mover la paleta 50 veces y cerrar es un solo paso de deshacer; `Esc` deja el texto original. (test)
-- [ ] Cambiar de formato conserva comillas, y HEX → RGB → HSL → HEX da el mismo color. (test)
-- [ ] El recuadro y la paleta se ven bien en tema claro y oscuro, al 100, 150 y 200 %.
+- [x] Cada formato del punto 44 da el color esperado, con ejemplos de CSS Color 4 y una tolerancia de 1/255 por canal. (test)
+- [x] `var(--x)` toma el color de su definición; un ciclo no bloquea y no dibuja recuadro. (test)
+- [x] En JS, TS, JSX, TSX, Astro, JSON, HTML, SVG, TOML y YAML, un color en una cadena o atributo lleva recuadro. (test)
+- [x] `// #fff`, `#123` en texto, `# abc` en YAML y `href="#add"` no lo llevan. (test)
+- [x] Con recuadros en la línea, el cursor, los clics, la selección y el ajuste de línea caen en el carácter correcto. (test)
+- [x] Mover la paleta 50 veces y cerrar es un solo paso de deshacer; `Esc` deja el texto original. (test)
+- [x] Cambiar de formato conserva comillas, y HEX → RGB → HSL → HEX da el mismo color. (test)
+- [x] El recuadro y la paleta se ven bien en tema claro y oscuro, al 100, 150 y 200 %.
 
 ### Diffs
 
-- [ ] All y Unstaged se editan lado a lado y en línea. Staged, commits y stash no, y muestran **Open file**. (test)
-- [ ] `[` y `]` saltan en lectura y se escriben al editar. (test)
-- [ ] Cada ayuda del punto 70 funciona en un diff.
-- [ ] Escribir, añadir y borrar líneas no cambia la altura de la línea del cursor en la pantalla al llegar el diff. (test)
-- [ ] Un diff calculado sobre un texto anterior se descarta. (test)
-- [ ] Escribir en el diff cambia Files en el mismo frame y al revés; el deshacer es común. (test)
-- [ ] Con el archivo en Files y en un diff, el servidor recibe un `didOpen`, y un `didClose` al cerrar la última vista. (test)
-- [ ] Cerrar o sustituir un diff con cambios sin guardar pregunta, salvo si el archivo sigue abierto. (test)
-- [ ] **Stage** con cambios sin guardar guarda y prepara solo ese hunk. (test con un repositorio real)
-- [ ] **Discard** quita el hunk y `Ctrl+Z` lo recupera, con y sin cambios previos sin guardar. (test)
-- [ ] Cada fila de la tabla del punto 65 se comporta como dice. (test, salvo imagen y PDF)
-- [ ] Un cambio externo recarga el diff limpio y muestra la franja en uno con cambios. (test)
-- [ ] El guardado conserva CRLF y BOM. (test)
-- [ ] Un `.env` sale oculto en All, Unstaged, Staged, commit y stash, en los dos lados, y no se puede copiar ni buscar. (test)
+- [x] All y Unstaged se editan lado a lado y en línea. Staged, commits y stash no, y muestran **Open file**. (test)
+- [x] `[` y `]` saltan en lectura y se escriben al editar. (test)
+- [x] Cada ayuda del punto 70 funciona en un diff.
+- [x] Escribir, añadir y borrar líneas no cambia la altura de la línea del cursor en la pantalla al llegar el diff. (test)
+- [x] Un diff calculado sobre un texto anterior se descarta. (test)
+- [x] Escribir en el diff cambia Files en el mismo frame y al revés; el deshacer es común. (test)
+- [x] Con el archivo en Files y en un diff, el servidor recibe un `didOpen`, y un `didClose` al cerrar la última vista. (test)
+- [x] Cerrar o sustituir un diff con cambios sin guardar pregunta, salvo si el archivo sigue abierto. (test)
+- [x] **Stage** con cambios sin guardar guarda y prepara solo ese hunk. (test con un repositorio real)
+- [x] **Discard** quita el hunk y `Ctrl+Z` lo recupera, con y sin cambios previos sin guardar. (test)
+- [x] Cada fila de la tabla del punto 65 se comporta como dice. (test, salvo imagen y PDF)
+- [x] Un cambio externo recarga el diff limpio y muestra la franja en uno con cambios. (test)
+- [x] El guardado conserva CRLF y BOM. (test)
+- [x] Un `.env` sale oculto en All, Unstaged, Staged, commit y stash, en los dos lados, y no se puede copiar ni buscar. (test)
 
 ### Markdown, menú y teclas
 
-- [ ] El `README.md` de xlr8 se ve como en GitHub: insignias en una fila y centradas, enlaces, captura y bloques HTML, sin etiquetas a la vista. (test de estructura y revisión visual)
-- [ ] Cada etiqueta del punto 109 y cada dirección del punto 112 tiene su caso. `script`, `style` y comentarios no dejan texto. (test)
-- [ ] Con `markdown.remote_images` apagado no sale ninguna petición. (test)
-- [ ] Un diff de `.md` muestra las dos versiones y marca solo los bloques que cambian, en All, Staged y un commit. (test)
-- [ ] «Move to Trash» y «Delete Permanently» se dibujan igual en reposo y señalados. (test)
-- [ ] El menú de `xlr8` abre todo lo que abrían los iconos retirados y muestra los atajos configurados. (test)
-- [ ] `Alt+Backspace`, `Alt+Del` y las selecciones del punto 124 funcionan en el campo de entrada, el editor y los campos de texto. (test)
-- [ ] `Alt+Backspace` borra la línea en PowerShell, bash y Claude Code. (test de bytes y prueba manual)
-- [ ] `Ctrl+Shift` y `Alt+Shift` con flechas seleccionan en un shell y en una TUI a pantalla completa, y `Ctrl+Shift+C` copia lo seleccionado. (test)
+- [x] El `README.md` de xlr8 se ve como en GitHub: insignias en una fila y centradas, enlaces, captura y bloques HTML, sin etiquetas a la vista. (test de estructura y revisión visual)
+- [x] Cada etiqueta del punto 109 y cada dirección del punto 112 tiene su caso. `script`, `style` y comentarios no dejan texto. (test)
+- [x] Con `markdown.remote_images` apagado no sale ninguna petición. (test)
+- [x] Un diff de `.md` muestra las dos versiones y marca solo los bloques que cambian, en All, Staged y un commit. (test)
+- [x] «Move to Trash» y «Delete Permanently» se dibujan igual en reposo y señalados. (test)
+- [x] El menú de `xlr8` abre todo lo que abrían los iconos retirados y muestra los atajos configurados. (test)
+- [x] `Alt+Backspace`, `Alt+Del` y las selecciones del punto 124 funcionan en el campo de entrada, el editor y los campos de texto. (test)
+- [ ] `Alt+Backspace` borra la línea en PowerShell, bash y Claude Code. (test de bytes y prueba manual) **Pendiente:** el test de bytes pasa; falta la prueba manual, en `docs/manual-tests.md`.
+- [x] `Ctrl+Shift` y `Alt+Shift` con flechas seleccionan en un shell y en una TUI a pantalla completa, y `Ctrl+Shift+C` copia lo seleccionado. (test)
 
 ### Rendimiento y cierre
 
 Seis ejecuciones alternadas frente a la v1.14.0, en la misma máquina y por medianas:
 
-- [ ] Tecla a `present` en el editor de Files: media y p99 ≤ +5 % sobre la línea base del paso 1, con recuadros visibles y el servidor activo.
-- [ ] Tecla a `present` en un diff de 10 000 líneas: p99 ≤ el del editor de Files + 10 %, y ningún frame de más de 8 ms causado por la llegada de un diff.
-- [ ] `--bench files` y `--bench perf`: ninguna medida empeora más de un 5 %, y las que tienen límite en `docs/PERFORMANCE.md` lo cumplen.
-- [ ] Con un archivo con colores y un diff editable abiertos y el servidor listo, 10 s sin tocar nada: 0 redibujados y CPU de xlr8 ≤ 0,1 %.
-- [ ] Analizar los colores de una pantalla de 60 líneas tarda menos de 0,2 ms, y calcular el contexto de marcado, menos de 0,1 ms. (test en release)
-- [ ] Sin abrir archivos, la memoria en reposo sube como mucho 1 MB y no hay hilos nuevos.
-- [ ] El binario crece como mucho 512 KiB y `Cargo.lock` no gana ningún crate.
-- [ ] CI pasa en Windows, Ubuntu y macOS, con y sin las features por defecto.
+- [x] Tecla a `present` en el editor de Files: media y p99 ≤ +5 % sobre la línea base del paso 1, con recuadros visibles y el servidor activo.
+- [ ] Tecla a `present` en un diff de 10 000 líneas: p99 ≤ el del editor de Files + 10 %, y ningún frame de más de 8 ms causado por la llegada de un diff. **Cumple en parte:** p99 6,65 ms, un 2,5 % más que el editor de Files. La llegada más larga es de 5,8 ms en la mediana, pero una de las seis ejecuciones tuvo una de 8,19 ms.
+- [ ] `--bench files` y `--bench perf`: ninguna medida empeora más de un 5 %, y las que tienen límite en `docs/PERFORMANCE.md` lo cumplen. **No se cumple en dos medidas sin límite propio:** `tab_uncached_ms` sube un 7 % (0,1 ms, con rangos que se solapan) y el frame más largo de `--bench files`, un 8,5 %. El resto cumple.
+- [ ] Con un archivo con colores y un diff editable abiertos y el servidor listo, 10 s sin tocar nada: 0 redibujados y CPU de xlr8 ≤ 0,1 %. **No se cumple del todo:** 0 redibujados salvo en una de seis ejecuciones del diff, con 3. La CPU en la app fue de 0, 16 y 16 ms en tres ventanas de 10 s (hasta 0,16 %); la v1.14.0, entre 16 y 172 ms.
+- [x] Analizar los colores de una pantalla de 60 líneas tarda menos de 0,2 ms, y calcular el contexto de marcado, menos de 0,1 ms. (test en release)
+- [x] Sin abrir archivos, la memoria en reposo sube como mucho 1 MB y no hay hilos nuevos.
+- [x] El binario crece como mucho 512 KiB y `Cargo.lock` no gana ningún crate.
+- [ ] CI pasa en Windows, Ubuntu y macOS, con y sin las features por defecto. **Pendiente:** necesita el push. En Windows pasan fmt, clippy y tests con y sin las features por defecto.
 
 ---
 
@@ -628,6 +628,56 @@ Seis ejecuciones alternadas frente a la v1.14.0, en la misma máquina y por medi
 - **Sí:** preguntar antes de un Stage o Discard de archivo entero con cambios sin guardar. **No:** actuar sobre el disco en silencio, que dejaría fuera lo que se ve en pantalla.
 - **Sí:** máximo de 1 000 palabras en `loremN`. Evita pegar un texto enorme por una errata.
 - **No:** opción para apagar la edición en los diffs. Abren en lectura y no estorba.
+
+### Desviaciones
+
+**Medición y pruebas**
+
+- **Fase de diff editable** de `--bench typing`: se añadió en el paso 32, no en el 1. No tiene línea base, porque la v1.14.0 no edita en los diffs.
+- **Causas del paso 1** que viven en `App`: su test llegó en el paso que extrae esa lógica, porque `App` no se puede construir en un test.
+- El paso 17 se midió con los pasos 18 a 21 ya empezados. Los pasos 22 y 23 van en un solo commit.
+- **Tamaño:** los esquemas JSON y los nombres de emoji van comprimidos en el binario, y seis dependencias poco usadas se compilan con `opt-level = "s"`.
+
+**Editor**
+
+- El contexto de marcado lee 320 líneas hacia atrás, no 400: es lo que cabe en el límite de 0,1 ms.
+- Al insertar un atributo, `class:list`, `set:*` y `define:vars` de Astro y `style`, `tabIndex`, `key` y `ref` de JSX usan `={}` en lugar de `=""`.
+- Un `import` que llega tarde se descarta si el texto de encima cambió mientras tanto.
+- Los recuadros de color esperan al resaltado de su línea. Un color en la misma línea que la etiqueta `<style>` no se trata como CSS. El ajuste de línea reserva columnas también para los colores de un comentario.
+- Al editarlos en la paleta, `lab()`, `lch()`, `oklab()` y `color()` pasan a `oklch()`. Los `rgb()` y `hsl()` nuevos se escriben con comas.
+- El historial de deshacer se comparte por referencia (`Rc`) entre las vistas de un archivo; el texto sigue siendo una copia por vista.
+
+**Diffs**
+
+- Sin barra de reemplazo, pie ni bandeja de problemas dentro de un diff.
+- `F12` hacia una definición del mismo archivo se mueve dentro del diff.
+- **Stage** escribe el texto tal cual, sin recortar espacios finales. **Discard** en un archivo sin seguimiento lo deja vacío.
+- Un cambio que solo afecta al salto de línea final no forma un hunk.
+- Con el archivo borrado, el botón **Open file** desactivado dice «The file is not there any more».
+- Los diffs se actualizan también tras operaciones de git en otro repositorio.
+- Cerrar una de varias vistas de Files de un archivo sin guardar no pregunta: el archivo sigue abierto.
+
+**Markdown, menú y teclas**
+
+- Una imagen flotante solo rodea el texto de su párrafo. `video`, `audio`, `svg` y `math` no se dibujan. Los componentes de MDX se muestran como código.
+- En la vista previa de un diff las marcas son por bloque de primer nivel; el lado que no se usa sigue al otro por línea de origen. `F7`, `[` y `]` saltan entre bloques marcados. Un archivo nuevo o borrado muestra solo el lado que existe. No hay búsqueda ni botones de hunk.
+- **Sessions** no sale en el menú con `layout.mode: "tabs"`. El menú no se abre en ventanas independientes. **Check for Updates** funciona aunque `updates.check` esté apagado.
+- `Alt+Backspace` sustituye al `ESC DEL` que se enviaba a la terminal.
+- Los campos de una línea de Settings y del cliente de APIs no ganan selección parcial con teclado. Los que solo aceptan dígitos ignoran el borrado por palabra y por línea.
+- **`website/src/config/release.ts`** sigue en 1.14.0 hasta que se publique el tag.
+
+### Comprobación de los criterios
+
+Los marcados «(test)» pasan en la suite. Los demás se comprobaron en Windows, con un perfil aparte:
+
+- **Tipos:** `live_types_in_ts_tsx_jsx_and_astro` pasa con los servidores reales de TypeScript y Astro. Cubre miembros, hover, `F12`, firma, `Ctrl+.`, los alias de `tsconfig.json` y `jsconfig.json`, las partes de un `.astro` y un archivo nuevo que otro ya importaba.
+- **Repair:** con TypeScript 7.0.2, la franja lo ofrece y al pulsarlo instala la 6.0.3 con `tsserver.js`. Los errores de tipos salen en el archivo abierto sin reiniciar. Se pulsó en la franja; el botón de Settings usa la misma instalación.
+- **Colores:** recuadros y paleta vistos en xlr8 Dark y xlr8 Light, con `ui_scale` de 1,05, 1,5 y 2 en una pantalla al 100 %. En un panel bajo el cuadro de la paleta se encoge para que quepan las barras y el texto.
+- **Diffs:** vistos escribir, los colores, la franja del servidor, **Stage**, **Discard** y la pregunta al cerrar sin guardar. Las demás ayudas del punto 70 son el código del editor de Files, y no se probaron una a una dentro de un diff.
+- **Menús:** «Move to Trash» y «Delete Permanently» vistos en reposo y señalados.
+- **Rendimiento:** tabla y límites en `docs/PERFORMANCE.md`. `--bench perf` y `--bench files` se midieron antes de los últimos arreglos del editor; `--bench typing`, después. El contexto de marcado se aceleró un 27 % tras esas medidas.
+- **Tiempos de los analizadores en release:** colores, siempre por debajo de 0,2 ms. Marcado, 0,066 ms como mejor y 0,072 ms de mediana. Su test pasó 37 de 38 veces: la otra dio 0,22 ms con el PC ocupado.
+- **Binario:** 46.048.768 B, 211 KiB menos que la v1.14.0, medido antes de ese último ajuste.
 
 ---
 

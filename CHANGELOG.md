@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-23
+
+Edit a file right in its diff, with an editor that knows your types, tags, imports and colors; Markdown as GitHub shows it; and one menu for the whole app ([SPEC 40](specs/40-editor-inteligente-y-edicion-en-los-diffs.md)). Built and tested on Windows; Linux and macOS are covered by CI only, and the [manual tests](docs/manual-tests.md) there are still pending.
+
+### Added
+
+- **Edit in the diff:** in All and Unstaged, click the new side (or press `Enter`) and type, inline or side by side, with everything the editor of Files has. The diff follows you and your line stays in place.
+- **Auto-imports** as you type, with the module of each one. Accepting adds the `import` in the same undo step, and `Ctrl+Space` on a word offers to import it.
+- **Tags** in HTML, Astro, JSX and MDX: they close themselves, and elements, attributes, events and values complete in the dialect of the file, without a language server. `code_editor.auto_close_tags: false` turns the closing off.
+- **`lorem` and `loremN`:** 30 words, or exactly N up to 1,000.
+- **Colors:** a swatch before each color and a palette to change it, in HEX, RGB, HSL and OKLCH. Also from the palette with **Editor: Edit Color**. `code_editor.color_swatches: false` turns them off.
+- **Preview of Markdown in diffs:** both versions side by side, with the blocks that change marked.
+- **The menu of `xlr8`,** at the top left, with every panel and view, its icon and its shortcut. The `app_menu` action opens it with the keyboard.
+- **Select the output with the keyboard,** in a shell or in a full-screen program: `Ctrl+Shift` with the arrows by words and rows, `Alt+Shift` to the edge (`Option+Shift` and `Cmd+Shift` on macOS). Configurable as `select_*` in `keybindings`.
+- **`Alt+Backspace` and `Alt+Del`** delete to the start and the end of the line, in the input, the editor, the text fields and the terminal (`Cmd` on macOS).
+- A strip offers to install the language server that a file needs, and **Repair** fixes a TypeScript extension without `tsserver.js`.
+
+### Changed
+
+- **The icons of the top bar** (Sessions, Tools, Stats, Remote and Settings) moved to the menu of `xlr8`. The bar now says what is in use: `xlr8 / Claude Code`.
+- **Markdown preview** as on GitHub: badges in one row, HTML mixed with Markdown, `<picture>` by theme, images from the repository's root or a `blob` address, and emoji by name.
+- **A file open in several places** is one: the text, the unsaved changes and the undo history are shared.
+- **Discard on a hunk** is an edit that `Ctrl+Z` brings back. **Stage** with unsaved changes saves first.
+- **`.env` files are hidden in every diff** too, on both sides. The eye or `Ctrl+Shift+V` shows them.
+- **Everything that deletes** in a menu is red, and a red strip with white text while pointed at. Move to Trash and Delete Permanently look the same.
+- `Ctrl+Shift` and `Alt+Shift` with the arrows now select in the terminal instead of reaching the program. Set the action to `null` in `keybindings` to give a key back.
+
+### Fixed
+
+- `Ctrl+.` offers its fixes in TypeScript and Astro; it never did.
+- Accepting an auto-import adds its `import`, and from the module you chose.
+- `Ctrl+Space` inside a word no longer duplicates it.
+- Hover, `F12`, signature and Quick Fixes asked while a server starts are answered when it is ready.
+- The TypeScript at the root of a monorepo is found.
+- A type exported from a new file is seen without restarting the server.
+- A file open in two windows no longer goes out of step with the other, or with its server.
+
 ## [1.14.0] - 2026-12-22
 
 A calmer terminal, an input that closes your quotes, Stats as an instrument panel and the official logo of every editor ([SPEC 39](specs/39-mejoras-de-interfaz-y-de-funciones.md)). Built and tested on Windows; Linux and macOS are covered by CI only, and the [manual tests](docs/manual-tests.md) there are still pending.
@@ -1069,7 +1106,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.14.0...HEAD
+[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.15.0...HEAD
+[1.15.0]: https://github.com/iangeldm/xlr8/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/iangeldm/xlr8/compare/v1.13.1...v1.14.0
 [1.13.1]: https://github.com/iangeldm/xlr8/compare/v1.13.0...v1.13.1
 [1.13.0]: https://github.com/iangeldm/xlr8/compare/v1.12.0...v1.13.0
