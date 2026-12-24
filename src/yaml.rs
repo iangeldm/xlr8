@@ -15,7 +15,9 @@ const MAX_NODES: usize = 2_000_000;
 /// The documents of `text`; `None` when it is nested or repeated beyond any
 /// real file.
 pub fn load(text: &str) -> Option<Result<Vec<Yaml>, ScanError>> {
-    within_limits(text).then(|| YamlLoader::load_from_str(text))
+    // With the same parser as below: `load_from_str` is a second copy of it in
+    // the binary.
+    within_limits(text).then(|| YamlLoader::load_from_parser(&mut Parser::new_from_str(text)))
 }
 
 /// Walks the events, which takes no recursion. A mistake in the text is for

@@ -162,6 +162,10 @@ opt-level = "s"
 [profile.release.package.kamadak-exif]
 opt-level = "s"
 
+# Reads an SVG on `media-worker`; drawing it is `resvg`, for speed (SPEC 41).
+[profile.release.package.usvg]
+opt-level = "s"
+
 [profile.release]
 lto = true
 codegen-units = 1
