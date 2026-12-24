@@ -409,19 +409,7 @@ impl FontSet {
             CacheKeyFlags::empty(),
         );
         let image = self.swash.get_image_uncached(&mut self.system, cache_key)?;
-        let alpha = alpha_mask(image.content, &image.data);
-        atlas.insert(
-            device,
-            queue,
-            key,
-            &GlyphBitmap {
-                width: image.placement.width,
-                height: image.placement.height,
-                left: image.placement.left,
-                top: image.placement.top,
-                alpha: &alpha,
-            },
-        )
+        insert_image(atlas, device, queue, key, &image)
     }
 
     /// A glyph with colors of its own, an emoji, as premultiplied pixels, and
@@ -679,19 +667,7 @@ impl FontSet {
         key: GlyphKey,
     ) -> Option<AtlasEntry> {
         let image = self.render(key)?;
-        let alpha = alpha_mask(image.content, &image.data);
-        atlas.insert(
-            device,
-            queue,
-            key,
-            &GlyphBitmap {
-                width: image.placement.width,
-                height: image.placement.height,
-                left: image.placement.left,
-                top: image.placement.top,
-                alpha: &alpha,
-            },
-        )
+        insert_image(atlas, device, queue, key, &image)
     }
 
     /// Drawing measures and baseline of the current cell.
@@ -889,6 +865,25 @@ fn composite(parts: &[Part]) -> Composed {
         height,
         alpha,
     }
+}
+
+/// Uploads the shape of a rasterized glyph.
+fn insert_image(
+    atlas: &mut GlyphAtlas,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    key: GlyphKey,
+    image: &SwashImage,
+) -> Option<AtlasEntry> {
+    let alpha = alpha_mask(image.content, &image.data);
+    let bitmap = GlyphBitmap {
+        width: image.placement.width,
+        height: image.placement.height,
+        left: image.placement.left,
+        top: image.placement.top,
+        alpha: &alpha,
+    };
+    atlas.insert(device, queue, key, &bitmap)
 }
 
 /// Coverage bytes of a swash image. Color bitmaps (emoji) keep only their

@@ -182,15 +182,10 @@ pub struct Renderer {
     palette: Palette,
     fonts: FontSet,
     atlas: GlyphAtlas,
-    /// Layers of the logo mark per pixel size: atlas shape slot and color.
-    logo_layers: std::collections::HashMap<u16, Vec<(u8, crate::config::theme::Rgb)>>,
-    /// Layers of the tool logos per brand, variant and pixel size.
+    /// Layers of the colored icons (the logo, the tools and the file types)
+    /// by first atlas shape and pixel size: slot and color.
     #[allow(clippy::type_complexity)]
-    brand_layers: std::collections::HashMap<(u8, bool, u16), Vec<(u8, crate::config::theme::Rgb)>>,
-    /// Layers of the colored file/folder icons per icon, variant and pixel size.
-    #[allow(clippy::type_complexity)]
-    file_icon_layers:
-        std::collections::HashMap<(u8, bool, u16), Vec<(u8, crate::config::theme::Rgb)>>,
+    icon_layers: std::collections::HashMap<(u32, u16), Vec<(u8, crate::config::theme::Rgb)>>,
     grid: GridInstances,
     pipelines: Pipelines,
     cell: CellMetrics,
@@ -244,6 +239,41 @@ pub struct Renderer {
     grid_scroll_dy: f32,
     /// Where a smooth cursor is, relative to its cell, in physical pixels.
     cursor_offset: [f32; 2],
+}
+
+/// The whole pixels an icon of `px` takes, up to `max`.
+fn icon_size(px: f32, max: u16) -> u16 {
+    px.round().clamp(1.0, f32::from(max)) as u16
+}
+
+/// The mask of an icon that fills its square of `size`.
+fn square_mask(size: u16, alpha: &[u8]) -> atlas::GlyphBitmap<'_> {
+    atlas::GlyphBitmap {
+        width: u32::from(size),
+        height: u32::from(size),
+        left: 0,
+        top: 0,
+        alpha,
+    }
+}
+
+/// `entry` of the atlas with its corner at `pos`, pixel by pixel.
+fn glyph_quad(
+    entry: &atlas::AtlasEntry,
+    pos: [f32; 2],
+    color: [f32; 4],
+    clip: [f32; 4],
+) -> UiGlyphInstance {
+    let size = entry.size.map(f32::from);
+    let uv = entry.uv.map(f32::from);
+    UiGlyphInstance {
+        pos,
+        size,
+        uv_min: uv,
+        uv_max: [uv[0] + size[0], uv[1] + size[1]],
+        color,
+        clip,
+    }
 }
 
 impl Renderer {
@@ -389,9 +419,7 @@ impl Renderer {
             config,
             fonts,
             atlas,
-            logo_layers: std::collections::HashMap::new(),
-            brand_layers: std::collections::HashMap::new(),
-            file_icon_layers: std::collections::HashMap::new(),
+            icon_layers: std::collections::HashMap::new(),
             grid,
             pipelines,
             cell,
@@ -413,9 +441,6 @@ impl Renderer {
         &mut self.fonts
     }
 
-    /// Rasterizes every glyph of `shaped` into the shared atlas and pushes its
-    /// [`UiGlyphInstance`]s into `out` at top-left `pos` (physical pixels).
-    // Used by UI builders in Steps 5–7.
     /// Draws a tool logo at `px` (square) with its top-left at `pos`, in
     /// its own colors at `alpha`: the variant for a light (`light`) or dark
     /// background. Its color layers are rasterized once per size into the
@@ -431,39 +456,38 @@ impl Renderer {
         clip: [f32; 4],
         out: &mut UiDrawList,
     ) {
-        let size = px
-            .round()
-            .clamp(1.0, f32::from(crate::ui::brands::MAX_SIZE)) as u16;
-        let slot_key = |slot: u8| {
-            BRAND_SHAPE_BASE
-                | (u32::from(brand.index()) << 9)
-                | (u32::from(light) << 8)
-                | u32::from(slot)
-        };
-        let cache_key = (brand.index(), light, size);
-        let cached = self.brand_layers.get(&cache_key).is_some_and(|layers| {
+        let shape = BRAND_SHAPE_BASE | (u32::from(brand.index()) << 9) | (u32::from(light) << 8);
+        let size = icon_size(px, crate::ui::brands::MAX_SIZE);
+        let layers = || brand.layers(light, size);
+        self.emit_layers(shape, size, layers, pos, alpha, clip, out);
+    }
+
+    /// Draws the color layers of an icon, rasterized once per size into the
+    /// atlas shapes that start at `shape`.
+    #[allow(clippy::too_many_arguments)]
+    fn emit_layers(
+        &mut self,
+        shape: u32,
+        size: u16,
+        layers: impl FnOnce() -> Vec<crate::ui::logo::Layer>,
+        pos: [f32; 2],
+        alpha: f32,
+        clip: [f32; 4],
+        out: &mut UiDrawList,
+    ) {
+        let key = |slot: u8| (shape | u32::from(slot), size);
+        let cached = self.icon_layers.get(&(shape, size)).is_some_and(|layers| {
             layers
                 .iter()
-                .all(|&(slot, _)| self.atlas.get_shape((slot_key(slot), size)).is_some())
+                .all(|&(slot, _)| self.atlas.get_shape(key(slot)).is_some())
         });
         if !cached {
             let mut present = Vec::new();
-            for layer in brand.layers(light, size) {
-                let bitmap = atlas::GlyphBitmap {
-                    width: u32::from(size),
-                    height: u32::from(size),
-                    left: 0,
-                    top: 0,
-                    alpha: &layer.mask,
-                };
+            for layer in layers() {
+                let bitmap = square_mask(size, &layer.mask);
                 if self
                     .atlas
-                    .insert_shape(
-                        &self.device,
-                        &self.queue,
-                        (slot_key(layer.slot), size),
-                        &bitmap,
-                    )
+                    .insert_shape(&self.device, &self.queue, key(layer.slot), &bitmap)
                     .is_none()
                 {
                     return;
@@ -471,28 +495,17 @@ impl Renderer {
                 present.push((layer.slot, layer.color));
             }
             self.sync_atlas_events();
-            self.brand_layers.insert(cache_key, present);
+            self.icon_layers.insert((shape, size), present);
         }
-        let Some(layers) = self.brand_layers.get(&cache_key) else {
+        let Some(layers) = self.icon_layers.get(&(shape, size)) else {
             return;
         };
         let pos = [pos[0].round(), pos[1].round()];
         for &(slot, color) in layers {
-            let Some(entry) = self.atlas.get_shape((slot_key(slot), size)) else {
-                continue;
-            };
-            let w = f32::from(entry.size[0]);
-            let h = f32::from(entry.size[1]);
-            let u0 = f32::from(entry.uv[0]);
-            let v0 = f32::from(entry.uv[1]);
-            out.push_glyph(UiGlyphInstance {
-                pos,
-                size: [w, h],
-                uv_min: [u0, v0],
-                uv_max: [u0 + w, v0 + h],
-                color: crate::ui::layout::rgba(color, alpha),
-                clip,
-            });
+            if let Some(entry) = self.atlas.get_shape(key(slot)) {
+                let color = crate::ui::layout::rgba(color, alpha);
+                out.push_glyph(glyph_quad(&entry, pos, color, clip));
+            }
         }
     }
 
@@ -511,69 +524,10 @@ impl Renderer {
         clip: [f32; 4],
         out: &mut UiDrawList,
     ) {
-        let size =
-            px.round()
-                .clamp(1.0, f32::from(crate::ui::files::file_icons::MAX_SIZE)) as u16;
-        let slot_key = |slot: u8| {
-            FILE_ICON_SHAPE_BASE
-                | (u32::from(icon.index()) << 9)
-                | (u32::from(light) << 8)
-                | u32::from(slot)
-        };
-        let cache_key = (icon.index(), light, size);
-        let cached = self.file_icon_layers.get(&cache_key).is_some_and(|layers| {
-            layers
-                .iter()
-                .all(|&(slot, _)| self.atlas.get_shape((slot_key(slot), size)).is_some())
-        });
-        if !cached {
-            let mut present = Vec::new();
-            for layer in icon.layers(light, size) {
-                let bitmap = atlas::GlyphBitmap {
-                    width: u32::from(size),
-                    height: u32::from(size),
-                    left: 0,
-                    top: 0,
-                    alpha: &layer.mask,
-                };
-                if self
-                    .atlas
-                    .insert_shape(
-                        &self.device,
-                        &self.queue,
-                        (slot_key(layer.slot), size),
-                        &bitmap,
-                    )
-                    .is_none()
-                {
-                    return;
-                }
-                present.push((layer.slot, layer.color));
-            }
-            self.sync_atlas_events();
-            self.file_icon_layers.insert(cache_key, present);
-        }
-        let Some(layers) = self.file_icon_layers.get(&cache_key) else {
-            return;
-        };
-        let pos = [pos[0].round(), pos[1].round()];
-        for &(slot, color) in layers {
-            let Some(entry) = self.atlas.get_shape((slot_key(slot), size)) else {
-                continue;
-            };
-            let w = f32::from(entry.size[0]);
-            let h = f32::from(entry.size[1]);
-            let u0 = f32::from(entry.uv[0]);
-            let v0 = f32::from(entry.uv[1]);
-            out.push_glyph(UiGlyphInstance {
-                pos,
-                size: [w, h],
-                uv_min: [u0, v0],
-                uv_max: [u0 + w, v0 + h],
-                color: crate::ui::layout::rgba(color, alpha),
-                clip,
-            });
-        }
+        let shape = FILE_ICON_SHAPE_BASE | (u32::from(icon.index()) << 9) | (u32::from(light) << 8);
+        let size = icon_size(px, crate::ui::files::file_icons::MAX_SIZE);
+        let layers = || icon.layers(light, size);
+        self.emit_layers(shape, size, layers, pos, alpha, clip, out);
     }
 
     /// Draws a ring of `px` (square) with its top-left at `pos`, `share` of
@@ -589,7 +543,7 @@ impl Renderer {
         out: &mut UiDrawList,
     ) {
         use crate::ui::stats::{RING_MAX, RING_STEPS, ring_mask};
-        let size = px.round().clamp(1.0, f32::from(RING_MAX)) as u16;
+        let size = icon_size(px, RING_MAX);
         let step = (share.clamp(0.0, 1.0) * RING_STEPS as f32).round() as u32;
         if step == 0 {
             return;
@@ -599,13 +553,7 @@ impl Renderer {
             Some(entry) => entry,
             None => {
                 let mask = ring_mask(size, step as f32 / RING_STEPS as f32);
-                let bitmap = atlas::GlyphBitmap {
-                    width: u32::from(size),
-                    height: u32::from(size),
-                    left: 0,
-                    top: 0,
-                    alpha: &mask,
-                };
+                let bitmap = square_mask(size, &mask);
                 let entry = self
                     .atlas
                     .insert_shape(&self.device, &self.queue, key, &bitmap);
@@ -614,16 +562,8 @@ impl Renderer {
                 entry
             }
         };
-        let side = [f32::from(entry.size[0]), f32::from(entry.size[1])];
-        let uv = [f32::from(entry.uv[0]), f32::from(entry.uv[1])];
-        out.push_glyph(UiGlyphInstance {
-            pos: [pos[0].round(), pos[1].round()],
-            size: side,
-            uv_min: uv,
-            uv_max: [uv[0] + side[0], uv[1] + side[1]],
-            color,
-            clip,
-        });
+        let pos = [pos[0].round(), pos[1].round()];
+        out.push_glyph(glyph_quad(&entry, pos, color, clip));
     }
 
     /// Draws the xlr8 logo at `px` (square) with its top-left at `pos`, at
@@ -637,61 +577,9 @@ impl Renderer {
         clip: [f32; 4],
         out: &mut UiDrawList,
     ) {
-        let size = px.round().clamp(1.0, f32::from(crate::ui::logo::MAX_SIZE)) as u16;
-        let cached = self.logo_layers.get(&size).is_some_and(|layers| {
-            layers.iter().all(|&(slot, _)| {
-                self.atlas
-                    .get_shape((LOGO_SHAPE_BASE + u32::from(slot), size))
-                    .is_some()
-            })
-        });
-        if !cached {
-            let mut present = Vec::new();
-            for layer in crate::ui::logo::layers(size) {
-                let bitmap = atlas::GlyphBitmap {
-                    width: u32::from(size),
-                    height: u32::from(size),
-                    left: 0,
-                    top: 0,
-                    alpha: &layer.mask,
-                };
-                let key = (LOGO_SHAPE_BASE + u32::from(layer.slot), size);
-                if self
-                    .atlas
-                    .insert_shape(&self.device, &self.queue, key, &bitmap)
-                    .is_none()
-                {
-                    return;
-                }
-                present.push((layer.slot, layer.color));
-            }
-            self.sync_atlas_events();
-            self.logo_layers.insert(size, present);
-        }
-        let Some(layers) = self.logo_layers.get(&size) else {
-            return;
-        };
-        let pos = [pos[0].round(), pos[1].round()];
-        for &(slot, color) in layers {
-            let Some(entry) = self
-                .atlas
-                .get_shape((LOGO_SHAPE_BASE + u32::from(slot), size))
-            else {
-                continue;
-            };
-            let w = f32::from(entry.size[0]);
-            let h = f32::from(entry.size[1]);
-            let u0 = f32::from(entry.uv[0]);
-            let v0 = f32::from(entry.uv[1]);
-            out.push_glyph(UiGlyphInstance {
-                pos,
-                size: [w, h],
-                uv_min: [u0, v0],
-                uv_max: [u0 + w, v0 + h],
-                color: crate::ui::layout::rgba(color, alpha),
-                clip,
-            });
-        }
+        let size = icon_size(px, crate::ui::logo::MAX_SIZE);
+        let layers = || crate::ui::logo::layers(size);
+        self.emit_layers(LOGO_SHAPE_BASE, size, layers, pos, alpha, clip, out);
     }
 
     /// Draws the icon glyph of `shaped` with its rasterized bitmap (its ink,
@@ -726,18 +614,11 @@ impl Renderer {
         let h = f32::from(entry.size[1]);
         let x = (slot[0] + (slot[2] - w) * 0.5).round();
         let y = (slot[1] + (slot[3] - h) * 0.5).round();
-        let u0 = f32::from(entry.uv[0]);
-        let v0 = f32::from(entry.uv[1]);
-        out.push_glyph(UiGlyphInstance {
-            pos: [x, y],
-            size: [w, h],
-            uv_min: [u0, v0],
-            uv_max: [u0 + w, v0 + h],
-            color,
-            clip,
-        });
+        out.push_glyph(glyph_quad(&entry, [x, y], color, clip));
     }
 
+    /// Rasterizes every glyph of `shaped` into the shared atlas and pushes its
+    /// [`UiGlyphInstance`]s into `out` at top-left `pos` (physical pixels).
     pub fn emit_ui_text(
         &mut self,
         shaped: &crate::ui::text::ShapedText,
@@ -769,26 +650,9 @@ impl Renderer {
             }
             let x = (pos[0] + g.x + f32::from(entry.offset[0])).round();
             let y = (pos[1] + g.y - f32::from(entry.offset[1])).round();
-            let w = f32::from(entry.size[0]);
-            let h = f32::from(entry.size[1]);
-            let u0 = f32::from(entry.uv[0]);
-            let v0 = f32::from(entry.uv[1]);
-            out.push_glyph(UiGlyphInstance {
-                pos: [x, y],
-                size: [w, h],
-                uv_min: [u0, v0],
-                uv_max: [u0 + w, v0 + h],
-                color,
-                clip,
-            });
+            out.push_glyph(glyph_quad(&entry, [x, y], color, clip));
         }
-        let events = self.atlas.take_events();
-        if events.texture_changed {
-            self.pipelines.rebind_atlas(&self.device, &self.atlas);
-        }
-        if events.reset {
-            self.full_damage = true;
-        }
+        self.sync_atlas_events();
     }
 
     /// Draws an emoji in its own colors. `false` when its font has none: it
@@ -900,6 +764,15 @@ impl Renderer {
         }
     }
 
+    /// Everything is rasterized again, in its new size.
+    fn forget_glyphs(&mut self) {
+        self.atlas.clear(&self.device);
+        self.icon_layers.clear();
+        self.clear_emoji();
+        self.sync_atlas_events();
+        self.full_damage = true;
+    }
+
     /// Applies a new window scale factor (DPI change): font size and cell
     /// metrics follow it, the atlas is emptied and every line is rebuilt on
     /// the next update. The caller resizes the terminal and PTY with the new
@@ -911,13 +784,7 @@ impl Renderer {
         self.scale = scale;
         self.fonts.set_scale(scale);
         self.cell = self.fonts.cell_metrics();
-        self.atlas.clear(&self.device);
-        self.logo_layers.clear();
-        self.brand_layers.clear();
-        self.file_icon_layers.clear();
-        self.clear_emoji();
-        self.sync_atlas_events();
-        self.full_damage = true;
+        self.forget_glyphs();
         log::debug!(
             "scale factor {scale}: cell size {}x{} px",
             self.cell.width,
@@ -934,13 +801,7 @@ impl Renderer {
         if self.fonts.params() != font {
             resized |= self.fonts.set_params(font);
             self.cell = self.fonts.cell_metrics();
-            self.atlas.clear(&self.device);
-            self.logo_layers.clear();
-            self.brand_layers.clear();
-            self.file_icon_layers.clear();
-            self.clear_emoji();
-            self.sync_atlas_events();
-            self.full_damage = true;
+            self.forget_glyphs();
             log::debug!(
                 "font {} px: cell size {}x{} px",
                 font.size,
@@ -1094,8 +955,6 @@ impl Renderer {
         self.suppress_native_grid = suppress;
     }
 
-    /// Emits projected terminal rows directly from `term` into `out` (zero-copy
-    /// block rendering) using the shared glyph atlas and palette.
     /// Projects terminal cells from a pre-captured [`ProjectedRowsSnapshot`]
     /// into `out` without holding `term.lock()` (SPEC 20).
     pub fn emit_projected_snapshot(
@@ -1218,8 +1077,6 @@ impl Renderer {
         Some(0..end)
     }
 
-    /// Draws one frame, including any UI primitives in `ui` at the end of the
-    /// same render pass.
     /// Creates the texture of `id` (SPEC 23); see [`ImageStore::upload`].
     pub fn upload_image(&mut self, id: ImageId, image: &DecodedImage) -> bool {
         self.images.upload(
@@ -1249,6 +1106,8 @@ impl Renderer {
         self.images.bytes()
     }
 
+    /// Draws one frame, including any UI primitives in `ui` at the end of the
+    /// same render pass.
     pub fn render(&mut self, ui: &mut UiDrawList) -> Result<(), RenderError> {
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,

@@ -257,18 +257,16 @@ impl BlockViewport {
         self.selected = id;
     }
 
+    /// The command blocks, without the banner.
+    fn command_ids(&self) -> Vec<BlockId> {
+        let ids = self.entries.iter().map(|e| e.id);
+        ids.filter(|id| id.is_command()).collect()
+    }
+
     /// Selects the previous command block (skipping the banner) and scrolls it
     /// into view.
     pub fn select_prev(&mut self, viewport_height: f32) -> Option<BlockId> {
-        let command_ids: Vec<BlockId> = self
-            .entries
-            .iter()
-            .filter(|e| e.id.is_command())
-            .map(|e| e.id)
-            .collect();
-        if command_ids.is_empty() {
-            return None;
-        }
+        let command_ids = self.command_ids();
         let target = match self.selected {
             Some(cur) => match command_ids.iter().position(|&id| id == cur) {
                 Some(0) => command_ids[0],
@@ -285,22 +283,14 @@ impl BlockViewport {
     /// Selects the next command block (skipping the banner) and scrolls it into
     /// view.
     pub fn select_next(&mut self, viewport_height: f32) -> Option<BlockId> {
-        let command_ids: Vec<BlockId> = self
-            .entries
-            .iter()
-            .filter(|e| e.id.is_command())
-            .map(|e| e.id)
-            .collect();
-        if command_ids.is_empty() {
-            return None;
-        }
+        let command_ids = self.command_ids();
         let target = match self.selected {
             Some(cur) => match command_ids.iter().position(|&id| id == cur) {
                 Some(idx) if idx + 1 < command_ids.len() => command_ids[idx + 1],
                 Some(_) => *command_ids.last()?,
-                None => command_ids[0],
+                None => *command_ids.first()?,
             },
-            None => command_ids[0],
+            None => *command_ids.first()?,
         };
         self.selected = Some(target);
         self.scroll_to_block(target, viewport_height);
