@@ -514,7 +514,9 @@ pub fn expand_snippet_template(
                 }
             }
         }
-        let ch = template[i..].chars().next().unwrap();
+        let Some(ch) = template[i..].chars().next() else {
+            break;
+        };
         out.push(ch);
         if ch == '\n' {
             cur_line += 1;

@@ -774,6 +774,7 @@ fn parse_tsc(
     let re = Regex::new(
         r"^(?P<file>.+?)\((?P<line>\d+),(?P<col>\d+)\):\s+(?P<severity>error|warning|message)\s+(?P<code>TS\d+):\s+(?P<message>.+)$",
     )
+    // A fixed pattern, which the tests compile.
     .expect("valid tsc regex");
 
     let mut out = Vec::new();

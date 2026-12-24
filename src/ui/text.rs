@@ -253,6 +253,7 @@ impl TextCache {
         let entry = self
             .entries
             .get_mut(probe_ref)
+            // Inserted right above when it was missing.
             .expect("entry just inserted or confirmed present");
         entry.last_used = tick;
         &entry.shaped

@@ -169,20 +169,10 @@ impl FsWorker {
                             let mut between = |emit: &mut dyn FnMut(UserEvent)| {
                                 while let Ok(next) = rx.try_recv() {
                                     match next {
-                                        list @ (FsRequest::ListDir { .. }
-                                        | FsRequest::ReadFile { .. }
-                                        | FsRequest::Search { .. }
-                                        | FsRequest::WriteFile { .. }
-                                        | FsRequest::CreateFile { .. }
-                                        | FsRequest::CreateDir { .. }
-                                        | FsRequest::RenamePath { .. }
-                                        | FsRequest::DuplicatePath { .. }
-                                        | FsRequest::MovePath { .. }
-                                        | FsRequest::ImportPath { .. }
-                                        | FsRequest::DeletePath { .. }) => {
-                                            handle(list, &mut rules_cache, emit);
+                                        index @ FsRequest::BuildIndex { .. } => {
+                                            queue.push_back(index);
                                         }
-                                        other => queue.push_back(other),
+                                        other => handle(other, &mut rules_cache, emit),
                                     }
                                 }
                             };
@@ -337,22 +327,19 @@ fn handle(request: FsRequest, rules_cache: &mut DirRulesCache, emit: &mut dyn Fn
             path,
             bytes,
             version,
-        } => match super::ops::write_file_atomic(&path, &bytes) {
-            Ok(mtime) => emit(UserEvent::FileSaved {
+        } => {
+            let (mtime, error) = match super::ops::write_file_atomic(&path, &bytes) {
+                Ok(mtime) => (mtime, None),
+                Err(err) => (None, Some(err)),
+            };
+            emit(UserEvent::FileSaved {
                 request,
                 path,
                 version,
                 mtime,
-                error: None,
-            }),
-            Err(err) => emit(UserEvent::FileSaved {
-                request,
-                path,
-                version,
-                mtime: None,
-                error: Some(err),
-            }),
-        },
+                error,
+            });
+        }
         FsRequest::CreateFile { request, path } => {
             emit(UserEvent::FsOpDone {
                 request,

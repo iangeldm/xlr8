@@ -459,7 +459,7 @@ fn closing_for(open: char) -> char {
         '(' => ')',
         '[' => ']',
         '{' => '}',
-        _ => unreachable!(),
+        other => other,
     }
 }
 
@@ -468,7 +468,7 @@ fn opening_for(close: char) -> char {
         ')' => '(',
         ']' => '[',
         '}' => '{',
-        _ => unreachable!(),
+        other => other,
     }
 }
 

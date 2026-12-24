@@ -230,7 +230,15 @@ pub fn save(path: &Path, project: &ApiProject) -> io::Result<()> {
 }
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
-    let text = fs::read_to_string(path).ok()?;
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) => {
+            if err.kind() != io::ErrorKind::NotFound {
+                log::warn!("api: cannot read {}: {err}", path.display());
+            }
+            return None;
+        }
+    };
     match serde_json::from_str(&text) {
         Ok(value) => Some(value),
         Err(err) => {
@@ -246,7 +254,8 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
     write_atomic(path, text.as_bytes())
 }
 
-/// `.tmp` + rename, creating the folders.
+/// As [`crate::config::init::write_atomic`], creating the folders. A file
+/// that already holds `bytes` is left alone.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if fs::read(path).is_ok_and(|old| old == bytes) {
         return Ok(());
@@ -254,13 +263,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = fs::remove_file(&tmp);
-    })
+    crate::config::init::write_atomic(path, bytes)
 }
 
 /// A folder for a test, removed when dropped.

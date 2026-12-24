@@ -137,10 +137,8 @@ pub fn write_cache(path: &Path, cache: &ModelCache) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("json.tmp");
     let text = serde_json::to_string(cache).map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    crate::config::init::write_atomic(path, text.as_bytes())
 }
 
 /// The model list: the cache when younger than 24 h (and not `force`),

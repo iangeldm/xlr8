@@ -16,7 +16,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::SystemTime;
 
 use portable_pty::CommandBuilder;
@@ -209,25 +209,16 @@ fn write_scripts(kind: ShellKind, dir: &Path) -> io::Result<usize> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let tmp = tmp_path(&path);
-        std::fs::write(&tmp, content)?;
-        if let Err(err) = std::fs::rename(&tmp, &path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(err);
-        }
+        crate::config::init::write_atomic(&path, content.as_bytes())?;
         written += 1;
     }
     Ok(written)
 }
 
-fn tmp_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
-    path.with_file_name(name)
-}
-
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
