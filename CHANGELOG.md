@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.2] - 2026-12-24
+
 ### Fixed
 
 - **Files in Latin-1 or Windows-1252 keep their characters.** They opened with `�` and lost them when saved. They now open with their accents and are saved in their encoding. If you type a character it does not have, the file is saved in UTF-8 and a notice says so. Replace in Files writes in their encoding too.
@@ -1170,7 +1172,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.15.1...HEAD
+[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.15.2...HEAD
+[1.15.2]: https://github.com/iangeldm/xlr8/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/iangeldm/xlr8/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/iangeldm/xlr8/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/iangeldm/xlr8/compare/v1.13.1...v1.14.0

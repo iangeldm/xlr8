@@ -3,7 +3,7 @@
 Cambios publicados por decisión directa del equipo, fuera del flujo de specs.
 Cada entrada dice qué se hizo y por qué no tuvo spec.
 
-## Sin publicar — Codificación y secretos (2026-12-24)
+## v1.15.2 — Codificación y secretos (2026-12-24)
 
 Dos decisiones que dejó abiertas la [SPEC 41](41-revision-de-codigo.md), tomadas por el usuario al cerrarla.
 

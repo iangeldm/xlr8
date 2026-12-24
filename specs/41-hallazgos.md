@@ -188,7 +188,7 @@ Las líneas son las del final de la revisión e incluyen los tests del propio ar
 | 82 | `renderer/mod.rs`, `renderer/image.rs` | rendimiento | Cada emoji en color (hallazgo 6) tenía su textura y su dibujo: una pantalla llena de ellos se desplazaba un 13 % más lento que en la v1.15.0 | Corregido: comparten una textura y se dibujan juntos. Test y capturas | 208a3c0 |
 | 83 | `ui/viewer/` | error | En una línea con resaltado, el texto que sigue a un emoji puede pisar al de al lado | No se aplica: ya pasaba en la v1.15.0 y cambia lo que se ve. Al ROADMAP | — |
 | 84 | `files/watch.rs` | test | En macOS, el test del vigilante de carpetas fallaba a veces: tomaba el aviso tardío de la propia carpeta por el del archivo nuevo | Corregido: espera al aviso que trae archivos. Visto en CI | 7b0dbbb |
-| 85 | `remote/server/tests.rs` | test | `stopping_closes_the_port` falló una vez en Ubuntu: el puerto seguía ocupado justo después de cerrar el servidor, con otros tests en marcha | Corregido: lo reintenta hasta 5 s. Visto en CI; no se ha reproducido en local | — |
+| 85 | `remote/server/tests.rs` | test | `stopping_closes_the_port` falló una vez en Ubuntu: el puerto seguía ocupado justo después de cerrar el servidor, con otros tests en marcha | Corregido: lo reintenta hasta 5 s. Visto en CI; no se ha reproducido en local | a9e2dfa |
 
 ## Disco en el hilo de la interfaz
 
