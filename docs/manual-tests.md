@@ -174,3 +174,25 @@ On each system, with its own keys ([shortcuts](shortcuts.md)):
    installed: `F12`, `Ctrl+Shift+I`, `Ctrl+.` on a name not imported, and accept
    an auto-import.
 7. Preview the README of a project with badges, and its diff.
+
+## Code review (v1.15.1)
+
+Linux and macOS, except where it says otherwise.
+
+1. Run `sleep 30` (or any program that does not read) in a terminal, paste a
+   text of 1 MB into it and press some keys.
+   - **Expected:** the window keeps answering; the text arrives when the program
+     ends or reads it.
+2. Repeat it in an SSH terminal.
+3. In a repository, create a link to a folder (`ln -s src link`) and discard it
+   from Changes.
+   - **Expected:** the link goes away and the folder stays.
+4. Open a file through a symbolic link, edit it and save.
+   - **Expected:** the link is still a link, and its file has the change.
+5. Set the interface to 125, 150 and 200 % and look at the sidebar, the header
+   of a file and the status bar.
+   - **Expected:** no icon covers its text.
+6. Name a tab `🚀 build` and open a file with emoji.
+   - **Expected:** they show in color with the system's font.
+7. Any system, with a phone paired: open the diff of a changed `.env` in Remote.
+   - **Expected:** its keys, with the values covered.

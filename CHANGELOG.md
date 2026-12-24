@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.1] - 2026-12-24
+
+A review of the code ([SPEC 41](specs/41-revision-de-codigo.md)): it fixes what it found and removes what nothing used. No new features, and your files keep their format. Built and tested on Windows; the [manual tests](docs/manual-tests.md) on Linux and macOS are still pending.
+
+### Changed
+
+- **Icons keep the size of the design at every scale.** They were scaled twice, so at 125, 150 and 200 % they grew more than the text and covered it. At those scales they now look smaller. At 100 % nothing changes.
+
+  ![The same window at 200 %, before and after](docs/images/spec-41/icons-before-after.png)
+
+- **Emoji in color** in tabs, menus, panels and the code editor. They were silhouettes of one color. In the terminal they stay as they were.
+- In a very narrow window, a header hides the buttons that do not fit instead of drawing them over the name.
+- Importing a `curl` command names each option it ignores on its own: `-s`, `-S` instead of `-sS`.
+
+### Fixed
+
+**Your files**
+
+- Saving a UTF-16 file keeps it in UTF-16. It was written as UTF-8.
+- Saving through a symbolic link keeps the link. It was replaced by a copy.
+- Moving a folder to another drive no longer loses the links it could not copy.
+- A download or an export that fails or is cancelled leaves the file it was going to replace as it was.
+- Importing snippets never empties a `config.json` that cannot be read, and keeps what was saved while the dialog was open.
+- A history or a list of SQL connections that cannot be read at start is no longer overwritten.
+- Staging a hunk of a file that is not UTF-8 stages its exact bytes.
+- A settings change saved while xlr8 starts is no longer lost.
+
+**Your secrets**
+
+- Remote: the diff of a `.env` reaches the phone without its values. They are removed on the computer, also in commits and renamed files.
+- AI commit messages leave out a `.env` that was renamed and key files with quotes in their name.
+- The history of the API client no longer keeps part of a secret that contains another one, or a percent-encoded one.
+
+**Crashes and freezes**
+
+- YAML and Markdown nested thousands of levels deep, and OpenAPI schemas that include themselves, no longer close xlr8.
+- Linux and macOS: a long paste into a program that does not read it no longer freezes the window.
+- With a full disk, the history no longer keeps a processor core busy.
+- Git hooks and SSH commands that leave something running no longer block xlr8.
+- An update download that stalls gives up after 20 seconds.
+
+**The rest**
+
+- `.jsx` files have syntax highlighting, the same as `.tsx`.
+- `Tab` in a snippet goes to the next stop after you type in the one before.
+- A folder where you run `git init` is seen as a project without reopening the tab.
+- Blocks stay on their lines after a program changes the column mode.
+- Source Control works with `diff.noprefix`, with git in another language and with `[` or `*` in a file name. Publish Branch can be cancelled and offers the terminal when it needs credentials.
+- API client: `{{env.NAME}}` works in the authentication and the proxy. The cURL importer understands joined options, `--json` and `--form-string`.
+- SQL: PostgreSQL arrays no longer swallow the next statement, and login errors that are not UTF-8 are shown.
+- Cancelling an AI commit message no longer cancels the next ones.
+- The live preview serves pages that are not UTF-8.
+
+### Internal
+
+- `src/app.rs` went from 12,036 to 2,432 lines, in modules by area, and repeated or unused code is gone. Every finding is in the [log of the review](specs/41-hallazgos.md).
+
 ## [1.15.0] - 2026-12-23
 
 Edit a file right in its diff, with an editor that knows your types, tags, imports and colors; Markdown as GitHub shows it; and one menu for the whole app ([SPEC 40](specs/40-editor-inteligente-y-edicion-en-los-diffs.md)). Built and tested on Windows; Linux and macOS are covered by CI only, and the [manual tests](docs/manual-tests.md) there are still pending.
@@ -1106,7 +1163,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.15.0...HEAD
+[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.15.1...HEAD
+[1.15.1]: https://github.com/iangeldm/xlr8/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/iangeldm/xlr8/compare/v1.14.0...v1.15.0
 [1.14.0]: https://github.com/iangeldm/xlr8/compare/v1.13.1...v1.14.0
 [1.13.1]: https://github.com/iangeldm/xlr8/compare/v1.13.0...v1.13.1

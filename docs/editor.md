@@ -70,7 +70,8 @@ All validation, external CLI linting, and formatting run off the UI thread on a 
 
 ## Saving, external changes & read-only files
 
-- **`Ctrl+S` (`Cmd+S`)** saves the active tab atomically (writes to a temporary file in the same directory and renames it) on `fs-worker`, preserving original `LF`/`CRLF` line endings and UTF-8 BOM, and trimming trailing whitespace when `code_editor.trim_trailing_whitespace` is enabled.
+- **`Ctrl+S` (`Cmd+S`)** saves the active tab atomically (writes to a temporary file in the same directory and renames it) on `fs-worker`, preserving original `LF`/`CRLF` line endings, the UTF-8 BOM and UTF-16, and trimming trailing whitespace when `code_editor.trim_trailing_whitespace` is enabled.
+- **Symbolic links** stay links: what is saved is the file they point at.
 - **`Ctrl+Shift+S` (`Cmd+Shift+S`)** saves all modified tabs across open editor windows.
 - **Optional auto-save:** off by default (`code_editor.auto_save: false`) to avoid triggering unexpected hot-reloads while typing; configurable with `code_editor.auto_save_delay_ms` (`300..=10000` ms).
 - **External changes:** if an unmodified file changes on disk, it reloads silently while preserving scroll position; if it has unsaved local edits, a non-blocking **Changed on disk** banner appears with `Reload` and `Keep Mine`. If deleted externally while dirty, a **Deleted on disk — Save to recreate** banner appears.

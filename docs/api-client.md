@@ -139,7 +139,8 @@ written as `{{name}}`). Check two and press **Compare** to see their diff.
   includes them and warns.
 - Paste a `curl …` command (bash or cmd quoting) into the URL bar, or use
   **Import cURL from clipboard…**. A Bearer token or `-u` password goes to the
-  keyring.
+  keyring. `--json`, `--form-string` and joined options such as `-sSL` work
+  too; what xlr8 does not use is listed as ignored.
 - **Import…** reads Postman v2.1 collections and OpenAPI 3.0/3.1 (JSON or
   YAML). Scripts and tests are dropped with a warning; only internal `$ref`s
   are followed.

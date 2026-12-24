@@ -84,7 +84,7 @@ The folder of the terminal's project, or the terminal's folder. Nothing outside 
 
 ## Changes
 
-Staged and unstaged files with `+` and `−` lines and their diff, and the last 200 commits of every branch. Open a commit to read its message, files and diffs. Read only.
+Staged and unstaged files with `+` and `−` lines and their diff, and the last 200 commits of every branch. Open a commit to read its message, files and diffs. Read only. The diff of a `.env` shows its keys only: the computer removes the values before sending it. `project.hide_env_values: false` sends it whole.
 
 ## Project
 
