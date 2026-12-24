@@ -9,10 +9,11 @@
 //! - `Validate` runs `parse_config` (the reload rules) and answers with
 //!   diagnostics tagged with the request's `seq`.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -22,6 +23,7 @@ use crate::config::patch::{self, ConfigPatch, PatchError};
 use crate::config::paths::Paths;
 use crate::config::theme::Theme;
 use crate::event::UserEvent;
+use crate::files::snippets::{self, UserSnippet};
 
 use super::transfer::{self, DialogFuture, DialogKind};
 use super::{Diagnostic, Severity, ThemeCard};
@@ -511,6 +513,10 @@ fn flush(
 /// `ResetAll` first keeps the current file as `config.json.bak` and ignores
 /// its contents, so a reset works even when the file does not parse.
 fn write_patches(paths: &Paths, patches: &[ConfigPatch]) -> Result<(), String> {
+    // The import of snippets writes from its own thread: one at a time, or a
+    // change made in between would be lost.
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
     let file = paths.config_file();
     let reset = patches.first() == Some(&ConfigPatch::ResetAll);
     let current = if reset {
@@ -525,6 +531,29 @@ fn write_patches(paths: &Paths, patches: &[ConfigPatch]) -> Result<(), String> {
         Err(err @ PatchError::NotObject) => return Err(format!("{err}; change not applied")),
     };
     write_config(&file, text.as_bytes())
+}
+
+/// Merges the snippets of an xlr8 or VS Code file into `current` and writes
+/// them to `config.json`. Returns how many there were.
+pub fn import_snippets(
+    paths: &Paths,
+    raw: &str,
+    language: &str,
+    mut current: BTreeMap<String, Vec<UserSnippet>>,
+) -> Result<usize, String> {
+    let mut count = 0usize;
+    for (lang, list) in snippets::import_snippets_json(raw, language)? {
+        let bucket = current.entry(lang).or_default();
+        for snip in list {
+            bucket.retain(|s| s.prefix != snip.prefix);
+            bucket.push(snip);
+            count += 1;
+        }
+    }
+    let value = serde_json::to_value(&current).map_err(|e| e.to_string())?;
+    let path = patch::parse_path("code_editor.snippets.by_language");
+    write_patches(paths, &[ConfigPatch::Set { path, value }])?;
+    Ok(count)
 }
 
 fn save_config_text(paths: &Paths, text: &str) -> Result<(), String> {
@@ -825,6 +854,39 @@ mod tests {
         assert_eq!(text, "{\n  \"version\": 1\n}\n");
         let bak = std::fs::read_to_string(paths.config_dir.join("config.json.bak")).unwrap();
         assert_eq!(bak, "{ \"theme\": ,}");
+        let _ = std::fs::remove_dir_all(paths.config_dir.parent().unwrap());
+    }
+
+    /// Any error reading `config.json` was taken for a missing file, and an
+    /// almost empty one was written over it (SPEC 41).
+    #[test]
+    fn importing_snippets_never_loses_an_unreadable_config() {
+        let paths = temp_paths("snippets");
+        std::fs::create_dir_all(&paths.config_dir).unwrap();
+        let snippets = r#"{ "Log": { "prefix": "clg", "body": "console.log($1)" } }"#;
+        let import = || import_snippets(&paths, snippets, "javascript", BTreeMap::new());
+        // Not UTF-8: it exists, but it cannot be read as text.
+        let broken = b"{ \"version\": 1, \"theme\": \"\xff\" }";
+        std::fs::write(paths.config_file(), broken).unwrap();
+        assert!(import().is_err());
+        assert_eq!(std::fs::read(paths.config_file()).unwrap(), broken);
+        // Not JSON.
+        std::fs::write(paths.config_file(), "{ \"version\": 1,").unwrap();
+        assert!(import().is_err());
+        assert_eq!(
+            std::fs::read_to_string(paths.config_file()).unwrap(),
+            "{ \"version\": 1,"
+        );
+        // Missing: created. Valid: the rest of it stays.
+        std::fs::remove_file(paths.config_file()).unwrap();
+        assert_eq!(import(), Ok(1));
+        std::fs::write(paths.config_file(), r#"{ "version": 1, "theme": "x" }"#).unwrap();
+        assert_eq!(import(), Ok(1));
+        let text = std::fs::read_to_string(paths.config_file()).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["theme"], json!("x"));
+        let list = &value["code_editor"]["snippets"]["by_language"]["javascript"];
+        assert_eq!(list[0]["prefix"], json!("clg"));
         let _ = std::fs::remove_dir_all(paths.config_dir.parent().unwrap());
     }
 

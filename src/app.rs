@@ -1866,15 +1866,14 @@ impl App {
 
     /// Imports xlr8 or VS Code snippets JSON and merges them into `config.json` off the UI thread.
     fn import_snippets_dialog(&mut self, default_language: String) {
-        let mut current = self
+        let current = self
             .settings
             .config
             .code_editor
             .snippets
             .by_language
             .clone();
-        let Some(config_path) = crate::config::paths::Paths::detect().map(|p| p.config_file())
-        else {
+        let Some(paths) = crate::config::paths::Paths::detect() else {
             self.push_toast(
                 ToastKind::Warning,
                 "Cannot locate config directory to save imported snippets.".to_owned(),
@@ -1894,35 +1893,12 @@ impl App {
                 let res = std::fs::read_to_string(&path)
                     .map_err(|e| e.to_string())
                     .and_then(|raw| {
-                        crate::files::snippets::import_snippets_json(&raw, &default_language)
-                    })
-                    .and_then(|imported| {
-                        let mut count = 0usize;
-                        for (lang, list) in imported {
-                            let bucket = current.entry(lang).or_default();
-                            for snip in list {
-                                bucket.retain(|s| s.prefix != snip.prefix);
-                                bucket.push(snip);
-                                count += 1;
-                            }
-                        }
-                        let val = serde_json::to_value(&current).map_err(|e| e.to_string())?;
-                        let existing = std::fs::read_to_string(&config_path)
-                            .unwrap_or_else(|_| "{\n  \"version\": 1\n}\n".to_owned());
-                        let patched = crate::config::patch::apply_to_text(
-                            Some(&existing),
-                            &[crate::config::patch::ConfigPatch::Set {
-                                path: vec![
-                                    "code_editor".to_owned(),
-                                    "snippets".to_owned(),
-                                    "by_language".to_owned(),
-                                ],
-                                value: val,
-                            }],
+                        crate::ui::settings::worker::import_snippets(
+                            &paths,
+                            &raw,
+                            &default_language,
+                            current,
                         )
-                        .map_err(|e| e.to_string())?;
-                        std::fs::write(&config_path, patched).map_err(|e| e.to_string())?;
-                        Ok(count)
                     });
                 match res {
                     Ok(count) => {
