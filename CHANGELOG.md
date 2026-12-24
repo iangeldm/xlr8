@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Files in Latin-1 or Windows-1252 keep their characters.** They opened with `�` and lost them when saved. They now open with their accents and are saved in their encoding. If you type a character it does not have, the file is saved in UTF-8 and a notice says so. Replace in Files writes in their encoding too.
+- The footer of the editor names the encoding of a UTF-16 file. It said UTF-8.
+- Searching the project finds text in a UTF-16 file with unsaved changes.
+
 ## [1.15.1] - 2026-12-24
 
 A review of the code ([SPEC 41](specs/41-revision-de-codigo.md)): it fixes what it found and removes what nothing used. No new features, and your files keep their format. Built and tested on Windows; the [manual tests](docs/manual-tests.md) on Linux and macOS are still pending.

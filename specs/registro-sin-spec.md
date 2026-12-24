@@ -3,6 +3,13 @@
 Cambios publicados por decisión directa del equipo, fuera del flujo de specs.
 Cada entrada dice qué se hizo y por qué no tuvo spec.
 
+## Sin publicar — Codificación y secretos (2026-12-24)
+
+Dos decisiones que dejó abiertas la [SPEC 41](41-revision-de-codigo.md), tomadas por el usuario al cerrarla.
+
+- **Latin-1 y Windows-1252:** el archivo se abre y se guarda en su codificación. Se elige cuando no tiene marca de orden y sus bytes no son UTF-8 válido, salvo que haya más caracteres UTF-8 correctos que bytes dañados. Si se escribe algo que no cabe, el archivo pasa a UTF-8 y un aviso lo dice.
+- **Mensajes de commit con IA:** a los nombres de la SPEC 17 se suman `*.env` y `.dev.vars*`, que van solo por nombre.
+
 ## v0.19.0 — Ventanas propias y correcciones de UI (2026-12-09)
 
 Decisión directa del equipo: una release minor con fallos y detalles vistos al usar la app, y las ventanas propias pedidas en la misma lista. No tuvo spec porque nació como lista de fallos; la parte de ventanas propias se aceptó hacer en esta versión sabiendo que es del tamaño de una spec.

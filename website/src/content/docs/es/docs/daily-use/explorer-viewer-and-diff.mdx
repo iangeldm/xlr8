@@ -37,7 +37,7 @@ El panel **Changes** lista los archivos modificados frente a `HEAD` agrupados en
 Al abrir un archivo desde **Files**, se muestra en lugar de la terminal dentro de esa misma pestaña: **tu shell sigue ejecutándose en segundo plano** y el PTY conserva su tamaño exacto.
 
 - **Resaltado de sintaxis (~200 gramáticas):** impulsado por `syntect` y `two-face` en un hilo `highlight-worker`. Detecta el lenguaje por extensión, nombre de archivo o _shebang_, usa checkpoints cada 256 líneas para colorear solo lo visible y toma los colores de tu tema activo (`ui.syntax.*` o paleta ANSI), por lo que cambiar de tema recolorea el archivo al instante.
-- **Codificación y límites seguros:** soporta UTF-8 y UTF-16 con BOM, y guarda cada archivo en la que tenía. Los archivos binarios, archivos mayores a 5 MB o 100 000 líneas (con opción de abrir en texto plano) y archivos mayores a 64 MB muestran estados dedicados sin bloquear la app.
+- **Codificación y límites seguros:** soporta UTF-8, UTF-16 con BOM y Windows-1252 (Latin-1), y guarda cada archivo en la que tenía. Los archivos binarios, archivos mayores a 5 MB o 100 000 líneas (con opción de abrir en texto plano) y archivos mayores a 64 MB muestran estados dedicados sin bloquear la app.
 - **Recarga automática:** si un agente de IA o tu editor modifica el archivo en disco, el visor se refresca automáticamente.
 - **Acciones por línea:** menú en cada línea para copiar texto, copiar `ruta:línea` o abrir ese archivo exactamente en esa línea en tu editor externo.
 

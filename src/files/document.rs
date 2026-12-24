@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use super::code_buffer::{Encoding, LineEnding};
+use super::code_buffer::{Encoding, LineEnding, from_windows_1252};
 use crate::media::MediaKind;
 
 /// Identifier of a loaded document (the request that read it).
@@ -197,8 +197,8 @@ pub fn is_binary(head: &[u8]) -> bool {
     head.iter().take(BINARY_SNIFF).any(|&b| b == 0)
 }
 
-/// UTF-8 (BOM dropped), or UTF-16 LE/BE with a BOM; invalid sequences
-/// become `U+FFFD`.
+/// A whole file in the encoding [`Encoding::of`] tells, without its BOM;
+/// invalid sequences become `U+FFFD`.
 pub fn decode(bytes: &[u8]) -> String {
     let utf16 = |bytes: &[u8], le: bool| {
         let units = bytes.chunks(2).map(|c| {
@@ -218,6 +218,9 @@ pub fn decode(bytes: &[u8]) -> String {
     }
     if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         return utf16(rest, false);
+    }
+    if Encoding::of(bytes) == Encoding::Windows1252 {
+        return from_windows_1252(bytes);
     }
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     String::from_utf8_lossy(bytes).into_owned()
@@ -514,7 +517,43 @@ mod tests {
         assert_eq!(decode(b"\xEF\xBB\xBFhola"), "hola");
         assert_eq!(decode(&[0xFF, 0xFE, b'h', 0, b'i', 0]), "hi");
         assert_eq!(decode(&[0xFE, 0xFF, 0, b'h', 0, b'i']), "hi");
-        assert_eq!(decode(b"a\xFFb"), "a\u{FFFD}b");
+        assert_eq!(decode(b"a\xFFb"), "aÿb");
+        assert_eq!(decode(b"\x80 caf\xE9 \x93x\x94"), "€ café “x”");
+        // UTF-8 with one damaged byte is not taken for something else.
+        assert_eq!(decode("ñandú ".as_bytes()), "ñandú ");
+        assert_eq!(decode(b"\xC3\xB1and\xC3\xBA \xFF"), "ñandú \u{FFFD}");
+    }
+
+    #[test]
+    fn latin_1_comes_back_byte_by_byte_and_grows_to_utf_8() {
+        use crate::files::code_buffer::CodeBuffer;
+        let mut bytes: Vec<u8> = (0x20..=0xFF).collect();
+        bytes.extend(b"\r\nma\xF1ana\r\n");
+        let path = temp_file("latin", &bytes);
+        let doc = load(1, &path, false).expect("text");
+        let _ = fs::remove_file(&path);
+        assert_eq!(doc.encoding, Encoding::Windows1252);
+        assert_eq!(doc.line(1), "mañana");
+        let mut buffer =
+            CodeBuffer::from_normalized(&doc.text, doc.line_ending, doc.encoding, doc.mtime);
+        assert!(!buffer.widen_encoding());
+        assert_eq!(buffer.serialize_bytes(false), bytes);
+        buffer.lines[1].push('é');
+        assert!(
+            buffer
+                .serialize_bytes(false)
+                .ends_with(b"ma\xF1ana\xE9\r\n")
+        );
+        // A search looks at the text as the editor has it.
+        assert!(buffer.utf8_bytes(false).ends_with("mañanaé\r\n".as_bytes()));
+        buffer.lines[1].push('🚀');
+        assert!(buffer.widen_encoding());
+        assert_eq!(buffer.encoding, Encoding::Utf8);
+        assert!(
+            buffer
+                .serialize_bytes(false)
+                .ends_with("mañanaé🚀\r\n".as_bytes())
+        );
         // UTF-16 has NULs but is not binary.
         let path = temp_file("utf16", &[0xFF, 0xFE, b'x', 0, b'\n', 0]);
         assert_eq!(&*load(1, &path, false).expect("text").text, "x\n");

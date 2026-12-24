@@ -49,19 +49,14 @@ Hecho en la [SPEC 40](../specs/40-editor-inteligente-y-edicion-en-los-diffs.md).
 
 Hecho en la [SPEC 41](../specs/41-revision-de-codigo.md); cada hallazgo está en su [registro](../specs/41-hallazgos.md). Quedan las pruebas a mano en Linux y macOS, en [`manual-tests.md`](manual-tests.md).
 
-### Por decidir
-
-Cambian lo que se ve o lo acordado en otra spec:
-
-- **Archivos que no son UTF-8 ni UTF-16** (Latin-1, Windows-1252): se abren con `�` y, al editarlos y guardarlos, esos caracteres se pierden. Opciones: abrirlos en solo lectura o conservar su codificación. Además, el pie pone «UTF-8» en un archivo UTF-16.
-- **Mensajes de commit con IA:** solo dejan fuera los nombres de la SPEC 17. `prod.env` y `.dev.vars` se envían al modelo.
-
 ### Errores conocidos, sin corregir
 
 | Error | Motivo |
 | ----- | ------ |
 | Los emojis de la terminal salen de un solo color | Es la ruta más sensible a la latencia. |
 | Guardar los ajustes sustituye un `config.json` que es un enlace simbólico | Cambia dónde queda la configuración. |
+| Un archivo UTF-8 con algún byte dañado muestra `�` y lo pierde al guardar | Leerlo en otra codificación estropearía el resto de sus acentos. |
+| Buscar en los archivos no encuentra una palabra con acento en uno Windows-1252 | La búsqueda va sobre los bytes, en UTF-8. |
 | Los finales de línea mezclados se igualan al guardar | Cambia lo que se guarda. |
 | En Linux, Source Control no prepara una ruta que no es UTF-8 | Pide llevar bytes por todo el módulo. |
 | Git Output guarda hasta 64 MB y puede enseñar valores de un `.env` | Es local y es lo que imprimió git. |

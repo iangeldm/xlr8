@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::engine::{LineMatch, content_hash, excerpt};
 use super::template::Template;
-use crate::files::code_buffer::CursorPos;
+use crate::files::code_buffer::{CursorPos, Encoding, to_windows_1252};
 use crate::files::ops::write_file_atomic;
 
 /// The reason a file that is no longer as searched is left alone.
@@ -119,7 +119,9 @@ pub struct Report {
 pub fn write(files: Vec<FileEdit>) -> Report {
     let mut report = Report::default();
     for mut file in files {
-        match write_one(&file.path, file.hash, |content| build_edits(&file, content)) {
+        match write_one(&file.path, file.hash, |content| {
+            in_its_encoding(build_edits(&file, content), content)
+        }) {
             Ok((new, edits, undo)) => {
                 shift(&mut file.kept, &edits, &new);
                 let hash = content_hash(&new);
@@ -150,6 +152,21 @@ pub fn build_edits(file: &FileEdit, content: &[u8]) -> Vec<Edit> {
             (range.clone(), new.into_bytes().into())
         })
         .collect()
+}
+
+/// `edits` as they are written in a file that holds `content`: a file in
+/// Windows-1252 gets no UTF-8 in the middle.
+fn in_its_encoding(edits: Vec<Edit>, content: &[u8]) -> Result<Vec<Edit>, String> {
+    let ascii = edits.iter().all(|(_, new)| new.is_ascii());
+    if ascii || Encoding::of(content) != Encoding::Windows1252 {
+        return Ok(edits);
+    }
+    let convert = |(range, new): Edit| {
+        let bytes = to_windows_1252(&String::from_utf8_lossy(&new))?;
+        Some((range, bytes.into()))
+    };
+    let converted: Option<Vec<Edit>> = edits.into_iter().map(convert).collect();
+    converted.ok_or_else(|| "The new text does not fit in Windows-1252".to_owned())
 }
 
 /// `edits` of `content` as positions in a buffer of its lines (line and byte
@@ -189,7 +206,7 @@ type Done = (Vec<u8>, Vec<Edit>, Vec<Edit>);
 fn write_one(
     path: &Path,
     hash: u64,
-    edit: impl FnOnce(&[u8]) -> Vec<Edit>,
+    edit: impl FnOnce(&[u8]) -> Result<Vec<Edit>, String>,
 ) -> Result<Done, String> {
     let content = std::fs::read(path).map_err(|err| err.to_string())?;
     if content_hash(&content) != hash {
@@ -199,7 +216,7 @@ fn write_one(
     if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
         return Err("No permission to write".to_owned());
     }
-    let edits = edit(&content);
+    let edits = edit(&content)?;
     let (new, undo) = apply(&content, &edits).ok_or_else(|| CHANGED.to_owned())?;
     write_file_atomic(path, &new)?;
     Ok((new, edits, undo))
@@ -216,7 +233,7 @@ pub struct Restored {
 pub fn restore(undo: ReplaceUndo) -> Restored {
     let mut out = Restored::default();
     for (path, hash, edits) in undo.files {
-        match write_one(&path, hash, |_| edits) {
+        match write_one(&path, hash, |_| Ok(edits)) {
             Ok(_) => out.files += 1,
             Err(reason) => {
                 let reason = if reason == CHANGED {

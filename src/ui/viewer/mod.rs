@@ -1793,6 +1793,13 @@ impl FileView {
                 } else {
                     self.doc.as_ref().is_some_and(|old| old.text == doc.text)
                 };
+                // Another program saved the same text in another encoding.
+                if same
+                    && !doc.text.is_ascii()
+                    && let Some(buf) = &mut self.buffer
+                {
+                    buf.encoding = doc.encoding;
+                }
                 let editable = self.git_output.is_none() && !doc.plain;
                 if editable && self.is_dirty() {
                     if let Some(buf) = &mut self.buffer {
@@ -3685,11 +3692,7 @@ fn render_editor_footer(
     let indent = view
         .effective_indent(params.tab_size, params.insert_spaces)
         .footer_label();
-    let encoding = if encoding == crate::files::code_buffer::Encoding::Utf8Bom {
-        "UTF-8 BOM"
-    } else {
-        "UTF-8"
-    };
+    let encoding = encoding.label();
     let lang = language_label(&view.path);
 
     // Paint right-to-left so narrower panes gracefully drop less critical items first.

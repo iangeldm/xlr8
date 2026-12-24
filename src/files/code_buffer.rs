@@ -25,8 +25,7 @@ const UNDO_COALESCE_WINDOW: Duration = Duration::from_millis(400);
 /// Maximum number of lines scanned when looking for a matching bracket.
 const BRACKET_SCAN_LIMIT: usize = 5_000;
 
-/// How the text of a file is written on disk. All but [`Encoding::Utf8`]
-/// start with a byte order mark.
+/// How the text of a file is written on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Encoding {
     #[default]
@@ -34,18 +33,72 @@ pub enum Encoding {
     Utf8Bom,
     Utf16Le,
     Utf16Be,
+    /// Latin-1 and what Windows adds to it.
+    Windows1252,
 }
 
+/// What Windows-1252 has from `0x80` to `0x9F`; the rest is as in Unicode.
+/// The five bytes it leaves out stand for themselves, so every byte comes
+/// back as it was.
+const WINDOWS_1252: [char; 32] = [
+    '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8D}', 'Ž', '\u{8F}',
+    '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9D}', 'ž', 'Ÿ',
+];
+
 impl Encoding {
-    /// The encoding the byte order mark of `bytes` tells.
+    /// The encoding of a whole file: what its byte order mark tells, or
+    /// UTF-8, unless its bytes are not.
     pub fn of(bytes: &[u8]) -> Self {
         match bytes {
             [0xEF, 0xBB, 0xBF, ..] => Self::Utf8Bom,
             [0xFF, 0xFE, ..] => Self::Utf16Le,
             [0xFE, 0xFF, ..] => Self::Utf16Be,
-            _ => Self::Utf8,
+            _ if std::str::from_utf8(bytes).is_ok() => Self::Utf8,
+            _ => {
+                // UTF-8 with a few damaged bytes is still read as such.
+                let (mut good, mut bad) = (0usize, 0usize);
+                for chunk in bytes.utf8_chunks() {
+                    good += chunk.valid().chars().filter(|c| !c.is_ascii()).count();
+                    bad += usize::from(!chunk.invalid().is_empty());
+                }
+                if good > bad {
+                    Self::Utf8
+                } else {
+                    Self::Windows1252
+                }
+            }
         }
     }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Utf8 => "UTF-8",
+            Self::Utf8Bom => "UTF-8 BOM",
+            Self::Utf16Le => "UTF-16 LE",
+            Self::Utf16Be => "UTF-16 BE",
+            Self::Windows1252 => "Windows-1252",
+        }
+    }
+}
+
+pub fn from_windows_1252(bytes: &[u8]) -> String {
+    let char_of = |&b: &u8| match b {
+        0x80..=0x9F => WINDOWS_1252[usize::from(b - 0x80)],
+        _ => char::from(b),
+    };
+    bytes.iter().map(char_of).collect()
+}
+
+/// `None` if a character of `text` is not in Windows-1252.
+pub fn to_windows_1252(text: &str) -> Option<Vec<u8>> {
+    let byte_of = |c: char| match u32::from(c) {
+        code @ (0..=0x7F | 0xA0..=0xFF) => u8::try_from(code).ok(),
+        _ => {
+            let at = WINDOWS_1252.iter().position(|&w| w == c)?;
+            u8::try_from(0x80 + at).ok()
+        }
+    };
+    text.chars().map(byte_of).collect()
 }
 
 /// Line ending style preserved across load and save.
@@ -562,14 +615,42 @@ impl CodeBuffer {
         iter.next().is_none()
     }
 
+    /// Moves to UTF-8 a text that no longer fits in Windows-1252, before it is
+    /// saved: `true` when it did.
+    pub fn widen_encoding(&mut self) -> bool {
+        let fits = |line: &String| line.is_ascii() || to_windows_1252(line).is_some();
+        let widen = self.encoding == Encoding::Windows1252 && !self.lines.iter().all(fits);
+        if widen {
+            self.encoding = Encoding::Utf8;
+        }
+        widen
+    }
+
     /// Serializes the buffer back to bytes, preserving `line_ending` and
-    /// `encoding`, and optionally trimming trailing spaces/tabs per line.
+    /// `encoding`, and optionally trimming trailing spaces/tabs per line. What
+    /// does not fit in Windows-1252 is written in UTF-8.
     pub fn serialize_bytes(&self, trim_trailing_whitespace: bool) -> Vec<u8> {
+        let out = self.utf8_bytes(trim_trailing_whitespace);
+        let to_bytes: fn(u16) -> [u8; 2] = match self.encoding {
+            Encoding::Utf8 | Encoding::Utf8Bom => return out,
+            Encoding::Utf16Le => u16::to_le_bytes,
+            Encoding::Utf16Be => u16::to_be_bytes,
+            Encoding::Windows1252 => {
+                return to_windows_1252(&String::from_utf8_lossy(&out)).unwrap_or(out);
+            }
+        };
+        let text = String::from_utf8_lossy(&out);
+        text.encode_utf16().flat_map(to_bytes).collect()
+    }
+
+    /// The text in UTF-8 whatever its encoding, so its bytes are those of
+    /// `lines`; with the mark of those that have one.
+    pub fn utf8_bytes(&self, trim_trailing_whitespace: bool) -> Vec<u8> {
         let sep = self.line_ending.as_str().as_bytes();
         let approx: usize =
             self.lines.iter().map(String::len).sum::<usize>() + self.lines.len() * sep.len() + 3;
         let mut out = Vec::with_capacity(approx);
-        if self.encoding != Encoding::Utf8 {
+        if !matches!(self.encoding, Encoding::Utf8 | Encoding::Windows1252) {
             out.extend_from_slice("\u{FEFF}".as_bytes());
         }
         for (i, line) in self.lines.iter().enumerate() {
@@ -583,13 +664,7 @@ impl CodeBuffer {
             };
             out.extend_from_slice(slice.as_bytes());
         }
-        let to_bytes: fn(u16) -> [u8; 2] = match self.encoding {
-            Encoding::Utf8 | Encoding::Utf8Bom => return out,
-            Encoding::Utf16Le => u16::to_le_bytes,
-            Encoding::Utf16Be => u16::to_be_bytes,
-        };
-        let text = String::from_utf8_lossy(&out);
-        text.encode_utf16().flat_map(to_bytes).collect()
+        out
     }
 
     /// Produces `\n`-joined text and line start byte offsets for syntax

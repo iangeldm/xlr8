@@ -167,3 +167,20 @@ fn edits_become_positions_of_the_lines_of_a_buffer() {
         (CursorPos::new(1, 3), CursorPos::new(1, 4), "Z".into())
     );
 }
+
+#[test]
+fn a_file_in_windows_1252_gets_no_utf8() {
+    let content = b"ma\xF1ana hoy\r\n";
+    let path = temp("latin", content);
+    let report = write(vec![file_edit(&path, "hoy", false, "a\u{f1}o", |_| false)]);
+    assert!(report.skipped.is_empty());
+    assert_eq!(std::fs::read(&path).unwrap(), b"ma\xF1ana a\xF1o\r\n");
+    assert_eq!(restore(report.undo).files, 1);
+    assert_eq!(std::fs::read(&path).unwrap(), content);
+
+    // What does not fit leaves the file alone.
+    let report = write(vec![file_edit(&path, "hoy", false, "\u{1F680}", |_| false)]);
+    assert_eq!((report.written.len(), report.skipped.len()), (0, 1));
+    assert_eq!(std::fs::read(&path).unwrap(), content);
+    let _ = std::fs::remove_file(&path);
+}

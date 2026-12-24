@@ -12,7 +12,7 @@ use super::files_ui::{EditorRequest, FileMenu, FileMenuAction, MenuReturnFocus};
 use super::{App, Prompt};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
-use crate::files::code_buffer::{EditOptions, ExternalFileState, comment_style_at};
+use crate::files::code_buffer::{EditOptions, Encoding, ExternalFileState, comment_style_at};
 use crate::files::document::{Document, OpenError};
 use crate::files::highlight::{HighlightRequest, HighlightWorker, StyledSpan};
 use crate::files::worker::{FsRequest, FsWorker};
@@ -3602,14 +3602,19 @@ impl App {
                 }
                 buf.break_undo_group();
                 view.auto_save_due = None;
-                Some((view.path.clone(), buf.serialize_bytes(trim), buf.version))
+                let widened = buf.widen_encoding();
+                let bytes = buf.serialize_bytes(trim);
+                Some((view.path.clone(), bytes, buf.version, widened))
             });
-        let Some((path, bytes, version)) = payload else {
+        let Some((path, bytes, version, widened)) = payload else {
             return false;
         };
         let mut texts = Vec::new();
         for view in Self::other_views(&mut self.tabs, &path, 0) {
             view.auto_save_due = None;
+            if widened && let Some(buf) = &mut view.buffer {
+                buf.encoding = Encoding::Utf8;
+            }
             texts.extend(view.buffer.as_ref().map(|b| &b.lines));
         }
         debug_assert!(
@@ -3618,6 +3623,14 @@ impl App {
             path.display()
         );
         drop(texts);
+        if widened {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            let text = format!(
+                "{} is now saved in UTF-8: Windows-1252 does not have all its characters",
+                name.to_string_lossy()
+            );
+            self.push_toast(crate::ui::toast::ToastKind::Info, text);
+        }
         self.viewer_request += 1;
         let request = self.viewer_request;
         self.editor_saves.insert(request, path.clone());

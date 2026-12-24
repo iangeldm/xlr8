@@ -22,7 +22,7 @@ xlr8 includes a lightweight, GPU-rendered multi-tab code editor and a full-featu
 - **Delete to the edge of the line:** `Alt+Backspace` deletes from the cursor to the start of the line, and at the start joins it with the one above; `Alt+Del` deletes to its end. `Ctrl+Backspace` and `Ctrl+Del` still delete a word, and `Alt+Shift+←/→` selects to the edge. On macOS `Cmd` works with lines and `Option` with words.
 - **Matching brackets:** highlights matching `()`, `[]`, and `{}` pairs adjacent to the cursor.
 - **Find & Replace:** `Ctrl+F` (`Cmd+F`) opens Find; `Ctrl+H` (`Cmd+Option+F`) or the chevron next to Find expands the Replace bar (`Enter` replaces the current match, `Ctrl+Alt+Enter` or `Replace All` replaces every match as a single undo step).
-- **Status footer:** shows the clickable diagnostic counter (`✕ N  ⚠ M`, plus `"Linting…"` / `"Formatting…"` while `lint-worker` is active), `Ln / Col` (plus selection count), indentation (`Spaces: N` / `Tabs: N`), line ending (`LF` / `CRLF`), encoding (`UTF-8` / `UTF-8 BOM`), and detected language.
+- **Status footer:** shows the clickable diagnostic counter (`✕ N  ⚠ M`, plus `"Linting…"` / `"Formatting…"` while `lint-worker` is active), `Ln / Col` (plus selection count), indentation (`Spaces: N` / `Tabs: N`), line ending (`LF` / `CRLF`), encoding (`UTF-8` / `UTF-8 BOM` / `UTF-16 LE` / `UTF-16 BE` / `Windows-1252`), and detected language.
 
 ## Look, folding and languages
 
@@ -71,6 +71,7 @@ All validation, external CLI linting, and formatting run off the UI thread on a 
 ## Saving, external changes & read-only files
 
 - **`Ctrl+S` (`Cmd+S`)** saves the active tab atomically (writes to a temporary file in the same directory and renames it) on `fs-worker`, preserving original `LF`/`CRLF` line endings, the UTF-8 BOM and UTF-16, and trimming trailing whitespace when `code_editor.trim_trailing_whitespace` is enabled.
+- **Latin-1 and Windows-1252** files open with their accents and are saved as they were. If you type something they cannot hold, like an emoji, the file is saved in UTF-8 and a notice says so.
 - **Symbolic links** stay links: what is saved is the file they point at.
 - **`Ctrl+Shift+S` (`Cmd+Shift+S`)** saves all modified tabs across open editor windows.
 - **Optional auto-save:** off by default (`code_editor.auto_save: false`) to avoid triggering unexpected hot-reloads while typing; configurable with `code_editor.auto_save_delay_ms` (`300..=10000` ms).

@@ -349,7 +349,7 @@ impl App {
                     continue;
                 }
                 if let Some(rel) = project_search::engine::relative(root, &view.path) {
-                    let bytes = buffer.serialize_bytes(false);
+                    let bytes = buffer.utf8_bytes(false);
                     texts.insert(project_search::engine::path_key(&rel), Arc::from(bytes));
                 }
             }
@@ -442,7 +442,7 @@ impl App {
         let content = self
             .editor_view_mut(tab, at)
             .and_then(|view| view.buffer.as_ref())
-            .map(|buffer| buffer.serialize_bytes(false))
+            .map(|buffer| buffer.utf8_bytes(false))
             .ok_or_else(|| replace::CHANGED.to_owned())?;
         // Text that changed since the search is left alone.
         if project_search::engine::content_hash(&content) != file.hash {
@@ -480,7 +480,7 @@ impl App {
         let new = self
             .editor_view_mut(tab, at)
             .and_then(|view| view.buffer.as_ref())
-            .map(|buffer| buffer.serialize_bytes(false))
+            .map(|buffer| buffer.utf8_bytes(false))
             .unwrap_or_default();
         let mut kept = file.kept.clone();
         replace::shift(&mut kept, &edits, &new);
