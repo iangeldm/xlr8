@@ -955,6 +955,26 @@ mod tests {
     }
 
     #[test]
+    fn what_is_known_of_dropped_blocks_is_dropped_too() {
+        let mut vp = BlockViewport::new();
+        for id in 1..=500 {
+            // A log that keeps the last command only.
+            let records = VecDeque::from([make_record(id, id, id, Some(id + 1))]);
+            vp.rebuild(
+                &records,
+                AbsLine(id + 1),
+                AbsLine(0),
+                None,
+                Some("main"),
+                BlockMetrics::scaled(20.0, 1.0),
+                800.0,
+            );
+        }
+        assert!(vp.meta.len() < 100, "{}", vp.meta.len());
+        assert_eq!(vp.git_branch(BlockId(500)), Some("main"));
+    }
+
+    #[test]
     fn viewport_handles_100k_line_block_in_o_visible_rows() {
         let mut records = VecDeque::new();
         records.push_back(make_record(1, 0, 1, Some(5)));

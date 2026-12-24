@@ -1085,6 +1085,50 @@ mod tests {
     }
 
     #[test]
+    fn taking_a_side_touches_only_the_file_it_names() {
+        let Some(repo) = TempRepo::new("ops-literal-side") else {
+            return;
+        };
+        for branch in ["base", "other", "main"] {
+            match branch {
+                "other" => drop(repo.git(&["switch", "-q", "-c", "other"])),
+                "main" => drop(repo.git(&["switch", "-q", "main"])),
+                _ => {}
+            }
+            repo.write("[x].txt", branch);
+            repo.write("x.txt", branch);
+            repo.commit_all(branch);
+        }
+        let merge = ScmOp::Merge {
+            branch: "other".to_owned(),
+        };
+        assert_eq!(run(repo.path(), &merge), Err(ScmError::Conflicts));
+        let side = ScmOp::TakeSide {
+            path: PathBuf::from("[x].txt"),
+            side: ConflictSide::Theirs,
+        };
+        run(repo.path(), &side).expect("theirs");
+        // `[x]` is not a pattern: the conflict of `x.txt` stays.
+        let left = repo.git(&["diff", "--name-only", "--diff-filter=U"]);
+        assert_eq!(left.trim(), "x.txt");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_untracked_link_is_discarded_and_not_what_it_points_at() {
+        let Some(repo) = TempRepo::new("ops-discard-link") else {
+            return;
+        };
+        repo.write("dir/a.txt", "a\n");
+        repo.commit_all("base");
+        let link = repo.path().join("link");
+        std::os::unix::fs::symlink("dir", &link).expect("link");
+        run(repo.path(), &ScmOp::Discard(vec![PathBuf::from("link")])).expect("discard");
+        assert!(!link.is_symlink());
+        assert!(repo.path().join("dir/a.txt").is_file());
+    }
+
+    #[test]
     fn index_lock_is_retried_once() {
         let Some(repo) = TempRepo::new("ops-lock") else {
             return;
@@ -1546,14 +1590,16 @@ mod tests {
             .is_ok_and(|s| s.success());
         assert!(ok);
         repo.git(&["remote", "add", "origin", &bare.to_string_lossy()]);
-        run(
-            repo.path(),
-            &ScmOp::PublishBranch {
-                name: "main".to_owned(),
-                remote: "origin".to_owned(),
-            },
-        )
-        .expect("publish");
+        let publish = ScmOp::PublishBranch {
+            name: "main".to_owned(),
+            remote: "origin".to_owned(),
+        };
+        let cancelled = Arc::new(AtomicBool::new(true));
+        assert_eq!(
+            run_with(repo.path(), &publish, &cancelled),
+            Err(ScmError::Cancelled)
+        );
+        run(repo.path(), &publish).expect("publish");
         let upstream = repo.git(&["rev-parse", "--abbrev-ref", "@{upstream}"]);
         assert_eq!(upstream.trim(), "origin/main");
         let _ = std::fs::remove_dir_all(&bare);

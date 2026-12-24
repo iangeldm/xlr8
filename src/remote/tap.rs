@@ -365,6 +365,41 @@ mod tests {
         assert!(!tap.active());
     }
 
+    /// A phone that leaves between the snapshot and the start of its tap.
+    struct Leaving {
+        tap: Arc<RemoteTap>,
+        outbox: Arc<Outbox>,
+        captured: std::sync::atomic::AtomicBool,
+    }
+
+    impl Capture for Leaving {
+        fn capture(&self, then: &mut dyn FnMut(Captured)) {
+            self.captured.store(true, Ordering::SeqCst);
+            Fixed(Arc::clone(&self.tap)).capture(then);
+        }
+
+        fn tap(&self) -> &Arc<RemoteTap> {
+            if self.captured.swap(false, Ordering::SeqCst) {
+                self.outbox.stop_watching();
+            }
+            &self.tap
+        }
+    }
+
+    #[test]
+    fn leaving_during_the_snapshot_leaves_the_tap_off() {
+        let tap = Arc::new(RemoteTap::default());
+        let outbox = Arc::new(Outbox::default());
+        let source = Leaving {
+            tap: Arc::clone(&tap),
+            outbox: Arc::clone(&outbox),
+            captured: false.into(),
+        };
+        outbox.watch(1, Arc::new(source));
+        drain(&outbox);
+        assert!(!tap.active());
+    }
+
     #[test]
     fn a_slow_client_gets_a_new_snapshot_instead() {
         let tap = Arc::new(RemoteTap::default());
