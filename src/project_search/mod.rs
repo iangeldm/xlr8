@@ -532,7 +532,7 @@ impl ProjectSearch {
         let h = self.row_h.max(1.0);
         // At the top of the list it stays at the top.
         let top = (self.scroll_y > 0.0)
-            .then(|| (self.scroll_y / h) as usize)
+            .then_some((self.scroll_y / h) as usize)
             .and_then(|i| self.rows.get(i).map(|&row| (i, self.row_key(row))));
         let cursor = self
             .selected

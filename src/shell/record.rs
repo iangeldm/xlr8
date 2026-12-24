@@ -163,7 +163,7 @@ impl CommandLog {
         if let Some(first) = restored.front() {
             self.first_prompt = Some(first.lines.prompt);
         }
-        restored.extend(self.records.drain(..));
+        restored.append(&mut self.records);
         self.records = restored;
         self.restored = Some(output);
     }

@@ -196,7 +196,7 @@ impl StatsPanelState {
 /// Success rate in percent over finished commands; `None` when empty.
 pub fn success_rate(stats: &Stats) -> Option<f64> {
     let t = &stats.totals;
-    (t.executed > 0).then(|| t.succeeded as f64 * 100.0 / t.executed as f64)
+    (t.executed > 0).then_some(t.succeeded as f64 * 100.0 / t.executed as f64)
 }
 
 /// Mean duration of the finished commands; `None` when empty.
