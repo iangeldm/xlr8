@@ -117,8 +117,7 @@ impl FileView {
         } else if colors::has_style_blocks(&ext) {
             Some(Scope::Blocks)
         } else {
-            // `.jsx` has no grammar, but it is code.
-            (!self.highlight.plain || ext == "jsx").then_some(Scope::Strings)
+            (!self.highlight.plain).then_some(Scope::Strings)
         }
     }
 

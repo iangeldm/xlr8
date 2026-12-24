@@ -186,6 +186,8 @@ fn alias(path: &Path) -> Option<&'static str> {
     by_name.or_else(|| match name.rsplit_once('.')?.1 {
         "mjs" | "cjs" => Some("JavaScript"),
         "mts" | "cts" => Some("TypeScript"),
+        // The grammar of `.tsx`, which knows JSX; the JavaScript one does not.
+        "jsx" => Some("TypeScriptReact"),
         "jsonc" | "json5" | "code-workspace" => Some("JSON"),
         "pcss" | "postcss" => Some("CSS"),
         "dockerfile" => Some("Dockerfile"),
@@ -761,6 +763,19 @@ mod tests {
         assert_eq!(at(2, "@default"), Parameter);
         assert_eq!(at(2, "autoincrement"), Function);
         assert_eq!(at(3, "n\""), String);
+    }
+
+    /// `.jsx` had no grammar and opened as plain text (SPEC 41).
+    #[test]
+    fn jsx_highlights_like_tsx() {
+        let text = "import React from \"react\";\nexport function App({ name }) {\n  // hi\n  const n = 42;\n  return <div className=\"a\">{name ? `x${n}` : null}</div>;\n}\n";
+        let all = |path| doc_state(path, text).range(0, 5, syntax_set());
+        assert!(all("a.jsx").is_some());
+        assert_eq!(all("a.jsx"), all("a.tsx"));
+        assert_eq!(all("A.JSX"), all("a.tsx"));
+        assert_eq!(color_at("a.jsx", text, 4, "div"), SyntaxColor::Tag);
+        assert_eq!(color_at("a.jsx", text, 0, "react\""), SyntaxColor::String);
+        assert_eq!(color_at("a.jsx", text, 3, "const"), SyntaxColor::Keyword);
     }
 
     /// The first use must not be felt (SPEC 22: under 50 ms).
