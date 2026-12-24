@@ -25,7 +25,7 @@ use crate::ui::state::WidgetId;
 use crate::ui::statusbar;
 
 use super::bench_run::BenchRun;
-use super::{App, COPY_FEEDBACK, DEFAULT_REFRESH_MILLIHERTZ, detach_ui, zoom_factor};
+use super::{App, COPY_FEEDBACK, DEFAULT_REFRESH_MILLIHERTZ, detach_ui};
 
 /// Icon of a session: a file or diff window's, else its profile's.
 pub(super) fn tab_icon(tab: &Tab) -> Icon {
@@ -266,15 +266,12 @@ impl App {
             let [w, h] = r.surface_size();
             (w, h, r.scale(), r.cell())
         };
-        let ui_scale = self.settings.config.ui_scale
-            * zoom_factor(self.settings.config.font.size, self.font_zoom)
-            * win_scale;
+        let ui_scale = self.interface_scale() * win_scale;
         let sb_w_px = self.dock_px(surface_w, ui_scale, now);
         let editor_h_px = self.active_editor_height_px(mode, cell_metrics.height, ui_scale);
         let statusbar_h_px = statusbar::height_px(ui_scale);
         let insets = self.pane_insets(
-            self.settings.config.ui_scale
-                * zoom_factor(self.settings.config.font.size, self.font_zoom),
+            self.interface_scale(),
             win_scale,
             surface_w,
             surface_h,
@@ -283,8 +280,7 @@ impl App {
             self.dock_right_logical,
         );
         let work_insets = Self::chrome_insets(
-            self.settings.config.ui_scale
-                * zoom_factor(self.settings.config.font.size, self.font_zoom),
+            self.interface_scale(),
             win_scale,
             surface_w,
             surface_h,
@@ -409,6 +405,7 @@ impl App {
             .iter()
             .map(|t| t.display_title(self.home_dir.as_deref()))
             .collect();
+        let interface_scale = self.interface_scale();
         let renderer = self.renderer.as_mut()?;
         renderer.set_suppress_native_grid(
             blocks_active || viewer_on || drag_active || tools_solo || phone_active,
@@ -418,9 +415,7 @@ impl App {
         self.ui_draw.clear();
         let [w, h] = renderer.surface_size();
         let viewport = Rect::new(0.0, 0.0, w as f32, h as f32);
-        let ui_scale = self.settings.config.ui_scale
-            * zoom_factor(self.settings.config.font.size, self.font_zoom)
-            * renderer.scale();
+        let ui_scale = interface_scale * renderer.scale();
         let insets = renderer.insets();
         self.text_cache.set_scale(ui_scale);
         self.scrollbars.begin_frame();

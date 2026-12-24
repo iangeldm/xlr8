@@ -36,7 +36,7 @@ use crate::ui::stats::StatsPage;
 use crate::ui::toast::ToastKind;
 use crate::ui::{design, topbar};
 
-use super::{App, Prompt, SidebarTabDrag, TabDrag, detach_ui, zoom_factor};
+use super::{App, Prompt, SidebarTabDrag, TabDrag, detach_ui};
 
 pub(super) fn link_modifier(mods: Mods) -> bool {
     if cfg!(target_os = "macos") {
@@ -390,8 +390,7 @@ impl App {
                 self.active_editor_height_px(self.active_input_mode(), r.cell().height, eff_scale)
             });
             let insets = self.pane_insets(
-                self.settings.config.ui_scale
-                    * zoom_factor(self.settings.config.font.size, self.font_zoom),
+                self.interface_scale(),
                 win_scale,
                 surface_w,
                 surface_h,

@@ -91,8 +91,6 @@ impl App {
                 }
             }
             UserEvent::CommandLogChanged(tab_id) => self.on_command_log(tab_id),
-            // In `--bench` the dump command may exit while its last bytes
-            // are still being read; the sentinel title marks the real end.
             UserEvent::SshConfigLoaded(scan) => self.on_ssh_config(scan),
             UserEvent::SshStateChanged(_) => self.schedule_redraw(),
             UserEvent::SshForwardFailed { id, failure } => {
@@ -108,6 +106,8 @@ impl App {
                 ToastKind::Warning,
                 "Saved password was rejected · Update in Settings".to_owned(),
             ),
+            // In `--bench` the dump command may exit while its last bytes
+            // are still being read; the sentinel title marks the real end.
             UserEvent::PtyExited(_tab_id) if self.bench.is_some() => {
                 log::info!("bench: dump command exited, waiting for the sentinel");
             }

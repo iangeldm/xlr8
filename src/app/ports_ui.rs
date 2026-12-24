@@ -13,7 +13,6 @@ use crate::event::{TabId, UserEvent};
 use crate::ports::{PROBE_RETRIES, PROBE_RETRY_EVERY, PortProber, PortScanner, Probe};
 use crate::ui::browser_menu::{BrowserMenu, openable, port_url};
 use crate::ui::state::WidgetId;
-use crate::ui::toast::ToastKind;
 
 /// How long after a resize a URL printed again is taken as the console's
 /// repaint and not as a server restart.
@@ -244,30 +243,13 @@ impl App {
         self.schedule_redraw();
     }
 
-    /// Opens `url` in the system browser on a short-lived thread; only
-    /// `http`/`https` URLs to this machine. A failure comes back as an
-    /// error toast.
+    /// Opens `url` in the system browser; only `http`/`https` URLs to this
+    /// machine.
     pub(super) fn open_in_browser(&mut self, url: String) {
         if !openable(&url) {
             log::warn!("browser: not a local http(s) URL, not opened: {url}");
             return;
         }
-        let proxy = self.proxy.clone();
-        let spawned = std::thread::Builder::new()
-            .name("open-browser".into())
-            .spawn(move || {
-                if let Err(err) = open::that_detached(&url) {
-                    log::warn!("browser: cannot open {url}: {err}");
-                    let _ = proxy.send_event(UserEvent::BrowserOpenFailed(format!(
-                        "Could not open {url}: {err}"
-                    )));
-                }
-            });
-        if let Err(err) = spawned {
-            self.push_toast(
-                ToastKind::Error,
-                format!("Could not open the browser: {err}"),
-            );
-        }
+        self.open_external(url);
     }
 }

@@ -393,33 +393,31 @@ impl App {
             .by_language
             .clone();
         let proxy = self.proxy.clone();
-        let _ = std::thread::Builder::new()
-            .name("snippets-export".to_owned())
-            .spawn(move || {
-                let Some(path) = rfd::FileDialog::new()
-                    .set_file_name("xlr8-snippets.json")
-                    .add_filter("JSON", &["json"])
-                    .save_file()
-                else {
-                    return;
-                };
-                match crate::files::snippets::export_snippets_json(&by_lang)
-                    .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()))
-                {
-                    Ok(()) => {
-                        let _ = proxy.send_event(UserEvent::SettingsJobDone {
-                            message: format!("Snippets exported to {}", path.display()),
-                            error: false,
-                        });
-                    }
-                    Err(err) => {
-                        let _ = proxy.send_event(UserEvent::SettingsJobDone {
-                            message: format!("Could not export snippets: {err}"),
-                            error: true,
-                        });
-                    }
+        super::run_in_background("snippets-export", move || {
+            let Some(path) = rfd::FileDialog::new()
+                .set_file_name("xlr8-snippets.json")
+                .add_filter("JSON", &["json"])
+                .save_file()
+            else {
+                return;
+            };
+            match crate::files::snippets::export_snippets_json(&by_lang)
+                .and_then(|json| std::fs::write(&path, json).map_err(|e| e.to_string()))
+            {
+                Ok(()) => {
+                    let _ = proxy.send_event(UserEvent::SettingsJobDone {
+                        message: format!("Snippets exported to {}", path.display()),
+                        error: false,
+                    });
                 }
-            });
+                Err(err) => {
+                    let _ = proxy.send_event(UserEvent::SettingsJobDone {
+                        message: format!("Could not export snippets: {err}"),
+                        error: true,
+                    });
+                }
+            }
+        });
     }
 
     /// Imports xlr8 or VS Code snippets JSON and merges them into `config.json` off the UI thread.
@@ -439,40 +437,38 @@ impl App {
             return;
         };
         let proxy = self.proxy.clone();
-        let _ = std::thread::Builder::new()
-            .name("snippets-import".to_owned())
-            .spawn(move || {
-                let Some(path) = rfd::FileDialog::new()
-                    .add_filter("JSON", &["json"])
-                    .pick_file()
-                else {
-                    return;
-                };
-                let res = std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|raw| {
-                        crate::ui::settings::worker::import_snippets(
-                            &paths,
-                            &raw,
-                            &default_language,
-                            current,
-                        )
+        super::run_in_background("snippets-import", move || {
+            let Some(path) = rfd::FileDialog::new()
+                .add_filter("JSON", &["json"])
+                .pick_file()
+            else {
+                return;
+            };
+            let res = std::fs::read_to_string(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|raw| {
+                    crate::ui::settings::worker::import_snippets(
+                        &paths,
+                        &raw,
+                        &default_language,
+                        current,
+                    )
+                });
+            match res {
+                Ok(count) => {
+                    let _ = proxy.send_event(UserEvent::SettingsJobDone {
+                        message: format!("Imported {count} snippet(s)"),
+                        error: false,
                     });
-                match res {
-                    Ok(count) => {
-                        let _ = proxy.send_event(UserEvent::SettingsJobDone {
-                            message: format!("Imported {count} snippet(s)"),
-                            error: false,
-                        });
-                    }
-                    Err(err) => {
-                        let _ = proxy.send_event(UserEvent::SettingsJobDone {
-                            message: format!("Could not import snippets: {err}"),
-                            error: true,
-                        });
-                    }
                 }
-            });
+                Err(err) => {
+                    let _ = proxy.send_event(UserEvent::SettingsJobDone {
+                        message: format!("Could not import snippets: {err}"),
+                        error: true,
+                    });
+                }
+            }
+        });
     }
 
     /// Runs what the settings screen asked for.
@@ -696,9 +692,7 @@ impl App {
         let active_mode = self.active_input_mode();
         let active_editor_lines = self.tabs.active().map_or(1, |t| t.editor.line_count());
         let dock_now = self.renderer.as_ref().map(|r| {
-            let eff = self.settings.config.ui_scale
-                * zoom_factor(self.settings.config.font.size, self.font_zoom)
-                * r.scale();
+            let eff = self.interface_scale() * r.scale();
             self.dock_px(r.surface_size()[0], eff, Instant::now())
         });
         if diff.font || diff.theme || diff.shape {

@@ -24,7 +24,7 @@ use crate::ui::statusbar;
 use crate::ui::toast::ToastKind;
 use crate::ui::topbar::{self, WindowButtons};
 
-use super::{APP_NAME, App, detach_ui, zoom_factor};
+use super::{APP_NAME, App, detach_ui};
 
 /// Window title for a title set by the child: an empty one falls back to
 /// the app name.
@@ -149,12 +149,7 @@ impl App {
             .anims
             .set_target(AnimKey::TabBarOpacity, tab_target, FADE_ANIM_DURATION, now);
         let (surface_w, eff_scale) = self.renderer.as_ref().map_or((1024, 1.0), |r| {
-            (
-                r.surface_size()[0],
-                self.settings.config.ui_scale
-                    * zoom_factor(self.settings.config.font.size, self.font_zoom)
-                    * r.scale(),
-            )
+            (r.surface_size()[0], self.interface_scale() * r.scale())
         });
         for (key, side) in [
             (AnimKey::SidebarWidth, DockSide::Left),
@@ -511,8 +506,7 @@ impl App {
                 self.mouse_input(state, button, event_loop)
             }
             WindowEvent::Resized(size) => {
-                let ui_scale = self.settings.config.ui_scale
-                    * zoom_factor(self.settings.config.font.size, self.font_zoom);
+                let ui_scale = self.interface_scale();
                 let now = Instant::now();
                 let win_scale = self.renderer.as_ref().map_or(1.0, Renderer::scale);
                 let eff = ui_scale * win_scale;
@@ -549,8 +543,7 @@ impl App {
                 {
                     return;
                 }
-                let ui_scale = self.settings.config.ui_scale
-                    * zoom_factor(self.settings.config.font.size, self.font_zoom);
+                let ui_scale = self.interface_scale();
                 let now = Instant::now();
                 if let Some(renderer) = &mut self.renderer {
                     renderer.set_scale(new_scale);

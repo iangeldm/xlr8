@@ -653,20 +653,18 @@ impl App {
     /// Re-scans installed optional extensions off the UI thread (SPEC 26).
     pub(super) fn refresh_extensions_status(&self) {
         let proxy = self.proxy.clone();
-        let _ = std::thread::Builder::new()
-            .name("ext-scan".to_owned())
-            .spawn(move || {
-                let statuses: Vec<crate::lsp::extensions::ExtensionStatus> =
-                    crate::lsp::extensions::detect_all_statuses()
-                        .into_iter()
-                        .map(|(_, s)| s)
-                        .collect();
-                let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
-                    statuses,
-                    toast: None,
-                    installed: None,
-                });
+        super::run_in_background("ext-scan", move || {
+            let statuses: Vec<crate::lsp::extensions::ExtensionStatus> =
+                crate::lsp::extensions::detect_all_statuses()
+                    .into_iter()
+                    .map(|(_, s)| s)
+                    .collect();
+            let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
+                statuses,
+                toast: None,
+                installed: None,
             });
+        });
     }
 
     /// Installs (`install == true`) or uninstalls (`install == false`) an optional
@@ -678,35 +676,36 @@ impl App {
             self.lsp_refresh_strips();
         }
         let proxy = self.proxy.clone();
-        let _ = std::thread::Builder::new()
-            .name(format!("ext-{id}"))
-            .spawn(move || {
-                let missing = crate::lsp::extensions::EXTENSIONS
-                    .iter()
-                    .find(|e| install && e.id == id)
-                    .and_then(crate::lsp::extensions::missing_tool);
-                let res = if let Some(tool) = missing {
-                    Err(format!("{tool} was not found in PATH."))
-                } else if install {
-                    crate::lsp::extensions::install_extension(id)
-                } else {
-                    crate::lsp::extensions::uninstall_extension(id)
-                };
-                let toast = match res {
-                    Ok(msg) => Some((msg, false)),
-                    Err(err) => Some((err, true)),
-                };
-                let statuses: Vec<crate::lsp::extensions::ExtensionStatus> =
-                    crate::lsp::extensions::detect_all_statuses()
-                        .into_iter()
-                        .map(|(_, s)| s)
-                        .collect();
-                let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
-                    statuses,
-                    toast,
-                    installed: install.then_some((id, missing)),
-                });
+        let started = super::run_in_background(&format!("ext-{id}"), move || {
+            let missing = crate::lsp::extensions::EXTENSIONS
+                .iter()
+                .find(|e| install && e.id == id)
+                .and_then(crate::lsp::extensions::missing_tool);
+            let res = if let Some(tool) = missing {
+                Err(format!("{tool} was not found in PATH."))
+            } else if install {
+                crate::lsp::extensions::install_extension(id)
+            } else {
+                crate::lsp::extensions::uninstall_extension(id)
+            };
+            let toast = match res {
+                Ok(msg) => Some((msg, false)),
+                Err(err) => Some((err, true)),
+            };
+            let statuses: Vec<crate::lsp::extensions::ExtensionStatus> =
+                crate::lsp::extensions::detect_all_statuses()
+                    .into_iter()
+                    .map(|(_, s)| s)
+                    .collect();
+            let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
+                statuses,
+                toast,
+                installed: install.then_some((id, missing)),
             });
+        });
+        if !started && install {
+            self.lsp_install_ended(id, None);
+        }
     }
 
     /// An install ended: well, badly, or not started for lack of a tool.

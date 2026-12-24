@@ -1067,6 +1067,11 @@ impl App {
         self.settings.config.ui_scale * win_scale * self.zoom_factor()
     }
 
+    /// `ui_scale` with the session zoom, without the scale of the monitor.
+    fn interface_scale(&self) -> f32 {
+        self.settings.config.ui_scale * self.zoom_factor()
+    }
+
     /// The session zoom as a factor of `font.size` (`1.0` without zoom).
     fn zoom_factor(&self) -> f32 {
         zoom_factor(self.settings.config.font.size, self.font_zoom)
@@ -1676,7 +1681,17 @@ impl App {
     }
 }
 
-/// The modifier that turns links active: Ctrl, or Cmd on macOS.
+/// Runs `work` on its own short-lived thread. `false` if it did not start.
+fn run_in_background(name: &str, work: impl FnOnce() + Send + 'static) -> bool {
+    let spawned = std::thread::Builder::new()
+        .name(name.to_owned())
+        .spawn(work);
+    if let Err(err) = &spawned {
+        log::warn!("{name} thread failed to start: {err}");
+    }
+    spawned.is_ok()
+}
+
 /// The session zoom (`font_zoom` points over `font_size`) as a factor:
 /// `Ctrl+=` / `Ctrl+-` scale the interface with the terminal font.
 fn zoom_factor(font_size: f32, font_zoom: f32) -> f32 {
@@ -1871,9 +1886,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
         };
         let px = window.inner_size();
-        let eff_scale = self.settings.config.ui_scale
-            * zoom_factor(self.settings.config.font.size, self.font_zoom)
-            * renderer.scale();
+        let eff_scale = self.interface_scale() * renderer.scale();
         // The panels open at their width at once (no slide at startup).
         let now = Instant::now();
         for (key, side) in [
@@ -1885,8 +1898,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         let sb_w = self.dock_px(px.width, eff_scale, now);
         let insets = self.initial_pane_insets(
-            self.settings.config.ui_scale
-                * zoom_factor(self.settings.config.font.size, self.font_zoom),
+            self.interface_scale(),
             renderer.scale(),
             px.width,
             px.height,
@@ -2118,22 +2130,17 @@ impl ApplicationHandler<UserEvent> for App {
                 .is_key_active(AnimKey::DockRightWidth, now)
         {
             let ed_h = self.renderer.as_ref().map_or(0.0, |r| {
-                let eff = self.settings.config.ui_scale
-                    * zoom_factor(self.settings.config.font.size, self.font_zoom)
-                    * r.scale();
+                let eff = self.interface_scale() * r.scale();
                 self.active_editor_height_px(self.active_input_mode(), r.cell().height, eff)
             });
             let dock = self.renderer.as_ref().map_or((0.0, 0.0), |r| {
-                let eff = self.settings.config.ui_scale
-                    * zoom_factor(self.settings.config.font.size, self.font_zoom)
-                    * r.scale();
+                let eff = self.interface_scale() * r.scale();
                 self.dock_px(r.surface_size()[0], eff, now)
             });
             let insets = self.renderer.as_ref().map(|r| {
                 let [w, h] = r.surface_size();
                 self.pane_insets(
-                    self.settings.config.ui_scale
-                        * zoom_factor(self.settings.config.font.size, self.font_zoom),
+                    self.interface_scale(),
                     r.scale(),
                     w,
                     h,

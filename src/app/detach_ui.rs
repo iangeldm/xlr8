@@ -717,8 +717,7 @@ impl App {
         let Some(size) = self.window.as_ref().map(|w| w.inner_size()) else {
             return;
         };
-        let ui_scale = self.settings.config.ui_scale
-            * super::zoom_factor(self.settings.config.font.size, self.font_zoom);
+        let ui_scale = self.interface_scale();
         let now = Instant::now();
         let win_scale = self.renderer.as_ref().map_or(1.0, Renderer::scale);
         let eff = ui_scale * win_scale;

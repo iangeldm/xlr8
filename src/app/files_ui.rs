@@ -1710,42 +1710,32 @@ impl App {
             return;
         }
         let proxy = self.proxy.clone();
-        let spawned = std::thread::Builder::new()
-            .name("open-editor".into())
-            .spawn(move || {
-                match editors::process(&program, &args, &work_dir).spawn() {
-                    // Reaped here so it never lingers as a zombie.
-                    Ok(mut child) => drop(child.wait()),
-                    Err(err) => {
-                        log::warn!("files: cannot start {}: {err}", program.display());
-                        let _ = proxy.send_event(UserEvent::Toast {
-                            kind: ToastKind::Error,
-                            message: format!("Cannot open {name}: {err}"),
-                        });
-                    }
+        super::run_in_background("open-editor", move || {
+            match editors::process(&program, &args, &work_dir).spawn() {
+                // Reaped here so it never lingers as a zombie.
+                Ok(mut child) => drop(child.wait()),
+                Err(err) => {
+                    log::warn!("files: cannot start {}: {err}", program.display());
+                    let _ = proxy.send_event(UserEvent::Toast {
+                        kind: ToastKind::Error,
+                        message: format!("Cannot open {name}: {err}"),
+                    });
                 }
-            });
-        if let Err(err) = spawned {
-            log::warn!("files: open-editor thread failed to start: {err}");
-        }
+            }
+        });
     }
 
     /// No editor detected: the OS default app, and a hint.
     fn open_with_system_default(&mut self, path: PathBuf) {
         let proxy = self.proxy.clone();
-        let spawned = std::thread::Builder::new()
-            .name("open-default".into())
-            .spawn(move || {
-                if let Err(err) = open::that_detached(&path) {
-                    let _ = proxy.send_event(UserEvent::Toast {
-                        kind: ToastKind::Error,
-                        message: format!("Cannot open {}: {err}", path.display()),
-                    });
-                }
-            });
-        if let Err(err) = spawned {
-            log::warn!("files: open-default thread failed to start: {err}");
-        }
+        super::run_in_background("open-default", move || {
+            if let Err(err) = open::that_detached(&path) {
+                let _ = proxy.send_event(UserEvent::Toast {
+                    kind: ToastKind::Error,
+                    message: format!("Cannot open {}: {err}", path.display()),
+                });
+            }
+        });
         self.push_toast(
             ToastKind::Info,
             "No editor found — opened with the system default. Choose one in Settings › Files"
@@ -1755,16 +1745,11 @@ impl App {
 
     /// The Files empty state's link, opened off the UI thread.
     pub(super) fn open_shell_integration_docs(&self) {
-        let spawned = std::thread::Builder::new()
-            .name("open-url".into())
-            .spawn(|| {
-                if let Err(err) = open::that_detached(SHELL_INTEGRATION_DOCS) {
-                    log::warn!("files: cannot open {SHELL_INTEGRATION_DOCS}: {err}");
-                }
-            });
-        if let Err(err) = spawned {
-            log::warn!("files: open-url thread failed to start: {err}");
-        }
+        super::run_in_background("open-url", || {
+            if let Err(err) = open::that_detached(SHELL_INTEGRATION_DOCS) {
+                log::warn!("files: cannot open {SHELL_INTEGRATION_DOCS}: {err}");
+            }
+        });
     }
 
     // -----------------------------------------------------------------------
