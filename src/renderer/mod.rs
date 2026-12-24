@@ -4,6 +4,7 @@
 mod atlas;
 mod cursor;
 mod drawing;
+mod emoji;
 mod fonts;
 mod grid;
 mod image;
@@ -148,20 +149,8 @@ const FILE_ICON_SHAPE_BASE: u32 = 0x40000;
 /// First atlas shape slot of the Stats rings: the share in the bits below.
 const RING_SHAPE_BASE: u32 = 0x80000;
 
-/// The font, glyph and size (as bits) of an emoji of the interface.
-type EmojiKey = (cosmic_text::fontdb::ID, u16, u32);
-
-/// Emoji kept as textures before they are all dropped.
+/// Emoji kept in textures before they are all dropped.
 const MAX_EMOJI: usize = 1024;
-
-/// An emoji of the interface, as its font paints it.
-#[derive(Debug, Clone, Copy)]
-struct Emoji {
-    id: ImageId,
-    /// Right of the pen and up from the baseline.
-    corner: [f32; 2],
-    size: [f32; 2],
-}
 
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
@@ -232,9 +221,8 @@ pub struct Renderer {
     ui_images: Option<wgpu::Buffer>,
     /// Textures of the images shown (SPEC 23).
     images: ImageStore,
-    /// The emoji of the interface by font, glyph and size; `None` for the
-    /// ones their font has no colors for (SPEC 41).
-    emoji: std::collections::HashMap<EmojiKey, Option<Emoji>>,
+    /// The emoji of the interface and their textures (SPEC 41).
+    emoji: emoji::EmojiStore,
     /// When true (blocks view active), skip the native terminal grid pass so
     /// only projected block rows and UI layers are drawn.
     suppress_native_grid: bool,
@@ -415,7 +403,7 @@ impl Renderer {
             ui_glyphs: None,
             ui_images: None,
             images: ImageStore::new(format),
-            emoji: std::collections::HashMap::new(),
+            emoji: emoji::EmojiStore::default(),
             suppress_native_grid: false,
             grid_scroll_dy: 0.0,
             cursor_offset: [0.0; 2],
@@ -670,14 +658,14 @@ impl Renderer {
         out: &mut UiDrawList,
     ) -> bool {
         let key = (g.font_id, g.glyph_id, g.size_px.to_bits());
-        let known = match self.emoji.get(&key) {
+        let known = match self.emoji.known.get(&key) {
             // The memory limit of the images may have freed it.
-            Some(Some(emoji)) if !self.images.contains(emoji.id) => None,
+            Some(Some(emoji)) if !self.images.contains(emoji.sheet) => None,
             known => known.copied(),
         };
         let emoji = known.unwrap_or_else(|| {
             let emoji = self.load_emoji(g);
-            self.emoji.insert(key, emoji);
+            self.emoji.known.insert(key, emoji);
             emoji
         });
         let Some(emoji) = emoji else {
@@ -685,15 +673,27 @@ impl Renderer {
         };
         let x = (pos[0] + g.x + emoji.corner[0]).round();
         let y = (pos[1] + g.y - emoji.corner[1]).round();
-        out.push_emoji(emoji.id, [x, y], emoji.size, clip, alpha);
+        out.push_emoji(emoji.sheet, emoji.origin, [x, y], emoji.size, clip, alpha);
         true
     }
 
-    fn load_emoji(&mut self, g: &crate::ui::text::PositionedGlyph) -> Option<Emoji> {
+    fn load_emoji(&mut self, g: &crate::ui::text::PositionedGlyph) -> Option<emoji::Emoji> {
         let (image, corner) = self.fonts.color_glyph(g.font_id, g.glyph_id, g.size_px)?;
-        let id = ImageId::next();
-        self.upload_image(id, &image).then_some(Emoji {
-            id,
+        self.emoji.keep_sheets(|id| self.images.contains(id));
+        let place = self.emoji.place(image.width, image.height);
+        let (sheet, origin) = place.or_else(|| {
+            let id = ImageId::next();
+            let blank = emoji::blank_sheet(&image);
+            if !self.upload_image(id, &blank) {
+                return None;
+            }
+            self.emoji.add_sheet(id, blank.width, blank.height);
+            self.emoji.place(image.width, image.height)
+        })?;
+        self.images.write_part(&self.queue, sheet, origin, &image);
+        Some(emoji::Emoji {
+            sheet,
+            origin,
             corner,
             size: [image.width as f32, image.height as f32],
         })
@@ -702,10 +702,8 @@ impl Renderer {
     /// Frees the emoji of the interface: their sizes changed, or they are
     /// too many.
     fn clear_emoji(&mut self) {
-        for (_, emoji) in self.emoji.drain() {
-            if let Some(emoji) = emoji {
-                self.images.free(emoji.id);
-            }
+        for sheet in self.emoji.clear() {
+            self.images.free(sheet);
         }
     }
 
@@ -1396,16 +1394,19 @@ impl Renderer {
                     pass.draw(0..4, layer.rects.clone());
                 }
                 if let Some(buf) = &self.ui_images {
-                    for i in layer.images.clone() {
-                        let id = image_ids.get(i as usize);
-                        let Some((pipeline, bind_group)) = id.and_then(|&id| self.images.get(id))
-                        else {
+                    let mut next = layer.images.start;
+                    let ids = image_ids.get(layer.images.start as usize..layer.images.end as usize);
+                    // Neighbors of one texture, the emoji of a text, draw at once.
+                    for run in ids.unwrap_or_default().chunk_by(|a, b| a == b) {
+                        let instances = next..next + run.len() as u32;
+                        next = instances.end;
+                        let Some((pipeline, bind_group)) = self.images.get(run[0]) else {
                             continue;
                         };
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(0, bind_group, &[]);
                         pass.set_vertex_buffer(0, buf.slice(..));
-                        pass.draw(0..4, i..i + 1);
+                        pass.draw(0..4, instances);
                         active_pipe = None;
                         active_bg = None;
                     }
@@ -1448,7 +1449,7 @@ impl Renderer {
         ui.image_ids = image_ids;
         self.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
-        if self.emoji.len() > MAX_EMOJI {
+        if self.emoji.known.len() > MAX_EMOJI {
             self.clear_emoji();
         }
         if let (Some(stats), Some(start)) = (&mut self.stats, self.frame_start.take()) {

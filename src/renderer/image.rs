@@ -58,8 +58,8 @@ impl Budget {
     /// Starts a frame that draws `visible`.
     fn draw(&mut self, visible: &[ImageId]) {
         self.frame += 1;
-        for id in visible {
-            if let Some(entry) = self.entries.get_mut(id) {
+        for run in visible.chunk_by(|a, b| a == b) {
+            if let Some(entry) = self.entries.get_mut(&run[0]) {
                 entry.seen = self.frame;
             }
         }
@@ -264,6 +264,37 @@ impl ImageStore {
             self.textures.remove(&freed);
         }
         true
+    }
+
+    /// Writes `image` over a part of the texture of `id`, which it must fit.
+    pub fn write_part(
+        &self,
+        queue: &wgpu::Queue,
+        id: ImageId,
+        origin: [u32; 2],
+        image: &DecodedImage,
+    ) {
+        let Some(texture) = self.textures.get(&id) else {
+            return;
+        };
+        let [x, y] = origin;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                ..texture.texture.as_image_copy()
+            },
+            &image.pixels,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(image.width * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: image.width,
+                height: image.height,
+                depth_or_array_layers: 1,
+            },
+        );
     }
 
     pub fn free(&mut self, id: ImageId) {

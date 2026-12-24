@@ -15,7 +15,8 @@ struct Instance {
     @location(0) pos: vec2<f32>,
     @location(1) size: vec2<f32>,
     @location(2) clip: vec4<f32>,   // [x, y, w, h]; w/h <= 0 disables clip
-    @location(3) params: vec4<f32>, // [alpha, nearest, checker, dark]
+    @location(3) params: vec4<f32>, // [alpha, nearest, checker, dark], or [alpha, 2, x, y]: the pixels of
+                                    // a texture shared by several, from (x, y)
 };
 
 struct VertexOut {
@@ -57,6 +58,10 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         ) {
             discard;
         }
+    }
+    if (in.params.y > 1.5) {
+        let texel = vec2<i32>(floor(in.params.zw + in.local));
+        return textureLoad(image, texel, 0) * in.params.x;
     }
     // Level 0 by hand: the sampler is chosen in non-uniform control flow.
     var color: vec4<f32>;

@@ -128,7 +128,8 @@ pub struct ImageInstance {
     pub clip: [f32; 4],
     /// `[alpha, nearest, checker, dark]`: opacity, `1.0` to sample without
     /// filtering, and the side and tone of the checkerboard behind what is
-    /// transparent (`0.0` for none).
+    /// transparent (`0.0` for none). `[alpha, 2.0, x, y]` for an emoji: its
+    /// corner in the texture it shares.
     pub params: [f32; 4],
 }
 
@@ -243,10 +244,12 @@ impl UiDrawList {
     }
 
     /// Draws an emoji in the layer of the text it is part of, so a line full
-    /// of them is still one layer.
+    /// of them is still one layer. `origin` is its corner in the texture
+    /// `sheet`, which it shares with others.
     pub fn push_emoji(
         &mut self,
-        id: ImageId,
+        sheet: ImageId,
+        origin: [u32; 2],
         pos: [f32; 2],
         size: [f32; 2],
         clip: [f32; 4],
@@ -256,9 +259,9 @@ impl UiDrawList {
             pos,
             size,
             clip,
-            params: [alpha, 1.0, 0.0, 0.0],
+            params: [alpha, 2.0, origin[0] as f32, origin[1] as f32],
         });
-        self.image_ids.push(id);
+        self.image_ids.push(sheet);
     }
 
     /// Closes the current z-layer so subsequent rects draw on top of the
@@ -616,9 +619,9 @@ mod tests {
     fn emoji_stay_in_the_layer_of_their_text() {
         let mut list = UiDrawList::default();
         list.push_rect(RectInstance::solid([0.0; 2], [9.0; 2], [1.0; 4]));
-        list.push_emoji(ImageId(7), [1.0; 2], [4.0; 2], [0.0; 4], 0.5);
-        list.push_emoji(ImageId(7), [5.0; 2], [4.0; 2], [0.0; 4], 0.5);
-        assert_eq!(list.images[0].params[0], 0.5);
+        list.push_emoji(ImageId(7), [3, 5], [1.0; 2], [4.0; 2], [0.0; 4], 0.5);
+        list.push_emoji(ImageId(7), [3, 5], [5.0; 2], [4.0; 2], [0.0; 4], 0.5);
+        assert_eq!(list.images[0].params, [0.5, 2.0, 3.0, 5.0]);
         let layers = list.layers();
         assert_eq!(layers.len(), 1);
         assert_eq!(
