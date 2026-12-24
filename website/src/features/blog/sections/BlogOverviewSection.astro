@@ -2,7 +2,7 @@
 import { getCollection } from "astro:content"
 import BlogHeaderVisual from "@/features/blog/components/BlogHeaderVisual.astro"
 import { formatReleaseDate, getBlogSlug } from "@/features/blog/utils/format"
-import { localizePath, type Locale } from "@/libs/i18n"
+import { type Locale, localizePath } from "@/libs/i18n"
 
 interface Props {
   locale?: Locale

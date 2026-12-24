@@ -1,11 +1,11 @@
 ---
-import { render, type CollectionEntry } from "astro:content"
+import { type CollectionEntry, render } from "astro:content"
 import {
   estimateReadingMinutes,
   formatReleaseDate,
   getBlogSlug
 } from "@/features/blog/utils/format"
-import { localizePath, type Locale } from "@/libs/i18n"
+import { type Locale, localizePath } from "@/libs/i18n"
 
 interface Props {
   locale?: Locale

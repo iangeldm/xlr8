@@ -1,13 +1,13 @@
 ---
 import {
   PLATFORM_LABELS,
+  type Platform,
   RELEASE_ASSETS,
   RELEASE_PAGE_URL,
-  RELEASE_VERSION,
-  type Platform
+  RELEASE_VERSION
 } from "@/config/release"
 import { SITE } from "@/config/site"
-import { localizePath, type Locale } from "@/libs/i18n"
+import { type Locale, localizePath } from "@/libs/i18n"
 
 interface Props {
   locale?: Locale

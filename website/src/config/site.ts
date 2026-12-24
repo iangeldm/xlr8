@@ -75,7 +75,7 @@ export const SITE = {
   locale: "en",
   info: {
     name: "xlr8",
-    legalName: "xlr8",
+    legalName: "Verlun",
     description: DESCRIPTION_EN,
     slogan: SITE_I18N.en.slogan,
     founded: null as number | null,
@@ -167,7 +167,7 @@ export const SITE = {
     ],
     author: "iangeldm",
     creator: "iangeldm",
-    publisher: "xlr8",
+    publisher: "Verlun",
     url: SITE_URL,
     locale: "en-US",
     lang: "en",

@@ -1,10 +1,10 @@
 <div align="center">
 
+<img src="public/icon.svg" width="112" height="112" alt="xlr8 logo">
+
 # xlr8
 
 ### Landing page y documentación oficial de xlr8 — la terminal todo en uno, acelerada por GPU y escrita en Rust
-
-<img src="public/preview.png" alt="Vista previa del sitio oficial de xlr8" width="100%" />
 
 [![Website CI](https://github.com/iangeldm/xlr8/actions/workflows/website-ci.yml/badge.svg?branch=main)](https://github.com/iangeldm/xlr8/actions/workflows/website-ci.yml)
 [![Astro](https://img.shields.io/badge/Astro-7-BC52EE?logo=astro&logoColor=white)](https://astro.build/)
@@ -17,7 +17,7 @@
 [**Changelog**](CHANGELOG.md) &nbsp;•&nbsp;
 [**Guía de contribución**](CONTRIBUTING.md)
 
-<br />
+<img src="public/preview.png" alt="Vista previa del sitio oficial de xlr8" width="880">
 
 </div>
 
@@ -60,8 +60,8 @@ imports y clases de Tailwind) y la calidad de código con
 
 Requisitos:
 
-- **Node.js** ≥ 22.23.4 (ver [`.nvmrc`](.nvmrc))
-- **pnpm** ≥ 12.0.0 (el repo fija `pnpm@12.18.0` vía `packageManager`)
+- **Node.js** ≥ 26.13.0 (ver [`.nvmrc`](.nvmrc))
+- **pnpm** ≥ 12.18.0 (el repo fija `pnpm@12.30.1` vía `packageManager`)
 
 ```bash
 git clone https://github.com/iangeldm/xlr8.git
@@ -122,15 +122,19 @@ website/
 | [`SECURITY.md`](SECURITY.md)               | Política de seguridad y reporte de fallos       |
 | [`LICENSE-CONTENT.md`](LICENSE-CONTENT.md) | Condiciones de uso de textos y marca            |
 
+## Support the project
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20xlr8-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/iangeldm)
+
 ## Licencias
 
-- Código: [MIT](LICENSE).
+- Código: [MIT](LICENSE), con derechos de [Verlun](https://verlun.com).
 - Contenido editorial y marca de **xlr8**: ver [LICENSE-CONTENT.md](LICENSE-CONTENT.md).
 - Marcas y logotipos de terceros: conservan sus respectivas licencias.
 
-## Autor
+## Author
 
-**Angel De La Torre** — Angel DM
+**Angel De La Torre**
 
 - GitHub: [@iangeldm](https://github.com/iangeldm)
 - LinkedIn: [@iangeldm](https://www.linkedin.com/in/iangeldm)
@@ -141,8 +145,15 @@ website/
 
 <div align="center">
 
-Si te sirvió algo de este repo, deja una estrella ⭐
+If anything in this repo helped you, leave a star ⭐
 
-Hecho por [Angel DM](https://angeldm.dev)
+A project by [Angel DM](https://angeldm.dev)
+
+<a href="https://verlun.com">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/logo/verlun-signature-dark.svg">
+    <img src="../assets/logo/verlun-signature-light.svg" width="136" height="48" alt="Developed by Verlun">
+  </picture>
+</a>
 
 </div>

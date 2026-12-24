@@ -1,7 +1,8 @@
 ---
 import { getCollection } from "astro:content"
+import VerlunSignature from "@/components/VerlunSignature.astro"
 import { SITE } from "@/config/site"
-import { getLocaleFromUrl, localizePath, type Locale } from "@/libs/i18n"
+import { type Locale, getLocaleFromUrl, localizePath } from "@/libs/i18n"
 
 interface Props {
   locale?: Locale
@@ -289,7 +290,7 @@ const copy =
   <div class="border-t border-xlr8-border/60">
     <div class="mx-auto flex max-w-6xl flex-col items-start justify-between gap-3 px-4 py-6 font-mono text-xs text-xlr8-dim sm:flex-row sm:items-center sm:px-6">
       <p class="tabular-nums">
-        © {year} xlr8. {copy.licenseMeta} · {latestTag}
+        © {year} {SITE.info.legalName} · xlr8. {copy.licenseMeta} · {latestTag}
       </p>
 
       <p>
@@ -305,4 +306,5 @@ const copy =
       </p>
     </div>
   </div>
+  <VerlunSignature />
 </footer>

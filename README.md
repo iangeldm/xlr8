@@ -4,27 +4,23 @@
 
 # xlr8
 
-**accelerate**, shortened. A blazing fast, GPU-accelerated terminal emulator written in Rust.
+### **accelerate**, shortened. A fast, GPU-accelerated terminal written in Rust
 
-<p>
-  <a href="https://github.com/iangeldm/xlr8/releases/tag/v1.12.0"><img src="https://img.shields.io/badge/release-v1.12.0-3b82f6?style=flat-square" alt="Release v1.12.0"></a>
-  <a href="https://github.com/iangeldm/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangeldm/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
-  <a href="https://buymeacoffee.com/iangeldm"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-iangeldm-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
-</p>
+[![CI](https://github.com/iangeldm/xlr8/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/iangeldm/xlr8/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/github/v/release/iangeldm/xlr8?label=version&color=10B981)](https://github.com/iangeldm/xlr8/releases/latest)
+[![Rust](https://img.shields.io/badge/Rust-1.92+-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![wgpu](https://img.shields.io/badge/wgpu-GPU-3B82F6)](https://wgpu.rs/)
+[![Platforms](https://img.shields.io/badge/platforms-Windows_%7C_macOS_%7C_Linux-64748B)](#downloads)
+[![License](https://img.shields.io/badge/license-MIT-000000)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-iangeldm-FFDD00?logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/iangeldm)
 
-<p>
-  <a href="#features">Features</a> •
-  <a href="#installation">Installation</a> •
-  <a href="#configuration">Configuration</a> •
-  <a href="#keyboard-shortcuts">Shortcuts</a> •
-  <a href="#performance">Performance</a> •
-  <a href="#documentation">Docs</a> •
-  <a href="#author--support">Support</a>
-</p>
-
-<br>
+[**Download**](#downloads) &nbsp;•&nbsp;
+[**Website**](https://xlr8-terminal-website.vercel.app) &nbsp;•&nbsp;
+[**Performance**](#performance) &nbsp;•&nbsp;
+[**Documentation**](#documentation) &nbsp;•&nbsp;
+[**Changelog**](CHANGELOG.md) &nbsp;•&nbsp;
+[**Contributing**](CONTRIBUTING.md) &nbsp;•&nbsp;
+[**Support**](#support-the-project)
 
 <img src="assets/screenshots/hero-workspace.png" width="880" alt="xlr8 workspace showing Sessions sidebar with tool logos, GPU terminal running pnpm dev, built-in localhost browser preview, and Git Source Control panel">
 
@@ -32,7 +28,22 @@
 
 ---
 
+## What it is
+
 **xlr8** is a cross-platform, GPU-accelerated terminal emulator built in Rust with `wgpu`. It pairs a low-latency VT terminal engine with modern developer ergonomics — command blocks, a multiline input editor, mosaic workspaces, a file explorer and code editor with diagnostics, Git source control, session persistence, and a built-in localhost browser — configured from plain, hot-reloaded JSON.
+
+## Downloads
+
+[![Download the latest version](https://img.shields.io/badge/Download-latest_version-10B981?style=for-the-badge)](https://github.com/iangeldm/xlr8/releases/latest)
+
+| System                          | Installer                                                                                             | Without installing                                                                                                                                                                                                      |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Windows (x86_64)                | [`.msi`](https://github.com/iangeldm/xlr8/releases/download/v1.15.0/xlr8-v1.15.0-windows-x86_64.msi)  | [`.zip`](https://github.com/iangeldm/xlr8/releases/download/v1.15.0/xlr8-v1.15.0-windows-x86_64.zip)                                                                                                                    |
+| macOS (Apple Silicon and Intel) | [`.dmg`](https://github.com/iangeldm/xlr8/releases/download/v1.15.0/xlr8-v1.15.0-macos-universal.dmg) | —                                                                                                                                                                                                                       |
+| Linux (x86_64)                  | [`.deb`](https://github.com/iangeldm/xlr8/releases/download/v1.15.0/xlr8_1.15.0_amd64.deb)            | [`.AppImage`](https://github.com/iangeldm/xlr8/releases/download/v1.15.0/xlr8-v1.15.0-linux-x86_64.AppImage) · [`.tar.gz`](https://github.com/iangeldm/xlr8/releases/download/v1.15.0/xlr8-v1.15.0-linux-x86_64.tar.gz) |
+
+The links are for `v1.15.0`. [All the versions](https://github.com/iangeldm/xlr8/releases) come with
+`SHA256SUMS.txt` to verify the files.
 
 ## Features
 
@@ -75,18 +86,49 @@
 - **Make it yours:** override any color per dark/light variant, choose density, corner radius and UI text size, dock panels, pick status bar items, style the mosaic, size each area and make the background translucent, from `config.json` or **Settings › Customize**.
 - **Per-session maximize:** maximize a window (`Ctrl+Shift+Enter`) and the session stays maximized as you switch between its windows.
 
-## Installation
+## Performance
 
-Download prebuilt binaries and installers from [**GitHub Releases**](https://github.com/iangeldm/xlr8/releases/latest) and verify checksums against `SHA256SUMS.txt`.
+Performance is verified continuously with built-in benchmarks (`--bench`, `typing`, `files`, `session`, `perf`). On the Windows 11 reference machine (`v1.0.0` release build, RTX 4050 Vulkan):
+
+- **100 MB PTY dump:** `frame p99 = 1.77 ms` (well inside a 165 Hz frame)
+- **Typing latency (input editor):** `1.76 ms` mean / `3.05 ms` p99
+- **Multi-tab scaling:** `~2.2 MiB` private memory per additional tab (1 → 10 tabs)
+- **10k-line code editor scroll:** `2.21 ms` p99
+- **Startup:** `1.27–1.39 s` to first frame
+
+### Compared with Windows Terminal
+
+Same machine and same 100 MB file, with `scripts/bench-compare.ps1`:
+
+|                          | xlr8         | Windows Terminal |
+| ------------------------ | ------------ | ---------------- |
+| Startup                  | **1,395 ms** | 1,524 ms         |
+| Idle memory (RSS, 1 tab) | 239 MiB      | **101 MiB**      |
+| 100 MB of colored output | 144.8 s      | **115.6 s**      |
+
+xlr8 opens sooner. Windows Terminal uses less memory and takes the big dump
+faster; most of that time is ConPTY, which both go through. Alacritty and
+WezTerm haven't been measured yet.
+
+Full methodology, historical baselines, and terminal comparisons live in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+
+## Stack
+
+[Rust](https://www.rust-lang.org/) (edition 2024) with [wgpu](https://wgpu.rs/)
+for the rendering (Vulkan, Metal and Direct3D 12), `winit` for the windows,
+`alacritty_terminal` for the VT engine and `cosmic-text` for the type. The
+[website](website/README.md) is made with [Astro](https://astro.build/).
+
+## Getting started
 
 ### Windows (`x86_64`)
 
-- **MSI Installer (recommended):** download `xlr8-v1.12.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
-- **Portable ZIP:** download `xlr8-v1.12.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
+- **MSI Installer (recommended):** download `xlr8-v1.15.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
+- **Portable ZIP:** download `xlr8-v1.15.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
 
 ### macOS (Apple Silicon & Intel — Universal)
 
-1. Download `xlr8-v1.12.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
+1. Download `xlr8-v1.15.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
 2. Because xlr8 is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
    ```bash
    xattr -cr /Applications/xlr8.app
@@ -99,17 +141,17 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./xlr8_1.12.0_amd64.deb
+  sudo apt install ./xlr8_1.15.0_amd64.deb
   ```
 - **AppImage:**
   ```bash
-  chmod +x xlr8-v1.12.0-linux-x86_64.AppImage
-  ./xlr8-v1.12.0-linux-x86_64.AppImage
+  chmod +x xlr8-v1.15.0-linux-x86_64.AppImage
+  ./xlr8-v1.15.0-linux-x86_64.AppImage
   ```
 - **Tarball (`.tar.gz`):**
   ```bash
-  tar -xzf xlr8-v1.12.0-linux-x86_64.tar.gz
-  ./xlr8-v1.12.0-linux-x86_64/xlr8
+  tar -xzf xlr8-v1.15.0-linux-x86_64.tar.gz
+  ./xlr8-v1.15.0-linux-x86_64/xlr8
   ```
 
 ### Build from Source
@@ -218,18 +260,6 @@ Every shortcut can be customized in **Settings › Keybindings** or `config.json
 | Open in external editor                    | `Ctrl+Shift+O`                                   | `Cmd+Shift+O`                                 |
 | Zoom in / out / reset                      | `Ctrl+=` / `Ctrl+-` / `Ctrl+0`                   | `Cmd+=` / `Cmd+-` / `Cmd+0`                   |
 
-## Performance
-
-Performance is verified continuously with built-in benchmarks (`--bench`, `typing`, `files`, `session`, `perf`). On the Windows 11 reference machine (`v1.0.0` release build, RTX 4050 Vulkan):
-
-- **100 MB PTY dump:** `frame p99 = 1.77 ms` (well inside a 165 Hz frame)
-- **Typing latency (input editor):** `1.76 ms` mean / `3.05 ms` p99
-- **Multi-tab scaling:** `~2.2 MiB` private memory per additional tab (1 → 10 tabs)
-- **10k-line code editor scroll:** `2.21 ms` p99
-- **Startup:** `1.27–1.39 s` to first frame (faster than Windows Terminal on the same machine)
-
-Full methodology, historical baselines, and terminal comparisons live in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
-
 ## Documentation
 
 | Guide                                                  | Description                                                     |
@@ -242,7 +272,7 @@ Full methodology, historical baselines, and terminal comparisons live in [docs/P
 | [Code Editor & Files](docs/editor.md)                  | Multi-tab editing, diagnostics, linters, formatting, Files CRUD |
 | [Source Control](docs/source-control.md)               | Git panel, hunk staging, commit graph, OpenRouter AI commits    |
 | [API Client](docs/api-client.md)                       | Requests, variables, secrets, captures, history, imports        |
-| [SQL Client](docs/sql-client.md)                       | SQLite and PostgreSQL connections, queries, export             |
+| [SQL Client](docs/sql-client.md)                       | SQLite and PostgreSQL connections, queries, export              |
 | [Quick Search & Project](docs/project-panel.md)        | Quick open, saved commands, tasks, ports, `.env`                |
 | [Project Search](docs/search.md)                       | Search and replace across the project, with undo                |
 | [Utilities](docs/utilities.md)                         | JWT, Base64, URL, timestamp, UUID, hash, JSON, regex            |
@@ -260,22 +290,12 @@ Contributions, bug reports, themes, and pull requests are welcome. Please read:
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Security Policy](SECURITY.md)
 
-## Author & Support
+## Support the project
 
-**Angel De La Torre**
+If xlr8 helps you in your daily work, you can buy me a coffee or give the repo a
+star ⭐.
 
-- GitHub: [@iangeldm](https://github.com/iangeldm)
-- LinkedIn: [@iangeldm](https://www.linkedin.com/in/iangeldm)
-- X: [@iangeldm](https://x.com/iangeldm)
-- Website: [angeldm.dev](https://angeldm.dev)
-
-If `xlr8` is useful in your daily workflow and you'd like to support its development:
-
-<p>
-  <a href="https://buymeacoffee.com/iangeldm">
-    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20xlr8-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee">
-  </a>
-</p>
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20xlr8-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/iangeldm)
 
 ## Code Signing Policy
 
@@ -287,14 +307,32 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 ## License
 
-`xlr8` is released under the [MIT License](LICENSE). Third-party asset and crate notices are consolidated in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Code released under the [MIT](LICENSE) license, copyright of
+[Verlun](https://verlun.com). The notices of third-party assets and crates are in
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+## Author
+
+**Angel De La Torre**
+
+- GitHub: [@iangeldm](https://github.com/iangeldm)
+- LinkedIn: [@iangeldm](https://www.linkedin.com/in/iangeldm)
+- X: [@iangeldm](https://x.com/iangeldm)
+- Website: [angeldm.dev](https://angeldm.dev)
 
 ---
 
 <div align="center">
 
-If you find `xlr8` useful, consider leaving a star ⭐
+If anything in this repo helped you, leave a star ⭐
 
-Made by [Angel DM](https://angeldm.dev)
+A project by [Angel DM](https://angeldm.dev)
+
+<a href="https://verlun.com">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/verlun-signature-dark.svg">
+    <img src="assets/logo/verlun-signature-light.svg" width="136" height="48" alt="Developed by Verlun">
+  </picture>
+</a>
 
 </div>

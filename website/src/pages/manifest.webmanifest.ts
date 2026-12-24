@@ -3,7 +3,7 @@ import { SITE } from "@/config/site"
 
 export const GET: APIRoute = () => {
   const manifest = {
-    name: SITE.info.legalName,
+    name: SITE.name,
     short_name: SITE.info.name,
     description: SITE.seo.description,
     start_url: "/",
