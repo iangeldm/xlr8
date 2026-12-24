@@ -254,7 +254,7 @@ El registro, `specs/41-hallazgos.md`, tiene esta forma:
 - **Sí:** los cinco errores ya anotados, aunque dos cambien lo que se ve. **No:** dejar los visuales en el ROADMAP.
 - **Sí:** dividir `src/app.rs` por área y mantener un solo `App`. **No:** limitarse a limpiar, que lo deja enorme. **No:** repartir su estado en varios structs, con mucho más riesgo de regresiones.
 - **Sí:** corregir los errores claros y preguntar si el arreglo cambia algo visible o un formato. **No:** corregir solo los graves.
-- **Sí:** capturas hechas por Claude y comparadas píxel a píxel. **No:** un modo de captura en el binario, que añade código a una spec que busca quitarlo.
+- **Sí:** capturas automáticas comparadas píxel a píxel. **No:** un modo de captura en el binario, que añade código a una spec que busca quitarlo.
 - **Sí:** emojis en color solo en la interfaz. **No:** en la rejilla de la terminal, la ruta más sensible a la latencia.
 - **Sí:** iconos con el tamaño del diseño en todas las escalas, aunque se vean más pequeños al 125 %. **No:** recortarlos solo desde 1,5, que deja la doble escala.
 - **Sí:** 3.000 líneas para `src/app.rs` y 300 por función en `src/app/`. **No:** el límite de funciones en todo `src/`, que obligaría a partir código de dibujo con pocos tests.
