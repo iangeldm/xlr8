@@ -15,7 +15,7 @@ A review of the code ([SPEC 41](specs/41-revision-de-codigo.md)): it fixes what 
 
 - **Icons keep the size of the design at every scale.** They were scaled twice, so at 125, 150 and 200 % they grew more than the text and covered it. At those scales they now look smaller. On a screen at 100 % the difference is about a pixel.
 
-  ![The same window at 200 %, before and after](docs/images/spec-41/icons-before-after.png)
+  ![The same window at 200 %, before and after](https://raw.githubusercontent.com/iangeldm/xlr8/v1.15.1/docs/images/spec-41/icons-before-after.png)
 
 - **Emoji in color** in tabs, menus, panels and the code editor. They were silhouettes of one color. In the terminal they stay as they were.
 - In a very narrow window, a header hides the buttons that do not fit instead of drawing them over the name.
