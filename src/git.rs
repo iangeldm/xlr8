@@ -71,7 +71,6 @@ struct GitRequest {
     force_refresh: bool,
 }
 
-/// Handle to the background `git-worker` thread.
 /// Message to the `git-worker` thread.
 enum Msg {
     Status(GitRequest),
@@ -130,6 +129,7 @@ pub enum ChangesOutcome {
     Failed,
 }
 
+/// Handle to the background `git-worker` thread.
 pub struct GitWorker {
     tx: mpsc::Sender<Msg>,
     latest_gen: Arc<AtomicU64>,

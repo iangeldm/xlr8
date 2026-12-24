@@ -6,7 +6,6 @@
 //! layout and Ctrl+Alt (AltGr) never triggers a Ctrl shortcut.
 
 use std::collections::HashMap;
-use std::fmt;
 
 use winit::keyboard::{Key, NamedKey};
 
@@ -740,7 +739,7 @@ impl Keymap {
                     format!("keybindings.{}", action.name()),
                     format!(
                         "{} is already bound to {}; ignored",
-                        ComboText(combo),
+                        combo_to_config(combo),
                         first.name()
                     ),
                 ));
@@ -1196,29 +1195,6 @@ pub fn function_key_number(key: NamedKey) -> Option<u8> {
 /// [`parse_combo`] can read back.
 pub fn is_bindable(key: KeyId) -> bool {
     parse_combo(&combo_to_config((key, ModMask::CTRL))).is_ok_and(|(k, _)| k == key)
-}
-
-/// A combination written back as text, for warnings.
-struct ComboText(Combo);
-
-impl fmt::Display for ComboText {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (key, mods) = self.0;
-        for (bit, name) in [
-            (ModMask::CTRL, "ctrl"),
-            (ModMask::SHIFT, "shift"),
-            (ModMask::ALT, "alt"),
-            (ModMask::CMD, "cmd"),
-        ] {
-            if mods.0 & bit.0 != 0 {
-                write!(f, "{name}+")?;
-            }
-        }
-        match key {
-            KeyId::Char(c) => write!(f, "{c}"),
-            KeyId::Named(named) => write!(f, "{}", format!("{named:?}").to_lowercase()),
-        }
-    }
 }
 
 #[cfg(test)]

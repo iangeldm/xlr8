@@ -542,7 +542,7 @@ impl App {
             DetachKind::Tab(id) => self
                 .tabs
                 .get(id)
-                .map(|t| t.display_title(self.home_dir.as_deref()))
+                .map(|t| t.display_title())
                 .unwrap_or_default(),
             DetachKind::Tools => "Source Control and Files".to_owned(),
         };
@@ -882,9 +882,9 @@ impl App {
             tab.view
                 .path()
                 .map(|p| self.viewer_relative(p))
-                .unwrap_or_else(|| tab.display_title(self.home_dir.as_deref()))
+                .unwrap_or_else(|| tab.display_title())
         } else {
-            tab.display_title(self.home_dir.as_deref())
+            tab.display_title()
         };
         if title != self.title {
             if let Some(window) = &self.window {

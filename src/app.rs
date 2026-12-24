@@ -1099,7 +1099,7 @@ impl App {
         let Some(tab) = self.tabs.get(id) else {
             return;
         };
-        let initial = tab.display_title(self.home_dir.as_deref());
+        let initial = tab.display_title();
         if matches!(self.prompt, Prompt::Search | Prompt::PasteConfirm(_)) {
             self.show_bar(None);
         }

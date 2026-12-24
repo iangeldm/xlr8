@@ -492,7 +492,7 @@ impl App {
             entries.push(PaletteEntry {
                 kind: PaletteKind::Tab(tab.id),
                 category: "Tab",
-                title: format!("{}: {}", i + 1, tab.display_title(self.home_dir.as_deref())),
+                title: format!("{}: {}", i + 1, tab.display_title()),
                 detail: None,
                 shortcut: (Some(tab.id) == active_id).then(|| "Active".to_owned()),
                 icon: statusbar::profile_icon(Some(&tab.profile)),
@@ -693,7 +693,7 @@ impl App {
             .map(|tab| PaletteEntry {
                 kind: PaletteKind::Tab(tab.id),
                 category: "",
-                title: tab.display_title(self.home_dir.as_deref()),
+                title: tab.display_title(),
                 detail: None,
                 shortcut: None,
                 icon: statusbar::profile_icon(Some(&tab.profile)),

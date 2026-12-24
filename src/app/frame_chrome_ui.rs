@@ -53,10 +53,7 @@ impl App {
             return;
         };
         let active_tab = self.tabs.active();
-        let bar_title = active_tab.map_or_else(
-            || APP_NAME.to_owned(),
-            |t| t.display_title(self.home_dir.as_deref()),
-        );
+        let bar_title = active_tab.map_or_else(|| APP_NAME.to_owned(), |t| t.display_title());
         let active_id = self.tabs.active_id();
         let renaming = match &self.prompt {
             Prompt::RenameTab { id, text } => Some((*id, text.as_str())),

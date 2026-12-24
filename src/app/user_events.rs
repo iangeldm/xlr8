@@ -92,7 +92,7 @@ impl App {
             }
             UserEvent::CommandLogChanged(tab_id) => self.on_command_log(tab_id),
             UserEvent::SshConfigLoaded(scan) => self.on_ssh_config(scan),
-            UserEvent::SshStateChanged(_) => self.schedule_redraw(),
+            UserEvent::SshStateChanged => self.schedule_redraw(),
             UserEvent::SshForwardFailed { id, failure } => {
                 if let Some(ssh) = self.tabs.get_mut(id).and_then(|t| t.session.ssh_mut()) {
                     ssh.forward_failed(failure);
@@ -102,7 +102,7 @@ impl App {
             UserEvent::SshTestDone(profile, result) => self.on_ssh_test(profile, result),
             UserEvent::SshSecretsChecked(status) => self.on_ssh_secrets(status),
             UserEvent::SshKeyPicked { profile, path } => self.on_ssh_key(&profile, path),
-            UserEvent::SshPasswordRejected(_) => self.push_toast(
+            UserEvent::SshPasswordRejected => self.push_toast(
                 ToastKind::Warning,
                 "Saved password was rejected · Update in Settings".to_owned(),
             ),

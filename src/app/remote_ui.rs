@@ -1064,7 +1064,7 @@ impl App {
         let home = self.home_dir.as_deref();
         let info = |tab: &Tab| SessionInfo {
             tab: tab.id.0,
-            title: tab.display_title(home),
+            title: tab.display_title(),
             profile: tab.profile.name.clone(),
             // An SSH tab shows its `host:~/dir`, not a folder here.
             cwd: tab.cwd.as_deref().map_or_else(
@@ -1397,12 +1397,11 @@ impl App {
     /// A request of the Web view, with what only the UI thread knows.
     fn remote_web(&mut self, outbox: &Arc<Outbox>, seq: u64, action: web::Action) {
         let terminals = self.terminals();
-        let home = self.home_dir.as_deref();
         let titles = self
             .tabs
             .tabs()
             .iter()
-            .map(|t| (t.id, t.display_title(home)))
+            .map(|t| (t.id, t.display_title()))
             .collect();
         let config = self.settings.config.remote;
         let Some(state) = &mut self.remote else {

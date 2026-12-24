@@ -728,7 +728,6 @@ impl TermSession {
         }
     }
 
-    /// The emulator state shared with the reader thread.
     /// Current grid size in cells.
     pub fn size(&self) -> TermSize {
         self.size
@@ -739,6 +738,7 @@ impl TermSession {
         self.resize_count
     }
 
+    /// The emulator state shared with the reader thread.
     pub fn term(&self) -> &FairMutex<Term<EventProxy>> {
         &self.term
     }
@@ -1300,8 +1300,8 @@ fn read_loop(
     }
     let mut buf = vec![0u8; READ_BUFFER_SIZE];
     #[cfg(windows)]
-    let mut win32_scanner = Win32ModeScanner::default();
-    let mut mok_scanner = ModifyOtherKeysScanner::default();
+    let mut win32_scanner = win32_mode_scanner();
+    let mut mok_scanner = modify_other_keys_scanner();
     loop {
         let n = match reader.read(&mut buf) {
             Ok(0) => break,
@@ -1347,14 +1347,10 @@ fn read_loop(
                 });
             }
             if changes.state {
-                shared
-                    .notifier
-                    .notify(UserEvent::SshStateChanged(shared.tab_id));
+                shared.notifier.notify(UserEvent::SshStateChanged);
             }
             if changes.rejected {
-                shared
-                    .notifier
-                    .notify(UserEvent::SshPasswordRejected(shared.tab_id));
+                shared.notifier.notify(UserEvent::SshPasswordRejected);
             }
         }
         for (title, body) in state.notifications.drain(..) {
@@ -1399,54 +1395,10 @@ const WIN32_INPUT_ON: &[u8] = b"\x1b[?9001h";
 /// `CSI ?9001l`: back to plain VT input.
 #[cfg(any(windows, test))]
 const WIN32_INPUT_OFF: &[u8] = b"\x1b[?9001l";
-/// Bytes kept between reads: one less than the sequence length, enough to
-/// catch a sequence split across two reads.
+/// Finds win32-input-mode requests in the output.
 #[cfg(any(windows, test))]
-const WIN32_TAIL: usize = WIN32_INPUT_ON.len() - 1;
-
-/// Finds win32-input-mode requests in PTY output, including sequences split
-/// across reads. No allocations: only the last [`WIN32_TAIL`] bytes are kept.
-#[cfg(any(windows, test))]
-#[derive(Default)]
-struct Win32ModeScanner {
-    tail: [u8; WIN32_TAIL],
-    tail_len: usize,
-}
-
-#[cfg(any(windows, test))]
-impl Win32ModeScanner {
-    /// The mode requested last in `block` (or across the boundary with the
-    /// previous block), if any.
-    fn scan(&mut self, block: &[u8]) -> Option<bool> {
-        // A match inside `joined` straddles the boundary: neither the tail
-        // nor the first WIN32_TAIL bytes of the block hold a whole sequence.
-        let mut buf = [0u8; 2 * WIN32_TAIL];
-        let head = block.len().min(WIN32_TAIL);
-        buf[..self.tail_len].copy_from_slice(&self.tail[..self.tail_len]);
-        buf[self.tail_len..self.tail_len + head].copy_from_slice(&block[..head]);
-        let joined = &buf[..self.tail_len + head];
-
-        let mut result = if self.tail_len > 0 {
-            last_win32_request(joined)
-        } else {
-            None
-        };
-        if let Some(on) = last_win32_request(block) {
-            result = Some(on);
-        }
-
-        // Keep the last WIN32_TAIL bytes of everything seen so far.
-        let (src, keep) = if block.len() >= WIN32_TAIL {
-            (block, WIN32_TAIL)
-        } else {
-            (joined, joined.len().min(WIN32_TAIL))
-        };
-        let mut tail = [0u8; WIN32_TAIL];
-        tail[..keep].copy_from_slice(&src[src.len() - keep..]);
-        self.tail = tail;
-        self.tail_len = keep;
-        result
-    }
+fn win32_mode_scanner() -> RequestScanner<bool> {
+    RequestScanner::new(last_win32_request, WIN32_INPUT_ON.len())
 }
 
 /// The last `?9001h`/`?9001l` in `bytes`: `Some(true)` for on.
@@ -1464,44 +1416,58 @@ fn last_win32_request(bytes: &[u8]) -> Option<bool> {
     result
 }
 
-/// Longest `modifyOtherKeys` sequence (`\x1b[>4;2m`, 7 bytes); keep 6 tail bytes.
-const MOK_TAIL: usize = 6;
+/// Finds xterm `modifyOtherKeys` requests (`CSI > 4 ; N m` and `CSI > 4 m`).
+fn modify_other_keys_scanner() -> RequestScanner<u8> {
+    RequestScanner::new(last_mok_request, b"\x1b[>4;2m".len())
+}
 
-/// Finds xterm `modifyOtherKeys` requests (`CSI > 4 ; N m` and `CSI > 4 m`) in
-/// PTY output, including sequences split across reads. Zero allocations.
-#[derive(Default)]
-struct ModifyOtherKeysScanner {
-    tail: [u8; MOK_TAIL],
+/// Longest sequence a [`RequestScanner`] finds.
+const MAX_REQUEST: usize = 8;
+
+/// Finds a request of the program in PTY output, also split across reads.
+/// No allocations: only the last bytes of a read are kept.
+struct RequestScanner<T> {
+    /// The last request in some bytes, if any.
+    last: fn(&[u8]) -> Option<T>,
+    /// Bytes kept between reads: one less than the longest sequence.
+    keep: usize,
+    tail: [u8; MAX_REQUEST],
     tail_len: usize,
 }
 
-impl ModifyOtherKeysScanner {
-    fn scan(&mut self, block: &[u8]) -> Option<u8> {
-        let mut buf = [0u8; 2 * MOK_TAIL];
-        let head = block.len().min(MOK_TAIL);
+impl<T> RequestScanner<T> {
+    fn new(last: fn(&[u8]) -> Option<T>, longest: usize) -> Self {
+        Self {
+            last,
+            keep: longest.min(MAX_REQUEST) - 1,
+            tail: [0; MAX_REQUEST],
+            tail_len: 0,
+        }
+    }
+
+    /// The request made last in `block`, or across the boundary with the
+    /// previous one.
+    fn scan(&mut self, block: &[u8]) -> Option<T> {
+        // A match inside `joined` straddles the boundary: neither the tail
+        // nor the start of the block hold a whole sequence.
+        let mut buf = [0u8; 2 * MAX_REQUEST];
+        let head = block.len().min(self.keep);
         buf[..self.tail_len].copy_from_slice(&self.tail[..self.tail_len]);
         buf[self.tail_len..self.tail_len + head].copy_from_slice(&block[..head]);
         let joined = &buf[..self.tail_len + head];
 
-        let mut result = if self.tail_len > 0 {
-            last_mok_request(joined)
-        } else {
-            None
-        };
-        if let Some(level) = last_mok_request(block) {
-            result = Some(level);
-        }
+        let found = (self.last)(block).or_else(|| (self.last)(joined));
 
-        let (src, keep) = if block.len() >= MOK_TAIL {
-            (block, MOK_TAIL)
+        // The end of everything seen so far.
+        let seen = if block.len() >= self.keep {
+            block
         } else {
-            (joined, joined.len().min(MOK_TAIL))
+            joined
         };
-        let mut tail = [0u8; MOK_TAIL];
-        tail[..keep].copy_from_slice(&src[src.len() - keep..]);
-        self.tail = tail;
-        self.tail_len = keep;
-        result
+        let kept = seen.len().min(self.keep);
+        self.tail[..kept].copy_from_slice(&seen[seen.len() - kept..]);
+        self.tail_len = kept;
+        found
     }
 }
 
@@ -1660,7 +1626,7 @@ mod tests {
 
     #[test]
     fn win32_mode_found_in_one_block() {
-        let mut scanner = Win32ModeScanner::default();
+        let mut scanner = win32_mode_scanner();
         assert_eq!(scanner.scan(b"abc\x1b[?9001h\x1b[?1004h"), Some(true));
         assert_eq!(scanner.scan(b"plain output"), None);
         assert_eq!(scanner.scan(b"\x1b[?9001l"), Some(false));
@@ -1668,14 +1634,14 @@ mod tests {
 
     #[test]
     fn win32_mode_last_request_wins() {
-        let mut scanner = Win32ModeScanner::default();
+        let mut scanner = win32_mode_scanner();
         assert_eq!(scanner.scan(b"\x1b[?9001h..\x1b[?9001l"), Some(false));
     }
 
     #[test]
     fn win32_mode_split_across_blocks() {
         for split in 1..WIN32_INPUT_ON.len() {
-            let mut scanner = Win32ModeScanner::default();
+            let mut scanner = win32_mode_scanner();
             let mut first = b"some output ".to_vec();
             first.extend_from_slice(&WIN32_INPUT_ON[..split]);
             let mut second = WIN32_INPUT_ON[split..].to_vec();
@@ -1687,7 +1653,7 @@ mod tests {
 
     #[test]
     fn win32_mode_split_over_one_byte_blocks() {
-        let mut scanner = Win32ModeScanner::default();
+        let mut scanner = win32_mode_scanner();
         let found: Vec<bool> = WIN32_INPUT_OFF
             .iter()
             .filter_map(|byte| scanner.scan(std::slice::from_ref(byte)))
@@ -1697,7 +1663,7 @@ mod tests {
 
     #[test]
     fn win32_mode_ignores_other_private_modes() {
-        let mut scanner = Win32ModeScanner::default();
+        let mut scanner = win32_mode_scanner();
         assert_eq!(scanner.scan(b"\x1b[?900h\x1b[?90011h"), None);
     }
 

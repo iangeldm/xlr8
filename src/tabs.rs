@@ -146,7 +146,7 @@ impl<S> Tab<S> {
     /// (`Claude Code`, `pnpm dev`) -> `osc_title` unless it is only a path
     /// -> the shell (`Bash`, `PowerShell`) -> the profile name. The cwd is
     /// shown under the title in the sidebar, not in it.
-    pub fn display_title(&self, _home_dir: Option<&Path>) -> String {
+    pub fn display_title(&self) -> String {
         // A file or diff window: the file's name.
         if self.kind == TabKind::Viewer
             && let Some(name) = self.view.path().and_then(Path::file_name)
@@ -646,21 +646,21 @@ mod tests {
         let mut mgr = TabManager::<()>::new();
         let id = make_tab(&mut mgr, "PowerShell", Some("/work/xlr8"));
         let tab = mgr.get(id).unwrap();
-        assert_eq!(tab.display_title(None), "PowerShell");
+        assert_eq!(tab.display_title(), "PowerShell");
 
         mgr.get_mut(id).unwrap().running_command = Some("pnpm dev".to_owned());
-        assert_eq!(mgr.get(id).unwrap().display_title(None), "pnpm dev");
+        assert_eq!(mgr.get(id).unwrap().display_title(), "pnpm dev");
         mgr.get_mut(id).unwrap().running_command = None;
 
         mgr.get_mut(id).unwrap().osc_title = Some("cargo test".to_owned());
-        assert_eq!(mgr.get(id).unwrap().display_title(None), "cargo test");
+        assert_eq!(mgr.get(id).unwrap().display_title(), "cargo test");
 
         assert!(mgr.rename(id, Some("  Agent  ".to_owned())));
-        assert_eq!(mgr.get(id).unwrap().display_title(None), "Agent");
+        assert_eq!(mgr.get(id).unwrap().display_title(), "Agent");
 
         // Blank title clears custom_title and falls back to osc_title.
         assert!(mgr.rename(id, Some("   ".to_owned())));
-        assert_eq!(mgr.get(id).unwrap().display_title(None), "cargo test");
+        assert_eq!(mgr.get(id).unwrap().display_title(), "cargo test");
     }
 
     #[test]

@@ -122,10 +122,7 @@ pub struct UsageMonitor {
 
 impl UsageMonitor {
     pub fn new() -> Self {
-        Self {
-            stop_tx: None,
-            frames: Arc::new(AtomicU64::new(0)),
-        }
+        Self::default()
     }
 
     /// Records that a GPU frame was presented (lock-free atomic increment).

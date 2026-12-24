@@ -51,7 +51,7 @@ impl App {
     fn tab_title(&self, tab: TabId) -> String {
         self.tabs
             .get(tab)
-            .map_or_else(String::new, |t| t.display_title(self.home_dir.as_deref()))
+            .map_or_else(String::new, |t| t.display_title())
     }
 
     fn notify(&mut self, tab: TabId, title: String, body: String) {

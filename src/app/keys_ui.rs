@@ -1147,7 +1147,7 @@ impl App {
                     .iter()
                     .filter(|t| !t.is_viewer())
                     .find(|t| {
-                        let title = t.display_title(home.as_deref());
+                        let title = t.display_title();
                         let cwd = t
                             .cwd
                             .as_deref()

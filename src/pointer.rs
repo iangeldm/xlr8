@@ -31,19 +31,9 @@ pub fn pixel_to_cell(
 
     let max_col = size.cols.saturating_sub(1);
     let max_row = size.rows.saturating_sub(1);
-    let raw_col = (x / cell_w).floor();
-    let col = clamp_index(raw_col, max_col);
+    let (col, side) = column_at(x, cell_w, max_col);
     let row = clamp_index((y / cell_h).floor(), max_row);
 
-    let side = if raw_col < 0.0 {
-        Side::Left
-    } else if raw_col > max_col as f64 {
-        Side::Right
-    } else if x - col as f64 * cell_w < cell_w / 2.0 {
-        Side::Left
-    } else {
-        Side::Right
-    };
     let line = Line(row as i32 - display_offset as i32);
     (Point::new(line, Column(col)), side)
 }
@@ -71,18 +61,16 @@ pub fn pixel_to_block_cell(
     let cell_w = f64::from(cell_w).max(1.0);
     let x = pos.x - f64::from(output_x);
     let max_col = cols.saturating_sub(1);
-    let raw_col = (x / cell_w).floor();
-    let col = clamp_index(raw_col, max_col);
-    let side = if raw_col < 0.0 {
-        Side::Left
-    } else if raw_col > max_col as f64 {
-        Side::Right
-    } else if x - col as f64 * cell_w < cell_w / 2.0 {
-        Side::Left
-    } else {
-        Side::Right
-    };
+    let (col, side) = column_at(x, cell_w, max_col);
     Some((Point::new(grid_line, Column(col)), side))
+}
+
+/// The column `x` pixels into a row, and which half of its cell.
+fn column_at(x: f64, cell_w: f64, max_col: usize) -> (usize, Side) {
+    let raw = (x / cell_w).floor();
+    let col = clamp_index(raw, max_col);
+    let left = raw < 0.0 || (raw <= max_col as f64 && x - (col as f64) * cell_w < cell_w / 2.0);
+    (col, if left { Side::Left } else { Side::Right })
 }
 
 fn clamp_index(value: f64, max: usize) -> usize {
