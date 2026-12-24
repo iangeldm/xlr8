@@ -79,7 +79,9 @@ pub fn ignore(root: &Path, line: &str) -> Result<(), String> {
     }
     text.push_str(line);
     text.push_str(eol);
-    std::fs::write(&path, text).map_err(failed)
+    crate::files::ops::write_file_atomic(&path, text.as_bytes())
+        .map(|_| ())
+        .map_err(|e| format!("Cannot write .gitignore: {e}"))
 }
 
 /// The NUL-separated answer of a git command that only reads; `None` when it

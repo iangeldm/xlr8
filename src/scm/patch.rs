@@ -145,6 +145,11 @@ pub fn apply_hunk(
             "diff",
             "--no-color",
             "--no-ext-diff",
+            "--no-textconv",
+            // Whatever `diff.noprefix` says: `git apply` drops one.
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--inter-hunk-context=0",
             "--diff-algorithm=patience",
             "-U3",
         ])
@@ -157,7 +162,10 @@ pub fn apply_hunk(
     if !out.success() {
         return git_run_result(out);
     }
-    let patch = parse_file_patch(&out.stdout_text()).ok_or(ScmError::HunkMismatch)?;
+    // A character per byte: the file may not be UTF-8, and what goes into
+    // the index has to be what it holds.
+    let diff: String = out.stdout.iter().map(|&b| char::from(b)).collect();
+    let patch = parse_file_patch(&diff).ok_or(ScmError::HunkMismatch)?;
     let text = hunk_patch(&patch, range).ok_or(ScmError::HunkMismatch)?;
     let flags: &[&str] = match action {
         HunkAction::Stage => &["--cached"],
@@ -168,7 +176,7 @@ pub fn apply_hunk(
         .arg("apply")
         .args(flags)
         .args(["--whitespace=nowarn", "-"])
-        .stdin(text.into_bytes())
+        .stdin(text.chars().map(|c| c as u8).collect())
         .timeout(LOCAL_TIMEOUT);
     match run_cmd(&apply) {
         // git refused the patch: the file changed since the view's diff.
@@ -321,6 +329,29 @@ mod tests {
         )
         .expect("unstage");
         assert!(repo.staged().is_empty());
+    }
+
+    #[test]
+    fn a_hunk_keeps_the_bytes_of_a_file_that_is_not_utf8() {
+        let Some(repo) = TempRepo::new("patch-latin1") else {
+            return;
+        };
+        // The user's own diff settings do not get in the way.
+        repo.git(&["config", "diff.noprefix", "true"]);
+        let file = repo.path().join("f.txt");
+        std::fs::write(&file, b"one\ntwo\n").expect("write");
+        repo.commit_all("base");
+        std::fs::write(&file, b"one\ncaf\xe9\ntwo\n").expect("write");
+        let hunk = HunkRange {
+            old_start: 1,
+            old_len: 2,
+            new_start: 1,
+            new_len: 3,
+        };
+        apply_hunk(repo.path(), Path::new("f.txt"), hunk, HunkAction::Stage).expect("stage");
+        // Nothing is left to stage: the index holds the same bytes.
+        assert_eq!(repo.git(&["diff", "--name-only"]), "");
+        assert_eq!(repo.staged(), ["f.txt"]);
     }
 
     #[test]

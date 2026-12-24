@@ -191,6 +191,16 @@ pub fn push_tags(repo: &Path, cancel: &Arc<AtomicBool>) -> Result<(), ScmError> 
     network(repo, &["push", &remote, "--tags"], cancel)
 }
 
+/// `git push -u <remote> <name>`.
+pub fn publish_branch(
+    repo: &Path,
+    name: &str,
+    remote: &str,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(), ScmError> {
+    network(repo, &["push", "-u", remote, name], cancel)
+}
+
 /// Pull, then push.
 pub fn sync(repo: &Path, cancel: &Arc<AtomicBool>) -> Result<(), ScmError> {
     pull(repo, false, None, cancel)?;

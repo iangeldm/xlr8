@@ -87,6 +87,7 @@ pub fn log_args(scope: GraphScope, has_upstream: bool, skip: usize, count: usize
         "--topo-order",
         "-z",
         "--decorate=full",
+        "--no-show-signature",
         "--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%D%x00%s%x00%b",
     ]
     .iter()
@@ -337,6 +338,7 @@ pub fn commit_files(repo: &Path, hash: &str, merge: bool) -> Result<Vec<CommitFi
         "--numstat",
         "-z",
         "-M",
+        "--no-show-signature",
         "--format=",
     ]);
     if merge {

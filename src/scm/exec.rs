@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -20,6 +21,9 @@ use super::output::{self, RunEnd};
 
 /// Poll interval while waiting for the process.
 const POLL_STEP: Duration = Duration::from_millis(10);
+
+/// How long the pipes of an ended process may stay silent and open.
+const PIPE_GRACE: Duration = Duration::from_secs(1);
 
 /// Windows process creation flag that suppresses console window flashes.
 #[cfg(windows)]
@@ -179,6 +183,8 @@ impl GitCmd {
             .current_dir(&self.cwd)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("SSH_ASKPASS_REQUIRE", "never")
+            // Some answers are told by their message, in English.
+            .env("LANGUAGE", "en")
             .stdin(if self.stdin.is_some() {
                 Stdio::piped()
             } else {
@@ -236,20 +242,8 @@ impl GitCmd {
                 let _ = pipe.write_all(&bytes);
             });
         }
-        let stdout = child.stdout.take().map(|mut pipe| {
-            thread::spawn(move || {
-                let mut buf = Vec::new();
-                let _ = pipe.read_to_end(&mut buf);
-                buf
-            })
-        });
-        let stderr = child.stderr.take().map(|mut pipe| {
-            thread::spawn(move || {
-                let mut buf = Vec::new();
-                let _ = pipe.read_to_end(&mut buf);
-                buf
-            })
-        });
+        let stdout = child.stdout.take().map(drain);
+        let stderr = child.stderr.take().map(drain);
 
         let deadline = Instant::now() + self.timeout;
         let end = loop {
@@ -277,8 +271,8 @@ impl GitCmd {
             }
         };
 
-        let stdout = stdout.and_then(|h| h.join().ok()).unwrap_or_default();
-        let stderr = stderr.and_then(|h| h.join().ok()).unwrap_or_default();
+        let stdout = stdout.map(|rx| collect(&rx)).unwrap_or_default();
+        let stderr = stderr.map(|rx| collect(&rx)).unwrap_or_default();
         let stderr = output::redact(&String::from_utf8_lossy(&stderr)).into_owned();
         GitOutput {
             end,
@@ -286,6 +280,33 @@ impl GitCmd {
             stderr,
         }
     }
+}
+
+/// Reads `pipe` to its end on a thread, piece by piece.
+fn drain(mut pipe: impl Read + Send + 'static) -> Receiver<Vec<u8>> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut buf = vec![0; 64 * 1024];
+        loop {
+            match pipe.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) if tx.send(buf[..n].to_vec()).is_ok() => {}
+                Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+                _ => break,
+            }
+        }
+    });
+    rx
+}
+
+/// What an ended process wrote. Something it left running (a hook that
+/// starts a server) may hold the pipe open: it is not waited for.
+fn collect(rx: &Receiver<Vec<u8>>) -> Vec<u8> {
+    let mut out = Vec::new();
+    while let Ok(piece) = rx.recv_timeout(PIPE_GRACE) {
+        out.extend_from_slice(&piece);
+    }
+    out
 }
 
 /// Kills the process and its children (ssh, credential helpers), then reaps
@@ -322,6 +343,19 @@ mod tests {
 
     fn git_available() -> bool {
         GitCmd::new(Path::new(".")).arg("--version").run().success()
+    }
+
+    #[test]
+    fn what_a_hook_leaves_running_is_not_waited_for() {
+        if !git_available() {
+            return;
+        }
+        let started = Instant::now();
+        let out = GitCmd::new(Path::new("."))
+            .args(["-c", "alias.serve=!echo ready; sleep 20 &", "serve"])
+            .run();
+        assert_eq!(out.stdout_text().trim(), "ready", "{out:?}");
+        assert!(started.elapsed() < Duration::from_secs(15));
     }
 
     #[test]

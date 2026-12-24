@@ -12,6 +12,7 @@ use super::exec::{GitCmd, GitOutput};
 use super::output::RunEnd;
 use super::patch::{HunkAction, HunkRange, apply_hunk};
 use super::remote;
+use crate::files::ops::write_file_atomic;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -375,6 +376,9 @@ pub fn run_with(repo: &Path, op: &ScmOp, cancel: &Arc<AtomicBool>) -> Result<Scm
             .map(|()| ScmReply::Done),
         ScmOp::Sync => remote::sync(repo, cancel).map(|()| ScmReply::Done),
         ScmOp::PushTags => remote::push_tags(repo, cancel).map(|()| ScmReply::Done),
+        ScmOp::PublishBranch { name, remote } => {
+            remote::publish_branch(repo, name, remote, cancel).map(|()| ScmReply::Done)
+        }
         ScmOp::UndoLastCommit { confirmed } => undo_last_commit(repo, *confirmed),
         ScmOp::StashFiles { index } => stash_files(repo, *index),
         // The request's repo is the folder to initialize.
@@ -637,6 +641,7 @@ fn run_simple(repo: &Path, op: &ScmOp) -> Result<(), ScmError> {
         | ScmOp::Pull { .. }
         | ScmOp::Push { .. }
         | ScmOp::Sync
+        | ScmOp::PublishBranch { .. }
         | ScmOp::PushTags => Ok(()),
         ScmOp::CreateTag { name, message } => {
             match message.as_deref().filter(|m| !m.trim().is_empty()) {
@@ -705,12 +710,12 @@ fn run_simple(repo: &Path, op: &ScmOp) -> Result<(), ScmError> {
                 ConflictSide::Theirs => "--theirs",
             };
             let rel = path_bytes(path);
-            let checkout = git(repo, &["checkout", flag, "--", &rel]);
+            let checkout = git(repo, &["--literal-pathspecs", "checkout", flag, "--", &rel]);
             match checkout {
-                Ok(()) => git(repo, &["add", "--", &rel]),
+                Ok(()) => git(repo, &["--literal-pathspecs", "add", "--", &rel]),
                 // That side deleted the file: taking it means deleting.
                 Err(ScmError::Git { stderr, .. }) if stderr.contains("does not have") => {
-                    git(repo, &["rm", "-q", "--", &rel])
+                    git(repo, &["--literal-pathspecs", "rm", "-q", "--", &rel])
                 }
                 Err(err) => Err(err),
             }
@@ -726,11 +731,6 @@ fn run_simple(repo: &Path, op: &ScmOp) -> Result<(), ScmError> {
                 other => other,
             }
         }
-        ScmOp::PublishBranch { name, remote } => run_cmd(
-            &GitCmd::new(repo)
-                .args(["push", "-u", remote.as_str(), name.as_str()])
-                .timeout(NETWORK_TIMEOUT),
-        ),
         ScmOp::CreateBranch {
             name,
             from,
@@ -783,14 +783,14 @@ fn run_simple(repo: &Path, op: &ScmOp) -> Result<(), ScmError> {
 /// last one; patterns already there are skipped.
 fn append_gitignore(repo: &Path, paths: &[PathBuf]) -> Result<(), ScmError> {
     let file = repo.join(".gitignore");
-    let io = |err: std::io::Error| ScmError::Git {
+    let failed = |err: String| ScmError::Git {
         code: -1,
         stderr: format!("cannot write .gitignore: {err}"),
     };
     let current = match std::fs::read_to_string(&file) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(err) => return Err(io(err)),
+        Err(err) => return Err(failed(err.to_string())),
     };
     let existing: Vec<&str> = current.lines().map(str::trim_end).collect();
     let mut added = String::new();
@@ -814,7 +814,9 @@ fn append_gitignore(repo: &Path, paths: &[PathBuf]) -> Result<(), ScmError> {
         text.push_str(newline);
     }
     text.push_str(&added.replace('\n', newline));
-    std::fs::write(&file, text).map_err(io)
+    write_file_atomic(&file, text.as_bytes())
+        .map(|_| ())
+        .map_err(failed)
 }
 
 /// A `.gitignore` line matching exactly `rel` from the repo root.
@@ -857,11 +859,17 @@ fn discard(repo: &Path, paths: Option<&[PathBuf]>) -> Result<(), ScmError> {
     }
     for rel in untracked {
         let path = repo.join(&rel);
-        if path.is_dir() {
+        let link = path.is_symlink();
+        if path.is_dir() && !link {
             // A nested repository: never deleted from here.
             continue;
         }
-        std::fs::remove_file(&path).map_err(|err| ScmError::Git {
+        let mut removed = std::fs::remove_file(&path);
+        if link && removed.is_err() {
+            // Windows removes the link to a folder as a folder.
+            removed = std::fs::remove_dir(&path);
+        }
+        removed.map_err(|err| ScmError::Git {
             code: -1,
             stderr: format!("cannot delete {}: {err}", rel.display()),
         })?;
