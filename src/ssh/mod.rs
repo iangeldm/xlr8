@@ -27,7 +27,7 @@ pub const IMPORTED_PREFIX: &str = "SSH: ";
 /// Shown where an SSH profile cannot run.
 pub const NO_PROGRAM: &str = "OpenSSH client not found";
 /// The guide the «no ssh» notices link to.
-pub const GUIDE_URL: &str = "https://github.com/iangelmanuel/xlr8/blob/main/docs/ssh.md";
+pub const GUIDE_URL: &str = "https://github.com/iangeldm/xlr8/blob/main/docs/ssh.md";
 
 /// Runs [`config_file::scan`] on the `ssh-config` thread, which answers with
 /// [`UserEvent::SshConfigLoaded`] and ends.

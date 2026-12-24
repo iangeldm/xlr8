@@ -15,8 +15,8 @@
 
     <Icon Id="xlr8.ico" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="xlr8.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/iangelmanuel/xlr8" />
-    <Property Id="ARPHELPLINK" Value="https://github.com/iangelmanuel/xlr8/issues" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/iangeldm/xlr8" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/iangeldm/xlr8/issues" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtfPath)" />
 
     <StandardDirectory Id="ProgramFiles64Folder">

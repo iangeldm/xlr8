@@ -48,7 +48,7 @@ Esta spec cierra el ciclo 0.x y deja el repositorio listo para etiquetar `v1.0.0
 - **Archivos de comunidad (`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `.github/`):**
   - `CONTRIBUTING.md`: explicación del flujo spec-driven (`/spec`, `/spec-impl`, estados), cómo compilar, formatear, pasar clippy y ejecutar tests y benchmarks en Windows, Linux y macOS, y convenciones de commits y PRs.
   - `CODE_OF_CONDUCT.md`: Contributor Covenant v2.1 con contacto a través de los canales del repositorio GitHub.
-  - `SECURITY.md`: versiones soportadas (`1.x`) y procedimiento de reporte privado mediante GitHub Security Advisories (`https://github.com/iangelmanuel/xlr8/security/advisories/new`).
+  - `SECURITY.md`: versiones soportadas (`1.x`) y procedimiento de reporte privado mediante GitHub Security Advisories (`https://github.com/iangeldm/xlr8/security/advisories/new`).
   - Plantillas en `.github/ISSUE_TEMPLATE/bug_report.yml`, `.github/ISSUE_TEMPLATE/feature_request.yml`, `.github/ISSUE_TEMPLATE/config.yml` y `.github/PULL_REQUEST_TEMPLATE.md`.
 
 - **Limpieza de código, dependencias y licencias (`src/`, `Cargo.toml`, `Cargo.lock`, `THIRD_PARTY_LICENSES.md`):**

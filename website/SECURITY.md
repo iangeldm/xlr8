@@ -8,7 +8,7 @@ Solo la rama `main` (versión publicada actualmente) recibe correcciones de segu
 
 ## Reportar una vulnerabilidad
 
-No publiques detalles explotables en un Issue abierto. Utiliza la opción **Report a vulnerability** en la pestaña **Security** del repositorio ([GitHub Security Advisories](https://github.com/iangelmanuel/xlr8-website/security/advisories/new)) o contacta al mantenedor a través del perfil de [iangelmanuel](https://github.com/iangelmanuel).
+No publiques detalles explotables en un Issue abierto. Utiliza la opción **Report a vulnerability** en la pestaña **Security** del repositorio ([GitHub Security Advisories](https://github.com/iangeldm/xlr8/security/advisories/new)) o contacta al mantenedor a través del perfil de [iangeldm](https://github.com/iangeldm).
 
 Incluye, cuando sea posible:
 
@@ -21,4 +21,4 @@ No incluyas claves, tokens, datos personales ni información de producción. Si 
 
 ## Alcance
 
-Este archivo cubre el sitio web y su configuración. Las vulnerabilidades de la aplicación de escritorio **xlr8** deben reportarse en [iangelmanuel/xlr8](https://github.com/iangelmanuel/xlr8), y las de Astro, dependencias o servicios externos a sus respectivos mantenedores.
+Este archivo cubre el sitio web y su configuración. Las vulnerabilidades de la aplicación de escritorio **xlr8** deben reportarse en [iangeldm/xlr8](https://github.com/iangeldm/xlr8), y las de Astro, dependencias o servicios externos a sus respectivos mantenedores.

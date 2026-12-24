@@ -13,7 +13,7 @@ const navItems = (SITE.navigation.main ?? []).map((item) => ({
   name: item.name,
   href: localizePath(item.href, locale)
 }))
-const githubUrl = SITE.social.github ?? "https://github.com/iangelmanuel/xlr8"
+const githubUrl = SITE.social.github ?? "https://github.com/iangeldm/xlr8"
 const currentPath = Astro.url.pathname
 
 const copy =
@@ -206,12 +206,9 @@ const copy =
     }
 
     try {
-      const res = await fetch(
-        "https://api.github.com/repos/iangelmanuel/xlr8",
-        {
-          headers: { Accept: "application/vnd.github+json" }
-        }
-      )
+      const res = await fetch("https://api.github.com/repos/iangeldm/xlr8", {
+        headers: { Accept: "application/vnd.github+json" }
+      })
       if (!res.ok) return
       const data = (await res.json()) as { stargazers_count?: number }
       if (typeof data.stargazers_count === "number") {

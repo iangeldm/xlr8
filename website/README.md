@@ -6,14 +6,14 @@
 
 <img src="public/preview.png" alt="Vista previa del sitio oficial de xlr8" width="100%" />
 
-[![Website CI](https://github.com/iangelmanuel/xlr8/actions/workflows/website-ci.yml/badge.svg?branch=main)](https://github.com/iangelmanuel/xlr8/actions/workflows/website-ci.yml)
+[![Website CI](https://github.com/iangeldm/xlr8/actions/workflows/website-ci.yml/badge.svg?branch=main)](https://github.com/iangeldm/xlr8/actions/workflows/website-ci.yml)
 [![Astro](https://img.shields.io/badge/Astro-7-BC52EE?logo=astro&logoColor=white)](https://astro.build/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-38B2AC?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Licencia MIT](https://img.shields.io/badge/c%C3%B3digo-MIT-000000)](LICENSE)
 
 [**Ver el sitio**](https://xlr8-terminal-website.vercel.app) &nbsp;•&nbsp;
-[**Repositorio de xlr8**](https://github.com/iangelmanuel/xlr8) &nbsp;•&nbsp;
+[**Repositorio de xlr8**](https://github.com/iangeldm/xlr8) &nbsp;•&nbsp;
 [**Changelog**](CHANGELOG.md) &nbsp;•&nbsp;
 [**Guía de contribución**](CONTRIBUTING.md)
 
@@ -25,7 +25,7 @@
 
 ## Qué es
 
-Es el sitio web oficial de [**xlr8**](https://github.com/iangelmanuel/xlr8): la
+Es el sitio web oficial de [**xlr8**](https://github.com/iangeldm/xlr8): la
 landing page del producto y su documentación, publicados como sitio estático.
 Presenta qué resuelve **xlr8** —bloques de comandos, editor multilínea, git,
 explorador de archivos, navegador integrado y estadísticas de uso de agentes de
@@ -64,7 +64,7 @@ Requisitos:
 - **pnpm** ≥ 12.0.0 (el repo fija `pnpm@12.18.0` vía `packageManager`)
 
 ```bash
-git clone https://github.com/iangelmanuel/xlr8.git
+git clone https://github.com/iangeldm/xlr8.git
 cd xlr8/website
 cp .env.example .env
 pnpm install
@@ -132,9 +132,9 @@ website/
 
 **Angel De La Torre** — Angel DM
 
-- GitHub: [@iangelmanuel](https://github.com/iangelmanuel)
-- LinkedIn: [@iangelmanuel](https://www.linkedin.com/in/iangelmanuel)
-- X: [@iangelmanuel](https://x.com/iangelmanuel)
+- GitHub: [@iangeldm](https://github.com/iangeldm)
+- LinkedIn: [@iangeldm](https://www.linkedin.com/in/iangeldm)
+- X: [@iangeldm](https://x.com/iangeldm)
 - Website: [angeldm.dev](https://angeldm.dev)
 
 ---

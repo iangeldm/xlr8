@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Have an idea for xlr8? Check [docs/ROADMAP.md](https://github.com/iangelmanuel/xlr8/blob/main/docs/ROADMAP.md) first to see if it is already planned.
+        Have an idea for xlr8? Check [docs/ROADMAP.md](https://github.com/iangeldm/xlr8/blob/main/docs/ROADMAP.md) first to see if it is already planned.
 
   - type: textarea
     id: problem

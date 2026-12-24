@@ -7,8 +7,8 @@
 **accelerate**, shortened. A blazing fast, GPU-accelerated terminal emulator written in Rust.
 
 <p>
-  <a href="https://github.com/iangelmanuel/xlr8/releases/tag/v1.12.0"><img src="https://img.shields.io/badge/release-v1.12.0-3b82f6?style=flat-square" alt="Release v1.12.0"></a>
-  <a href="https://github.com/iangelmanuel/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangelmanuel/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
+  <a href="https://github.com/iangeldm/xlr8/releases/tag/v1.12.0"><img src="https://img.shields.io/badge/release-v1.12.0-3b82f6?style=flat-square" alt="Release v1.12.0"></a>
+  <a href="https://github.com/iangeldm/xlr8/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/iangeldm/xlr8/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square" alt="Platforms">
   <a href="https://buymeacoffee.com/iangelmanuel"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-iangelmanuel-FFDD00?style=flat-square&logo=buy-me-a-coffee&logoColor=black" alt="Buy Me a Coffee"></a>
@@ -77,7 +77,7 @@
 
 ## Installation
 
-Download prebuilt binaries and installers from [**GitHub Releases**](https://github.com/iangelmanuel/xlr8/releases/latest) and verify checksums against `SHA256SUMS.txt`.
+Download prebuilt binaries and installers from [**GitHub Releases**](https://github.com/iangeldm/xlr8/releases/latest) and verify checksums against `SHA256SUMS.txt`.
 
 ### Windows (`x86_64`)
 
@@ -144,7 +144,7 @@ sudo apt-get install -y \
 Build and run:
 
 ```bash
-git clone https://github.com/iangelmanuel/xlr8.git
+git clone https://github.com/iangeldm/xlr8.git
 cd xlr8
 cargo build --release
 ./target/release/xlr8
@@ -262,9 +262,9 @@ Contributions, bug reports, themes, and pull requests are welcome. Please read:
 
 **Angel De La Torre**
 
-- GitHub: [@iangelmanuel](https://github.com/iangelmanuel)
-- LinkedIn: [@iangelmanuel](https://www.linkedin.com/in/iangelmanuel)
-- X: [@iangelmanuel](https://x.com/iangelmanuel)
+- GitHub: [@iangeldm](https://github.com/iangeldm)
+- LinkedIn: [@iangeldm](https://www.linkedin.com/in/iangeldm)
+- X: [@iangeldm](https://x.com/iangeldm)
 - Website: [angeldm.dev](https://angeldm.dev)
 
 If `xlr8` is useful in your daily workflow and you'd like to support its development:
@@ -280,7 +280,7 @@ If `xlr8` is useful in your daily workflow and you'd like to support its develop
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
 - **Signed artifacts:** Official Windows release binaries (`xlr8.exe` and `xlr8-v*-windows-x86_64.msi`) built from tagged releases (`v*.*.*`) via GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)).
-- **Team roles (Committers, Reviewers, and Approvers):** [@iangelmanuel](https://github.com/iangelmanuel) (Angel De La Torre).
+- **Team roles (Committers, Reviewers, and Approvers):** [@iangeldm](https://github.com/iangeldm) (Angel De La Torre).
 - **Privacy policy:** `xlr8` does not collect, store, or transmit any telemetry, analytics, or personal data. All configuration, history, session state, and usage statistics remain local to the user's machine. Once a few seconds after starting and every six hours xlr8 asks GitHub's public API whether a newer release exists (no identifiers are sent; turn it off with `updates.check: false`); it downloads one only when you press the update button. Every other outbound request happens only when you ask for it: the API client sends the requests you write to the servers you name, the built-in browser loads the pages you open, git and `gh` talk to your remotes, and commit messages can be generated through OpenRouter if you configure your own API key (stored in the OS credential manager). Remote is off by default and accepts only devices you approve on the computer; while it is on, terminal content travels through your own Tailscale network to your device. The Remote web app is loaded from Vercel, which receives no terminal content.
 
 ## License

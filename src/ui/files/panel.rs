@@ -32,7 +32,7 @@ use super::file_icons::{file_icon, folder_icon_named};
 
 /// Where the shell integration is explained (empty state without a cwd).
 pub const SHELL_INTEGRATION_DOCS: &str =
-    "https://github.com/iangelmanuel/xlr8/blob/main/docs/shell-integration.md";
+    "https://github.com/iangeldm/xlr8/blob/main/docs/shell-integration.md";
 
 /// Header action buttons in the Files section (SPEC 18).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

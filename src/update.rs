@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-const LATEST: &str = "https://api.github.com/repos/iangelmanuel/xlr8/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/iangeldm/xlr8/releases/latest";
 /// Only files of this repository's releases are ever downloaded.
-const DOWNLOADS: &str = "https://github.com/iangelmanuel/xlr8/releases/download/";
+const DOWNLOADS: &str = "https://github.com/iangeldm/xlr8/releases/download/";
 const SUMS: &str = "SHA256SUMS.txt";
 /// The first check waits for the app to be in use.
 const FIRST: Duration = Duration::from_secs(5);
@@ -132,7 +132,7 @@ pub fn parse_release(json: &str, current: &str, install: &Install) -> Option<Rel
     });
     Some(Release {
         version: tag.trim_start_matches('v').to_owned(),
-        page: format!("https://github.com/iangelmanuel/xlr8/releases/tag/{tag}"),
+        page: format!("https://github.com/iangeldm/xlr8/releases/tag/{tag}"),
         asset,
         sums: files
             .iter()

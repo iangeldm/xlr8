@@ -18,9 +18,9 @@
     </p>
   </description>
   <launchable type="desktop-id">io.github.iangelmanuel.xlr8.desktop</launchable>
-  <url type="homepage">https://github.com/iangelmanuel/xlr8</url>
-  <url type="bugtracker">https://github.com/iangelmanuel/xlr8/issues</url>
-  <url type="vcs-browser">https://github.com/iangelmanuel/xlr8</url>
+  <url type="homepage">https://github.com/iangeldm/xlr8</url>
+  <url type="bugtracker">https://github.com/iangeldm/xlr8/issues</url>
+  <url type="vcs-browser">https://github.com/iangeldm/xlr8</url>
   <provides>
     <binary>xlr8</binary>
   </provides>

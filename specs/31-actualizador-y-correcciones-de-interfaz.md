@@ -31,7 +31,7 @@ Spec escrita después de implementar, a petición del autor, como registro de lo
 | macOS, `.deb`, compilado desde código | abre la página del release |
 
 - Consulta `releases/latest` 5 s después del primer frame y cada 6 h, en su propio hilo. Sin red no hay aviso.
-- Solo descarga archivos de `github.com/iangelmanuel/xlr8/releases/download/` y exige que coincidan con `SHA256SUMS.txt`.
+- Solo descarga archivos de `github.com/iangeldm/xlr8/releases/download/` y exige que coincidan con `SHA256SUMS.txt`.
 - Antes de instalar pide confirmación: los programas en las terminales se detienen. La sesión se guarda con el cierre normal.
 - `updates.check: false` lo apaga.
 

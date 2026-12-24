@@ -356,11 +356,11 @@ jobs:
           Package: xlr8
           Version: ${version}
           Architecture: amd64
-          Maintainer: Angel DM <https://github.com/iangelmanuel/xlr8>
+          Maintainer: Angel DM <https://github.com/iangeldm/xlr8>
           Depends: libwebkit2gtk-4.1-0, libgtk-3-0
           Section: utils
           Priority: optional
-          Homepage: https://github.com/iangelmanuel/xlr8
+          Homepage: https://github.com/iangeldm/xlr8
           Description: GPU-accelerated terminal emulator
            xlr8 is a fast, cross-platform, GPU-accelerated terminal emulator built in
            Rust with wgpu, tabs, command blocks, built-in editor, Git source control,

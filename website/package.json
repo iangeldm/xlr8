@@ -6,7 +6,7 @@
   "description": "Landing page oficial de xlr8 — la terminal todo en uno, acelerada por GPU y hecha en Rust para desarrollo diario y agentes de IA.",
   "license": "MIT",
   "packageManager": "pnpm@12.18.0",
-  "homepage": "https://github.com/iangelmanuel/xlr8/tree/main/website",
+  "homepage": "https://github.com/iangeldm/xlr8/tree/main/website",
   "keywords": [
     "xlr8",
     "terminal",
@@ -20,15 +20,15 @@
   "author": {
     "name": "Angel DM",
     "email": "iangelmanueldm@gmail.com",
-    "url": "https://github.com/iangelmanuel"
+    "url": "https://github.com/iangeldm"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/iangelmanuel/xlr8.git",
+    "url": "https://github.com/iangeldm/xlr8.git",
     "directory": "website"
   },
   "bugs": {
-    "url": "https://github.com/iangelmanuel/xlr8/issues"
+    "url": "https://github.com/iangeldm/xlr8/issues"
   },
   "engines": {
     "node": ">=22.23.4",

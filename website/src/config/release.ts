@@ -3,7 +3,7 @@
  * every download link on the site is built from it.
  */
 
-const REPO_URL = "https://github.com/iangelmanuel/xlr8"
+const REPO_URL = "https://github.com/iangeldm/xlr8"
 
 export const RELEASE_VERSION = "1.14.0"
 

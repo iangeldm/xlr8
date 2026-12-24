@@ -61,8 +61,8 @@ representative at an online or offline event.
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the project maintainers privately through the GitHub repository's
 private reporting channel (GitHub Security Advisories at
-<https://github.com/iangelmanuel/xlr8/security/advisories/new>) or by opening
-an issue or moderation report on <https://github.com/iangelmanuel/xlr8>.
+<https://github.com/iangeldm/xlr8/security/advisories/new>) or by opening
+an issue or moderation report on <https://github.com/iangeldm/xlr8>.
 
 All complaints will be reviewed and investigated promptly and fairly.
 

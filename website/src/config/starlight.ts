@@ -63,7 +63,7 @@ export const STARLIGHT_CONFIG: StarlightUserConfig = {
     {
       icon: "github",
       label: "GitHub",
-      href: "https://github.com/iangelmanuel/xlr8"
+      href: "https://github.com/iangeldm/xlr8"
     }
   ],
   customCss: ["./src/styles/starlight.css"],

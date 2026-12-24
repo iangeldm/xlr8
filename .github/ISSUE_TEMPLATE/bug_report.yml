@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug! Please check [docs/FAQ.md](https://github.com/iangelmanuel/xlr8/blob/main/docs/FAQ.md) and existing issues before opening a new one.
+        Thanks for taking the time to report a bug! Please check [docs/FAQ.md](https://github.com/iangeldm/xlr8/blob/main/docs/FAQ.md) and existing issues before opening a new one.
 
   - type: textarea
     id: description

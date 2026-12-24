@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: FAQ & Troubleshooting
-    url: https://github.com/iangelmanuel/xlr8/blob/main/docs/FAQ.md
+    url: https://github.com/iangeldm/xlr8/blob/main/docs/FAQ.md
     about: Check common setup, Gatekeeper, WebKitGTK, and shell integration questions.
   - name: Report a Security Vulnerability
-    url: https://github.com/iangelmanuel/xlr8/security/advisories/new
+    url: https://github.com/iangeldm/xlr8/security/advisories/new
     about: Please report security issues privately via GitHub Security Advisories.

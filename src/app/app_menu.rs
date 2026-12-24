@@ -19,7 +19,7 @@ use crate::ui::state::WidgetId;
 use crate::ui::widgets::ButtonKind;
 
 const DOCUMENTATION: &str = "https://xlr8-terminal-website.vercel.app/docs";
-const REPOSITORY: &str = "https://github.com/iangelmanuel/xlr8";
+const REPOSITORY: &str = "https://github.com/iangeldm/xlr8";
 
 /// Buttons of the About dialog.
 const CLOSE: u8 = 0;

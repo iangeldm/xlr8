@@ -79,9 +79,9 @@ export const SITE = {
     description: DESCRIPTION_EN,
     slogan: SITE_I18N.en.slogan,
     founded: null as number | null,
-    founders: [{ name: "iangelmanuel", role: null as string | null }],
+    founders: [{ name: "iangeldm", role: null as string | null }],
     teams: null as Array<{ name: string; lead: string }> | null,
-    author: "iangelmanuel"
+    author: "iangeldm"
   },
   site: {
     url: SITE_URL,
@@ -117,7 +117,7 @@ export const SITE = {
     instagram: null as string | null,
     linkedin: null as string | null,
     x: null as string | null,
-    github: "https://github.com/iangelmanuel/xlr8",
+    github: "https://github.com/iangeldm/xlr8",
     tiktok: null as string | null,
     youtube: null as string | null
   },
@@ -138,7 +138,7 @@ export const SITE = {
     ] as Array<{ name: string; href: string }>,
     cta: {
       label: "GitHub",
-      href: "https://github.com/iangelmanuel/xlr8"
+      href: "https://github.com/iangeldm/xlr8"
     } as { label: string; href: string }
   },
   stats: null as Array<{
@@ -165,8 +165,8 @@ export const SITE = {
       "Linux",
       "macOS"
     ],
-    author: "iangelmanuel",
-    creator: "iangelmanuel",
+    author: "iangeldm",
+    creator: "iangeldm",
     publisher: "xlr8",
     url: SITE_URL,
     locale: "en-US",

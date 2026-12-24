@@ -15,7 +15,7 @@ Security fixes are provided for the current stable major release series:
 
 Instead, report them privately using GitHub Security Advisories:
 
-- <https://github.com/iangelmanuel/xlr8/security/advisories/new>
+- <https://github.com/iangeldm/xlr8/security/advisories/new>
 
 When submitting a report, please include as much detail as possible:
 
