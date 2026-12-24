@@ -148,6 +148,21 @@ const FILE_ICON_SHAPE_BASE: u32 = 0x40000;
 /// First atlas shape slot of the Stats rings: the share in the bits below.
 const RING_SHAPE_BASE: u32 = 0x80000;
 
+/// The font, glyph and size (as bits) of an emoji of the interface.
+type EmojiKey = (cosmic_text::fontdb::ID, u16, u32);
+
+/// Emoji kept as textures before they are all dropped.
+const MAX_EMOJI: usize = 1024;
+
+/// An emoji of the interface, as its font paints it.
+#[derive(Debug, Clone, Copy)]
+struct Emoji {
+    id: ImageId,
+    /// Right of the pen and up from the baseline.
+    corner: [f32; 2],
+    size: [f32; 2],
+}
+
 pub struct Renderer {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
@@ -219,6 +234,9 @@ pub struct Renderer {
     ui_images: Option<wgpu::Buffer>,
     /// Textures of the images shown (SPEC 23).
     images: ImageStore,
+    /// The emoji of the interface by font, glyph and size; `None` for the
+    /// ones their font has no colors for (SPEC 41).
+    emoji: std::collections::HashMap<EmojiKey, Option<Emoji>>,
     /// When true (blocks view active), skip the native terminal grid pass so
     /// only projected block rows and UI layers are drawn.
     suppress_native_grid: bool,
@@ -364,6 +382,7 @@ impl Renderer {
             ui_glyphs: None,
             ui_images: None,
             images: ImageStore::new(format),
+            emoji: std::collections::HashMap::new(),
             suppress_native_grid: false,
             grid_scroll_dy: 0.0,
             cursor_offset: [0.0; 2],
@@ -732,6 +751,9 @@ impl Renderer {
         // the pixel grid (SPEC 11).
         let pos = [pos[0].round(), pos[1].round()];
         for g in shaped.glyphs.iter() {
+            if g.emoji && self.emit_emoji(g, pos, color[3], clip, out) {
+                continue;
+            }
             let Some(entry) = self.fonts.ui_glyph(
                 &mut self.atlas,
                 &self.device,
@@ -766,6 +788,56 @@ impl Renderer {
         }
         if events.reset {
             self.full_damage = true;
+        }
+    }
+
+    /// Draws an emoji in its own colors. `false` when its font has none: it
+    /// draws as any other glyph.
+    fn emit_emoji(
+        &mut self,
+        g: &crate::ui::text::PositionedGlyph,
+        pos: [f32; 2],
+        alpha: f32,
+        clip: [f32; 4],
+        out: &mut UiDrawList,
+    ) -> bool {
+        let key = (g.font_id, g.glyph_id, g.size_px.to_bits());
+        let known = match self.emoji.get(&key) {
+            // The memory limit of the images may have freed it.
+            Some(Some(emoji)) if !self.images.contains(emoji.id) => None,
+            known => known.copied(),
+        };
+        let emoji = known.unwrap_or_else(|| {
+            let emoji = self.load_emoji(g);
+            self.emoji.insert(key, emoji);
+            emoji
+        });
+        let Some(emoji) = emoji else {
+            return false;
+        };
+        let x = (pos[0] + g.x + emoji.corner[0]).round();
+        let y = (pos[1] + g.y - emoji.corner[1]).round();
+        out.push_emoji(emoji.id, [x, y], emoji.size, clip, alpha);
+        true
+    }
+
+    fn load_emoji(&mut self, g: &crate::ui::text::PositionedGlyph) -> Option<Emoji> {
+        let (image, corner) = self.fonts.color_glyph(g.font_id, g.glyph_id, g.size_px)?;
+        let id = ImageId::next();
+        self.upload_image(id, &image).then_some(Emoji {
+            id,
+            corner,
+            size: [image.width as f32, image.height as f32],
+        })
+    }
+
+    /// Frees the emoji of the interface: their sizes changed, or they are
+    /// too many.
+    fn clear_emoji(&mut self) {
+        for (_, emoji) in self.emoji.drain() {
+            if let Some(emoji) = emoji {
+                self.images.free(emoji.id);
+            }
         }
     }
 
@@ -843,6 +915,7 @@ impl Renderer {
         self.logo_layers.clear();
         self.brand_layers.clear();
         self.file_icon_layers.clear();
+        self.clear_emoji();
         self.sync_atlas_events();
         self.full_damage = true;
         log::debug!(
@@ -865,6 +938,7 @@ impl Renderer {
             self.logo_layers.clear();
             self.brand_layers.clear();
             self.file_icon_layers.clear();
+            self.clear_emoji();
             self.sync_atlas_events();
             self.full_damage = true;
             log::debug!(
@@ -1506,6 +1580,9 @@ impl Renderer {
         ui.image_ids = image_ids;
         self.queue.submit(std::iter::once(encoder.finish()));
         frame.present();
+        if self.emoji.len() > MAX_EMOJI {
+            self.clear_emoji();
+        }
         if let (Some(stats), Some(start)) = (&mut self.stats, self.frame_start.take()) {
             stats.push(start.elapsed());
         }

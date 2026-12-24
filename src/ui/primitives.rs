@@ -156,7 +156,8 @@ impl ImageInstance {
 pub struct UiLayer {
     pub rects: Range<u32>,
     pub glyphs: Range<u32>,
-    /// An image has a layer of its own (see [`UiDrawList::push_image`]).
+    /// Between the rects and the glyphs. A picture has a layer of its own
+    /// (see [`UiDrawList::push_image`]); emoji do not.
     pub images: Range<u32>,
 }
 
@@ -239,6 +240,25 @@ impl UiDrawList {
         });
         self.image_ids.push(id);
         self.finish_layer();
+    }
+
+    /// Draws an emoji in the layer of the text it is part of, so a line full
+    /// of them is still one layer.
+    pub fn push_emoji(
+        &mut self,
+        id: ImageId,
+        pos: [f32; 2],
+        size: [f32; 2],
+        clip: [f32; 4],
+        alpha: f32,
+    ) {
+        self.images.push(ImageInstance {
+            pos,
+            size,
+            clip,
+            params: [alpha, 1.0, 0.0, 0.0],
+        });
+        self.image_ids.push(id);
     }
 
     /// Closes the current z-layer so subsequent rects draw on top of the
@@ -590,6 +610,21 @@ mod tests {
         list.clear();
         assert!(list.is_empty());
         assert!(list.layers().is_empty());
+    }
+
+    #[test]
+    fn emoji_stay_in_the_layer_of_their_text() {
+        let mut list = UiDrawList::default();
+        list.push_rect(RectInstance::solid([0.0; 2], [9.0; 2], [1.0; 4]));
+        list.push_emoji(ImageId(7), [1.0; 2], [4.0; 2], [0.0; 4], 0.5);
+        list.push_emoji(ImageId(7), [5.0; 2], [4.0; 2], [0.0; 4], 0.5);
+        assert_eq!(list.images[0].params[0], 0.5);
+        let layers = list.layers();
+        assert_eq!(layers.len(), 1);
+        assert_eq!(
+            (layers[0].rects.clone(), layers[0].images.clone()),
+            (0..1, 0..2)
+        );
     }
 
     #[test]

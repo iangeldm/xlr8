@@ -48,6 +48,8 @@ pub struct PositionedGlyph {
     pub y: f32,
     /// Font size in physical pixels.
     pub size_px: f32,
+    /// Part of an emoji: drawn in the colors its font gives it, if any.
+    pub emoji: bool,
 }
 
 /// Result of shaping one line of UI text.
@@ -336,6 +338,31 @@ fn shape_line(
     out
 }
 
+/// Whether `cluster` shows as an emoji by default, or because a variant
+/// selector or a keycap says so. Signs like `✓`, `⚠` or `→` are text.
+fn is_emoji(cluster: &str) -> bool {
+    let mut chars = cluster.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    let shown_so = matches!(first,
+        '\u{1F000}'..='\u{1FAFF}'
+        | '\u{231A}' | '\u{231B}' | '\u{23E9}'..='\u{23EC}' | '\u{23F0}' | '\u{23F3}'
+        | '\u{25FD}' | '\u{25FE}' | '\u{2614}' | '\u{2615}' | '\u{2648}'..='\u{2653}'
+        | '\u{267F}' | '\u{2693}' | '\u{26A1}' | '\u{26AA}' | '\u{26AB}' | '\u{26BD}'
+        | '\u{26BE}' | '\u{26C4}' | '\u{26C5}' | '\u{26CE}' | '\u{26D4}' | '\u{26EA}'
+        | '\u{26F2}' | '\u{26F3}' | '\u{26F5}' | '\u{26FA}' | '\u{26FD}' | '\u{2705}'
+        | '\u{270A}' | '\u{270B}' | '\u{2728}' | '\u{274C}' | '\u{274E}'
+        | '\u{2753}'..='\u{2755}' | '\u{2757}' | '\u{2795}'..='\u{2797}' | '\u{27B0}'
+        | '\u{27BF}' | '\u{2B1B}' | '\u{2B1C}' | '\u{2B50}' | '\u{2B55}');
+    match chars.next() {
+        // Asked for as text.
+        Some('\u{FE0E}') => false,
+        Some('\u{FE0F}' | '\u{20E3}') => true,
+        _ => shown_so,
+    }
+}
+
 fn shape_raw(
     fonts: &mut FontSet,
     text: &str,
@@ -358,6 +385,7 @@ fn shape_raw(
     buffer.set_text(system, text, attrs, Shaping::Advanced);
     buffer.shape_until_scroll(system, false);
 
+    let plain = text.is_ascii();
     let mut width = 0.0_f32;
     let mut glyphs = Vec::new();
     for run in buffer.layout_runs() {
@@ -369,6 +397,7 @@ fn shape_raw(
                 x: g.x.round(),
                 y: (run.line_y + g.y).round(),
                 size_px,
+                emoji: !plain && is_emoji(&run.text[g.start..g.end]),
             });
         }
     }
@@ -435,6 +464,24 @@ mod tests {
         assert!(truncated.truncated);
         assert!(truncated.width <= limit + 0.5);
         assert!(!truncated.glyphs.is_empty());
+    }
+
+    #[test]
+    fn only_emoji_are_marked_as_such() {
+        for emoji in ["🚀", "👍🏽", "❤️", "1️⃣", "🇲🇽", "✅", "⚡"] {
+            assert!(is_emoji(emoji), "{emoji}");
+        }
+        for text in ["a", "✓", "⚠", "→", "™", "❤", "❤\u{FE0E}", "\u{E0A0}", ""] {
+            assert!(!is_emoji(text), "{text}");
+        }
+        let mut fonts = test_fonts();
+        let mut cache = TextCache::new();
+        let mut marks = |text| -> Vec<bool> {
+            let shaped = cache.shape(&mut fonts, text, UiFont::Sans, 14.0, 400, None);
+            shaped.glyphs.iter().map(|g| g.emoji).collect()
+        };
+        assert_eq!(marks("ab"), [false, false]);
+        assert_eq!(marks("é✅b"), [false, true, false]);
     }
 
     #[test]

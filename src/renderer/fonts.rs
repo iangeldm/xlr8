@@ -424,22 +424,27 @@ impl FontSet {
         )
     }
 
-    /// A glyph with colors of its own, an emoji, as premultiplied pixels.
-    /// `None` if the face has only its shape.
+    /// A glyph with colors of its own, an emoji, as premultiplied pixels, and
+    /// where they go: right of the pen and up from the baseline. `None` if
+    /// the face has only its shape.
     pub fn color_glyph(
         &mut self,
         font_id: fontdb::ID,
         glyph_id: u16,
         size_px: f32,
-    ) -> Option<DecodedImage> {
+    ) -> Option<(DecodedImage, [f32; 2])> {
         let flags = CacheKeyFlags::empty();
         let (key, _, _) = CacheKey::new(font_id, glyph_id, size_px, (0.0, 0.0), flags);
         let image = self.swash.get_image_uncached(&mut self.system, key)?;
         let (width, height) = (image.placement.width, image.placement.height);
-        (image.content == SwashContent::Color && width > 0 && height > 0).then(|| DecodedImage {
-            width,
-            height,
-            pixels: image.data.into(),
+        let corner = [image.placement.left as f32, image.placement.top as f32];
+        (image.content == SwashContent::Color && width > 0 && height > 0).then(|| {
+            let image = DecodedImage {
+                width,
+                height,
+                pixels: image.data.into(),
+            };
+            (image, corner)
         })
     }
 

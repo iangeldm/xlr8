@@ -1962,6 +1962,7 @@ mod tests {
                 x,
                 y: 0.0,
                 size_px: 14.0,
+                emoji: false,
             })
             .collect();
         let run = LayoutRun::new(

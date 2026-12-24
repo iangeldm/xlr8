@@ -1235,7 +1235,7 @@ impl Layout<'_, '_> {
         if !self.assets.images.contains_key(&key) {
             let fonts = self.p.renderer.fonts_mut();
             let slot = match fonts.color_glyph(glyph.font_id, glyph.glyph_id, glyph.size_px) {
-                Some(image) => ImageSlot::Decoded {
+                Some((image, _)) => ImageSlot::Decoded {
                     id: ImageId::next(),
                     image: MdImage::from(image),
                 },
