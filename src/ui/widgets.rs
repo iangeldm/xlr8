@@ -627,6 +627,12 @@ pub fn button_in_rect(
     rect
 }
 
+/// How many buttons of a header go in `room`, each `button` wide with `gap`
+/// between them. The first, which closes, is always there.
+pub fn buttons_that_fit(room: f32, button: f32, gap: f32) -> usize {
+    (((room + gap) / (button + gap)).floor().max(1.0)) as usize
+}
+
 /// The size a font is drawn at for `px` physical pixels.
 fn glyph_px(px: f32) -> f32 {
     px.round().max(8.0)
@@ -1570,6 +1576,15 @@ mod tests {
         w: 8.0,
         h: 100.0,
     };
+
+    #[test]
+    fn a_narrow_header_drops_buttons_but_the_first() {
+        assert_eq!(buttons_that_fit(100.0, 20.0, 5.0), 4);
+        assert_eq!(buttons_that_fit(94.0, 20.0, 5.0), 3);
+        assert_eq!(buttons_that_fit(95.0, 20.0, 5.0), 4);
+        assert_eq!(buttons_that_fit(10.0, 20.0, 5.0), 1);
+        assert_eq!(buttons_that_fit(-50.0, 20.0, 5.0), 1);
+    }
 
     /// The scale was applied to them twice (SPEC 41).
     #[test]

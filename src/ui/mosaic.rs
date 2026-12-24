@@ -747,7 +747,14 @@ pub fn render_frame(
     let btn = (header.h - p.s(SPACE[3])).max(1.0);
     let by = header.y + ((header.h - btn) * 0.5).floor();
     let mut right = header.right() - p.s(SPACE[2]);
+    // In a narrow window the last ones go, so they never cover the icon.
+    let room = right - header.x - pad - icon_px - p.s(SPACE[2]);
+    let mut left = widgets::buttons_that_fit(room, btn, p.s(SPACE[1]));
     let mut button = |p: &mut Painter, icon: Icon, part: PanePart, tip: &str| {
+        if left == 0 {
+            return;
+        }
+        left -= 1;
         right -= btn;
         let r = Rect::new(right, by, btn, btn);
         right -= p.s(SPACE[1]);

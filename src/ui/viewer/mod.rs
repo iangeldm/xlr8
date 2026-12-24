@@ -2738,6 +2738,9 @@ fn render_editor_tab_bar(
     }
 }
 
+/// Room the header keeps for the name of the file.
+const MIN_NAME_W: f32 = 40.0;
+
 fn render_header(
     p: &mut Painter,
     info: &HeaderInfo,
@@ -2906,11 +2909,16 @@ fn render_header(
         )),
         None => {}
     }
+    // In a narrow window the last ones go, so they never cover the name.
+    let icon_px = p.s(if compact { ICON_SM } else { ICON_MD });
+    let badge_w = params.badge.map_or(0.0, |_| p.s(SPACE[5]));
+    let name = header.x + pad + icon_px + p.s(SPACE[2]) + badge_w;
+    let room = right - gap - p.s(MIN_NAME_W) - name;
+    buttons.truncate(widgets::buttons_that_fit(room, button, gap));
     for (action, icon, tip) in buttons {
         right -= button;
         let rect = Rect::new(right, by, button, button);
         if action == ViewerAction::ToggleDiff && info.open_file == Some(false) {
-            let icon_px = p.s(if compact { ICON_SM } else { ICON_MD });
             let color = rgba(t.text_muted, 0.4);
             p.icon(icon, rect, icon_px, color, header);
             hits.push(HitRegion {
@@ -3187,7 +3195,6 @@ fn render_header(
             .as_deref()
             .unwrap_or(""),
     );
-    let icon_px = if compact { p.s(ICON_SM) } else { p.s(ICON_MD) };
     p.file_icon(
         icon,
         Rect::new(x, header.y, icon_px, header.h),
@@ -3196,7 +3203,6 @@ fn render_header(
         header,
     );
     x += icon_px + p.s(SPACE[2]);
-    let badge_w = params.badge.map_or(0.0, |_| p.s(SPACE[5]));
     let ro_pill = info.read_only.then(|| {
         let shaped = p.styled("Read-only", CAPTION, None);
         let pad_x = p.s(SPACE[2]);
