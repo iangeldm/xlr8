@@ -3095,20 +3095,35 @@ impl App {
         }
     }
 
+    /// Offers an event to each stage of `order` until one takes it.
+    fn run_stages<S: Copy>(order: &[(&str, S)], mut offer: impl FnMut(S) -> bool) {
+        for (_, stage) in order {
+            if offer(*stage) {
+                return;
+            }
+        }
+    }
+
     /// Keyboard input: shortcuts first, then routed to the built-in input
     /// editor in [`InputMode::Editor`] or directly to the PTY otherwise.
     fn handle_key(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) {
-        // Closing (SPEC 14): nothing goes to the shells any more.
-        if !self.shutdown.is_running() {
-            return;
-        }
+        Self::run_stages(KEY_ORDER, |stage| stage(self, event, event_loop));
+    }
+
+    /// Closing (SPEC 14): nothing goes to the shells any more.
+    fn key_closing(&mut self, _: &KeyEvent, _: &ActiveEventLoop) -> bool {
+        !self.shutdown.is_running()
+    }
+
+    /// A question on screen takes every key.
+    fn key_question(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
         if matches!(self.prompt, Prompt::CloseConfirm(_)) {
             self.close_dialog_key(event, event_loop);
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::ScmConfirm(_)) {
             self.scm_confirm_key(event);
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::KillConfirm(_)) {
             // `Enter` and `Esc` press the first button: Cancel.
@@ -3120,7 +3135,7 @@ impl App {
             {
                 self.kill_confirm_button(0);
             }
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
             // `Enter` and `Esc` press the first button: Deny, or Close.
@@ -3132,51 +3147,78 @@ impl App {
             {
                 self.remote_confirm_button(0, event_loop);
             }
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::FilesConfirm(_)) {
             self.files_confirm_key(event);
-            return;
+            return true;
         }
         #[cfg(feature = "sql")]
         if matches!(self.prompt, Prompt::SqlConfirm(_)) {
             self.sql_confirm_key(event);
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::ApiConfirm(_)) {
             self.api_confirm_key(event);
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::EditorConfirm(_)) {
             self.editor_confirm_key(event);
-            return;
+            return true;
         }
+        false
+    }
+
+    /// `Esc` drops what is being dragged in Files.
+    fn key_files_drag(&mut self, event: &KeyEvent, _: &ActiveEventLoop) -> bool {
         if event.state == ElementState::Pressed
             && event.logical_key == Key::Named(NamedKey::Escape)
             && self.sidebar.files.drag.as_ref().is_some_and(|d| d.active)
         {
             self.sidebar.files.drag = None;
             self.schedule_redraw();
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The application menu.
+    fn key_app_menu(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
         if let Some(renderer) = &mut self.renderer {
             renderer.note_activity(Instant::now());
         }
         if self.app_menu.is_some() {
             self.app_menu_key(event, event_loop);
-            return;
+            return true;
         }
-        if self.panel_shortcut(event, event_loop) || self.files_rename_key(event) {
-            return;
-        }
+        false
+    }
+
+    /// The panels' shortcuts, and a rename in Files.
+    fn key_panels(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
+        self.panel_shortcut(event, event_loop) || self.files_rename_key(event)
+    }
+
+    /// The settings screen.
+    fn key_settings(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
         if self.settings_ui.is_some() {
             self.settings_key(event, event_loop);
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The field or menu that has the keyboard.
+    fn key_prompt(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
         if !matches!(self.prompt, Prompt::None) {
             self.prompt_key(event, event_loop);
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The tools panel's own window (v0.19.0).
+    fn key_tools_window(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
         // The tools panel's own window (v0.19.0): only shortcuts; no key
         // reaches the main window's terminal from there.
         if self.solo_tools() {
@@ -3189,8 +3231,13 @@ impl App {
             {
                 self.perform(action, event_loop);
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// `quick_open` wins everywhere (SPEC 32).
+    fn key_quick_open(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
         // `quick_open` wins everywhere, also over the viewer's keys
         // (SPEC 32).
         let bound = self.bound_action(event);
@@ -3198,13 +3245,18 @@ impl App {
             if event.state == ElementState::Pressed {
                 self.perform(Action::QuickOpen, event_loop);
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// What has the focus: a file, the input editor or the program.
+    fn key_focused(&mut self, event: &KeyEvent, event_loop: &ActiveEventLoop) -> bool {
         // The file viewer's own keys come before the keymap; the rest of
         // its keys never reach the terminal.
         let viewer = self.viewer_active();
         if viewer && self.viewer_key(event) {
-            return;
+            return true;
         }
         let mode = self.sync_active_input_mode();
         let mods = Mods::from_winit(&self.modifiers);
@@ -3219,13 +3271,13 @@ impl App {
                 self.perform(action, event_loop)
             };
             if consumed {
-                return;
+                return true;
             }
         }
         // The app has the focus (a press between the windows): keys go to
         // no terminal.
         if viewer || self.keyboard_to_app() {
-            return;
+            return true;
         }
         // Nothing runs behind a disconnected SSH tab: `Enter` reconnects
         // (SPEC 36).
@@ -3240,16 +3292,16 @@ impl App {
             {
                 self.ssh_reconnect(id, false);
             }
-            return;
+            return true;
         }
         if mode == InputMode::Editor {
             if event.state == ElementState::Pressed {
                 self.handle_editor_key(event, mods);
             }
-            return;
+            return true;
         }
         let Some(tab) = self.tabs.active() else {
-            return;
+            return true;
         };
         let session = &tab.session;
         // `Esc` ends a selection made with the keys; the program does not get
@@ -3260,10 +3312,10 @@ impl App {
             && session.term().lock().selection.take().is_some()
         {
             self.schedule_redraw();
-            return;
+            return true;
         }
         let Some(mut bytes) = key_to_bytes(event, &self.modifiers, &session.keyboard_mode()) else {
-            return;
+            return true;
         };
         // At an integrated prompt (classic view), the first key after a
         // resize gets the same guard as an editor command.
@@ -3290,6 +3342,7 @@ impl App {
             }
             self.scroll_viewport(Scroll::Bottom);
         }
+        false
     }
 
     /// The shortcuts that open and close the side panels work wherever the
@@ -4055,11 +4108,21 @@ impl App {
     /// motion to the app or extends a local selection.
     fn pointer_moved(&mut self, position: PhysicalPosition<f64>) {
         self.pointer.position = position;
-        let now = Instant::now();
-        let (px, py) = (position.x as f32, position.y as f32);
+        let motion = Motion {
+            position,
+            now: Instant::now(),
+            px: position.x as f32,
+            py: position.y as f32,
+        };
+        Self::run_stages(POINTER_ORDER, |stage| stage(self, &motion));
+    }
+
+    /// The shared scrollbars; a panel's resize handle over them wins.
+    fn pointer_scrollbars(&mut self, motion: &Motion) -> bool {
+        let Motion { now, px, py, .. } = *motion;
         if let Some((target, offset)) = self.scrollbars.drag_to(py, now) {
             self.set_scroll_offset(target, offset);
-            return;
+            return true;
         }
         // A panel's resize handle wins over a scrollbar along the same
         // edge (the list's or the terminal's, even a hidden one).
@@ -4078,26 +4141,38 @@ impl App {
             if let Some(window) = &self.window {
                 window.set_cursor(CursorIcon::Default);
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The docked browser's edge, the floating panels and the commit graph.
+    fn pointer_panel_edges(&mut self, motion: &Motion) -> bool {
+        let Motion { px, py, .. } = *motion;
         // The docked browser's edge and the floating panels (SPEC 14).
         if self.browser_resizing {
             self.browser_resize_to(px);
             if let Some(window) = &self.window {
                 window.set_cursor(CursorIcon::ColResize);
             }
-            return;
+            return true;
         }
         if self.float_drag_to([px, py]) {
-            return;
+            return true;
         }
         if let Some((start_y, start_h)) = self.scm_graph_drag {
             self.scm_graph_resize_to(start_y, start_h, py);
             if let Some(window) = &self.window {
                 window.set_cursor(CursorIcon::RowResize);
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// A side panel being resized.
+    fn pointer_side_panel(&mut self, motion: &Motion) -> bool {
+        let Motion { position, now, .. } = *motion;
         if let Some((section, start_x, start_w)) = self.panel_resizing {
             use crate::ui::dock::DockSide;
             let eff_scale = self.effective_ui_scale().max(0.1);
@@ -4153,11 +4228,20 @@ impl App {
                 window.set_cursor(CursorIcon::ColResize);
             }
             self.schedule_redraw();
-            return;
+            return true;
         }
-        if self.mosaic_drag_move([position.x as f32, position.y as f32]) {
-            return;
-        }
+        false
+    }
+
+    /// A window or a gutter of the mosaic.
+    fn pointer_mosaic(&mut self, motion: &Motion) -> bool {
+        let Motion { position, .. } = *motion;
+        self.mosaic_drag_move([position.x as f32, position.y as f32])
+    }
+
+    /// A session dragged in the top tabs or the sidebar.
+    fn pointer_session_drag(&mut self, motion: &Motion) -> bool {
+        let Motion { position, .. } = *motion;
         let drag_threshold = 6.0 * self.effective_ui_scale();
         if let Some(drag) = &mut self.tab_drag {
             let x = position.x as f32;
@@ -4187,7 +4271,7 @@ impl App {
                     self.tabs.reorder(from, to);
                 }
                 self.schedule_redraw();
-                return;
+                return true;
             }
         }
         if let Some(drag) = &mut self.sidebar_tab_drag {
@@ -4213,38 +4297,45 @@ impl App {
                     self.tabs.reorder(from, to);
                 }
                 self.schedule_redraw();
-                return;
+                return true;
             }
         }
+        false
+    }
+
+    /// Every other drag: files, clients, editor, selections.
+    fn pointer_drags(&mut self, motion: &Motion) -> bool {
+        let Motion { position, .. } = *motion;
+        let drag_threshold = 6.0 * self.effective_ui_scale();
         if self.files_drag_move([position.x as f32, position.y as f32], drag_threshold) {
-            return;
+            return true;
         }
         if self.api_drag([position.x as f32, position.y as f32]) {
-            return;
+            return true;
         }
         #[cfg(feature = "sql")]
         if self.sql_drag([position.x as f32, position.y as f32]) {
-            return;
+            return true;
         }
         if self.editor_problems_resize_move(position.y as f32) {
-            return;
+            return true;
         }
         if self.editor_tab_drag_move(position.x as f32, drag_threshold) {
-            return;
+            return true;
         }
         if self.color_drag([position.x as f32, position.y as f32]) {
-            return;
+            return true;
         }
         if self.viewer_dragging {
             self.viewer_drag([position.x as f32, position.y as f32]);
-            return;
+            return true;
         }
         if self.files_inline_drag(position.x as f32) {
-            return;
+            return true;
         }
         if self.scm_message_dragging {
             self.scm_message_drag([position.x as f32, position.y as f32]);
-            return;
+            return true;
         }
         if self.editor_dragging {
             let px = position.x as f32;
@@ -4254,8 +4345,14 @@ impl App {
                 tab.editor.set_cursor_at_line_col(line, col, true);
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The window's own borders.
+    fn pointer_window_border(&mut self, motion: &Motion) -> bool {
+        let Motion { position, now, .. } = *motion;
         if let ChromeHit::Resize(dir) = self.chrome_hit([position.x as f32, position.y as f32]) {
             let ui_out = self.ui_state.on_cursor_leave(now);
             if ui_out {
@@ -4265,8 +4362,14 @@ impl App {
             if let Some(window) = &self.window {
                 window.set_cursor(chrome::resize_cursor(dir));
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// What is under the pointer in xlr8's own surface.
+    fn pointer_hover(&mut self, motion: &Motion) -> bool {
+        let Motion { position, now, .. } = *motion;
         let ui_out = self
             .ui_state
             .on_cursor_move([position.x as f32, position.y as f32], now);
@@ -4366,7 +4469,7 @@ impl App {
                     CursorIcon::Default
                 });
             }
-            return;
+            return true;
         }
         // Block actions show while the pointer is over a block: redraw when
         // it moves to another one.
@@ -4396,7 +4499,7 @@ impl App {
                     CursorIcon::Default
                 });
             }
-            return;
+            return true;
         }
         if self.pointer_over_chrome {
             self.pointer_over_chrome = false;
@@ -4408,11 +4511,17 @@ impl App {
                 });
             }
         }
+        false
+    }
+
+    /// The terminal: links, reports to the program and selection.
+    fn pointer_terminal(&mut self, motion: &Motion) -> bool {
+        let Motion { position, .. } = *motion;
         let cell = if self.blocks_view_active() {
             let area = self.block_viewport_rect();
             let ui_scale = self.effective_ui_scale();
             let (Some(tab), Some(renderer)) = (self.tabs.active(), &self.renderer) else {
-                return;
+                return true;
             };
             let cell_m = renderer.cell();
             let metrics = BlockMetrics::scaled(cell_m.height, ui_scale);
@@ -4445,28 +4554,28 @@ impl App {
                 None => {
                     self.pointer.cell = None;
                     self.update_hover_link();
-                    return;
+                    return true;
                 }
             }
         } else {
             let (Some(session), Some(renderer)) = (self.active_session(), &self.renderer) else {
-                return;
+                return true;
             };
             let offset = session.term().lock().grid().display_offset();
             pixel_to_cell(position, renderer.layout(), session.size(), offset)
         };
         let Some(session) = self.active_session() else {
-            return;
+            return true;
         };
         let offset = session.term().lock().grid().display_offset();
         // Motion is only handled when the cell changes.
         if self.pointer.cell == Some(cell) {
-            return;
+            return true;
         }
         self.pointer.cell = Some(cell);
         self.update_hover_link();
         let Some(session) = self.active_session() else {
-            return;
+            return true;
         };
 
         let pressed = self.pointer.pressed;
@@ -4481,7 +4590,7 @@ impl App {
             if wanted && self.pointer.last_reported != Some(viewport) {
                 self.pointer.last_reported = self.report_mouse(pressed, MouseAction::Motion);
             }
-            return;
+            return true;
         }
 
         // Dragging with the left button extends the selection.
@@ -4493,6 +4602,7 @@ impl App {
                 self.schedule_redraw();
             }
         }
+        false
     }
 
     /// Mouse buttons: reported to the app when it has the mouse; otherwise
@@ -4515,6 +4625,21 @@ impl App {
             self.pointer.position.x as f32,
             self.pointer.position.y as f32,
         ];
+        let click = Click {
+            pressed,
+            button,
+            pos,
+        };
+        Self::run_stages(MOUSE_ORDER, |stage| stage(self, &click, event_loop));
+    }
+
+    /// Closing (SPEC 14): only the window's own controls work.
+    fn mouse_closing(&mut self, click: &Click, event_loop: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // Closing (SPEC 14): only the window's own controls work.
         if !self.shutdown.is_running() {
             if pressed && button == MouseButton::Left && self.custom_chrome() {
@@ -4527,12 +4652,32 @@ impl App {
                     }
                 }
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The application menu.
+    fn mouse_app_menu(&mut self, click: &Click, event_loop: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         if pressed && self.app_menu.is_some() {
             self.app_menu_press(pos, button == MouseButton::Left, event_loop);
-            return;
+            return true;
         }
+        false
+    }
+
+    /// `Kill process` and Remote's questions, also over Settings.
+    fn mouse_remote_question(&mut self, click: &Click, event_loop: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // Remote (SPEC 29), before Settings takes the clicks: a phone pairs
         // while its page is open.
         if matches!(self.prompt, Prompt::KillConfirm(_)) {
@@ -4546,7 +4691,7 @@ impl App {
                     self.kill_confirm_button(button);
                 }
             }
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::RemoteConfirm(_)) {
             if pressed && button == MouseButton::Left {
@@ -4559,8 +4704,18 @@ impl App {
                     self.remote_confirm_button(button, event_loop);
                 }
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// Remote's indicator and its `Take back` button.
+    fn mouse_remote_widgets(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         if pressed
             && button == MouseButton::Left
             && matches!(self.prompt, Prompt::None)
@@ -4572,8 +4727,18 @@ impl App {
             } else {
                 self.remote_release_size();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The shared scrollbars (SPEC 12).
+    fn mouse_scrollbars(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // The shared scrollbars (SPEC 12): the thumb drags, the track pages.
         if button == MouseButton::Left {
             if pressed {
@@ -4587,13 +4752,23 @@ impl App {
                         self.set_scroll_offset(target, offset);
                     }
                     self.schedule_redraw();
-                    return;
+                    return true;
                 }
             } else if self.scrollbars.release() {
                 self.schedule_redraw();
-                return;
+                return true;
             }
         }
+        false
+    }
+
+    /// The settings screen.
+    fn mouse_settings(&mut self, click: &Click, event_loop: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // Settings take the terminals' place (v0.19.0) and stay until their
         // close button, `Esc` or their top bar button: a press on a panel, a
         // session or the top bar does its own thing and leaves them open.
@@ -4620,12 +4795,22 @@ impl App {
                             }
                         }
                     }
-                    return;
+                    return true;
                 }
             }
             self.settings_mouse(pressed, button, pos, event_loop);
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The close dialog and the questions of Source Control and the API client.
+    fn mouse_question(&mut self, click: &Click, event_loop: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // The close dialog takes every click (SPEC 14).
         if matches!(self.prompt, Prompt::CloseConfirm(_)) {
             if pressed && button == MouseButton::Left {
@@ -4638,7 +4823,7 @@ impl App {
                     self.close_dialog_button(button, event_loop);
                 }
             }
-            return;
+            return true;
         }
         // So does a Source Control question (SPEC 17).
         if matches!(self.prompt, Prompt::ScmConfirm(_)) {
@@ -4652,7 +4837,7 @@ impl App {
                     self.scm_confirm_button(button);
                 }
             }
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::ApiConfirm(_)) {
             if pressed && button == MouseButton::Left {
@@ -4665,15 +4850,25 @@ impl App {
                     self.api_confirm_button(button);
                 }
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The menus and dialogs of the SQL and API clients.
+    fn mouse_clients(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         #[cfg(feature = "sql")]
         if self.sql_mouse(pressed, button, pos) {
-            return;
+            return true;
         }
         if pressed && matches!(self.prompt, Prompt::ApiMenu(_)) {
             self.api_menu_press(pos, button == MouseButton::Left);
-            return;
+            return true;
         }
         if pressed
             && button == MouseButton::Right
@@ -4681,7 +4876,7 @@ impl App {
                 self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id)
             && self.api_right_press(widget, pos)
         {
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::ApiDialog(_)) {
             if pressed
@@ -4692,8 +4887,18 @@ impl App {
                 self.api_press(widget, pos);
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The questions of Files and the code editor.
+    fn mouse_file_question(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         if matches!(self.prompt, Prompt::FilesConfirm(_)) {
             if pressed && button == MouseButton::Left {
                 let hit = self
@@ -4705,7 +4910,7 @@ impl App {
                     self.files_confirm_button(button);
                 }
             }
-            return;
+            return true;
         }
         if matches!(self.prompt, Prompt::EditorConfirm(_)) {
             if pressed && button == MouseButton::Left {
@@ -4718,8 +4923,18 @@ impl App {
                     self.editor_confirm_button(button);
                 }
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The welcome screen.
+    fn mouse_welcome(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // The welcome screen takes every click; `Get started` closes it.
         if matches!(self.prompt, Prompt::Welcome(_)) {
             if pressed && button == MouseButton::Left {
@@ -4732,8 +4947,14 @@ impl App {
                     self.dismiss_welcome();
                 }
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// Fields that a press elsewhere leaves. Takes nothing.
+    fn mouse_leave_fields(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click { pressed, pos, .. } = *click;
         if pressed && matches!(self.prompt, Prompt::RenameTab { .. }) {
             self.commit_rename_tab();
         }
@@ -4778,6 +4999,16 @@ impl App {
             self.prompt = Prompt::None;
             self.schedule_redraw();
         }
+        false
+    }
+
+    /// The commit message box.
+    fn mouse_commit_message(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // A press in the commit message box places its cursor and gives it
         // the keyboard; a right click opens its context menu preserving selection;
         // a press elsewhere takes the keyboard from it.
@@ -4790,13 +5021,19 @@ impl App {
                 } else {
                     self.scm_message_press(pos);
                 }
-                return;
+                return true;
             }
         }
         if pressed && matches!(self.prompt, Prompt::ScmMessage) {
             self.prompt = Prompt::None;
             self.schedule_redraw();
         }
+        false
+    }
+
+    /// Lists that a press elsewhere leaves. Takes nothing.
+    fn mouse_leave_lists(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click { pressed, pos, .. } = *click;
         // The Source Control list keeps it only for presses on its rows.
         if pressed
             && matches!(self.prompt, Prompt::ScmList)
@@ -4827,6 +5064,16 @@ impl App {
             self.prompt = Prompt::None;
             self.schedule_redraw();
         }
+        false
+    }
+
+    /// The inline create or rename field of Files.
+    fn mouse_files_edit(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // A press in the Files inline create/rename field places its cursor or
         // selects; a right click opens its menu.
         if pressed
@@ -4841,7 +5088,7 @@ impl App {
                 }
                 _ => {}
             }
-            return;
+            return true;
         }
         // Clicking outside it cancels it.
         if pressed
@@ -4877,6 +5124,16 @@ impl App {
             self.prompt = Prompt::None;
             self.schedule_redraw();
         }
+        false
+    }
+
+    /// The menu of terminals.
+    fn mouse_profile_menu(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         if pressed && matches!(self.prompt, Prompt::ProfileMenu(_)) {
             let hit_id = self
                 .ui_state
@@ -4891,7 +5148,7 @@ impl App {
                     self.pick_profile(menu, idx);
                 }
                 self.schedule_redraw();
-                return;
+                return true;
             }
             // Any click outside the menu closes it.
             let inside = matches!(&self.prompt, Prompt::ProfileMenu(m) if m.menu_rect.contains(pos[0], pos[1]));
@@ -4899,8 +5156,18 @@ impl App {
                 self.prompt = Prompt::None;
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The completion popup.
+    fn mouse_completion(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // Completion popup: a click on a row accepts it, anywhere else closes
         // the popup and is handled as usual.
         if pressed && let Some(popup) = &self.completion {
@@ -4917,13 +5184,19 @@ impl App {
                         self.apply_completion(&item);
                     }
                 }
-                return;
+                return true;
             }
             if !popup.rect.contains(pos[0], pos[1]) {
                 self.completion = None;
                 self.schedule_redraw();
             }
         }
+        false
+    }
+
+    /// The Stats view (v0.16.0).
+    fn mouse_stats(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click { pressed, pos, .. } = *click;
         // The Stats view (v0.16.0) takes the terminal's place: a press in it
         // is its own; a press elsewhere (a panel, a session, the top bar)
         // goes on as usual and leaves it open until its close button, `Esc`
@@ -4946,9 +5219,19 @@ impl App {
                     _ => {}
                 }
                 self.schedule_redraw();
-                return;
+                return true;
             }
         }
+        false
+    }
+
+    /// The `Ctrl+R` search.
+    fn mouse_history_search(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         if pressed && let Prompt::HistorySearch(state) = &self.prompt {
             let hit_id = self
                 .ui_state
@@ -4966,14 +5249,24 @@ impl App {
                         self.set_editor_text(tab_id, &command);
                     }
                 }
-                return;
+                return true;
             }
             if !state.rect.contains(pos[0], pos[1]) {
                 self.prompt = Prompt::None;
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The branch picker.
+    fn mouse_branch_picker(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         if pressed && matches!(self.prompt, Prompt::BranchPicker(_)) {
             if button == MouseButton::Left {
                 self.branch_picker_press(pos);
@@ -4981,8 +5274,18 @@ impl App {
                 self.prompt = Prompt::None;
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The palette.
+    fn mouse_palette(&mut self, click: &Click, event_loop: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         if pressed && matches!(self.prompt, Prompt::Palette(_)) {
             let hit_id = self
                 .ui_state
@@ -4993,7 +5296,7 @@ impl App {
                 && let Some(WidgetId::Utility(part)) = hit_id
             {
                 self.utility_press(part);
-                return;
+                return true;
             }
             if button == MouseButton::Left
                 && let Some(WidgetId::PaletteField(idx)) = hit_id
@@ -5006,14 +5309,14 @@ impl App {
                     }
                     self.schedule_redraw();
                 }
-                return;
+                return true;
             }
             if button == MouseButton::Left
                 && let Some(WidgetId::PaletteButton(idx)) = hit_id
                 && let Some(&pressed) = PaletteButton::ALL.get(idx)
             {
                 self.palette_press(pressed, event_loop);
-                return;
+                return true;
             }
             if button == MouseButton::Left
                 && let Some(WidgetId::PaletteItem(idx)) = hit_id
@@ -5022,11 +5325,11 @@ impl App {
                     palette.select(idx);
                 }
                 if self.palette_needs_confirm() {
-                    return;
+                    return true;
                 }
                 let new = self.modifiers.state().control_key();
                 self.palette_run(event_loop, new);
-                return;
+                return true;
             }
             let inside =
                 matches!(&self.prompt, Prompt::Palette(p) if p.modal_rect.contains(pos[0], pos[1]));
@@ -5034,8 +5337,18 @@ impl App {
                 self.prompt = Prompt::None;
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// A middle click on a tab closes it.
+    fn mouse_middle(&mut self, click: &Click, event_loop: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // Middle-click on a tab closes it immediately.
         if pressed
             && button == MouseButton::Middle
@@ -5047,31 +5360,51 @@ impl App {
                 | WidgetId::SidebarTab(id)
                 | WidgetId::SidebarTabClose(id) => {
                     self.request_close_tab(id, event_loop);
-                    return;
+                    return true;
                 }
                 WidgetId::EditorTab(pane, idx) | WidgetId::EditorTabClose(pane, idx) => {
                     self.editor_tab_close(pane, usize::from(idx));
-                    return;
+                    return true;
                 }
                 WidgetId::SidebarWindow(id, file) | WidgetId::SidebarWindowClose(id, file) => {
                     self.close_session_window(id, usize::from(file), event_loop);
-                    return;
+                    return true;
                 }
                 _ => {}
             }
         }
+        false
+    }
+
+    /// The menus that are open.
+    fn mouse_menus(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         if pressed && matches!(self.prompt, Prompt::ContextMenu(_)) {
             self.context_menu_press(pos, button == MouseButton::Left);
-            return;
+            return true;
         }
         if pressed && matches!(self.prompt, Prompt::Forwards(_)) {
             self.forwards_press(pos);
-            return;
+            return true;
         }
         if pressed && matches!(self.prompt, Prompt::BrowserMenu(_)) {
             self.browser_menu_press(pos, button == MouseButton::Left);
-            return;
+            return true;
         }
+        false
+    }
+
+    /// A right click opens the menu of what is under it.
+    fn mouse_right(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
         // Right-click on a Files or Changes row opens its context menu.
         if pressed
             && button == MouseButton::Right
@@ -5086,7 +5419,7 @@ impl App {
         {
             let anchor = Rect::new(pos[0], pos[1], 0.0, 0.0);
             self.open_row_menu(hit.id, anchor);
-            return;
+            return true;
         }
         // The text of an API window has its own menu.
         if pressed
@@ -5094,7 +5427,7 @@ impl App {
             && self.ui_state.hit_test(pos[0], pos[1]).map(|h| h.id) == Some(WidgetId::ViewerText)
             && self.api_text_menu(pos)
         {
-            return;
+            return true;
         }
         // Right-click on the viewer's text opens its menu.
         if pressed
@@ -5105,7 +5438,7 @@ impl App {
             )
         {
             self.open_viewer_menu(pos);
-            return;
+            return true;
         }
         // Right-click on a side panel's header: where it goes, how it closes.
         if pressed
@@ -5114,7 +5447,7 @@ impl App {
             && let Some(section) = self.sidebar.header_at(pos)
         {
             self.open_panel_menu(section, pos);
-            return;
+            return true;
         }
         // Right-click on a session (sidebar row or top tab): its menu.
         if pressed
@@ -5126,7 +5459,7 @@ impl App {
             | WidgetId::Pane(id, crate::ui::mosaic::PanePart::Header) = hit.id
         {
             self.open_session_menu(id, Rect::new(pos[0], pos[1], 0.0, 0.0));
-            return;
+            return true;
         }
         // The same on the title bar of its own window.
         if pressed
@@ -5135,7 +5468,7 @@ impl App {
             && pos[1] < topbar::height_px(self.effective_ui_scale())
         {
             self.open_session_menu(id, Rect::new(pos[0], pos[1], 0.0, 0.0));
-            return;
+            return true;
         }
         // Right-click on a group's header: its menu.
         // Right-click on a task of the Project tab: its menu.
@@ -5145,7 +5478,7 @@ impl App {
             && let WidgetId::Project(hit) = hit
             && self.project_row_menu(hit, pos)
         {
-            return;
+            return true;
         }
         if pressed
             && button == MouseButton::Right
@@ -5153,7 +5486,7 @@ impl App {
             && let WidgetId::SessionGroup(group) = hit.id
         {
             self.open_group_menu(group, Rect::new(pos[0], pos[1], 0.0, 0.0));
-            return;
+            return true;
         }
         // Right-click on `+` / `▾` opens the profile menu.
         if pressed
@@ -5162,519 +5495,530 @@ impl App {
             && matches!(hit.id, WidgetId::NewTab | WidgetId::NewTabMenu)
         {
             self.open_profile_menu(Some(hit.rect));
-            return;
+            return true;
         }
-        if button == MouseButton::Left {
-            if pressed {
-                let now = Instant::now();
-                let hit_id = self
-                    .ui_state
-                    .hit_test(pos[0], pos[1])
-                    .filter(|h| h.enabled)
-                    .map(|h| h.id);
-                // Custom decorations: resize borders win over everything;
-                // the free title bar moves the window.
-                let chrome_hit = self.chrome_hit(pos);
-                if matches!(chrome_hit, ChromeHit::Resize(_))
-                    || (chrome_hit == ChromeHit::Drag && hit_id.is_none())
-                {
-                    self.chrome_press(chrome_hit, now);
-                    return;
+        false
+    }
+
+    /// xlr8's own surface: what is under the pointer takes the click.
+    fn mouse_left(&mut self, click: &Click, event_loop: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed,
+            button,
+            pos,
+        } = *click;
+        if button != MouseButton::Left {
+            self.in_chrome_bars(pos[0], pos[1])
+        } else if pressed {
+            self.left_press(pos)
+        } else {
+            self.left_release(pos, event_loop)
+        }
+    }
+
+    /// The left button goes down on xlr8's own surface.
+    fn left_press(&mut self, pos: [f32; 2]) -> bool {
+        let now = Instant::now();
+        let hit_id = self
+            .ui_state
+            .hit_test(pos[0], pos[1])
+            .filter(|h| h.enabled)
+            .map(|h| h.id);
+        // Custom decorations: resize borders win over everything;
+        // the free title bar moves the window.
+        let chrome_hit = self.chrome_hit(pos);
+        if matches!(chrome_hit, ChromeHit::Resize(_))
+            || (chrome_hit == ChromeHit::Drag && hit_id.is_none())
+        {
+            self.chrome_press(chrome_hit, now);
+            return true;
+        }
+        if !matches!(hit_id, Some(WidgetId::EditorColor(_))) {
+            self.close_color();
+        }
+        if self.ui_state.on_mouse_down(pos, now) {
+            match hit_id {
+                Some(WidgetId::EditorColor(part)) => self.color_press(part, pos),
+                Some(WidgetId::PanelResize(section)) => {
+                    self.panel_resizing = Some((section, pos[0], self.dock.width(section)));
                 }
-                if !matches!(hit_id, Some(WidgetId::EditorColor(_))) {
-                    self.close_color();
+                Some(WidgetId::ScmGraphResize) => {
+                    self.scm_graph_drag = Some((pos[1], self.sidebar.scm.graph.height));
                 }
-                if self.ui_state.on_mouse_down(pos, now) {
-                    match hit_id {
-                        Some(WidgetId::EditorColor(part)) => self.color_press(part, pos),
-                        Some(WidgetId::PanelResize(section)) => {
-                            self.panel_resizing = Some((section, pos[0], self.dock.width(section)));
-                        }
-                        Some(WidgetId::ScmGraphResize) => {
-                            self.scm_graph_drag = Some((pos[1], self.sidebar.scm.graph.height));
-                        }
-                        Some(WidgetId::Browser(crate::ui::browser_panel::BrowserPart::Resize)) => {
-                            self.browser_resizing = true;
-                        }
-                        Some(WidgetId::Browser(_)) => {
-                            self.float_front = crate::ui::float::PanelKind::Browser;
-                        }
-                        Some(WidgetId::Float(kind, part)) => self.float_press(kind, part, pos),
-                        Some(WidgetId::Pane(id, part)) => self.pane_press(id, part, pos),
-                        // A header button acts on the focused window: focus
-                        // the one it was pressed in.
-                        Some(WidgetId::ViewerAction(_)) => {
-                            if let Some(id) = self.mosaic.pane_at(pos[0], pos[1])
-                                && self.tabs.active_id() != Some(id)
-                            {
-                                self.focus_pane(id);
-                            }
-                        }
-                        Some(WidgetId::MosaicGutter(i)) => self.gutter_press(i),
-                        Some(WidgetId::Tab(id)) => {
-                            let is_double = self.last_tab_click.is_some_and(|(t, last_id)| {
-                                last_id == id
-                                    && now.saturating_duration_since(t)
-                                        < Duration::from_millis(MULTI_CLICK_MS)
-                            });
-                            if is_double {
-                                self.last_tab_click = None;
-                                self.tab_drag = None;
-                                self.start_rename_tab(id);
-                                return;
-                            }
-                            self.last_tab_click = Some((now, id));
-                            if self.tabs.activate_id(id) {
-                                self.on_active_tab_changed();
-                            }
-                            let grab = self
-                                .tab_bar
-                                .tab_rects
-                                .iter()
-                                .find(|(t, _)| *t == id)
-                                .map_or(0.0, |(_, r)| pos[0] - r.x);
-                            self.tab_drag = Some(TabDrag {
-                                id,
-                                start_x: pos[0],
-                                active: false,
-                                grab,
-                                x: pos[0],
-                            });
-                        }
-                        Some(WidgetId::SidebarTab(id)) => {
-                            let is_double = self.last_tab_click.is_some_and(|(t, last_id)| {
-                                last_id == id
-                                    && now.saturating_duration_since(t)
-                                        < Duration::from_millis(MULTI_CLICK_MS)
-                            });
-                            if is_double {
-                                self.last_tab_click = None;
-                                self.sidebar_tab_drag = None;
-                                self.start_rename_tab(id);
-                                return;
-                            }
-                            self.last_tab_click = Some((now, id));
-                            if self.tabs.activate_id(id) {
-                                self.on_active_tab_changed();
-                            }
-                            // Reordering a filtered list would be ambiguous.
-                            if self.sidebar.filter.is_empty() {
-                                let grab = self
-                                    .sidebar
-                                    .item_rects
-                                    .iter()
-                                    .find(|(t, _)| *t == id)
-                                    .map_or(0.0, |(_, r)| pos[1] - r.y);
-                                self.sidebar_tab_drag = Some(SidebarTabDrag {
-                                    id,
-                                    start_y: pos[1],
-                                    active: false,
-                                    grab,
-                                    y: pos[1],
-                                });
-                            }
-                        }
-                        Some(WidgetId::FileRow(node)) => self.files_drag_start(node, pos),
-                        Some(WidgetId::EditorTab(pane, idx)) => {
-                            self.editor_tab_press(pane, usize::from(idx), pos[0]);
-                        }
-                        Some(WidgetId::ProblemsResize) => {
-                            self.editor_problems_resize_start(pos[1]);
-                        }
-                        Some(WidgetId::Api(widget)) => self.api_press(widget, pos),
-                        #[cfg(feature = "sql")]
-                        Some(WidgetId::Sql(widget)) => self.sql_press(widget, pos),
-                        Some(WidgetId::Project(hit)) => self.project_drag_start(hit),
-                        Some(
-                            WidgetId::ViewerText | WidgetId::ViewerTip(_) | WidgetId::ViewerImage,
-                        ) => {
-                            self.api_focus_editor(pos);
-                            #[cfg(feature = "sql")]
-                            self.sql_focus_editor(pos);
-                            self.viewer_press(pos);
-                        }
-                        Some(WidgetId::InputEditor) => {
-                            if let Some(tab) = self.tabs.active_mut() {
-                                let (line, col) =
-                                    hit_test_line_col(&tab.editor_layout, pos[0], pos[1]);
-                                let clicks = match self.editor_last_click {
-                                    Some((t, prev_pos, count))
-                                        if prev_pos == (line, col)
-                                            && now.saturating_duration_since(t)
-                                                < Duration::from_millis(MULTI_CLICK_MS) =>
-                                    {
-                                        count % 3 + 1
-                                    }
-                                    _ => 1,
-                                };
-                                self.editor_last_click = Some((now, (line, col), clicks));
-                                let extend = Mods::from_winit(&self.modifiers).shift();
-                                match clicks {
-                                    2 => tab.editor.select_word_at_line_col(line, col),
-                                    3 => tab.editor.select_line_at(line),
-                                    _ => tab.editor.set_cursor_at_line_col(line, col, extend),
-                                }
-                                self.editor_dragging = clicks == 1;
-                            }
-                        }
-                        _ => {}
-                    }
-                    self.schedule_redraw();
-                    return;
+                Some(WidgetId::Browser(crate::ui::browser_panel::BrowserPart::Resize)) => {
+                    self.browser_resizing = true;
                 }
-                if self.mosaic_background_press(pos) {
-                    return;
+                Some(WidgetId::Browser(_)) => {
+                    self.float_front = crate::ui::float::PanelKind::Browser;
                 }
-                if self.in_chrome_bars(pos[0], pos[1]) {
-                    #[cfg(target_os = "macos")]
-                    if pos[1] < topbar::height_px(self.effective_ui_scale())
-                        && let Some(window) = &self.window
+                Some(WidgetId::Float(kind, part)) => self.float_press(kind, part, pos),
+                Some(WidgetId::Pane(id, part)) => self.pane_press(id, part, pos),
+                // A header button acts on the focused window: focus
+                // the one it was pressed in.
+                Some(WidgetId::ViewerAction(_)) => {
+                    if let Some(id) = self.mosaic.pane_at(pos[0], pos[1])
+                        && self.tabs.active_id() != Some(id)
                     {
-                        let _ = window.drag_window();
+                        self.focus_pane(id);
                     }
-                    return;
                 }
-            } else {
-                self.color_pointer_up();
-                self.api_release_drag();
+                Some(WidgetId::MosaicGutter(i)) => self.gutter_press(i),
+                Some(WidgetId::Tab(id)) => {
+                    let is_double = self.last_tab_click.is_some_and(|(t, last_id)| {
+                        last_id == id
+                            && now.saturating_duration_since(t)
+                                < Duration::from_millis(MULTI_CLICK_MS)
+                    });
+                    if is_double {
+                        self.last_tab_click = None;
+                        self.tab_drag = None;
+                        self.start_rename_tab(id);
+                        return true;
+                    }
+                    self.last_tab_click = Some((now, id));
+                    if self.tabs.activate_id(id) {
+                        self.on_active_tab_changed();
+                    }
+                    let grab = self
+                        .tab_bar
+                        .tab_rects
+                        .iter()
+                        .find(|(t, _)| *t == id)
+                        .map_or(0.0, |(_, r)| pos[0] - r.x);
+                    self.tab_drag = Some(TabDrag {
+                        id,
+                        start_x: pos[0],
+                        active: false,
+                        grab,
+                        x: pos[0],
+                    });
+                }
+                Some(WidgetId::SidebarTab(id)) => {
+                    let is_double = self.last_tab_click.is_some_and(|(t, last_id)| {
+                        last_id == id
+                            && now.saturating_duration_since(t)
+                                < Duration::from_millis(MULTI_CLICK_MS)
+                    });
+                    if is_double {
+                        self.last_tab_click = None;
+                        self.sidebar_tab_drag = None;
+                        self.start_rename_tab(id);
+                        return true;
+                    }
+                    self.last_tab_click = Some((now, id));
+                    if self.tabs.activate_id(id) {
+                        self.on_active_tab_changed();
+                    }
+                    // Reordering a filtered list would be ambiguous.
+                    if self.sidebar.filter.is_empty() {
+                        let grab = self
+                            .sidebar
+                            .item_rects
+                            .iter()
+                            .find(|(t, _)| *t == id)
+                            .map_or(0.0, |(_, r)| pos[1] - r.y);
+                        self.sidebar_tab_drag = Some(SidebarTabDrag {
+                            id,
+                            start_y: pos[1],
+                            active: false,
+                            grab,
+                            y: pos[1],
+                        });
+                    }
+                }
+                Some(WidgetId::FileRow(node)) => self.files_drag_start(node, pos),
+                Some(WidgetId::EditorTab(pane, idx)) => {
+                    self.editor_tab_press(pane, usize::from(idx), pos[0]);
+                }
+                Some(WidgetId::ProblemsResize) => {
+                    self.editor_problems_resize_start(pos[1]);
+                }
+                Some(WidgetId::Api(widget)) => self.api_press(widget, pos),
                 #[cfg(feature = "sql")]
-                self.sql_release_drag();
-                if self.mosaic_drag_end() {
-                    self.ui_state.pressed = None;
-                    self.schedule_redraw();
-                    return;
+                Some(WidgetId::Sql(widget)) => self.sql_press(widget, pos),
+                Some(WidgetId::Project(hit)) => self.project_drag_start(hit),
+                Some(WidgetId::ViewerText | WidgetId::ViewerTip(_) | WidgetId::ViewerImage) => {
+                    self.api_focus_editor(pos);
+                    #[cfg(feature = "sql")]
+                    self.sql_focus_editor(pos);
+                    self.viewer_press(pos);
                 }
-                if self.viewer_dragging {
-                    self.viewer_dragging = false;
-                    self.ui_state.pressed = None;
-                    self.markdown_release(pos);
-                    self.schedule_redraw();
-                    return;
-                }
-                if self.files_inline_release() {
-                    self.ui_state.pressed = None;
-                    self.schedule_redraw();
-                    return;
-                }
-                if self.scm_message_dragging {
-                    self.scm_message_dragging = false;
-                    self.ui_state.pressed = None;
-                    self.schedule_redraw();
-                    return;
-                }
-                if self.editor_dragging {
-                    self.editor_dragging = false;
-                    self.ui_state.pressed = None;
-                    self.schedule_redraw();
-                    return;
-                }
-                if self.browser_resizing || self.float_release() {
-                    self.browser_resizing = false;
-                    self.ui_state.pressed = None;
-                    if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
-                        self.resize_session(size);
-                    }
-                    self.schedule_redraw();
-                    return;
-                }
-                if self.scm_graph_drag.take().is_some() {
-                    self.ui_state.pressed = None;
-                    self.schedule_redraw();
-                    return;
-                }
-                if self.panel_resizing.take().is_some() {
-                    self.ui_state.pressed = None;
-                    if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
-                        self.resize_session(size);
-                    }
-                    self.sidebar_resize_pending = false;
-                    self.schedule_redraw();
-                    return;
-                }
-                let was_dragging = self.tab_drag.take().is_some_and(|d| d.active)
-                    || self.sidebar_tab_drag.take().is_some_and(|d| d.active)
-                    || self.project_drag_finish(pos)
-                    || self.files_drag_finish()
-                    || self.editor_tab_drag_finish()
-                    || self.editor_problems_resize_finish();
-                if self.ui_state.pressed.is_some() || was_dragging {
-                    if let Some(clicked) = self.ui_state.on_mouse_up(pos)
-                        && !was_dragging
-                    {
-                        match clicked {
-                            WidgetId::SshBar { tab, button } => {
-                                self.ssh_button(TabId(tab), button);
-                            }
-                            WidgetId::ToastClose(id) => {
-                                self.toasts.dismiss(id);
-                            }
-                            WidgetId::WindowButton(button) => {
-                                self.window_button(button, event_loop);
-                            }
-                            WidgetId::AppMenu => self.toggle_app_menu(),
-                            WidgetId::ToolsTab(tab)
-                                if self.solo_tools()
-                                    && matches!(
-                                        tab,
-                                        crate::ui::sidebar::ToolsTab::Browser
-                                            | crate::ui::sidebar::ToolsTab::Project
-                                    ) =>
+                Some(WidgetId::InputEditor) => {
+                    if let Some(tab) = self.tabs.active_mut() {
+                        let (line, col) = hit_test_line_col(&tab.editor_layout, pos[0], pos[1]);
+                        let clicks = match self.editor_last_click {
+                            Some((t, prev_pos, count))
+                                if prev_pos == (line, col)
+                                    && now.saturating_duration_since(t)
+                                        < Duration::from_millis(MULTI_CLICK_MS) =>
                             {
-                                // The browser stays in the main window: the
-                                // panel goes back there with it.
-                                self.tools_tab = tab;
-                                self.request_detach(detach_ui::DetachKind::Tools);
+                                count % 3 + 1
                             }
-                            WidgetId::SessionsTab => {
-                                self.toggle_panel_open(SidebarSection::Sessions);
-                            }
-                            WidgetId::ToolsTab(tab) => {
-                                if tab == crate::ui::sidebar::ToolsTab::Browser
-                                    && !self.browser_embedded()
-                                {
-                                    self.browser_button();
-                                } else {
-                                    self.open_tools(tab);
-                                }
-                            }
-                            WidgetId::Pane(id, part) => self.pane_click(id, part),
-                            WidgetId::Project(hit) => self.project_click(hit),
-                            WidgetId::SessionGroup(group) => self.focus_group(group),
-                            WidgetId::SessionGroupAdd(group) => {
-                                let profile = self.default_profile();
-                                self.spawn_in_group(profile, group);
-                            }
-                            WidgetId::NewGroup => self.open_new_group(),
-                            WidgetId::StatusForwards => self.open_forwards(),
-                            WidgetId::StatusCwd => {
-                                let anchor = self
-                                    .ui_state
-                                    .hit_test(pos[0], pos[1])
-                                    .map(|h| h.rect)
-                                    .unwrap_or_default();
-                                self.open_cwd_menu(anchor);
-                            }
-                            WidgetId::PanelClose(_) if self.solo_tools() => {
-                                self.request_detach(detach_ui::DetachKind::Tools);
-                            }
-                            WidgetId::PanelClose(section) => self.close_panel(section),
-                            WidgetId::SidebarSectionTab(section) => {
-                                self.select_sidebar_section(section);
-                            }
-                            WidgetId::FileRow(node) => self.files_click(node),
-                            WidgetId::FileHit(i) => self.files_hit_click(i as usize),
-                            WidgetId::ScmFile(id) => self.scm_file_click(id),
-                            WidgetId::ScmSectionHeader(section) => {
-                                self.scm_toggle_section(section);
-                            }
-                            WidgetId::ScmRefresh => self.scm_refresh(),
-                            WidgetId::ScmRowAction(row, action) => {
-                                self.scm_row_action(row, action);
-                            }
-                            WidgetId::ScmSectionAction(_, action) => {
-                                self.scm_section_action(action);
-                            }
-                            WidgetId::ToastAction(id) => self.toast_action(id),
-                            WidgetId::ScmCommit => self.scm_commit(false),
-                            WidgetId::ScmBranchChip => self.open_branch_picker(),
-                            WidgetId::ScmAiGenerate => self.ai_generate(),
-                            WidgetId::ScmSync | WidgetId::ScmSyncChanges => self.scm_sync_click(),
-                            WidgetId::ScmPublishRepo => self.scm_publish_repo(),
-                            WidgetId::ScmInit => self.scm_init(),
-                            WidgetId::ScmClone => self.scm_clone(),
-                            WidgetId::StatusScmCancel => self.scm_cancel(),
-                            WidgetId::ScmContinue => self.scm_continue(false),
-                            WidgetId::ScmGraphButton(button) => self.scm_graph_button(button),
-                            WidgetId::ScmGraphRow(index) => self.scm_graph_row_click(index),
-                            WidgetId::ScmGraphFile(commit, file) => {
-                                self.scm_graph_file_click(commit, file);
-                            }
-                            WidgetId::ScmStash(index) => self.scm_stash_click(index),
-                            WidgetId::ScmStashAction(index, action) => {
-                                self.scm_stash_action(index, action);
-                            }
-                            WidgetId::ScmStashFile(stash, file) => {
-                                self.scm_stash_file_click(stash, file);
-                            }
-                            WidgetId::ScmAbort => self.scm_continue(true),
-                            WidgetId::ScmCommitMenu | WidgetId::ScmMore => {
-                                self.open_scm_menu(clicked);
-                            }
-                            WidgetId::Search(widget) => self.project_search_click(widget),
-                            WidgetId::FilesRepoRoot => self.files_go_to_repo_root(),
-                            WidgetId::FilesHeaderAction(action) => self.files_header_action(action),
-                            WidgetId::FilesDocsLink => self.open_shell_integration_docs(),
-                            WidgetId::ViewerAction(action) => self.viewer_action(action),
-                            id @ (WidgetId::DetailRow(_)
-                            | WidgetId::DetailCopy(_)
-                            | WidgetId::DetailMap(_)) => self.media_detail(id),
-                            WidgetId::PdfThumb(page) => self.media_go_to(page),
-                            WidgetId::ProblemsFilter(filter) => {
-                                self.editor_set_problems_filter(filter);
-                            }
-                            WidgetId::ProblemsRow(idx) => {
-                                self.editor_problems_row_click(idx as usize);
-                            }
-                            WidgetId::EditorCompletionItem(idx) => {
-                                self.editor_accept_completion_at(usize::from(idx));
-                            }
-                            WidgetId::EditorFold(line) => self.editor_toggle_fold(line),
-                            WidgetId::EditorTabClose(pane, idx) => {
-                                self.editor_tab_close(pane, usize::from(idx));
-                            }
-                            WidgetId::DiffModeSelect(mode) => self.set_diff_mode(mode),
-                            WidgetId::DiffFold(row) => self.expand_diff_fold(row),
-                            WidgetId::DiffHunk(hunk, action) => self.scm_hunk_action(hunk, action),
-                            WidgetId::UpdateButton => self.ask_to_update(),
-                            WidgetId::Browser(part) => self.browser_click(part),
-                            WidgetId::Float(kind, part) => self.float_click(kind, part),
-                            WidgetId::FloatSearch => {
-                                self.prompt = Prompt::FloatSearch;
-                                self.schedule_redraw();
-                            }
-                            WidgetId::SidebarDetach => {
-                                self.request_detach(detach_ui::DetachKind::Tools);
-                            }
-                            WidgetId::TabClose(id) | WidgetId::SidebarTabClose(id) => {
-                                self.request_close_tab(id, event_loop)
-                            }
-                            WidgetId::SidebarWindow(id, file) => {
-                                self.show_session_window(id, usize::from(file));
-                            }
-                            WidgetId::SidebarWindowClose(id, file) => {
-                                self.close_session_window(id, usize::from(file), event_loop);
-                            }
-                            WidgetId::SidebarWindows(id) => {
-                                let folded = &mut self.sidebar.folded_windows;
-                                if !folded.remove(&id) {
-                                    folded.insert(id);
-                                }
-                                self.schedule_redraw();
-                            }
-                            WidgetId::PanelSearch(section) => {
-                                self.sidebar.section = section;
-                                self.prompt = Prompt::SidebarSearch;
-                                self.schedule_redraw();
-                            }
-                            // `+` always opens the menu of every terminal
-                            // (v0.16.0); `Ctrl+T` opens the default one.
-                            WidgetId::NewTab | WidgetId::NewTabMenu => {
-                                let anchor = self.ui_state.rect_of(clicked);
-                                self.open_profile_menu(anchor);
-                            }
-                            WidgetId::DirectCancel => {
-                                if let Some(session) = self.active_session() {
-                                    session.write(&[0x03]);
-                                }
-                            }
-                            WidgetId::ScrollToBottom => {
-                                self.perform(Action::ScrollBottom, event_loop);
-                            }
-                            WidgetId::BlockHeader(id) => {
-                                if let Some(tab) = self.tabs.active_mut() {
-                                    tab.blocks.select(Some(BlockId(id)));
-                                }
-                            }
-                            WidgetId::BlockToggleCollapse(id) => {
-                                if let Some(tab) = self.tabs.active_mut() {
-                                    tab.blocks.toggle_collapsed(BlockId(id));
-                                }
-                            }
-                            WidgetId::BlockCopyCmd(id) => {
-                                let cmd = self.tabs.active().and_then(|tab| {
-                                    let log = tab
-                                        .session
-                                        .command_log()
-                                        .lock()
-                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    log.records()
-                                        .iter()
-                                        .find(|r| r.id == id)
-                                        .and_then(|r| r.command.clone())
-                                });
-                                if let Some(cmd) = cmd {
-                                    self.clipboard.store(ClipboardKind::Clipboard, cmd);
-                                    self.copied_feedback =
-                                        Some((WidgetId::BlockCopyCmd(id), Instant::now()));
-                                }
-                            }
-                            WidgetId::BlockCopyOut(id) => {
-                                let out_text = self.tabs.active().and_then(|tab| {
-                                    let log = tab
-                                        .session
-                                        .command_log()
-                                        .lock()
-                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    let rec = log.records().iter().find(|r| r.id == id)?.clone();
-                                    let lth = log.lines_to_history();
-                                    drop(log);
-                                    let term = tab.session.term().lock();
-                                    let cur_abs = AbsLine(
-                                        lth + term.grid().cursor.point.line.0.max(0) as u64,
-                                    );
-                                    Some(extract_record_output(&term, &rec, cur_abs, lth))
-                                });
-                                if let Some(text) = out_text {
-                                    self.clipboard.store(ClipboardKind::Clipboard, text);
-                                    self.copied_feedback =
-                                        Some((WidgetId::BlockCopyOut(id), Instant::now()));
-                                }
-                            }
-                            WidgetId::BlockRerun(id) if self.rerun_restored(id) => {}
-                            WidgetId::BlockRerun(id) => {
-                                let mode = self.sync_active_input_mode();
-                                if mode == InputMode::DirectCommand {
-                                    self.push_toast(
-                                        ToastKind::Info,
-                                        "A command is already running".to_owned(),
-                                    );
-                                } else {
-                                    let vh = self.block_viewport_rect().h;
-                                    if let Some(tab) = self.tabs.active_mut() {
-                                        let cmd = {
-                                            let log =
-                                                tab.session.command_log().lock().unwrap_or_else(
-                                                    std::sync::PoisonError::into_inner,
-                                                );
-                                            log.records()
-                                                .iter()
-                                                .find(|r| r.id == id)
-                                                .and_then(|r| r.command.clone())
-                                        };
-                                        if let Some(cmd) = cmd {
-                                            let bracketed = tab
-                                                .session
-                                                .mode()
-                                                .contains(TermMode::BRACKETED_PASTE);
-                                            let shell = tab.profile.kind();
-                                            let mut bytes = format_for_pty(&cmd, bracketed, shell);
-                                            guard_after_resize(
-                                                &mut bytes,
-                                                shell,
-                                                tab.session.take_resized(),
-                                            );
-                                            tab.session.write(&bytes);
-                                            tab.blocks.scroll_to_bottom(vh);
-                                        }
-                                    }
-                                }
-                            }
-                            _ => {}
+                            _ => 1,
+                        };
+                        self.editor_last_click = Some((now, (line, col), clicks));
+                        let extend = Mods::from_winit(&self.modifiers).shift();
+                        match clicks {
+                            2 => tab.editor.select_word_at_line_col(line, col),
+                            3 => tab.editor.select_line_at(line),
+                            _ => tab.editor.set_cursor_at_line_col(line, col, extend),
                         }
+                        self.editor_dragging = clicks == 1;
                     }
-                    self.schedule_redraw();
-                    return;
                 }
-                if self.in_chrome_bars(pos[0], pos[1]) && self.pointer.pressed.is_none() {
-                    return;
+                _ => {}
+            }
+            self.schedule_redraw();
+            return true;
+        }
+        if self.mosaic_background_press(pos) {
+            return true;
+        }
+        if self.in_chrome_bars(pos[0], pos[1]) {
+            #[cfg(target_os = "macos")]
+            if pos[1] < topbar::height_px(self.effective_ui_scale())
+                && let Some(window) = &self.window
+            {
+                let _ = window.drag_window();
+            }
+            return true;
+        }
+        false
+    }
+
+    /// The left button goes up: ends a drag, or clicks a widget.
+    fn left_release(&mut self, pos: [f32; 2], event_loop: &ActiveEventLoop) -> bool {
+        self.color_pointer_up();
+        self.api_release_drag();
+        #[cfg(feature = "sql")]
+        self.sql_release_drag();
+        if self.mosaic_drag_end() {
+            self.ui_state.pressed = None;
+            self.schedule_redraw();
+            return true;
+        }
+        if self.viewer_dragging {
+            self.viewer_dragging = false;
+            self.ui_state.pressed = None;
+            self.markdown_release(pos);
+            self.schedule_redraw();
+            return true;
+        }
+        if self.files_inline_release() {
+            self.ui_state.pressed = None;
+            self.schedule_redraw();
+            return true;
+        }
+        if self.scm_message_dragging {
+            self.scm_message_dragging = false;
+            self.ui_state.pressed = None;
+            self.schedule_redraw();
+            return true;
+        }
+        if self.editor_dragging {
+            self.editor_dragging = false;
+            self.ui_state.pressed = None;
+            self.schedule_redraw();
+            return true;
+        }
+        if self.browser_resizing || self.float_release() {
+            self.browser_resizing = false;
+            self.ui_state.pressed = None;
+            if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
+                self.resize_session(size);
+            }
+            self.schedule_redraw();
+            return true;
+        }
+        if self.scm_graph_drag.take().is_some() {
+            self.ui_state.pressed = None;
+            self.schedule_redraw();
+            return true;
+        }
+        if self.panel_resizing.take().is_some() {
+            self.ui_state.pressed = None;
+            if let Some(size) = self.window.as_ref().map(|w| w.inner_size()) {
+                self.resize_session(size);
+            }
+            self.sidebar_resize_pending = false;
+            self.schedule_redraw();
+            return true;
+        }
+        let was_dragging = self.tab_drag.take().is_some_and(|d| d.active)
+            || self.sidebar_tab_drag.take().is_some_and(|d| d.active)
+            || self.project_drag_finish(pos)
+            || self.files_drag_finish()
+            || self.editor_tab_drag_finish()
+            || self.editor_problems_resize_finish();
+        if self.ui_state.pressed.is_some() || was_dragging {
+            if let Some(clicked) = self.ui_state.on_mouse_up(pos)
+                && !was_dragging
+            {
+                self.widget_clicked(clicked, pos, event_loop);
+            }
+            self.schedule_redraw();
+            return true;
+        }
+        self.in_chrome_bars(pos[0], pos[1]) && self.pointer.pressed.is_none()
+    }
+
+    /// A click on `clicked`.
+    fn widget_clicked(&mut self, clicked: WidgetId, pos: [f32; 2], event_loop: &ActiveEventLoop) {
+        match clicked {
+            WidgetId::SshBar { tab, button } => {
+                self.ssh_button(TabId(tab), button);
+            }
+            WidgetId::ToastClose(id) => {
+                self.toasts.dismiss(id);
+            }
+            WidgetId::WindowButton(button) => {
+                self.window_button(button, event_loop);
+            }
+            WidgetId::AppMenu => self.toggle_app_menu(),
+            WidgetId::ToolsTab(tab)
+                if self.solo_tools()
+                    && matches!(
+                        tab,
+                        crate::ui::sidebar::ToolsTab::Browser
+                            | crate::ui::sidebar::ToolsTab::Project
+                    ) =>
+            {
+                // The browser stays in the main window: the
+                // panel goes back there with it.
+                self.tools_tab = tab;
+                self.request_detach(detach_ui::DetachKind::Tools);
+            }
+            WidgetId::SessionsTab => {
+                self.toggle_panel_open(SidebarSection::Sessions);
+            }
+            WidgetId::ToolsTab(tab) => {
+                if tab == crate::ui::sidebar::ToolsTab::Browser && !self.browser_embedded() {
+                    self.browser_button();
+                } else {
+                    self.open_tools(tab);
                 }
             }
-        } else if self.in_chrome_bars(pos[0], pos[1]) {
-            return;
+            WidgetId::Pane(id, part) => self.pane_click(id, part),
+            WidgetId::Project(hit) => self.project_click(hit),
+            WidgetId::SessionGroup(group) => self.focus_group(group),
+            WidgetId::SessionGroupAdd(group) => {
+                let profile = self.default_profile();
+                self.spawn_in_group(profile, group);
+            }
+            WidgetId::NewGroup => self.open_new_group(),
+            WidgetId::StatusForwards => self.open_forwards(),
+            WidgetId::StatusCwd => {
+                let anchor = self
+                    .ui_state
+                    .hit_test(pos[0], pos[1])
+                    .map(|h| h.rect)
+                    .unwrap_or_default();
+                self.open_cwd_menu(anchor);
+            }
+            WidgetId::PanelClose(_) if self.solo_tools() => {
+                self.request_detach(detach_ui::DetachKind::Tools);
+            }
+            WidgetId::PanelClose(section) => self.close_panel(section),
+            WidgetId::SidebarSectionTab(section) => {
+                self.select_sidebar_section(section);
+            }
+            WidgetId::FileRow(node) => self.files_click(node),
+            WidgetId::FileHit(i) => self.files_hit_click(i as usize),
+            WidgetId::ScmFile(id) => self.scm_file_click(id),
+            WidgetId::ScmSectionHeader(section) => {
+                self.scm_toggle_section(section);
+            }
+            WidgetId::ScmRefresh => self.scm_refresh(),
+            WidgetId::ScmRowAction(row, action) => {
+                self.scm_row_action(row, action);
+            }
+            WidgetId::ScmSectionAction(_, action) => {
+                self.scm_section_action(action);
+            }
+            WidgetId::ToastAction(id) => self.toast_action(id),
+            WidgetId::ScmCommit => self.scm_commit(false),
+            WidgetId::ScmBranchChip => self.open_branch_picker(),
+            WidgetId::ScmAiGenerate => self.ai_generate(),
+            WidgetId::ScmSync | WidgetId::ScmSyncChanges => self.scm_sync_click(),
+            WidgetId::ScmPublishRepo => self.scm_publish_repo(),
+            WidgetId::ScmInit => self.scm_init(),
+            WidgetId::ScmClone => self.scm_clone(),
+            WidgetId::StatusScmCancel => self.scm_cancel(),
+            WidgetId::ScmContinue => self.scm_continue(false),
+            WidgetId::ScmGraphButton(button) => self.scm_graph_button(button),
+            WidgetId::ScmGraphRow(index) => self.scm_graph_row_click(index),
+            WidgetId::ScmGraphFile(commit, file) => {
+                self.scm_graph_file_click(commit, file);
+            }
+            WidgetId::ScmStash(index) => self.scm_stash_click(index),
+            WidgetId::ScmStashAction(index, action) => {
+                self.scm_stash_action(index, action);
+            }
+            WidgetId::ScmStashFile(stash, file) => {
+                self.scm_stash_file_click(stash, file);
+            }
+            WidgetId::ScmAbort => self.scm_continue(true),
+            WidgetId::ScmCommitMenu | WidgetId::ScmMore => {
+                self.open_scm_menu(clicked);
+            }
+            WidgetId::Search(widget) => self.project_search_click(widget),
+            WidgetId::FilesRepoRoot => self.files_go_to_repo_root(),
+            WidgetId::FilesHeaderAction(action) => self.files_header_action(action),
+            WidgetId::FilesDocsLink => self.open_shell_integration_docs(),
+            WidgetId::ViewerAction(action) => self.viewer_action(action),
+            id @ (WidgetId::DetailRow(_) | WidgetId::DetailCopy(_) | WidgetId::DetailMap(_)) => {
+                self.media_detail(id)
+            }
+            WidgetId::PdfThumb(page) => self.media_go_to(page),
+            WidgetId::ProblemsFilter(filter) => {
+                self.editor_set_problems_filter(filter);
+            }
+            WidgetId::ProblemsRow(idx) => {
+                self.editor_problems_row_click(idx as usize);
+            }
+            WidgetId::EditorCompletionItem(idx) => {
+                self.editor_accept_completion_at(usize::from(idx));
+            }
+            WidgetId::EditorFold(line) => self.editor_toggle_fold(line),
+            WidgetId::EditorTabClose(pane, idx) => {
+                self.editor_tab_close(pane, usize::from(idx));
+            }
+            WidgetId::DiffModeSelect(mode) => self.set_diff_mode(mode),
+            WidgetId::DiffFold(row) => self.expand_diff_fold(row),
+            WidgetId::DiffHunk(hunk, action) => self.scm_hunk_action(hunk, action),
+            WidgetId::UpdateButton => self.ask_to_update(),
+            WidgetId::Browser(part) => self.browser_click(part),
+            WidgetId::Float(kind, part) => self.float_click(kind, part),
+            WidgetId::FloatSearch => {
+                self.prompt = Prompt::FloatSearch;
+                self.schedule_redraw();
+            }
+            WidgetId::SidebarDetach => {
+                self.request_detach(detach_ui::DetachKind::Tools);
+            }
+            WidgetId::TabClose(id) | WidgetId::SidebarTabClose(id) => {
+                self.request_close_tab(id, event_loop)
+            }
+            WidgetId::SidebarWindow(id, file) => {
+                self.show_session_window(id, usize::from(file));
+            }
+            WidgetId::SidebarWindowClose(id, file) => {
+                self.close_session_window(id, usize::from(file), event_loop);
+            }
+            WidgetId::SidebarWindows(id) => {
+                let folded = &mut self.sidebar.folded_windows;
+                if !folded.remove(&id) {
+                    folded.insert(id);
+                }
+                self.schedule_redraw();
+            }
+            WidgetId::PanelSearch(section) => {
+                self.sidebar.section = section;
+                self.prompt = Prompt::SidebarSearch;
+                self.schedule_redraw();
+            }
+            // `+` always opens the menu of every terminal
+            // (v0.16.0); `Ctrl+T` opens the default one.
+            WidgetId::NewTab | WidgetId::NewTabMenu => {
+                let anchor = self.ui_state.rect_of(clicked);
+                self.open_profile_menu(anchor);
+            }
+            WidgetId::DirectCancel => {
+                if let Some(session) = self.active_session() {
+                    session.write(&[0x03]);
+                }
+            }
+            WidgetId::ScrollToBottom => {
+                self.perform(Action::ScrollBottom, event_loop);
+            }
+            WidgetId::BlockHeader(id) => {
+                if let Some(tab) = self.tabs.active_mut() {
+                    tab.blocks.select(Some(BlockId(id)));
+                }
+            }
+            WidgetId::BlockToggleCollapse(id) => {
+                if let Some(tab) = self.tabs.active_mut() {
+                    tab.blocks.toggle_collapsed(BlockId(id));
+                }
+            }
+            WidgetId::BlockCopyCmd(id) => {
+                let cmd = self.tabs.active().and_then(|tab| {
+                    let log = tab
+                        .session
+                        .command_log()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    log.records()
+                        .iter()
+                        .find(|r| r.id == id)
+                        .and_then(|r| r.command.clone())
+                });
+                if let Some(cmd) = cmd {
+                    self.clipboard.store(ClipboardKind::Clipboard, cmd);
+                    self.copied_feedback = Some((WidgetId::BlockCopyCmd(id), Instant::now()));
+                }
+            }
+            WidgetId::BlockCopyOut(id) => {
+                let out_text = self.tabs.active().and_then(|tab| {
+                    let log = tab
+                        .session
+                        .command_log()
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let rec = log.records().iter().find(|r| r.id == id)?.clone();
+                    let lth = log.lines_to_history();
+                    drop(log);
+                    let term = tab.session.term().lock();
+                    let cur_abs = AbsLine(lth + term.grid().cursor.point.line.0.max(0) as u64);
+                    Some(extract_record_output(&term, &rec, cur_abs, lth))
+                });
+                if let Some(text) = out_text {
+                    self.clipboard.store(ClipboardKind::Clipboard, text);
+                    self.copied_feedback = Some((WidgetId::BlockCopyOut(id), Instant::now()));
+                }
+            }
+            WidgetId::BlockRerun(id) if self.rerun_restored(id) => {}
+            WidgetId::BlockRerun(id) => {
+                let mode = self.sync_active_input_mode();
+                if mode == InputMode::DirectCommand {
+                    self.push_toast(ToastKind::Info, "A command is already running".to_owned());
+                } else {
+                    let vh = self.block_viewport_rect().h;
+                    if let Some(tab) = self.tabs.active_mut() {
+                        let cmd = {
+                            let log = tab
+                                .session
+                                .command_log()
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            log.records()
+                                .iter()
+                                .find(|r| r.id == id)
+                                .and_then(|r| r.command.clone())
+                        };
+                        if let Some(cmd) = cmd {
+                            let bracketed = tab.session.mode().contains(TermMode::BRACKETED_PASTE);
+                            let shell = tab.profile.kind();
+                            let mut bytes = format_for_pty(&cmd, bracketed, shell);
+                            guard_after_resize(&mut bytes, shell, tab.session.take_resized());
+                            tab.session.write(&bytes);
+                            tab.blocks.scroll_to_bottom(vh);
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
+    }
+
+    /// The viewer covers the grid; `Ctrl` opens a link.
+    fn mouse_links(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed, button, ..
+        } = *click;
         // The viewer covers the grid: nothing below it gets the click.
         if self.viewer_active() {
-            return;
+            return true;
         }
         // Ctrl+click (Cmd+click) on a link opens it; the click is not
         // reported to the app and does not select.
@@ -5686,7 +6030,7 @@ impl App {
             if link.uri.starts_with("file:")
                 && self.active_tab().is_some_and(|t| t.session.ssh().is_some())
             {
-                return;
+                return true;
             }
             // Local servers open in the built-in browser (SPEC 14).
             let uri = link.uri.clone();
@@ -5695,8 +6039,16 @@ impl App {
             } else {
                 open_link(&uri);
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The terminal: reports to the program, selection, copy and paste.
+    fn mouse_terminal(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        let Click {
+            pressed, button, ..
+        } = *click;
         if pressed {
             self.pointer.pressed = Some(button);
             // A press goes to the app when it has the mouse; its release and
@@ -5714,7 +6066,7 @@ impl App {
                 MouseAction::Release
             };
             self.pointer.last_reported = self.report_mouse(Some(button), action);
-            return;
+            return true;
         }
 
         match (button, pressed) {
@@ -5736,6 +6088,7 @@ impl App {
             (MouseButton::Left, false) => self.finish_selection(),
             _ => {}
         }
+        false
     }
 
     /// Left release: on Linux the selection goes to PRIMARY; with
@@ -5787,9 +6140,23 @@ impl App {
     /// per line); otherwise scrolls the scrollback, or sends arrow keys in
     /// the alternate screen when the app asked for `ALTERNATE_SCROLL`.
     fn handle_wheel(&mut self, delta: MouseScrollDelta) {
-        let px = self.pointer.position.x as f32;
-        let py = self.pointer.position.y as f32;
-        let line = (40.0 * self.effective_ui_scale()).round();
+        let wheel = Wheel {
+            delta,
+            px: self.pointer.position.x as f32,
+            py: self.pointer.position.y as f32,
+            line: (40.0 * self.effective_ui_scale()).round(),
+        };
+        Self::run_stages(WHEEL_ORDER, |stage| stage(self, &wheel));
+    }
+
+    /// The settings screen.
+    fn wheel_settings(&mut self, wheel: &Wheel) -> bool {
+        let Wheel {
+            delta,
+            px,
+            py,
+            line,
+        } = *wheel;
         if let Some(state) = &mut self.settings_ui
             && state.area.contains(px, py)
         {
@@ -5811,13 +6178,13 @@ impl App {
                 };
                 json.wheel(lines, Mods::from_winit(&self.modifiers).shift());
                 self.schedule_redraw();
-                return;
+                return true;
             }
             if let Some(moved) = state.wheel_picker(rows, px, py) {
                 if moved {
                     self.schedule_redraw();
                 }
-                return;
+                return true;
             }
             let dy = match delta {
                 MouseScrollDelta::LineDelta(_, y) => -y * line,
@@ -5827,13 +6194,24 @@ impl App {
                 if state.scroll_nav_by(dy) {
                     self.schedule_redraw();
                 }
-                return;
+                return true;
             }
             if state.content_rect.contains(px, py) && state.scroll_by(dy) {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The Stats view.
+    fn wheel_stats(&mut self, wheel: &Wheel) -> bool {
+        let Wheel {
+            delta,
+            px,
+            py,
+            line,
+        } = *wheel;
         if let Prompt::Stats(state) = &mut self.prompt {
             let dy = match delta {
                 MouseScrollDelta::LineDelta(_, y) => -y * line,
@@ -5847,8 +6225,14 @@ impl App {
             if moved {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The menu of terminals.
+    fn wheel_profile_menu(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, line, .. } = *wheel;
         if let Prompt::ProfileMenu(menu) = &mut self.prompt {
             let rows = match delta {
                 MouseScrollDelta::LineDelta(_, y) => -y.signum() as isize,
@@ -5859,8 +6243,14 @@ impl App {
             if menu.wheel(rows) {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The palette.
+    fn wheel_palette(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         if let Prompt::Palette(palette) = &mut self.prompt {
             if palette.list_rect.contains(px, py) {
                 let rows = match delta {
@@ -5887,8 +6277,14 @@ impl App {
                     self.schedule_redraw();
                 }
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// A floating panel (SPEC 14) keeps the wheel.
+    fn wheel_float(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         // A floating panel (SPEC 14) keeps the wheel: its list scrolls,
         // nothing below it does.
         if self.over_float([px, py]) {
@@ -5911,18 +6307,24 @@ impl App {
             if moved {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The Project tab and the API and SQL clients.
+    fn wheel_clients(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         if self.api.is_some() {
             let rows = match delta {
                 MouseScrollDelta::LineDelta(_, y) => -(y * 3.0).round() as i32,
                 MouseScrollDelta::PixelDelta(p) => -(p.y / 20.0).round() as i32,
             };
             if rows != 0 && self.project_wheel(rows, px, py) {
-                return;
+                return true;
             }
             if rows != 0 && self.api_wheel(rows, px, py) {
-                return;
+                return true;
             }
         }
         #[cfg(feature = "sql")]
@@ -5932,12 +6334,21 @@ impl App {
                 MouseScrollDelta::PixelDelta(p) => -(p.y / 20.0).round() as i32,
             };
             if rows != 0 && self.sql_wheel(rows, px, py) {
-                return;
+                return true;
             }
         }
-        if self.viewer_wheel(delta, px, py) {
-            return;
-        }
+        false
+    }
+
+    /// The file viewer.
+    fn wheel_viewer(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
+        self.viewer_wheel(delta, px, py)
+    }
+
+    /// The tab strip, when its tabs overflow.
+    fn wheel_tabs(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         // Horizontal scroll over the tab strip when tabs overflow.
         if self.show_tabs() && self.tab_bar.strip_rect.contains(px, py) {
             let scale = self.effective_ui_scale();
@@ -5954,8 +6365,14 @@ impl App {
             if self.tab_bar.scroll_by(shift_px) {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The commit message box.
+    fn wheel_commit_message(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         if self.explorer_visible()
             && let Some(root) = self.changes.as_ref().map(|c| c.repo_root.clone())
             && let Some(draft) = self.sidebar.scm.drafts.get_mut(&root)
@@ -5981,9 +6398,15 @@ impl App {
                 self.schedule_redraw();
             }
             if can_scroll {
-                return;
+                return true;
             }
         }
+        false
+    }
+
+    /// The commit graph and the list of changes.
+    fn wheel_changes(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         if self.sidebar.scm.graph.list_rect.contains(px, py) {
             let scale = self.effective_ui_scale();
             let shift_px = match delta {
@@ -5994,7 +6417,7 @@ impl App {
                 self.scm_graph_more();
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
         if self.sidebar.scm.list_rect.contains(px, py) {
             let scale = self.effective_ui_scale();
@@ -6005,8 +6428,14 @@ impl App {
             if self.sidebar.scm.scroll_by(shift_px) {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The search results and the tree of Files.
+    fn wheel_files(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         if self
             .sidebar
             .files
@@ -6024,7 +6453,7 @@ impl App {
             {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
         if self.sidebar.files.list_rect.contains(px, py) {
             let scale = self.effective_ui_scale();
@@ -6035,8 +6464,14 @@ impl App {
             if self.sidebar.files.scroll_by(shift_px) {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The list of sessions.
+    fn wheel_sessions(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         if self.sidebar.list_rect.contains(px, py) {
             let scale = self.effective_ui_scale();
             let shift_px = match delta {
@@ -6046,8 +6481,14 @@ impl App {
             if self.sidebar.scroll_by(shift_px) {
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The input editor.
+    fn wheel_input_editor(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, px, py, .. } = *wheel;
         if self.active_input_mode() == InputMode::Editor
             && self
                 .tabs
@@ -6084,8 +6525,14 @@ impl App {
                 tab.editor.set_scroll_line(next);
                 self.schedule_redraw();
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The blocks view.
+    fn wheel_blocks(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, .. } = *wheel;
         if self.blocks_view_active() && !self.app_has_mouse() {
             let area = self.block_viewport_rect();
             let cell_h = self.renderer.as_ref().map_or(20.0, |r| r.cell().height);
@@ -6113,10 +6560,16 @@ impl App {
                     self.scroll_blocks_with(|blocks, vh| blocks.scroll_by(delta_y, vh));
                 }
             }
-            return;
+            return true;
         }
+        false
+    }
+
+    /// The terminal: reports to the program, or its scrollback.
+    fn wheel_terminal(&mut self, wheel: &Wheel) -> bool {
+        let Wheel { delta, .. } = *wheel;
         let Some(renderer) = &self.renderer else {
-            return;
+            return true;
         };
         let cell_height = renderer.cell().height;
         let lines = self.wheel.lines(delta, Instant::now(), cell_height);
@@ -6147,14 +6600,14 @@ impl App {
                     self.report_mouse(Some(horizontal), MouseAction::Press);
                 }
             }
-            return;
+            return true;
         }
 
         if lines == 0 {
-            return;
+            return true;
         }
         let Some(session) = self.active_session() else {
-            return;
+            return true;
         };
         let mode = session.mode();
         if mode.contains(TermMode::ALT_SCREEN) {
@@ -6162,7 +6615,7 @@ impl App {
                 let app_cursor = mode.contains(TermMode::APP_CURSOR);
                 session.write_remote(&alternate_scroll_bytes(lines, app_cursor));
             }
-            return;
+            return true;
         }
         if self.settings.config.ui.smooth_scroll && matches!(delta, MouseScrollDelta::LineDelta(..))
         {
@@ -6170,6 +6623,7 @@ impl App {
         } else {
             self.scroll_viewport(Scroll::Delta(lines));
         }
+        false
     }
 
     /// The shortcut of `event`. A `Ctrl+Alt` one that types a character is
@@ -6820,9 +7274,25 @@ impl App {
         self.scroll_viewport(Scroll::Bottom);
     }
 
+    /// What has the keyboard, for [`takes_shortcut`].
+    fn shortcut_focus(&self) -> ShortcutFocus {
+        ShortcutFocus {
+            tab: self.tabs.active().is_some(),
+            editor: self.active_input_mode() == InputMode::Editor,
+            blocks: self.blocks_view_active(),
+            alt_screen: self
+                .active_session()
+                .is_some_and(|s| s.mode().contains(TermMode::ALT_SCREEN)),
+            endpoint: self.api_active().is_some(),
+        }
+    }
+
     /// Runs a shortcut. Returns `false` when the key should go to the PTY
     /// after all.
     fn perform(&mut self, action: Action, event_loop: &ActiveEventLoop) -> bool {
+        if !takes_shortcut(action, &self.shortcut_focus()) {
+            return false;
+        }
         match action {
             // Ctrl+C copies and clears a selection; without one it is ^C (or clears editor).
             Action::CopyOrInterrupt => {
@@ -6874,11 +7344,6 @@ impl App {
                 let Some(session) = self.active_session() else {
                     return true;
                 };
-                // The alternate screen has no scrollback: the app gets the
-                // key (less, vim).
-                if session.mode().contains(TermMode::ALT_SCREEN) {
-                    return false;
-                }
                 if self.settings.config.ui.smooth_scroll {
                     let (rows, history) = {
                         let term = session.term().lock();
@@ -6887,13 +7352,7 @@ impl App {
                             i32::try_from(term.grid().history_size()).unwrap_or(i32::MAX),
                         )
                     };
-                    let lines = match action {
-                        Action::ScrollPageUp => rows,
-                        Action::ScrollPageDown => -rows,
-                        Action::ScrollTop => history,
-                        _ => -history,
-                    };
-                    self.smooth_grid_scroll(lines);
+                    self.smooth_grid_scroll(scroll_lines(action, rows, history));
                     return true;
                 }
                 let scroll = match action {
@@ -7151,19 +7610,16 @@ impl App {
                 }
                 true
             }
-            // Only an endpoint window takes it: elsewhere the key goes on
-            // to the terminal or the input editor.
-            Action::ApiSend => match self.api_active() {
-                Some(tab) => {
+            Action::ApiSend => {
+                if let Some(tab) = self.api_active() {
                     self.api_send(tab);
-                    true
                 }
-                None => false,
-            },
+                true
+            }
             Action::SqlRun | Action::SqlRunAll | Action::ToggleSqlPanel => {
                 #[cfg(feature = "sql")]
                 self.sql_perform(action);
-                cfg!(feature = "sql")
+                true
             }
             Action::ToggleApiPanel => {
                 if self.tools_visible() && self.tools_tab == crate::ui::sidebar::ToolsTab::Api {
@@ -7200,20 +7656,15 @@ impl App {
                 true
             }
             Action::ClearScreen => {
-                // Only the blocks view: elsewhere Ctrl+L belongs to the shell.
-                let Some(tab) = self.tabs.active_mut() else {
-                    return false;
-                };
-                if tab.input_mode != InputMode::Editor {
-                    return false;
+                if let Some(tab) = self.tabs.active_mut() {
+                    tab.blocks.clear_view();
+                    self.schedule_redraw();
                 }
-                tab.blocks.clear_view();
-                self.schedule_redraw();
                 true
             }
             Action::ClearBlocks => {
                 let Some(tab) = self.tabs.active_mut() else {
-                    return false;
+                    return true;
                 };
                 let last = tab
                     .session
@@ -7249,29 +7700,18 @@ impl App {
                 true
             }
             Action::PrevBlock => {
-                if !self.blocks_view_active() {
-                    return false;
-                }
                 self.scroll_blocks_with(|blocks, vh| {
                     blocks.select_prev(vh);
                 });
                 true
             }
             Action::NextBlock => {
-                if !self.blocks_view_active() {
-                    return false;
-                }
                 self.scroll_blocks_with(|blocks, vh| {
                     blocks.select_next(vh);
                 });
                 true
             }
-            // Only the input editor has a history search; elsewhere (classic
-            // mode, TUIs, a running command) `Ctrl+R` goes to the PTY.
             Action::HistorySearch => {
-                if self.active_input_mode() != InputMode::Editor {
-                    return false;
-                }
                 self.open_history_search();
                 true
             }
@@ -7514,6 +7954,185 @@ fn open_link(uri: &str) {
     }
     if let Err(err) = open::that_detached(uri) {
         log::warn!("failed to open {uri}: {err}");
+    }
+}
+
+/// A handler of a key; `true` takes it.
+type KeyStage = fn(&mut App, &KeyEvent, &ActiveEventLoop) -> bool;
+/// A handler of the pointer's motion; `true` takes it.
+type PointerStage = fn(&mut App, &Motion) -> bool;
+/// A handler of a mouse button; `true` takes it.
+type MouseStage = fn(&mut App, &Click, &ActiveEventLoop) -> bool;
+/// A handler of the wheel; `true` takes it.
+type WheelStage = fn(&mut App, &Wheel) -> bool;
+
+/// A move of the pointer, in physical pixels.
+struct Motion {
+    position: PhysicalPosition<f64>,
+    now: Instant,
+    px: f32,
+    py: f32,
+}
+
+/// A mouse button that goes down or up.
+struct Click {
+    pressed: bool,
+    button: MouseButton,
+    pos: [f32; 2],
+}
+
+/// A turn of the wheel with the pointer at `px`, `py`; `line` is the height
+/// of a row of the interface.
+struct Wheel {
+    delta: MouseScrollDelta,
+    px: f32,
+    py: f32,
+    line: f32,
+}
+
+/// Who gets a key first. The order is behavior: a test fixes it.
+const KEY_ORDER: &[(&str, KeyStage)] = &[
+    ("closing", App::key_closing),
+    ("question", App::key_question),
+    ("files_drag", App::key_files_drag),
+    ("app_menu", App::key_app_menu),
+    ("panels", App::key_panels),
+    ("settings", App::key_settings),
+    ("prompt", App::key_prompt),
+    ("tools_window", App::key_tools_window),
+    ("quick_open", App::key_quick_open),
+    ("focused", App::key_focused),
+];
+
+/// Who gets a move of the pointer first.
+const POINTER_ORDER: &[(&str, PointerStage)] = &[
+    ("scrollbars", App::pointer_scrollbars),
+    ("panel_edges", App::pointer_panel_edges),
+    ("side_panel", App::pointer_side_panel),
+    ("mosaic", App::pointer_mosaic),
+    ("session_drag", App::pointer_session_drag),
+    ("drags", App::pointer_drags),
+    ("window_border", App::pointer_window_border),
+    ("hover", App::pointer_hover),
+    ("terminal", App::pointer_terminal),
+];
+
+/// Who gets a mouse button first.
+const MOUSE_ORDER: &[(&str, MouseStage)] = &[
+    ("closing", App::mouse_closing),
+    ("app_menu", App::mouse_app_menu),
+    ("remote_question", App::mouse_remote_question),
+    ("remote_widgets", App::mouse_remote_widgets),
+    ("scrollbars", App::mouse_scrollbars),
+    ("settings", App::mouse_settings),
+    ("question", App::mouse_question),
+    ("clients", App::mouse_clients),
+    ("file_question", App::mouse_file_question),
+    ("welcome", App::mouse_welcome),
+    ("leave_fields", App::mouse_leave_fields),
+    ("commit_message", App::mouse_commit_message),
+    ("leave_lists", App::mouse_leave_lists),
+    ("files_edit", App::mouse_files_edit),
+    ("profile_menu", App::mouse_profile_menu),
+    ("completion", App::mouse_completion),
+    ("stats", App::mouse_stats),
+    ("history_search", App::mouse_history_search),
+    ("branch_picker", App::mouse_branch_picker),
+    ("palette", App::mouse_palette),
+    ("middle", App::mouse_middle),
+    ("menus", App::mouse_menus),
+    ("right", App::mouse_right),
+    ("left", App::mouse_left),
+    ("links", App::mouse_links),
+    ("terminal", App::mouse_terminal),
+];
+
+/// Who gets the wheel first.
+const WHEEL_ORDER: &[(&str, WheelStage)] = &[
+    ("settings", App::wheel_settings),
+    ("stats", App::wheel_stats),
+    ("profile_menu", App::wheel_profile_menu),
+    ("palette", App::wheel_palette),
+    ("float", App::wheel_float),
+    ("clients", App::wheel_clients),
+    ("viewer", App::wheel_viewer),
+    ("tabs", App::wheel_tabs),
+    ("commit_message", App::wheel_commit_message),
+    ("changes", App::wheel_changes),
+    ("files", App::wheel_files),
+    ("sessions", App::wheel_sessions),
+    ("input_editor", App::wheel_input_editor),
+    ("blocks", App::wheel_blocks),
+    ("terminal", App::wheel_terminal),
+];
+
+/// What has the keyboard when a shortcut arrives.
+#[derive(Debug, Clone, Copy, Default)]
+struct ShortcutFocus {
+    /// There is an active tab.
+    tab: bool,
+    /// The input editor has the keyboard.
+    editor: bool,
+    /// The active tab shows its blocks.
+    blocks: bool,
+    /// The program uses the alternate screen (less, vim).
+    alt_screen: bool,
+    /// An endpoint window of the API client.
+    endpoint: bool,
+}
+
+/// Whether xlr8 takes `action`; if not, its key goes to the program.
+/// `CopyOrInterrupt` also needs a selection: [`App::perform`] decides.
+fn takes_shortcut(action: Action, focus: &ShortcutFocus) -> bool {
+    match action {
+        // The alternate screen has no scrollback.
+        Action::ScrollPageUp
+        | Action::ScrollPageDown
+        | Action::ScrollTop
+        | Action::ScrollBottom => focus.blocks || !focus.alt_screen,
+        // Only an endpoint window sends.
+        Action::ApiSend => focus.endpoint,
+        Action::SqlRun | Action::SqlRunAll | Action::ToggleSqlPanel => cfg!(feature = "sql"),
+        // Only at the input editor: elsewhere Ctrl+L belongs to the shell.
+        Action::ClearScreen => focus.editor,
+        Action::ClearBlocks => focus.tab,
+        Action::PrevBlock | Action::NextBlock => focus.blocks,
+        // Only the input editor has a history search; elsewhere (classic
+        // mode, TUIs, a running command) `Ctrl+R` goes to the program.
+        Action::HistorySearch => focus.editor,
+        _ => true,
+    }
+}
+
+/// Lines a scroll shortcut moves, up positive.
+fn scroll_lines(action: Action, rows: i32, history: i32) -> i32 {
+    match action {
+        Action::ScrollPageUp => rows,
+        Action::ScrollPageDown => -rows,
+        Action::ScrollTop => history,
+        _ => -history,
+    }
+}
+
+/// Whether `event` changes what the saved session holds.
+fn changes_session(event: &UserEvent) -> bool {
+    matches!(
+        event,
+        UserEvent::CommandLogChanged(_)
+            | UserEvent::Title(..)
+            | UserEvent::ResetTitle(_)
+            | UserEvent::TabSpawned { .. }
+            | UserEvent::SettingsReloaded { .. }
+    )
+}
+
+/// Whether `event` may change what the detached windows show: titles, git,
+/// highlights. Not the frequent events that only touch the main window.
+fn may_change_detached(event: &UserEvent) -> bool {
+    match event {
+        UserEvent::PtyOutput(_) | UserEvent::AppUsageUpdated(_) => false,
+        UserEvent::Remote(event) => !event.is_query(),
+        _ => true,
     }
 }
 
@@ -7914,25 +8533,10 @@ impl ApplicationHandler<UserEvent> for App {
             self.in_detached(index, |app| app.user_event(event_loop, event));
             return;
         }
-        if self.solo.is_none()
-            && !matches!(
-                event,
-                UserEvent::PtyOutput(_) | UserEvent::AppUsageUpdated(_)
-            )
-            && !matches!(&event, UserEvent::Remote(e) if e.is_query())
-        {
-            // Titles, git, highlights…: what a detached window shows may
-            // change too.
+        if self.solo.is_none() && may_change_detached(&event) {
             self.redraw_detached();
         }
-        if matches!(
-            event,
-            UserEvent::CommandLogChanged(_)
-                | UserEvent::Title(..)
-                | UserEvent::ResetTitle(_)
-                | UserEvent::TabSpawned { .. }
-                | UserEvent::SettingsReloaded { .. }
-        ) {
+        if changes_session(&event) {
             self.mark_session_dirty();
         }
         match event {
@@ -11880,6 +12484,182 @@ fn log_command_log(session: &TermSession) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shortcut_goes_to_the_program_when_xlr8_has_no_use_for_it() {
+        let shell = ShortcutFocus {
+            tab: true,
+            ..ShortcutFocus::default()
+        };
+        let vim = ShortcutFocus {
+            alt_screen: true,
+            ..shell
+        };
+        let editor = ShortcutFocus {
+            editor: true,
+            blocks: true,
+            ..shell
+        };
+        for scroll in [
+            Action::ScrollPageUp,
+            Action::ScrollPageDown,
+            Action::ScrollTop,
+            Action::ScrollBottom,
+        ] {
+            assert!(takes_shortcut(scroll, &shell));
+            assert!(takes_shortcut(scroll, &editor));
+            assert!(!takes_shortcut(scroll, &vim), "{scroll:?}");
+        }
+        for action in [
+            Action::ClearScreen,
+            Action::PrevBlock,
+            Action::NextBlock,
+            Action::HistorySearch,
+        ] {
+            assert!(takes_shortcut(action, &editor));
+            assert!(!takes_shortcut(action, &shell), "{action:?}");
+        }
+        assert!(takes_shortcut(Action::ClearBlocks, &shell));
+        assert!(!takes_shortcut(
+            Action::ClearBlocks,
+            &ShortcutFocus::default()
+        ));
+        assert!(!takes_shortcut(Action::ApiSend, &editor));
+        assert!(takes_shortcut(
+            Action::ApiSend,
+            &ShortcutFocus {
+                endpoint: true,
+                ..shell
+            }
+        ));
+        assert_eq!(
+            takes_shortcut(Action::SqlRun, &shell),
+            cfg!(feature = "sql")
+        );
+        for action in [Action::Copy, Action::Paste, Action::NewTab, Action::ZoomIn] {
+            assert!(takes_shortcut(action, &vim));
+        }
+    }
+
+    #[test]
+    fn scroll_shortcuts_move_a_page_or_all_the_history() {
+        assert_eq!(scroll_lines(Action::ScrollPageUp, 24, 900), 24);
+        assert_eq!(scroll_lines(Action::ScrollPageDown, 24, 900), -24);
+        assert_eq!(scroll_lines(Action::ScrollTop, 24, 900), 900);
+        assert_eq!(scroll_lines(Action::ScrollBottom, 24, 900), -900);
+    }
+
+    #[test]
+    fn only_some_events_save_the_session_or_redraw_the_detached_windows() {
+        let id = TabId(1);
+        let title = UserEvent::Title(id, "x".to_owned());
+        assert!(changes_session(&title) && may_change_detached(&title));
+        assert!(changes_session(&UserEvent::CommandLogChanged(id)));
+        assert!(changes_session(&UserEvent::ResetTitle(id)));
+        let output = UserEvent::PtyOutput(id);
+        assert!(!changes_session(&output) && !may_change_detached(&output));
+        let bell = UserEvent::Bell(id);
+        assert!(!changes_session(&bell) && may_change_detached(&bell));
+    }
+
+    /// The first handler that takes an event wins: its place is behavior
+    /// (SPEC 41).
+    #[test]
+    fn input_handlers_keep_their_order() {
+        fn names<S>(order: &[(&'static str, S)]) -> Vec<&'static str> {
+            order.iter().map(|(name, _)| *name).collect()
+        }
+        assert_eq!(
+            names(KEY_ORDER),
+            [
+                "closing",
+                "question",
+                "files_drag",
+                "app_menu",
+                "panels",
+                "settings",
+                "prompt",
+                "tools_window",
+                "quick_open",
+                "focused",
+            ]
+        );
+        assert_eq!(
+            names(POINTER_ORDER),
+            [
+                "scrollbars",
+                "panel_edges",
+                "side_panel",
+                "mosaic",
+                "session_drag",
+                "drags",
+                "window_border",
+                "hover",
+                "terminal",
+            ]
+        );
+        assert_eq!(
+            names(MOUSE_ORDER),
+            [
+                "closing",
+                "app_menu",
+                "remote_question",
+                "remote_widgets",
+                "scrollbars",
+                "settings",
+                "question",
+                "clients",
+                "file_question",
+                "welcome",
+                "leave_fields",
+                "commit_message",
+                "leave_lists",
+                "files_edit",
+                "profile_menu",
+                "completion",
+                "stats",
+                "history_search",
+                "branch_picker",
+                "palette",
+                "middle",
+                "menus",
+                "right",
+                "left",
+                "links",
+                "terminal",
+            ]
+        );
+        assert_eq!(
+            names(WHEEL_ORDER),
+            [
+                "settings",
+                "stats",
+                "profile_menu",
+                "palette",
+                "float",
+                "clients",
+                "viewer",
+                "tabs",
+                "commit_message",
+                "changes",
+                "files",
+                "sessions",
+                "input_editor",
+                "blocks",
+                "terminal",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_first_stage_that_takes_an_event_stops_it() {
+        let mut offered = Vec::new();
+        App::run_stages(&[("a", 1), ("b", 2), ("c", 3)], |stage| {
+            offered.push(stage);
+            stage == 2
+        });
+        assert_eq!(offered, [1, 2]);
+    }
 
     #[test]
     fn notice_text_shows_first_warning_and_count() {
