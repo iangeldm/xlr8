@@ -280,29 +280,7 @@ impl App {
         }
         match action {
             // Ctrl+C copies and clears a selection; without one it is ^C (or clears editor).
-            Action::CopyOrInterrupt => {
-                if self.active_input_mode() == InputMode::Editor {
-                    if let Some(text) = self.tabs.active().and_then(|t| t.editor.copy()) {
-                        self.clipboard.store(ClipboardKind::Clipboard, text);
-                        if let Some(tab) = self.tabs.active_mut() {
-                            tab.editor.clear_selection();
-                        }
-                        self.schedule_redraw();
-                        return true;
-                    }
-                    if self.copy_selection(true) {
-                        return true;
-                    }
-                    if let Some(tab) = self.tabs.active_mut()
-                        && !tab.editor.is_empty()
-                    {
-                        tab.editor.clear();
-                        self.schedule_redraw();
-                        return true;
-                    }
-                }
-                self.copy_selection(true)
-            }
+            Action::CopyOrInterrupt => self.copy_or_interrupt(),
             Action::Copy => {
                 if self.active_input_mode() == InputMode::Editor
                     && let Some(text) = self.tabs.active().and_then(|t| t.editor.copy())
@@ -316,39 +294,7 @@ impl App {
             Action::ScrollPageUp
             | Action::ScrollPageDown
             | Action::ScrollTop
-            | Action::ScrollBottom => {
-                if self.blocks_view_active() {
-                    self.scroll_blocks_with(|blocks, vh| match action {
-                        Action::ScrollPageUp => blocks.scroll_by(-vh * 0.85, vh),
-                        Action::ScrollPageDown => blocks.scroll_by(vh * 0.85, vh),
-                        Action::ScrollTop => blocks.scroll_to_top(),
-                        _ => blocks.scroll_to_bottom(vh),
-                    });
-                    return true;
-                }
-                let Some(session) = self.active_session() else {
-                    return true;
-                };
-                if self.settings.config.ui.smooth_scroll {
-                    let (rows, history) = {
-                        let term = session.term().lock();
-                        (
-                            term.screen_lines() as i32,
-                            i32::try_from(term.grid().history_size()).unwrap_or(i32::MAX),
-                        )
-                    };
-                    self.smooth_grid_scroll(scroll_lines(action, rows, history));
-                    return true;
-                }
-                let scroll = match action {
-                    Action::ScrollPageUp => Scroll::PageUp,
-                    Action::ScrollPageDown => Scroll::PageDown,
-                    Action::ScrollTop => Scroll::Top,
-                    _ => Scroll::Bottom,
-                };
-                self.scroll_viewport(scroll);
-                true
-            }
+            | Action::ScrollBottom => self.perform_scroll(action),
             Action::Paste => {
                 let target = if self.active_input_mode() == InputMode::Editor {
                     PasteTarget::InputEditor
@@ -489,6 +435,227 @@ impl App {
                 self.git_action(action);
                 true
             }
+            Action::EditorSave
+            | Action::EditorSaveAll
+            | Action::EditorCloseTab
+            | Action::EditorFindReplace
+            | Action::EditorToggleComment
+            | Action::EditorFold
+            | Action::EditorUnfold
+            | Action::EditorWordWrap
+            | Action::EditorFoldAll
+            | Action::EditorUnfoldAll
+            | Action::ViewerZoomFit
+            | Action::ViewerZoomActual
+            | Action::ViewerTogglePreview
+            | Action::ViewerToggleDetails
+            | Action::EditorNextProblem
+            | Action::EditorPrevProblem
+            | Action::EditorToggleProblems
+            | Action::EditorRunLinter
+            | Action::EditorFormat
+            | Action::EditorEditColor
+            | Action::EditorTriggerCompletion
+            | Action::FilesNewFile
+            | Action::FilesNewFolder => self.perform_in_editor(action),
+            Action::ClearSavedSession => {
+                self.clear_saved_session();
+                true
+            }
+            Action::RemoteStop => {
+                if self.settings.config.remote.enabled {
+                    self.set_remote_enabled(false);
+                }
+                true
+            }
+            Action::OpenInEditor => {
+                match self.viewer_editor_request() {
+                    Some(request) => self.open_in_editor(request),
+                    None => self.open_cwd_in_editor(),
+                }
+                true
+            }
+            Action::ApiSend => {
+                if let Some(tab) = self.api_active() {
+                    self.api_send(tab);
+                }
+                true
+            }
+            Action::SqlRun | Action::SqlRunAll | Action::ToggleSqlPanel => {
+                #[cfg(feature = "sql")]
+                self.sql_perform(action);
+                true
+            }
+            Action::ToggleApiPanel => {
+                if self.tools_visible() && self.tools_tab == crate::ui::sidebar::ToolsTab::Api {
+                    self.close_panel(SidebarSection::Files);
+                } else {
+                    self.api_open_panel();
+                }
+                true
+            }
+            Action::OpenBrowser => {
+                self.toggle_browser_panel();
+                true
+            }
+            Action::RenameTab => {
+                if let Some(id) = self.tabs.active_id() {
+                    self.start_rename_tab(id);
+                }
+                true
+            }
+            Action::ToggleSidebar => {
+                self.toggle_sidebar();
+                true
+            }
+            Action::ZoomIn => {
+                self.zoom(1.0);
+                true
+            }
+            Action::ZoomOut => {
+                self.zoom(-1.0);
+                true
+            }
+            Action::ZoomReset => {
+                self.zoom(-self.font_zoom);
+                true
+            }
+            Action::ClearScreen | Action::ClearBlocks => self.perform_in_blocks(action),
+            Action::NewTabWithProfile => {
+                let anchor = self.ui_state.rect_of(WidgetId::NewTabMenu);
+                self.open_profile_menu(anchor);
+                true
+            }
+            Action::AppMenu => {
+                self.toggle_app_menu();
+                true
+            }
+            Action::OpenPalette => {
+                self.open_palette(PaletteMode::Actions);
+                true
+            }
+            Action::ToggleProjectPanel => {
+                self.toggle_tools(crate::ui::sidebar::ToolsTab::Project);
+                true
+            }
+            Action::QuickOpen => {
+                self.open_palette(PaletteMode::Files);
+                true
+            }
+            Action::PrevBlock => {
+                self.scroll_blocks_with(|blocks, vh| {
+                    blocks.select_prev(vh);
+                });
+                true
+            }
+            Action::NextBlock => {
+                self.scroll_blocks_with(|blocks, vh| {
+                    blocks.select_next(vh);
+                });
+                true
+            }
+            Action::HistorySearch => {
+                self.open_history_search();
+                true
+            }
+            Action::OpenStats
+            | Action::PauseHistory
+            | Action::ClearHistory
+            | Action::ResetStats => self.perform_in_history(action),
+        }
+    }
+
+    /// The shortcuts of the history and the statistics.
+    fn perform_in_history(&mut self, action: Action) -> bool {
+        match action {
+            Action::OpenStats => {
+                // Both take the terminals' place: one at a time.
+                if !self.close_settings() {
+                    return true;
+                }
+                self.completion = None;
+                self.start_ai_scan();
+                self.prompt = Prompt::Stats(StatsPanelState::default());
+                self.schedule_redraw();
+                true
+            }
+            Action::PauseHistory => {
+                let paused = !self.suggest.history().is_paused();
+                if paused {
+                    // Time used until now still counts.
+                    self.flush_active_time();
+                }
+                self.suggest.history_mut().set_paused(paused);
+                self.active_timer.discard();
+                let text = if paused {
+                    "History paused until you resume it or restart xlr8"
+                } else {
+                    "History resumed"
+                };
+                self.push_toast(ToastKind::Info, text.to_owned());
+                true
+            }
+            Action::ClearHistory => {
+                let removed = self.suggest.history().len();
+                self.suggest.history_mut().clear();
+                if let Some(store) = &self.history_store {
+                    store.send(StoreEvent::ClearHistory);
+                }
+                for tab in self.tabs.tabs_mut() {
+                    tab.history_nav.clear();
+                }
+                self.reset_history_search();
+                self.push_toast(
+                    ToastKind::Info,
+                    format!("History cleared ({removed} entries)"),
+                );
+                true
+            }
+            Action::ResetStats => {
+                self.stats = Stats::default();
+                if let Some(store) = &self.history_store {
+                    store.send(StoreEvent::ResetStats);
+                }
+                self.push_toast(ToastKind::Info, "Statistics reset".to_owned());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The shortcuts that clear the blocks.
+    fn perform_in_blocks(&mut self, action: Action) -> bool {
+        match action {
+            Action::ClearScreen => {
+                if let Some(tab) = self.tabs.active_mut() {
+                    tab.blocks.clear_view();
+                    self.schedule_redraw();
+                }
+                true
+            }
+            Action::ClearBlocks => {
+                let Some(tab) = self.tabs.active_mut() else {
+                    return true;
+                };
+                let last = tab
+                    .session
+                    .command_log()
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .records()
+                    .back()
+                    .map_or(0, |r| r.id);
+                tab.blocks.clear_all(last);
+                self.schedule_redraw();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The shortcuts of the code editor, the viewer and Files.
+    fn perform_in_editor(&mut self, action: Action) -> bool {
+        match action {
             Action::EditorSave => {
                 self.editor_save_active();
                 true
@@ -578,180 +745,69 @@ impl App {
                 self.files_palette_new_entry(true);
                 true
             }
-            Action::ClearSavedSession => {
-                self.clear_saved_session();
-                true
-            }
-            Action::RemoteStop => {
-                if self.settings.config.remote.enabled {
-                    self.set_remote_enabled(false);
-                }
-                true
-            }
-            Action::OpenInEditor => {
-                match self.viewer_editor_request() {
-                    Some(request) => self.open_in_editor(request),
-                    None => self.open_cwd_in_editor(),
-                }
-                true
-            }
-            Action::ApiSend => {
-                if let Some(tab) = self.api_active() {
-                    self.api_send(tab);
-                }
-                true
-            }
-            Action::SqlRun | Action::SqlRunAll | Action::ToggleSqlPanel => {
-                #[cfg(feature = "sql")]
-                self.sql_perform(action);
-                true
-            }
-            Action::ToggleApiPanel => {
-                if self.tools_visible() && self.tools_tab == crate::ui::sidebar::ToolsTab::Api {
-                    self.close_panel(SidebarSection::Files);
-                } else {
-                    self.api_open_panel();
-                }
-                true
-            }
-            Action::OpenBrowser => {
-                self.toggle_browser_panel();
-                true
-            }
-            Action::RenameTab => {
-                if let Some(id) = self.tabs.active_id() {
-                    self.start_rename_tab(id);
-                }
-                true
-            }
-            Action::ToggleSidebar => {
-                self.toggle_sidebar();
-                true
-            }
-            Action::ZoomIn => {
-                self.zoom(1.0);
-                true
-            }
-            Action::ZoomOut => {
-                self.zoom(-1.0);
-                true
-            }
-            Action::ZoomReset => {
-                self.zoom(-self.font_zoom);
-                true
-            }
-            Action::ClearScreen => {
+            _ => false,
+        }
+    }
+
+    /// `Ctrl+C`: copies and clears a selection; without one it clears the input
+    /// editor, or goes to the program as `^C`.
+    fn copy_or_interrupt(&mut self) -> bool {
+        if self.active_input_mode() == InputMode::Editor {
+            if let Some(text) = self.tabs.active().and_then(|t| t.editor.copy()) {
+                self.clipboard.store(ClipboardKind::Clipboard, text);
                 if let Some(tab) = self.tabs.active_mut() {
-                    tab.blocks.clear_view();
-                    self.schedule_redraw();
+                    tab.editor.clear_selection();
                 }
-                true
-            }
-            Action::ClearBlocks => {
-                let Some(tab) = self.tabs.active_mut() else {
-                    return true;
-                };
-                let last = tab
-                    .session
-                    .command_log()
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .records()
-                    .back()
-                    .map_or(0, |r| r.id);
-                tab.blocks.clear_all(last);
                 self.schedule_redraw();
-                true
+                return true;
             }
-            Action::NewTabWithProfile => {
-                let anchor = self.ui_state.rect_of(WidgetId::NewTabMenu);
-                self.open_profile_menu(anchor);
-                true
+            if self.copy_selection(true) {
+                return true;
             }
-            Action::AppMenu => {
-                self.toggle_app_menu();
-                true
-            }
-            Action::OpenPalette => {
-                self.open_palette(PaletteMode::Actions);
-                true
-            }
-            Action::ToggleProjectPanel => {
-                self.toggle_tools(crate::ui::sidebar::ToolsTab::Project);
-                true
-            }
-            Action::QuickOpen => {
-                self.open_palette(PaletteMode::Files);
-                true
-            }
-            Action::PrevBlock => {
-                self.scroll_blocks_with(|blocks, vh| {
-                    blocks.select_prev(vh);
-                });
-                true
-            }
-            Action::NextBlock => {
-                self.scroll_blocks_with(|blocks, vh| {
-                    blocks.select_next(vh);
-                });
-                true
-            }
-            Action::HistorySearch => {
-                self.open_history_search();
-                true
-            }
-            Action::OpenStats => {
-                // Both take the terminals' place: one at a time.
-                if !self.close_settings() {
-                    return true;
-                }
-                self.completion = None;
-                self.start_ai_scan();
-                self.prompt = Prompt::Stats(StatsPanelState::default());
+            if let Some(tab) = self.tabs.active_mut()
+                && !tab.editor.is_empty()
+            {
+                tab.editor.clear();
                 self.schedule_redraw();
-                true
-            }
-            Action::PauseHistory => {
-                let paused = !self.suggest.history().is_paused();
-                if paused {
-                    // Time used until now still counts.
-                    self.flush_active_time();
-                }
-                self.suggest.history_mut().set_paused(paused);
-                self.active_timer.discard();
-                let text = if paused {
-                    "History paused until you resume it or restart xlr8"
-                } else {
-                    "History resumed"
-                };
-                self.push_toast(ToastKind::Info, text.to_owned());
-                true
-            }
-            Action::ClearHistory => {
-                let removed = self.suggest.history().len();
-                self.suggest.history_mut().clear();
-                if let Some(store) = &self.history_store {
-                    store.send(StoreEvent::ClearHistory);
-                }
-                for tab in self.tabs.tabs_mut() {
-                    tab.history_nav.clear();
-                }
-                self.reset_history_search();
-                self.push_toast(
-                    ToastKind::Info,
-                    format!("History cleared ({removed} entries)"),
-                );
-                true
-            }
-            Action::ResetStats => {
-                self.stats = Stats::default();
-                if let Some(store) = &self.history_store {
-                    store.send(StoreEvent::ResetStats);
-                }
-                self.push_toast(ToastKind::Info, "Statistics reset".to_owned());
-                true
+                return true;
             }
         }
+        self.copy_selection(true)
+    }
+
+    /// The scroll shortcuts.
+    fn perform_scroll(&mut self, action: Action) -> bool {
+        if self.blocks_view_active() {
+            self.scroll_blocks_with(|blocks, vh| match action {
+                Action::ScrollPageUp => blocks.scroll_by(-vh * 0.85, vh),
+                Action::ScrollPageDown => blocks.scroll_by(vh * 0.85, vh),
+                Action::ScrollTop => blocks.scroll_to_top(),
+                _ => blocks.scroll_to_bottom(vh),
+            });
+            return true;
+        }
+        let Some(session) = self.active_session() else {
+            return true;
+        };
+        if self.settings.config.ui.smooth_scroll {
+            let (rows, history) = {
+                let term = session.term().lock();
+                (
+                    term.screen_lines() as i32,
+                    i32::try_from(term.grid().history_size()).unwrap_or(i32::MAX),
+                )
+            };
+            self.smooth_grid_scroll(scroll_lines(action, rows, history));
+            return true;
+        }
+        let scroll = match action {
+            Action::ScrollPageUp => Scroll::PageUp,
+            Action::ScrollPageDown => Scroll::PageDown,
+            Action::ScrollTop => Scroll::Top,
+            _ => Scroll::Bottom,
+        };
+        self.scroll_viewport(scroll);
+        true
     }
 }
 

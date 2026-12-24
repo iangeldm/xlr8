@@ -647,6 +647,117 @@ struct PendingTab {
     requested_at: Instant,
 }
 
+/// The animations before the first frame: nothing slides in.
+fn starting_ui_state(config: &crate::config::Config, sessions_open: bool) -> UiState {
+    let mut ui_state = UiState::new();
+    ui_state.anims.set_mode(config.ui.animations);
+    let now = Instant::now();
+    let initial_tabs_visible = config.layout.mode == LayoutMode::Tabs
+        || (config.layout.mode == LayoutMode::Both && !sessions_open);
+    ui_state.anims.set_immediate(
+        AnimKey::TabBarOpacity,
+        if initial_tabs_visible { 1.0 } else { 0.0 },
+        now,
+    );
+    // The panels' widths are set at the first frame (they need the
+    // window's width).
+    ui_state
+        .anims
+        .set_immediate(AnimKey::SidebarWidth, 0.0, now);
+    ui_state
+        .anims
+        .set_immediate(AnimKey::DockRightWidth, 0.0, now);
+    ui_state
+}
+
+/// The side panels, the browser and the explorer a window starts with.
+struct StartPanels {
+    dock: crate::ui::dock::DockLayout,
+    browser: crate::browser::BrowserPanel,
+    explorer: (
+        crate::ui::float::PanelMode,
+        Option<crate::ui::float::FloatRect>,
+        bool,
+    ),
+    tools_tab: crate::ui::sidebar::ToolsTab,
+    /// Without a saved layout the panels dock where `layout.panels` says.
+    side_from_config: bool,
+}
+
+impl StartPanels {
+    /// As `saved_layout` left them, or as `config` says.
+    fn new(
+        config: &crate::config::Config,
+        saved_layout: Option<&crate::restore::model::LayoutSnapshot>,
+        bench: bool,
+    ) -> Self {
+        let sidebar_section = saved_layout.map(|l| l.sidebar_section).unwrap_or_default();
+        let mut dock = match saved_layout {
+            Some(l) => l.dock.clone().map_or_else(
+                || crate::ui::dock::DockLayout::new(l.sidebar_open, l.sidebar_width),
+                |mut d| {
+                    d.normalize();
+                    d
+                },
+            ),
+            None => crate::ui::dock::DockLayout::new(
+                config.layout.sidebar_open,
+                config.layout.sidebar_width,
+            )
+            .with_tools_width(config.layout.tools_width),
+        };
+        // The browser panel and the floating explorer (SPEC 14).
+        let mut browser = crate::browser::BrowserPanel::default();
+        let mut explorer = (crate::ui::float::PanelMode::Docked, None, false);
+        if let Some(l) = saved_layout
+            && !bench
+        {
+            let b = &l.browser;
+            browser.open = b.open && config.browser.embedded;
+            // Since v0.17.0 the browser lives in the tools panel.
+            browser.mode = crate::ui::float::PanelMode::Docked;
+            browser.dock_width = b.dock_width.clamp(
+                crate::browser::DOCK_WIDTH_RANGE.0,
+                crate::browser::DOCK_WIDTH_RANGE.1,
+            );
+            browser.float_rect = b.float_rect;
+            browser.page.url = b.url.clone();
+            browser.device = b.device;
+            browser.zoom = b
+                .zoom
+                .clamp(crate::browser::ZOOM_RANGE.0, crate::browser::ZOOM_RANGE.1);
+            // Files and Changes no longer float: they are tools tabs.
+            explorer = (crate::ui::float::PanelMode::Docked, l.explorer_float, false);
+        }
+        // The tools panel's tab: the browser if it was open, else the
+        // section last shown.
+        let tools_tab = if browser.open {
+            crate::ui::sidebar::ToolsTab::Browser
+        } else if sidebar_section == SidebarSection::Changes {
+            crate::ui::sidebar::ToolsTab::Changes
+        } else {
+            crate::ui::sidebar::ToolsTab::Files
+        };
+        if browser.open {
+            dock.set_open(SidebarSection::Files, true);
+        }
+        // Without a saved layout the panels dock where `layout.panels` says.
+        let tools_side_from_config = saved_layout.is_none_or(|l| l.dock.is_none());
+        if tools_side_from_config {
+            let sides = config.layout.panels;
+            dock.set_side(SidebarSection::Sessions, sides.sessions.into());
+            dock.set_side(SidebarSection::Files, tools_side(sides, tools_tab).into());
+        }
+        Self {
+            dock,
+            browser,
+            explorer,
+            tools_tab,
+            side_from_config: tools_side_from_config,
+        }
+    }
+}
+
 impl App {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -679,84 +790,17 @@ impl App {
         let layout_mode = settings.config.layout.mode;
         // The saved session's sidebar wins over the config's (SPEC 14).
         let saved_layout = restored_session.as_ref().map(|f| &f.layout);
-        let mut dock = match saved_layout {
-            Some(l) => l.dock.clone().map_or_else(
-                || crate::ui::dock::DockLayout::new(l.sidebar_open, l.sidebar_width),
-                |mut d| {
-                    d.normalize();
-                    d
-                },
-            ),
-            None => crate::ui::dock::DockLayout::new(
-                settings.config.layout.sidebar_open,
-                settings.config.layout.sidebar_width,
-            )
-            .with_tools_width(settings.config.layout.tools_width),
-        };
         let sidebar_section = saved_layout.map(|l| l.sidebar_section).unwrap_or_default();
         let expanded_roots = saved_layout.map(|l| l.expanded.clone()).unwrap_or_default();
-        // The browser panel and the floating explorer (SPEC 14).
-        let mut browser = crate::browser::BrowserPanel::default();
-        let mut explorer = (crate::ui::float::PanelMode::Docked, None, false);
-        if let Some(l) = saved_layout
-            && bench.is_none()
-        {
-            let b = &l.browser;
-            browser.open = b.open && settings.config.browser.embedded;
-            // Since v0.17.0 the browser lives in the tools panel.
-            browser.mode = crate::ui::float::PanelMode::Docked;
-            browser.dock_width = b.dock_width.clamp(
-                crate::browser::DOCK_WIDTH_RANGE.0,
-                crate::browser::DOCK_WIDTH_RANGE.1,
-            );
-            browser.float_rect = b.float_rect;
-            browser.page.url = b.url.clone();
-            browser.device = b.device;
-            browser.zoom = b
-                .zoom
-                .clamp(crate::browser::ZOOM_RANGE.0, crate::browser::ZOOM_RANGE.1);
-            // Files and Changes no longer float: they are tools tabs.
-            explorer = (crate::ui::float::PanelMode::Docked, l.explorer_float, false);
-        }
+        let StartPanels {
+            dock,
+            browser,
+            explorer,
+            tools_tab,
+            side_from_config: tools_side_from_config,
+        } = StartPanels::new(&settings.config, saved_layout, bench.is_some());
         let dock_right_logical = 0.0;
-        // The tools panel's tab: the browser if it was open, else the
-        // section last shown.
-        let tools_tab = if browser.open {
-            crate::ui::sidebar::ToolsTab::Browser
-        } else if sidebar_section == SidebarSection::Changes {
-            crate::ui::sidebar::ToolsTab::Changes
-        } else {
-            crate::ui::sidebar::ToolsTab::Files
-        };
-        if browser.open {
-            dock.set_open(SidebarSection::Files, true);
-        }
-        // Without a saved layout the panels dock where `layout.panels` says.
-        let tools_side_from_config = saved_layout.is_none_or(|l| l.dock.is_none());
-        if tools_side_from_config {
-            let sides = settings.config.layout.panels;
-            dock.set_side(SidebarSection::Sessions, sides.sessions.into());
-            dock.set_side(SidebarSection::Files, tools_side(sides, tools_tab).into());
-        }
-        let mut ui_state = UiState::new();
-        ui_state.anims.set_mode(settings.config.ui.animations);
-        let now = Instant::now();
-        let sessions_open = dock.is_open(SidebarSection::Sessions);
-        let initial_tabs_visible =
-            layout_mode == LayoutMode::Tabs || (layout_mode == LayoutMode::Both && !sessions_open);
-        ui_state.anims.set_immediate(
-            AnimKey::TabBarOpacity,
-            if initial_tabs_visible { 1.0 } else { 0.0 },
-            now,
-        );
-        // The panels' widths are set at the first frame (they need the
-        // window's width).
-        ui_state
-            .anims
-            .set_immediate(AnimKey::SidebarWidth, 0.0, now);
-        ui_state
-            .anims
-            .set_immediate(AnimKey::DockRightWidth, 0.0, now);
+        let ui_state = starting_ui_state(&settings.config, dock.is_open(SidebarSection::Sessions));
         let mut usage_monitor = crate::usage::UsageMonitor::new();
         usage_monitor.set_enabled(settings.config.ui.show_app_usage, &proxy);
         let code_colors = crate::config::code_theme::colors_of(

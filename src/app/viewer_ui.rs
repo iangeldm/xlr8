@@ -2513,18 +2513,9 @@ impl App {
         self.settings.config.code_editor.trim_trailing_whitespace
     }
 
-    /// Handles keyboard editing and navigation on the active editable buffer.
-    fn editor_code_key(
-        &mut self,
-        event: &KeyEvent,
-        mods: Mods,
-        primary: bool,
-        page: isize,
-    ) -> bool {
-        let opts = self.editor_options();
-        let tab_size = opts.tab_width();
-        let select = mods.shift();
-
+    /// The keys of what floats over the code: completion, color palette and
+    /// Quick Fix. `None` leaves the key to the code.
+    fn editor_popup_key(&mut self, event: &KeyEvent, mods: Mods) -> Option<bool> {
         // Word-completion popup navigation / accept / dismiss (SPEC 19).
         if self
             .active_file_view()
@@ -2542,7 +2533,7 @@ impl App {
                     }
                     self.lsp_resolve_selected_completion();
                     self.schedule_redraw();
-                    return true;
+                    return Some(true);
                 }
                 Key::Named(NamedKey::ArrowUp)
                     if !mods.ctrl() && !mods.alt() && !mods.super_key() && !mods.shift() =>
@@ -2555,20 +2546,20 @@ impl App {
                     }
                     self.lsp_resolve_selected_completion();
                     self.schedule_redraw();
-                    return true;
+                    return Some(true);
                 }
                 Key::Named(NamedKey::Tab | NamedKey::Enter)
                     if !mods.ctrl() && !mods.alt() && !mods.super_key() =>
                 {
                     self.editor_accept_completion();
-                    return true;
+                    return Some(true);
                 }
                 Key::Named(NamedKey::Escape) => {
                     if let Some(view) = self.active_file_view_mut() {
                         view.completion = None;
                     }
                     self.schedule_redraw();
-                    return true;
+                    return Some(true);
                 }
                 Key::Named(
                     NamedKey::ArrowLeft
@@ -2609,12 +2600,12 @@ impl App {
                 Key::Named(NamedKey::ArrowDown) if is_plain => Some(view.color_arrow(0, 1, step)),
                 Key::Named(
                     NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::Super,
-                ) => return false,
+                ) => return Some(false),
                 _ => None,
             };
             if let Some(edited) = edited {
                 self.after_color(edited);
-                return true;
+                return Some(true);
             }
             self.close_color();
         }
@@ -2633,7 +2624,7 @@ impl App {
                         p.move_selection(1);
                     }
                     self.schedule_redraw();
-                    return true;
+                    return Some(true);
                 }
                 Key::Named(NamedKey::ArrowUp) => {
                     if let Some(p) = self
@@ -2643,18 +2634,18 @@ impl App {
                         p.move_selection(-1);
                     }
                     self.schedule_redraw();
-                    return true;
+                    return Some(true);
                 }
                 Key::Named(NamedKey::Enter | NamedKey::Tab) => {
                     self.lsp_apply_selected_code_action();
-                    return true;
+                    return Some(true);
                 }
                 Key::Named(NamedKey::Escape) => {
                     if let Some(v) = self.active_file_view_mut() {
                         v.lsp_code_actions = None;
                     }
                     self.schedule_redraw();
-                    return true;
+                    return Some(true);
                 }
                 _ => {
                     if let Some(v) = self.active_file_view_mut() {
@@ -2663,7 +2654,11 @@ impl App {
                 }
             }
         }
+        None
+    }
 
+    /// The shortcuts of the code: LSP, comments, lines, clipboard and undo.
+    fn editor_shortcut_key(&mut self, event: &KeyEvent, mods: Mods, primary: bool) -> bool {
         // Go to Definition (`F12`), Navigate Back (`Alt+←`), Hover (`Ctrl+Shift+I`), Quick Fix (`Ctrl+.`).
         if primary
             && !mods.alt()
@@ -2801,7 +2796,27 @@ impl App {
                 return true;
             }
         }
+        false
+    }
 
+    /// Handles keyboard editing and navigation on the active editable buffer.
+    fn editor_code_key(
+        &mut self,
+        event: &KeyEvent,
+        mods: Mods,
+        primary: bool,
+        page: isize,
+    ) -> bool {
+        let opts = self.editor_options();
+        let tab_size = opts.tab_width();
+        let select = mods.shift();
+
+        if let Some(taken) = self.editor_popup_key(event, mods) {
+            return taken;
+        }
+        if self.editor_shortcut_key(event, mods, primary) {
+            return true;
+        }
         match &event.logical_key {
             Key::Named(NamedKey::Escape) => {
                 // Out of a diff, once nothing is left to close.
