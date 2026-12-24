@@ -1,6 +1,5 @@
 //! xlr8 — a blazing fast terminal emulator.
 //!
-//!
 //! `xlr8` opens the terminal window; `xlr8 --export-settings <path>` and
 //! `xlr8 --import-settings <path>` transfer the settings without a window;
 //! `xlr8 --bench` runs the throughput bench; `xlr8 --bench drawing` the
@@ -51,6 +50,7 @@ mod pointer;
 mod ports;
 mod project;
 mod project_search;
+mod pty_writer;
 mod remote;
 mod renderer;
 mod restore;

@@ -16,7 +16,7 @@
 //! (`CSI ?9001h` / `CSI ?9001l`), which `alacritty_terminal` does not track.
 
 use std::error::Error;
-use std::io::{ErrorKind, Read, Write};
+use std::io::{ErrorKind, Read};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -37,6 +37,7 @@ use crate::clipboard::ClipboardKind;
 use crate::config::{self as settings, CursorShapeConfig};
 use crate::event::{TabId, UserEvent};
 use crate::input::{KeyboardMode, KittyFlags};
+use crate::pty_writer::PtyWriter;
 use crate::remote::tap::RemoteTap;
 use crate::renderer::{CellMetrics, ViewportInsets};
 use crate::restore::prelude::{Prelude, replay};
@@ -48,7 +49,7 @@ use crate::shell::record::{AbsLine, CommandLog};
 use crate::shell::tracker::{LineCounter, LineTracker};
 use crate::ssh::session::{RemoteCwd, Seen, SshLaunch, SshReader, SshSession};
 
-/// Bytes written per writer lock by [`TermSession::write_in_background`].
+/// Bytes written at once by [`TermSession::write_in_background`].
 const PASTE_CHUNK_BYTES: usize = 4 * 1024;
 
 /// Size of the PTY read buffer.
@@ -56,7 +57,7 @@ const READ_BUFFER_SIZE: usize = 64 * 1024;
 
 /// PTY writer shared between the event loop (keyboard input) and the reader
 /// thread (terminal replies such as cursor position reports).
-pub type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
+pub type SharedWriter = Arc<PtyWriter>;
 
 /// Grid size in cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,14 +176,14 @@ impl EventListener for EventProxy {
     fn send_event(&self, event: Event) {
         let user_event = match event {
             Event::PtyWrite(text) => {
-                write_all(&self.writer, text.as_bytes());
+                self.writer.write(text.as_bytes());
                 return;
             }
             // OSC 4/10/11 queries: a program picks its colors for the theme.
             Event::ColorRequest(index, format) => {
                 if let Some([r, g, b]) = crate::renderer::palette::active_color(index) {
                     let reply = format(alacritty_terminal::vte::ansi::Rgb { r, g, b });
-                    write_all(&self.writer, reply.as_bytes());
+                    self.writer.write(reply.as_bytes());
                 }
                 return;
             }
@@ -389,12 +390,12 @@ impl TermSession {
         let modify_other_keys = Arc::new(AtomicU8::new(0));
         let parts = match shared {
             Some(parts) => {
-                *lock(&parts.writer) = new_writer;
+                parts.writer.replace(new_writer);
                 parts.reset(size);
                 parts
             }
             None => {
-                let writer: SharedWriter = Arc::new(Mutex::new(new_writer));
+                let writer: SharedWriter = Arc::new(PtyWriter::new(new_writer));
                 SharedParts {
                     term: Arc::new(FairMutex::new(Term::new(
                         term_config(settings),
@@ -534,7 +535,7 @@ impl TermSession {
         notifier: Notifier,
         settings: &settings::Config,
     ) -> std::io::Result<Self> {
-        let writer: SharedWriter = Arc::new(Mutex::new(Box::new(std::io::sink())));
+        let writer: SharedWriter = Arc::new(PtyWriter::new(Box::new(std::io::sink())));
         let mut session = Self::empty(tab_id, size, notifier.clone(), writer, settings);
         session.exited.store(true, Ordering::Release);
         // Reported once after the replay, so the next snapshot keeps the
@@ -631,7 +632,7 @@ impl TermSession {
         notifier: N,
         settings: &settings::Config,
     ) -> Self {
-        let writer: SharedWriter = Arc::new(Mutex::new(Box::new(std::io::sink())));
+        let writer: SharedWriter = Arc::new(PtyWriter::new(Box::new(std::io::sink())));
         Self::empty(tab_id, size, Notifier::new(notifier), writer, settings)
     }
 
@@ -847,7 +848,7 @@ impl TermSession {
     pub fn write(&self, bytes: &[u8]) {
         self.local_input.store(true, Ordering::Relaxed);
         self.typed();
-        write_all(&self.writer, bytes);
+        self.writer.write(bytes);
     }
 
     /// Ends an SSH tab's authentication phase.
@@ -861,12 +862,11 @@ impl TermSession {
     /// and focus reports.
     pub fn write_remote(&self, bytes: &[u8]) {
         self.typed();
-        write_all(&self.writer, bytes);
+        self.writer.write(bytes);
     }
 
     /// Sends a large paste from a short-lived thread, so a full PTY cannot
-    /// block the event loop. The writer lock is taken per chunk: keys typed
-    /// meanwhile wait at most one chunk.
+    /// block the event loop. Keys typed meanwhile go between two chunks.
     pub fn write_in_background(&self, bytes: Vec<u8>) {
         self.local_input.store(true, Ordering::Relaxed);
         self.write_remote_in_background(bytes);
@@ -879,7 +879,7 @@ impl TermSession {
             .name("pty-paste".into())
             .spawn(move || {
                 for chunk in bytes.chunks(PASTE_CHUNK_BYTES) {
-                    write_all(&writer, chunk);
+                    writer.write_in_turn(chunk);
                 }
             });
         if let Err(err) = spawned {
@@ -1549,13 +1549,6 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn write_all(writer: &SharedWriter, bytes: &[u8]) {
-    let mut writer = writer.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Err(err) = writer.write_all(bytes).and_then(|()| writer.flush()) {
-        log::warn!("PTY write failed: {err}");
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1919,7 +1912,7 @@ mod tests {
     ) {
         let (tx, rx) = std::sync::mpsc::channel();
         let notifier = Notifier::new(tx);
-        let writer: SharedWriter = Arc::new(Mutex::new(Box::new(std::io::sink())));
+        let writer: SharedWriter = Arc::new(PtyWriter::new(Box::new(std::io::sink())));
         let tab_id = TabId(1);
         let term = Term::new(
             term_config(&settings::Config::default()),

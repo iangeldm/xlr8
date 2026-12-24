@@ -1,7 +1,6 @@
 //! The state of an SSH tab (SPEC 36): what the interface reads, and what the
 //! `pty-reader` does with the output until the connection is up.
 
-use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -263,7 +262,7 @@ impl SshReader {
             // The bootstrap reads this line with the echo off.
             let mut line = self.nonce.clone().into_bytes();
             line.push(b'\r');
-            send(&self.writer, &line);
+            self.writer.write(&line);
         }
         let mut changes = Changes::default();
         // Without integration, a prompt says the host answered.
@@ -300,7 +299,7 @@ impl SshReader {
                 Ok(Some(secret)) if !shared.typed.load(Ordering::Acquire) => {
                     let mut bytes = secret.expose().to_vec();
                     bytes.push(b'\r');
-                    send(&writer, &bytes);
+                    writer.write(&bytes);
                     secret::SecretBytes::new(bytes).wipe();
                 }
                 Ok(_) => {}
@@ -309,12 +308,5 @@ impl SshReader {
         if let Err(err) = spawned {
             log::warn!("ssh-keyring thread failed to start: {err}");
         }
-    }
-}
-
-fn send(writer: &SharedWriter, bytes: &[u8]) {
-    let mut writer = writer.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Err(err) = writer.write_all(bytes).and_then(|()| writer.flush()) {
-        log::warn!("ssh: could not write to the terminal: {err}");
     }
 }

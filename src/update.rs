@@ -158,7 +158,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn get(url: &str) -> Result<Vec<u8>, String> {
-    let agent = ureq::AgentBuilder::new().timeout_connect(TIMEOUT).build();
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(TIMEOUT)
+        // A stalled download ends, instead of never answering.
+        .timeout_read(TIMEOUT)
+        .build();
     let response = agent
         .get(url)
         .set("User-Agent", "xlr8-updater")
