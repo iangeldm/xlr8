@@ -63,9 +63,14 @@ pub fn set_hide_values(on: bool) {
     HIDE_VALUES.store(on, Ordering::Relaxed);
 }
 
+/// Whether the values of a `.env` are hidden until asked for.
+pub fn hides_values() -> bool {
+    HIDE_VALUES.load(Ordering::Relaxed)
+}
+
 /// Whether `path` opens with its values hidden.
 pub fn opens_hidden(path: &Path) -> bool {
-    HIDE_VALUES.load(Ordering::Relaxed) && holds_values(path)
+    hides_values() && holds_values(path)
 }
 
 /// Whether `path` is a file of environment variables with real values: not
