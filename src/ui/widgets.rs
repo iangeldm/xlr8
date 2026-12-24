@@ -131,7 +131,18 @@ impl<'a> Painter<'a> {
         weight: u16,
         max_w: Option<f32>,
     ) -> ShapedText {
-        let px = (size * self.scale).round().max(8.0);
+        self.shape(text, font, glyph_px(size * self.scale), weight, max_w)
+    }
+
+    /// `text` at `px` physical pixels.
+    fn shape(
+        &mut self,
+        text: &str,
+        font: UiFont,
+        px: f32,
+        weight: u16,
+        max_w: Option<f32>,
+    ) -> ShapedText {
         self.text_cache
             .shape(self.renderer.fonts_mut(), text, font, px, weight, max_w)
             .clone()
@@ -288,7 +299,7 @@ impl<'a> Painter<'a> {
     pub fn icon(&mut self, icon: Icon, slot: Rect, size: f32, color: [f32; 4], clip: Rect) {
         let mut buf = [0u8; 4];
         let glyph = icon.codepoint().encode_utf8(&mut buf);
-        let shaped = self.text(glyph, UiFont::Icon, size, 400, None);
+        let shaped = self.shape(glyph, UiFont::Icon, glyph_px(size), 400, None);
         self.renderer.emit_ui_icon(
             &shaped,
             [slot.x, slot.y, slot.w, slot.h],
@@ -614,6 +625,11 @@ pub fn button_in_rect(
         });
     }
     rect
+}
+
+/// The size a font is drawn at for `px` physical pixels.
+fn glyph_px(px: f32) -> f32 {
+    px.round().max(8.0)
 }
 
 /// Square ghost button with an [`ICON_MD`] icon centered in `rect`.
@@ -1554,6 +1570,22 @@ mod tests {
         w: 8.0,
         h: 100.0,
     };
+
+    /// The scale was applied to them twice (SPEC 41).
+    #[test]
+    fn icons_grow_like_the_text_around_them() {
+        for logical in [design::ICON_SM, ICON_MD, 20.0, 24.0] {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                // What `Painter::s` gives to `Painter::icon`.
+                let size = (logical * scale).round();
+                let drawn = glyph_px(size) / scale;
+                assert!(
+                    (drawn - logical).abs() <= 0.5,
+                    "{logical} at {scale}: {drawn}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn thumb_is_proportional_and_follows_the_offset() {
