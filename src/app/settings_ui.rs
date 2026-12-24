@@ -422,13 +422,6 @@ impl App {
 
     /// Imports xlr8 or VS Code snippets JSON and merges them into `config.json` off the UI thread.
     pub(super) fn import_snippets_dialog(&mut self, default_language: String) {
-        let current = self
-            .settings
-            .config
-            .code_editor
-            .snippets
-            .by_language
-            .clone();
         let Some(paths) = crate::config::paths::Paths::detect() else {
             self.push_toast(
                 ToastKind::Warning,
@@ -447,12 +440,7 @@ impl App {
             let res = std::fs::read_to_string(&path)
                 .map_err(|e| e.to_string())
                 .and_then(|raw| {
-                    crate::ui::settings::worker::import_snippets(
-                        &paths,
-                        &raw,
-                        &default_language,
-                        current,
-                    )
+                    crate::ui::settings::worker::import_snippets(&paths, &raw, &default_language)
                 });
             match res {
                 Ok(count) => {

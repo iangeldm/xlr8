@@ -533,14 +533,24 @@ fn write_patches(paths: &Paths, patches: &[ConfigPatch]) -> Result<(), String> {
     write_config(&file, text.as_bytes())
 }
 
-/// Merges the snippets of an xlr8 or VS Code file into `current` and writes
-/// them to `config.json`. Returns how many there were.
-pub fn import_snippets(
-    paths: &Paths,
-    raw: &str,
-    language: &str,
-    mut current: BTreeMap<String, Vec<UserSnippet>>,
-) -> Result<usize, String> {
+/// Merges the snippets of an xlr8 or VS Code file into those of
+/// `config.json`. Returns how many there were.
+pub fn import_snippets(paths: &Paths, raw: &str, language: &str) -> Result<usize, String> {
+    // Read now: the file may have changed while the dialog was open.
+    let config: serde_json::Value = match read_optional(&paths.config_file()) {
+        Ok(None) => serde_json::Value::Null,
+        Ok(Some(text)) => serde_json::from_str(&text).map_err(|_| SYNTAX_ERROR_TOAST.to_owned())?,
+        Err(err) => return Err(format!("Cannot read config.json: {err}")),
+    };
+    let saved = &config["code_editor"]["snippets"]["by_language"];
+    let saved: Option<BTreeMap<String, Vec<UserSnippet>>> =
+        serde_json::from_value(saved.clone())
+            .map_err(|err| format!("The snippets of config.json are not valid: {err}"))?;
+    let mut current: BTreeMap<String, Vec<UserSnippet>> = BTreeMap::new();
+    for (lang, list) in saved.unwrap_or_default() {
+        let lang = lang.trim().to_ascii_lowercase();
+        current.entry(lang).or_default().extend(list);
+    }
     let mut count = 0usize;
     for (lang, list) in snippets::import_snippets_json(raw, language)? {
         let bucket = current.entry(lang).or_default();
@@ -864,7 +874,7 @@ mod tests {
         let paths = temp_paths("snippets");
         std::fs::create_dir_all(&paths.config_dir).unwrap();
         let snippets = r#"{ "Log": { "prefix": "clg", "body": "console.log($1)" } }"#;
-        let import = || import_snippets(&paths, snippets, "javascript", BTreeMap::new());
+        let import = || import_snippets(&paths, snippets, "javascript");
         // Not UTF-8: it exists, but it cannot be read as text.
         let broken = b"{ \"version\": 1, \"theme\": \"\xff\" }";
         std::fs::write(paths.config_file(), broken).unwrap();
@@ -887,6 +897,12 @@ mod tests {
         assert_eq!(value["theme"], json!("x"));
         let list = &value["code_editor"]["snippets"]["by_language"]["javascript"];
         assert_eq!(list[0]["prefix"], json!("clg"));
+        // The ones the file has by now stay.
+        let other = r#"{ "Loop": { "prefix": "fo", "body": "for" } }"#;
+        assert_eq!(import_snippets(&paths, other, "javascript"), Ok(1));
+        assert_eq!(import(), Ok(1));
+        let text = std::fs::read_to_string(paths.config_file()).unwrap();
+        assert!(text.contains("\"clg\"") && text.contains("\"fo\""));
         let _ = std::fs::remove_dir_all(paths.config_dir.parent().unwrap());
     }
 
