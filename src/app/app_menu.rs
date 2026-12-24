@@ -231,11 +231,16 @@ impl App {
     }
 
     fn open_about(&mut self) {
+        let system = match std::env::consts::OS {
+            "windows" => "Windows",
+            "macos" => "macOS",
+            "linux" => "Linux",
+            other => other,
+        };
         self.prompt = Prompt::RemoteConfirm(Box::new(ConfirmDialog {
             title: format!("xlr8 v{}", env!("CARGO_PKG_VERSION")),
             message: Some(format!(
-                "GPU-accelerated terminal for {} ({}). MIT license.",
-                std::env::consts::OS,
+                "GPU-accelerated terminal for {system} ({}). MIT license.",
                 std::env::consts::ARCH,
             )),
             warning: None,

@@ -396,6 +396,12 @@ impl FileView {
     }
 }
 
+/// The height of the square: in a low pane it gives way, so that the bars and
+/// the text under it are always in reach.
+fn square_height(usual: f32, room: f32) -> f32 {
+    room.floor().clamp(usual * 0.25, usual)
+}
+
 /// Draws the popup of the view, if it has one.
 pub(super) fn render(
     p: &mut Painter,
@@ -427,7 +433,8 @@ pub(super) fn render(
     let gap = p.s(SPACE[2]);
     let row_h = p.s(metric_row_compact_h());
     let bar_h = p.s(12.0);
-    let square_h = p.s(120.0);
+    let rest_h = bar_h * 2.0 + row_h + gap * 3.0 + pad * 2.0;
+    let square_h = square_height(p.s(120.0), body.h - rest_h);
     let definition = popup.variable.as_ref().map(|(value, line)| {
         let value = p.styled(value, MONO, None);
         let link = p.styled(&format!("Defined at line {}", line + 1), CAPTION, None);
@@ -438,10 +445,7 @@ pub(super) fn render(
             let text_w = (row_h + value.width).max(link.width);
             (text_w.min(p.s(360.0)) + pad * 2.0, row_h * 2.0 + pad * 2.0)
         }
-        None => (
-            p.s(228.0),
-            square_h + bar_h * 2.0 + row_h + gap * 3.0 + pad * 2.0,
-        ),
+        None => (p.s(228.0), square_h + rest_h),
     };
     let space = p.s(SPACE[1]);
     let top = if y + line_h + space + h <= body.bottom() {
@@ -613,6 +617,13 @@ mod tests {
 
     fn line(v: &FileView, i: usize) -> &str {
         v.buffer.as_ref().unwrap().line(i)
+    }
+
+    #[test]
+    fn a_low_pane_makes_the_square_lower() {
+        assert_eq!(square_height(120.0, 400.0), 120.0);
+        assert_eq!(square_height(240.0, 130.5), 130.0);
+        assert_eq!(square_height(240.0, -20.0), 60.0);
     }
 
     #[test]
