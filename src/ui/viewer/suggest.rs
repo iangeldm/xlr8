@@ -486,7 +486,7 @@ impl FileView {
             return Accepted::Nothing;
         };
         self.lsp_completion = None;
-        self.snippet_session = None;
+        buf.snippet = None;
         let start = buf.clamp_pos(CursorPos::new(spot.line, spot.start));
         let end = buf.clamp_pos(CursorPos::new(spot.line, spot.end));
         let source = candidate.source.as_deref().unwrap_or_default();
@@ -501,7 +501,7 @@ impl FileView {
         let from = from.map_or(start.line, |line| line.min(start.line));
         let text = candidate.insert_text.as_deref().unwrap_or(&candidate.word);
         if candidate.is_snippet {
-            self.snippet_session = buf.expand_snippet(start, end, text, opts, with);
+            buf.expand_snippet(start, end, text, opts, with);
             return Accepted::Edited(from);
         }
         if buf.cursor >= start && buf.cursor <= end {
@@ -530,7 +530,7 @@ impl FileView {
             return Accepted::Nothing;
         }
         let from = edits.iter().map(|(a, _, _)| a.line).min().unwrap_or(0);
-        self.snippet_session = None;
+        buf.snippet = None;
         match buf.apply_edits_atomic(edits) {
             Some(_) => Accepted::Edited(from),
             None => Accepted::Nothing,

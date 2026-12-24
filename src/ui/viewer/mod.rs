@@ -1058,8 +1058,6 @@ pub struct FileView {
     swatches: swatches::Swatches,
     /// Active in-memory word/snippet/LSP completion popup anchored to the cursor (SPEC 19/26).
     pub completion: Option<crate::files::complete::EditorCompletionPopup>,
-    /// Active interactive snippet tabstop session (SPEC 26).
-    pub snippet_session: Option<crate::files::snippets::ActiveSnippetSession>,
     /// Compact LSP status badge shown in the editor footer (e.g. `"LSP: ts"`, SPEC 26).
     pub lsp_status: Option<String>,
     /// The language server of this file is starting (SPEC 40).
@@ -1153,7 +1151,6 @@ impl FileView {
             swatches: swatches::Swatches::default(),
             wrap_at: None,
             completion: None,
-            snippet_session: None,
             lsp_status: None,
             lsp_starting: false,
             lsp_strip: None,
@@ -1684,7 +1681,6 @@ impl FileView {
         self.lsp_hover = None;
         self.lsp_signature = None;
         self.lsp_code_actions = None;
-        self.snippet_session = None;
         if let Some(search) = self.search.as_mut().filter(|s| !s.query.is_empty()) {
             search.matches.clear();
             search.current = None;

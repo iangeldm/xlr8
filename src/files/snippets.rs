@@ -136,8 +136,8 @@ impl ActiveSnippetSession {
 
     /// Adjusts the session and all tabstop coordinates after replacing
     /// `[edit_start, old_end)` with text ending at `new_end`.
-    /// Returns `false` if the edit occurred outside the snippet range.
-    #[allow(dead_code)]
+    /// Returns `false` if the edit occurred outside the snippet range or
+    /// removed it.
     pub fn adjust_for_edit(
         &mut self,
         edit_start: CursorPos,
@@ -147,11 +147,22 @@ impl ActiveSnippetSession {
         if edit_start < self.start || old_end > self.end {
             return false;
         }
+        // An edit over every stop, and more, takes the snippet away (an undo).
+        let first = self.stops.iter().map(|s| s.start).min();
+        let last = self.stops.iter().map(|s| s.end).max();
+        if let (Some(first), Some(last)) = (first, last)
+            && (edit_start < first && old_end >= last || edit_start <= first && old_end > last)
+        {
+            return false;
+        }
         self.end = shift_pos(self.end, edit_start, old_end, new_end);
         for (idx, stop) in self.stops.iter_mut().enumerate() {
-            if idx == self.current && edit_start >= stop.start && old_end <= stop.end {
+            let inside = edit_start >= stop.start && old_end <= stop.end;
+            // Text put right where another stop starts goes before it.
+            let holds = idx == self.current || edit_start > stop.start || edit_start < old_end;
+            if inside && holds {
                 stop.end = shift_pos(stop.end, edit_start, old_end, new_end);
-            } else {
+            } else if stop.end > edit_start || (stop.start == edit_start && idx > self.current) {
                 stop.start = shift_pos(stop.start, edit_start, old_end, new_end);
                 stop.end = shift_pos(stop.end, edit_start, old_end, new_end);
             }
@@ -711,14 +722,16 @@ mod tests {
         let mut buf = CodeBuffer::from_str_with_meta("!", None);
         buf.cursor = CursorPos::new(0, 1);
 
+        buf.expand_snippet(
+            CursorPos::new(0, 0),
+            CursorPos::new(0, 1),
+            &cands[0].body_text,
+            EditOptions::default(),
+            Vec::new(),
+        );
         let session = buf
-            .expand_snippet(
-                CursorPos::new(0, 0),
-                CursorPos::new(0, 1),
-                &cands[0].body_text,
-                EditOptions::default(),
-                Vec::new(),
-            )
+            .snippet
+            .clone()
             .expect("html5 snippet should produce tabstop session");
 
         let expected = "\

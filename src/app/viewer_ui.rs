@@ -2821,7 +2821,7 @@ impl App {
             Key::Named(NamedKey::Escape) => {
                 // Out of a diff, once nothing is left to close.
                 let nothing = |v: &FileView| {
-                    v.snippet_session.is_none()
+                    v.buffer.as_ref().is_none_or(|b| b.snippet.is_none())
                         && v.lsp_hover.is_none()
                         && v.lsp_signature.is_none()
                 };
@@ -2829,11 +2829,11 @@ impl App {
                     return true;
                 }
                 if let Some(view) = self.active_file_view_mut() {
-                    view.snippet_session = None;
                     view.lsp_hover = None;
                     view.lsp_signature = None;
                     view.lsp_code_actions = None;
                     if let Some(buf) = view.buffer.as_mut() {
+                        buf.snippet = None;
                         buf.anchor = None;
                     }
                 }
@@ -2842,30 +2842,10 @@ impl App {
             }
             Key::Named(NamedKey::Tab) if !mods.ctrl() && !mods.alt() && !mods.super_key() => {
                 // If a snippet tabstop session is active, Tab / Shift+Tab jumps between stops.
-                let jumped = if let Some(view) = self.active_file_view_mut()
-                    && let (Some(session), Some(buf)) =
-                        (view.snippet_session.as_mut(), view.buffer.as_mut())
-                {
-                    if mods.shift() {
-                        if let Some(stop) = session.retreat() {
-                            buf.apply_snippet_stop(stop);
-                            true
-                        } else {
-                            false
-                        }
-                    } else if let Some((stop, keep_active)) = session.advance() {
-                        buf.apply_snippet_stop(stop);
-                        if !keep_active {
-                            view.snippet_session = None;
-                        }
-                        true
-                    } else {
-                        view.snippet_session = None;
-                        false
-                    }
-                } else {
-                    false
-                };
+                let jumped = self
+                    .active_file_view_mut()
+                    .and_then(|v| v.buffer.as_mut())
+                    .is_some_and(|b| b.snippet_jump(mods.shift()));
                 if jumped {
                     self.schedule_redraw();
                     return true;

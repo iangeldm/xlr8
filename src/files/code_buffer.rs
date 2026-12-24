@@ -279,6 +279,8 @@ pub struct CodeBuffer {
     /// Changes the other buffers of the file have not seen; none are kept
     /// while there is no other.
     pending_splices: Vec<LineSplice>,
+    /// The snippet being filled in: its stops move with every edit.
+    pub snippet: Option<super::snippets::ActiveSnippetSession>,
     /// Queued incremental LSP deltas emitted by buffer mutations (SPEC 26).
     pending_lsp_deltas: Vec<crate::lsp::protocol::TextDocumentContentChangeEvent>,
 }
@@ -306,6 +308,7 @@ impl CodeBuffer {
             history: Rc::default(),
             watched: false,
             pending_splices: Vec::new(),
+            snippet: None,
             pending_lsp_deltas: Vec::new(),
         }
     }
@@ -337,6 +340,7 @@ impl CodeBuffer {
             history: Rc::default(),
             watched: false,
             pending_splices: Vec::new(),
+            snippet: None,
             pending_lsp_deltas: Vec::new(),
         }
     }
@@ -374,6 +378,7 @@ impl CodeBuffer {
             history: Rc::default(),
             watched: false,
             pending_splices: Vec::new(),
+            snippet: None,
             pending_lsp_deltas: Vec::new(),
         }
     }
@@ -395,6 +400,7 @@ impl CodeBuffer {
             history: Rc::clone(&self.history),
             watched: false,
             pending_splices: Vec::new(),
+            snippet: None,
             pending_lsp_deltas: Vec::new(),
         }
     }
@@ -434,6 +440,7 @@ impl CodeBuffer {
     /// Takes the changes another buffer of the file made. The cursor stays in
     /// its text.
     pub fn follow(&mut self, edit: &SharedEdit) {
+        self.snippet = None;
         for splice in &edit.splices {
             let start = splice.start.min(self.lines.len());
             let end = (start + splice.removed).min(self.lines.len());
@@ -1022,6 +1029,7 @@ impl CodeBuffer {
         self.preferred_col = None;
         self.version = new_version;
         self.note_splice(start_line, old_lines.len(), &new_lines);
+        self.move_snippet(start_line, &old_lines, &new_lines);
 
         // Coalesce consecutive single-line typing within 400 ms unless the
         // previous entry marks the exact saved version on disk.
@@ -1092,6 +1100,7 @@ impl CodeBuffer {
         self.preferred_col = None;
         self.version = entry.version_before;
         self.note_splice(start, replaced.len(), &entry.old_lines);
+        self.move_snippet(start, &replaced, &entry.old_lines);
         self.history.borrow_mut().redo.push(entry);
         Some(start)
     }
@@ -1124,8 +1133,47 @@ impl CodeBuffer {
         self.preferred_col = None;
         self.version = entry.version_after;
         self.note_splice(start, replaced.len(), &entry.new_lines);
+        self.move_snippet(start, &replaced, &entry.new_lines);
         self.history.borrow_mut().undo.push(entry);
         Some(start)
+    }
+
+    /// Moves the stops of the snippet being filled in with an edit, or ends
+    /// it when the edit is outside.
+    fn move_snippet(&mut self, line: usize, old: &[String], new: &[String]) {
+        if let Some(session) = &mut self.snippet {
+            let (start, old_end, new_end) = changed_span(line, old, new);
+            if !session.adjust_for_edit(start, old_end, new_end) {
+                self.snippet = None;
+            }
+        }
+    }
+
+    /// `Tab` (or `Shift+Tab`, `back`) inside a snippet: selects its next stop.
+    /// `false` without one, or with the cursor out of it.
+    pub fn snippet_jump(&mut self, back: bool) -> bool {
+        let Some(session) = &mut self.snippet else {
+            return false;
+        };
+        if !session.contains(self.cursor) {
+            self.snippet = None;
+            return false;
+        }
+        let stop = if back {
+            session.retreat()
+        } else {
+            match session.advance() {
+                Some((stop, true)) => Some(stop),
+                last => {
+                    self.snippet = None;
+                    last.map(|(stop, _)| stop)
+                }
+            }
+        };
+        if let Some(stop) = stop {
+            self.apply_snippet_stop(stop);
+        }
+        stop.is_some()
     }
 
     /// Prevents the next edit from coalescing with the previous undo entry.
@@ -1243,7 +1291,7 @@ impl CodeBuffer {
 
     /// Expands a snippet template replacing `[start..end)` in a single atomic
     /// Undo step, with the edits that come with it (an `import`), selects the first tabstop (or places the cursor at `$0`), and
-    /// returns an [`ActiveSnippetSession`] when additional tabstops remain.
+    /// follows it in [`Self::snippet`] when additional tabstops remain.
     #[allow(dead_code)]
     pub fn expand_snippet(
         &mut self,
@@ -1252,7 +1300,8 @@ impl CodeBuffer {
         body: &str,
         options: EditOptions,
         with: Vec<(CursorPos, CursorPos, String)>,
-    ) -> Option<super::snippets::ActiveSnippetSession> {
+    ) {
+        self.snippet = None;
         let replaced_from = self.clamp_pos(start);
         let end = self.clamp_pos(end);
         // Where it lands once the other edits push it.
@@ -1276,13 +1325,15 @@ impl CodeBuffer {
         } else {
             let mut edits = with;
             edits.push((replaced_from, end, expanded.text.clone()));
-            self.apply_edits_atomic(edits)?;
+            if self.apply_edits_atomic(edits).is_none() {
+                return;
+            }
         }
 
         if let Some(first) = expanded.stops.first().copied() {
             self.apply_snippet_stop(first);
             if expanded.stops.len() > 1 && first.index != 0 {
-                return Some(super::snippets::ActiveSnippetSession {
+                self.snippet = Some(super::snippets::ActiveSnippetSession {
                     start,
                     end: expanded.end,
                     stops: expanded.stops,
@@ -1290,7 +1341,6 @@ impl CodeBuffer {
                 });
             }
         }
-        None
     }
 
     /// Moves cursor (and selection if non-empty) to `stop`.
@@ -2379,6 +2429,29 @@ fn find_case_insensitive_in_line(line: &str, needle_lower: &str) -> Vec<(usize, 
     out
 }
 
+/// What changes when `old` becomes `new`, both from line `line`: where it
+/// starts, and where it ends before and after.
+fn changed_span(line: usize, old: &[String], new: &[String]) -> (CursorPos, CursorPos, CursorPos) {
+    let (old, new) = (old.join("\n"), new.join("\n"));
+    let same = |a: &mut dyn Iterator<Item = (char, char)>| -> usize {
+        a.take_while(|(x, y)| x == y)
+            .map(|(x, _)| x.len_utf8())
+            .sum()
+    };
+    let head = same(&mut old.chars().zip(new.chars()));
+    let tail = same(&mut old[head..].chars().rev().zip(new[head..].chars().rev()));
+    let at = |text: &str, offset: usize| {
+        let before = &text[..offset];
+        let col = before.rfind('\n').map_or(offset, |i| offset - i - 1);
+        CursorPos::new(line + before.matches('\n').count(), col)
+    };
+    (
+        at(&old, head),
+        at(&old, old.len() - tail),
+        at(&new, new.len() - tail),
+    )
+}
+
 /// Where `pos` ends up once `start..end` becomes `text`.
 fn moved_by_edit(pos: CursorPos, start: CursorPos, end: CursorPos, text: &str) -> CursorPos {
     if pos < start || (pos == start && start < end) {
@@ -2402,6 +2475,63 @@ fn moved_by_edit(pos: CursorPos, start: CursorPos, end: CursorPos, text: &str) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `for (${1:i} = 0; ${2:n}) { $0 }`, on a line of its own.
+    fn filling_a_snippet() -> (CodeBuffer, EditOptions) {
+        let opts = EditOptions {
+            tab_size: 4,
+            insert_spaces: true,
+            auto_close_brackets: false,
+        };
+        let mut buf = CodeBuffer::from_str_with_meta("\nlast", None);
+        let at = CursorPos::new(0, 0);
+        let body = "for (${1:i} = 0; ${2:n}) {\n$0\n}";
+        buf.expand_snippet(at, at, body, opts, Vec::new());
+        assert_eq!(buf.selected_text().as_deref(), Some("i"));
+        (buf, opts)
+    }
+
+    #[test]
+    fn the_stops_of_a_snippet_follow_what_is_typed() {
+        let (mut buf, opts) = filling_a_snippet();
+        for ch in "index".chars() {
+            buf.type_char(ch, opts);
+        }
+        assert!(buf.snippet_jump(false));
+        assert_eq!(buf.selected_text().as_deref(), Some("n"));
+        assert!(buf.snippet_jump(true));
+        assert_eq!(buf.selected_text().as_deref(), Some("index"));
+        buf.insert_text("a\nb");
+        assert!(buf.snippet_jump(false));
+        assert_eq!(buf.selected_text().as_deref(), Some("n"));
+        buf.undo();
+        assert_eq!(buf.line(0), "for (index = 0; n) {");
+        assert!(buf.snippet_jump(true));
+        assert_eq!(buf.selected_text().as_deref(), Some("index"));
+        assert!(buf.snippet_jump(false));
+        // `$0` is the last one: the snippet ends there.
+        assert!(buf.snippet_jump(false));
+        assert_eq!(buf.cursor, CursorPos::new(1, 0));
+        assert!(buf.snippet.is_none());
+        assert!(!buf.snippet_jump(false));
+    }
+
+    #[test]
+    fn a_snippet_ends_when_the_cursor_or_an_edit_leaves_it() {
+        let (mut buf, _) = filling_a_snippet();
+        buf.move_doc_end(false);
+        assert!(!buf.snippet_jump(false));
+        assert!(buf.snippet.is_none());
+        let (mut buf, _) = filling_a_snippet();
+        buf.move_doc_end(false);
+        buf.insert_text("x");
+        assert!(buf.snippet.is_none());
+        // Undoing it, too: `Tab` indents again.
+        let (mut buf, _) = filling_a_snippet();
+        buf.undo();
+        assert_eq!(buf.line(0), "");
+        assert!(buf.snippet.is_none());
+    }
 
     #[test]
     fn deleting_and_selecting_up_to_the_edges_of_the_line() {
