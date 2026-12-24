@@ -71,6 +71,8 @@ mod bench_remote_ui;
 mod bench_run;
 mod bench_ssh_ui;
 mod bench_typing;
+mod frame_chrome_ui;
+mod frame_panes_ui;
 mod frame_ui;
 mod keys_ui;
 mod pointer_ui;
