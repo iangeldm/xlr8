@@ -1035,29 +1035,8 @@ impl CodeBuffer {
             history.next_version - 1
         };
 
-        let old_total_lines = self.lines.len();
-        let old_lines: Vec<String> = self
-            .lines
-            .splice(start_line..end_line_excl, new_lines.iter().cloned())
-            .collect();
-        if old_total_lines <= crate::bench::SPEC26_MAX_LSP_FILE_LINES {
-            self.pending_lsp_deltas
-                .push(crate::lsp::sync::delta_from_line_splice(
-                    start_line,
-                    &old_lines,
-                    old_total_lines,
-                    &new_lines,
-                ));
-        }
-        if self.lines.is_empty() {
-            self.lines.push(String::new());
-        }
-        self.cursor = self.clamp_pos(cursor_after);
-        self.anchor = anchor_after.map(|a| self.clamp_pos(a));
-        self.preferred_col = None;
-        self.version = new_version;
-        self.note_splice(start_line, old_lines.len(), &new_lines);
-        self.move_snippet(start_line, &old_lines, &new_lines);
+        let after = (cursor_after, anchor_after, new_version);
+        let old_lines = self.splice_lines(start_line..end_line_excl, &new_lines, after);
 
         // Coalesce consecutive single-line typing within 400 ms unless the
         // previous entry marks the exact saved version on disk.
@@ -1100,35 +1079,55 @@ impl CodeBuffer {
         start_line
     }
 
-    /// Undoes the last edit. Returns the earliest modified line if an undo
-    /// step was applied.
-    pub fn undo(&mut self) -> Option<usize> {
-        let entry = self.history.borrow_mut().undo.pop()?;
-        let start = entry.start_line;
+    /// Puts `new_lines` in the place of `range`, tells the language server,
+    /// the other views and the snippet, and leaves the cursor, the anchor and
+    /// the version of `after`. Answers the lines there were.
+    fn splice_lines(
+        &mut self,
+        range: std::ops::Range<usize>,
+        new_lines: &[String],
+        after: (CursorPos, Option<CursorPos>, u64),
+    ) -> Vec<String> {
+        let start = range.start;
         let old_total_lines = self.lines.len();
-        let end = (start + entry.new_lines.len()).min(self.lines.len());
-        let replaced: Vec<String> = self
+        let old_lines: Vec<String> = self
             .lines
-            .splice(start..end, entry.old_lines.iter().cloned())
+            .splice(range, new_lines.iter().cloned())
             .collect();
         if old_total_lines <= crate::bench::SPEC26_MAX_LSP_FILE_LINES {
             self.pending_lsp_deltas
                 .push(crate::lsp::sync::delta_from_line_splice(
                     start,
-                    &replaced,
+                    &old_lines,
                     old_total_lines,
-                    &entry.old_lines,
+                    new_lines,
                 ));
         }
         if self.lines.is_empty() {
             self.lines.push(String::new());
         }
-        self.cursor = self.clamp_pos(entry.cursor_before);
-        self.anchor = entry.anchor_before.map(|a| self.clamp_pos(a));
+        let (cursor, anchor, version) = after;
+        self.cursor = self.clamp_pos(cursor);
+        self.anchor = anchor.map(|a| self.clamp_pos(a));
         self.preferred_col = None;
-        self.version = entry.version_before;
-        self.note_splice(start, replaced.len(), &entry.old_lines);
-        self.move_snippet(start, &replaced, &entry.old_lines);
+        self.version = version;
+        self.note_splice(start, old_lines.len(), new_lines);
+        self.move_snippet(start, &old_lines, new_lines);
+        old_lines
+    }
+
+    /// Undoes the last edit. Returns the earliest modified line if an undo
+    /// step was applied.
+    pub fn undo(&mut self) -> Option<usize> {
+        let entry = self.history.borrow_mut().undo.pop()?;
+        let start = entry.start_line;
+        let end = (start + entry.new_lines.len()).min(self.lines.len());
+        let before = (
+            entry.cursor_before,
+            entry.anchor_before,
+            entry.version_before,
+        );
+        self.splice_lines(start..end, &entry.old_lines, before);
         self.history.borrow_mut().redo.push(entry);
         Some(start)
     }
@@ -1138,30 +1137,9 @@ impl CodeBuffer {
     pub fn redo(&mut self) -> Option<usize> {
         let entry = self.history.borrow_mut().redo.pop()?;
         let start = entry.start_line;
-        let old_total_lines = self.lines.len();
         let end = (start + entry.old_lines.len()).min(self.lines.len());
-        let replaced: Vec<String> = self
-            .lines
-            .splice(start..end, entry.new_lines.iter().cloned())
-            .collect();
-        if old_total_lines <= crate::bench::SPEC26_MAX_LSP_FILE_LINES {
-            self.pending_lsp_deltas
-                .push(crate::lsp::sync::delta_from_line_splice(
-                    start,
-                    &replaced,
-                    old_total_lines,
-                    &entry.new_lines,
-                ));
-        }
-        if self.lines.is_empty() {
-            self.lines.push(String::new());
-        }
-        self.cursor = self.clamp_pos(entry.cursor_after);
-        self.anchor = entry.anchor_after.map(|a| self.clamp_pos(a));
-        self.preferred_col = None;
-        self.version = entry.version_after;
-        self.note_splice(start, replaced.len(), &entry.new_lines);
-        self.move_snippet(start, &replaced, &entry.new_lines);
+        let after = (entry.cursor_after, entry.anchor_after, entry.version_after);
+        self.splice_lines(start..end, &entry.new_lines, after);
         self.history.borrow_mut().undo.push(entry);
         Some(start)
     }
@@ -2963,6 +2941,90 @@ mod tests {
                 assert_eq!(buf.is_dirty(), bufs[0].is_dirty(), "step {step}");
                 assert_eq!(buf.clamp_pos(buf.cursor), buf.cursor, "step {step}");
             }
+        }
+    }
+
+    /// What a language server holds after `deltas`.
+    fn applied(
+        text: &str,
+        deltas: Vec<crate::lsp::protocol::TextDocumentContentChangeEvent>,
+    ) -> String {
+        let mut text = text.to_owned();
+        for delta in deltas {
+            let Some(range) = delta.range else {
+                text = delta.text;
+                continue;
+            };
+            let at = |pos: crate::lsp::protocol::LspPosition| {
+                let mut start = 0;
+                for _ in 0..pos.line {
+                    start += text[start..]
+                        .find('\n')
+                        .map_or(text.len() - start, |i| i + 1);
+                }
+                let line = text[start..].split('\n').next().unwrap_or("");
+                start + crate::lsp::utf16::utf16_to_byte_col(line, pos.character)
+            };
+            let (from, to) = (at(range.start), at(range.end));
+            text.replace_range(from..to, &delta.text);
+        }
+        text
+    }
+
+    #[test]
+    fn random_edits_undo_to_the_start_and_reach_the_language_server() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut random = |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n.max(1) as u64) as usize
+        };
+        let start = "uno\n\tdos ñandú 🚀\n\n{ tres }\n  cuatro;\n";
+        let slash = comment_style_for_path(Path::new("a.rs"));
+        let opts = EditOptions::default();
+        for round in 0..150 {
+            let mut buf = CodeBuffer::from_str_with_meta(start, None);
+            let mut server = start.to_owned();
+            for step in 0..40 {
+                let line = random(buf.line_count());
+                let col = random(buf.line(line).len() + 1);
+                let pos = buf.clamp_pos(CursorPos::new(line, col));
+                buf.set_cursor(pos, random(3) == 0);
+                match random(22) {
+                    0 => drop(buf.undo()),
+                    1 => drop(buf.redo()),
+                    2 => drop(buf.insert_newline(opts)),
+                    3 => drop(buf.backspace(opts)),
+                    4 => drop(buf.delete()),
+                    5 => drop(buf.insert_text("a\nñ🚀\n")),
+                    6 => drop(buf.move_lines(random(2) == 0)),
+                    7 => drop(buf.duplicate_lines()),
+                    8 => drop(buf.replace_all("a", "bb", false)),
+                    9 => drop(buf.indent(opts)),
+                    10 => drop(buf.unindent(opts)),
+                    11 => drop(buf.toggle_comment(slash)),
+                    12 => drop(buf.delete_word_backward()),
+                    13 => drop(buf.delete_word_forward()),
+                    14 => drop(buf.delete_line_backward()),
+                    15 => drop(buf.delete_line_forward()),
+                    16 => drop(buf.cut_selection()),
+                    17 => drop(buf.insert_around("<b>", "</b>")),
+                    18 => drop(buf.insert_newline_between_tags(opts)),
+                    19 => buf.select_all(),
+                    _ => drop(buf.type_char(['x', '(', '"', ')'][random(4)], opts)),
+                }
+                server = applied(&server, buf.take_lsp_deltas());
+                assert_eq!(server, buf.lines.join("\n"), "round {round}, step {step}");
+                assert_eq!(buf.clamp_pos(buf.cursor), buf.cursor);
+            }
+            while buf.redo().is_some() {}
+            let end = buf.lines.clone();
+            while buf.undo().is_some() {}
+            assert_eq!(buf.lines.join("\n"), start, "round {round}");
+            assert!(!buf.is_dirty());
+            while buf.redo().is_some() {}
+            assert_eq!(buf.lines, end, "round {round}");
         }
     }
 
