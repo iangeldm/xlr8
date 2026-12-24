@@ -68,6 +68,7 @@ mod ui;
 mod update;
 mod usage;
 mod utilities;
+mod yaml;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;

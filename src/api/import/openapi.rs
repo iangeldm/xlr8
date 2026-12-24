@@ -3,7 +3,7 @@
 //! security schemes as auth. Only internal `$ref`s are followed.
 
 use serde_json::{Map, Value, json};
-use yaml_rust2::{Yaml, YamlLoader};
+use yaml_rust2::Yaml;
 
 use super::{Imported, MAX_ENDPOINTS};
 use crate::api::model::{
@@ -16,7 +16,9 @@ use crate::api::url::{path_rows, url_with_query};
 const MAX_DEPTH: usize = 5;
 
 pub fn from_yaml(text: &str) -> Result<Value, String> {
-    let docs = YamlLoader::load_from_str(text).map_err(|err| format!("Invalid YAML: {err}"))?;
+    let docs = crate::yaml::load(text)
+        .ok_or_else(|| "Invalid YAML: nested too deeply".to_owned())?
+        .map_err(|err| format!("Invalid YAML: {err}"))?;
     docs.first()
         .map(|d| to_json(d, 0))
         .ok_or_else(|| "The file is empty".to_owned())

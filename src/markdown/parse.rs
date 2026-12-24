@@ -269,7 +269,25 @@ enum Kind {
     Skip,
 }
 
+/// Tags inside one another that are drawn as such. Whoever reads the tree
+/// calls itself for each level, so more could use up the stack.
+const MAX_NESTING: usize = 64;
+
 impl Kind {
+    /// Whether it holds blocks inside a block of its own.
+    fn nests(&self) -> bool {
+        matches!(
+            self,
+            Self::Quote(_)
+                | Self::List { .. }
+                | Self::Item(_)
+                | Self::Table { .. }
+                | Self::Row { .. }
+                | Self::Cell { .. }
+                | Self::Details { .. }
+        )
+    }
+
     fn is_inline(&self) -> bool {
         matches!(
             self,
@@ -417,7 +435,10 @@ impl Builder {
         &mut self.stack[last]
     }
 
-    fn open(&mut self, kind: Kind, html: Option<&OpenTag<'_>>) {
+    fn open(&mut self, mut kind: Kind, html: Option<&OpenTag<'_>>) {
+        if self.stack.len() > MAX_NESTING && kind.nests() {
+            kind = Kind::Group;
+        }
         if !kind.is_inline() {
             self.start_block();
         }
@@ -668,7 +689,11 @@ impl Builder {
     fn push_wrapped(&mut self, mut frame: Frame, wrap: &dyn Fn(Vec<Inline>) -> Inline) {
         if frame.blocks.is_empty() {
             frame.settle();
-            if !frame.inlines.is_empty() {
+            if self.stack.len() > MAX_NESTING {
+                for inline in frame.inlines {
+                    self.push_inline(inline);
+                }
+            } else if !frame.inlines.is_empty() {
                 self.push_inline(wrap(frame.inlines));
             }
         } else {
@@ -1388,6 +1413,36 @@ mod tests {
             );
         }
         assert!(matches!(&doc.blocks[5].kind, MdBlockKind::Quote(b) if b.len() == 1));
+    }
+
+    #[test]
+    fn a_tree_has_a_bottom() {
+        for tag in [
+            "> ",
+            "- ",
+            "*a ",
+            "<b>",
+            "<div>",
+            "<details>",
+            "[",
+            "<table><tr><td>",
+        ] {
+            let md = format!("{}end", tag.repeat(20_000));
+            let doc = parse_markdown(&md, 1, false);
+            assert!(!doc.blocks.is_empty(), "{tag}");
+        }
+        let doc = parse_markdown(&format!("{}end", "> ".repeat(3)), 1, false);
+        let depth = |mut blocks: &[MdBlock]| {
+            let mut depth = 0;
+            while let Some(MdBlockKind::Quote(inner)) = blocks.first().map(|b| &b.kind) {
+                depth += 1;
+                blocks = inner;
+            }
+            depth
+        };
+        assert_eq!(depth(&doc.blocks), 3);
+        let doc = parse_markdown(&format!("{}end", "> ".repeat(500)), 1, false);
+        assert_eq!(depth(&doc.blocks), MAX_NESTING);
     }
 
     #[test]

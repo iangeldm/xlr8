@@ -421,7 +421,10 @@ fn validate_toml(text: &str) -> Vec<Diagnostic> {
 // ---------------------------------------------------------------------------
 
 fn validate_yaml(text: &str) -> Vec<Diagnostic> {
-    match yaml_rust2::YamlLoader::load_from_str(text) {
+    let Some(read) = crate::yaml::load(text) else {
+        return Vec::new();
+    };
+    match read {
         Ok(_) => Vec::new(),
         Err(err) => {
             let marker = err.marker();
