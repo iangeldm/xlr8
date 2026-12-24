@@ -285,7 +285,10 @@ fn split_copy_name(name: &str, is_dir: bool) -> (&str, Option<&str>) {
     }
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+/// Copies a folder. Links to folders and broken ones are not copied: answers
+/// how many there were.
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<usize, String> {
+    let mut left_out = 0;
     fs::create_dir(dst).map_err(|e| format!("Cannot create folder copy: {e}"))?;
     let entries = fs::read_dir(src).map_err(|e| format!("Cannot read folder: {e}"))?;
     for entry in entries {
@@ -301,14 +304,16 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
                 && target_meta.is_file()
             {
                 fs::copy(&from, &to).map_err(|e| format!("Cannot copy file: {e}"))?;
+            } else {
+                left_out += 1;
             }
         } else if file_type.is_dir() {
-            copy_dir_recursive(&from, &to)?;
+            left_out += copy_dir_recursive(&from, &to)?;
         } else {
             fs::copy(&from, &to).map_err(|e| format!("Cannot copy file: {e}"))?;
         }
     }
-    Ok(())
+    Ok(left_out)
 }
 
 /// Moves `source` into `dest_dir`, preserving its file name. Validates
@@ -357,9 +362,7 @@ pub fn move_path(source: &Path, dest_dir: &Path) -> Result<FsOpOutcome, String> 
             return Err(format!("Cannot move: {err}"));
         }
         if is_dir {
-            copy_dir_recursive(source, &target)?;
-            fs::remove_dir_all(source)
-                .map_err(|e| format!("Moved copy created, but failed to remove source: {e}"))?;
+            move_dir_by_copy(source, &target)?;
         } else {
             fs::copy(source, &target).map_err(|e| format!("Cannot copy across volumes: {e}"))?;
             fs::remove_file(source)
@@ -371,6 +374,18 @@ pub fn move_path(source: &Path, dest_dir: &Path) -> Result<FsOpOutcome, String> 
         from: Some(source.to_path_buf()),
         is_dir,
     })
+}
+
+/// Moves a folder to another volume. The original stays when it holds links
+/// that were not copied: removing it would lose them.
+fn move_dir_by_copy(source: &Path, target: &Path) -> Result<(), String> {
+    match copy_dir_recursive(source, target)? {
+        0 => fs::remove_dir_all(source)
+            .map_err(|e| format!("Moved copy created, but failed to remove source: {e}")),
+        n => Err(format!(
+            "Copied without {n} links to folders; the original was kept"
+        )),
+    }
 }
 
 /// Deletes `path`, either moving it to the OS trash (`to_trash == true`) or
@@ -408,6 +423,13 @@ pub fn delete(path: &Path, to_trash: bool) -> Result<FsOpOutcome, String> {
 /// `mtime` when available.
 pub fn write_file_atomic(path: &Path, bytes: &[u8]) -> Result<Option<SystemTime>, String> {
     check_valid_target(path)?;
+    // A link keeps pointing at the file it shares.
+    let target = path
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.file_type().is_symlink())
+        .then(|| fs::canonicalize(path).ok())
+        .flatten();
+    let path = target.as_deref().unwrap_or(path);
     let parent = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -502,6 +524,53 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("temp dir");
         dir
+    }
+
+    #[test]
+    fn a_folder_with_links_survives_a_move_by_copy() {
+        let base = temp_dir("move-copy");
+        let (plain, linked) = (base.join("plain"), base.join("linked"));
+        fs::create_dir_all(plain.join("in")).unwrap();
+        fs::create_dir_all(&linked).unwrap();
+        fs::write(plain.join("in").join("a.txt"), "a").unwrap();
+        #[cfg(unix)]
+        let made = std::os::unix::fs::symlink(&plain, linked.join("link")).is_ok();
+        // Unlike a symbolic link, a junction needs no privilege.
+        #[cfg(windows)]
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([linked.join("link"), plain.clone()])
+            .output()
+            .is_ok_and(|out| out.status.success());
+        assert!(made);
+        assert!(move_dir_by_copy(&linked, &base.join("linked 2")).is_err());
+        assert!(linked.join("link").symlink_metadata().is_ok());
+
+        move_dir_by_copy(&plain, &base.join("plain 2")).unwrap();
+        assert!(!plain.exists());
+        assert!(base.join("plain 2").join("in").join("a.txt").is_file());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn saving_through_a_link_keeps_the_link() {
+        let base = temp_dir("link-save");
+        let shared = base.join("shared");
+        fs::create_dir_all(&shared).unwrap();
+        let file = shared.join("a.txt");
+        fs::write(&file, "old").unwrap();
+        let link = base.join("a.txt");
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&file, &link);
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&file, &link);
+        // Windows only lets some accounts create links.
+        if linked.is_ok() {
+            write_file_atomic(&link, b"new").unwrap();
+            assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
+            assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

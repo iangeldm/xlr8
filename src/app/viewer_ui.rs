@@ -206,7 +206,7 @@ impl App {
         let mut doc = crate::files::document::from_text(0, path, buf.lines.join("\n"));
         doc.plain = false;
         doc.line_ending = buf.line_ending;
-        doc.has_utf8_bom = buf.has_utf8_bom;
+        doc.encoding = buf.encoding;
         doc.mtime = buf.disk_mtime;
         Some(doc)
     }

@@ -5,7 +5,7 @@
 //! so local edits stay O(1) in line length and memory stays bounded up to
 //! 100 000 lines.
 //!
-//! Preserves original `LF`/`CRLF` line endings and UTF-8 BOM on round-trip,
+//! Preserves original `LF`/`CRLF` line endings and encoding on round-trip,
 //! tracks exact clean/dirty state via monotonic version ids across undo/redo,
 //! and implements local coding aids: auto-close pairs, auto-indent,
 //! `Tab`/`Shift+Tab`, language-aware comment toggling, move/duplicate lines,
@@ -24,6 +24,29 @@ pub const MAX_UNDO_ENTRIES: usize = 500;
 const UNDO_COALESCE_WINDOW: Duration = Duration::from_millis(400);
 /// Maximum number of lines scanned when looking for a matching bracket.
 const BRACKET_SCAN_LIMIT: usize = 5_000;
+
+/// How the text of a file is written on disk. All but [`Encoding::Utf8`]
+/// start with a byte order mark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Encoding {
+    #[default]
+    Utf8,
+    Utf8Bom,
+    Utf16Le,
+    Utf16Be,
+}
+
+impl Encoding {
+    /// The encoding the byte order mark of `bytes` tells.
+    pub fn of(bytes: &[u8]) -> Self {
+        match bytes {
+            [0xEF, 0xBB, 0xBF, ..] => Self::Utf8Bom,
+            [0xFF, 0xFE, ..] => Self::Utf16Le,
+            [0xFE, 0xFF, ..] => Self::Utf16Be,
+            _ => Self::Utf8,
+        }
+    }
+}
 
 /// Line ending style preserved across load and save.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -249,7 +272,7 @@ struct FileState {
     disk_mtime: Option<SystemTime>,
     external_state: ExternalFileState,
     line_ending: LineEnding,
-    has_utf8_bom: bool,
+    encoding: Encoding,
 }
 
 /// Changes of a buffer for the others of its file.
@@ -264,7 +287,7 @@ pub struct SharedEdit {
 pub struct CodeBuffer {
     pub lines: Vec<String>,
     pub line_ending: LineEnding,
-    pub has_utf8_bom: bool,
+    pub encoding: Encoding,
     pub cursor: CursorPos,
     pub anchor: Option<CursorPos>,
     pub preferred_col: Option<usize>,
@@ -297,7 +320,7 @@ impl CodeBuffer {
         Self {
             lines: vec![String::new()],
             line_ending: LineEnding::Lf,
-            has_utf8_bom: false,
+            encoding: Encoding::Utf8,
             cursor: CursorPos::default(),
             anchor: None,
             preferred_col: None,
@@ -316,9 +339,9 @@ impl CodeBuffer {
     /// Parses UTF-8 text (detecting optional BOM and `LF`/`CRLF` line endings).
     #[cfg(test)]
     pub fn from_str_with_meta(raw: &str, disk_mtime: Option<SystemTime>) -> Self {
-        let (has_utf8_bom, text) = match raw.strip_prefix('\u{FEFF}') {
-            Some(stripped) => (true, stripped),
-            None => (false, raw),
+        let (encoding, text) = match raw.strip_prefix('\u{FEFF}') {
+            Some(stripped) => (Encoding::Utf8Bom, stripped),
+            None => (Encoding::Utf8, raw),
         };
         let line_ending = if text.contains("\r\n") {
             LineEnding::Crlf
@@ -329,7 +352,7 @@ impl CodeBuffer {
         Self {
             lines,
             line_ending,
-            has_utf8_bom,
+            encoding,
             cursor: CursorPos::default(),
             anchor: None,
             preferred_col: None,
@@ -360,14 +383,14 @@ impl CodeBuffer {
     pub fn from_normalized(
         text: &str,
         line_ending: LineEnding,
-        has_utf8_bom: bool,
+        encoding: Encoding,
         disk_mtime: Option<SystemTime>,
     ) -> Self {
         let lines = split_lines_preserving_trailing(text);
         Self {
             lines,
             line_ending,
-            has_utf8_bom,
+            encoding,
             cursor: CursorPos::default(),
             anchor: None,
             preferred_col: None,
@@ -389,7 +412,7 @@ impl CodeBuffer {
         Self {
             lines: self.lines.clone(),
             line_ending: self.line_ending,
-            has_utf8_bom: self.has_utf8_bom,
+            encoding: self.encoding,
             cursor: CursorPos::default(),
             anchor: None,
             preferred_col: None,
@@ -432,7 +455,7 @@ impl CodeBuffer {
                 disk_mtime: self.disk_mtime,
                 external_state: self.external_state,
                 line_ending: self.line_ending,
-                has_utf8_bom: self.has_utf8_bom,
+                encoding: self.encoding,
             },
         })
     }
@@ -457,7 +480,7 @@ impl CodeBuffer {
         self.disk_mtime = state.disk_mtime;
         self.external_state = state.external_state;
         self.line_ending = state.line_ending;
-        self.has_utf8_bom = state.has_utf8_bom;
+        self.encoding = state.encoding;
         self.cursor = self.clamp_pos(self.cursor);
         self.anchor = self.anchor.map(|a| self.clamp_pos(a));
     }
@@ -504,7 +527,7 @@ impl CodeBuffer {
         &mut self,
         text: &str,
         line_ending: LineEnding,
-        has_utf8_bom: bool,
+        encoding: Encoding,
         disk_mtime: Option<SystemTime>,
     ) {
         let lines = split_lines_preserving_trailing(text);
@@ -533,7 +556,7 @@ impl CodeBuffer {
         }
         self.pending_lsp_deltas.clear();
         self.line_ending = line_ending;
-        self.has_utf8_bom = has_utf8_bom;
+        self.encoding = encoding;
         self.mark_saved(self.version, disk_mtime);
     }
 
@@ -574,14 +597,13 @@ impl CodeBuffer {
     }
 
     /// Serializes the buffer back to bytes, preserving `line_ending` and
-    /// `has_utf8_bom`, and optionally trimming trailing spaces/tabs per line.
+    /// `encoding`, and optionally trimming trailing spaces/tabs per line.
     pub fn serialize_bytes(&self, trim_trailing_whitespace: bool) -> Vec<u8> {
         let sep = self.line_ending.as_str().as_bytes();
-        let approx: usize = self.lines.iter().map(String::len).sum::<usize>()
-            + self.lines.len() * sep.len()
-            + usize::from(self.has_utf8_bom) * 3;
+        let approx: usize =
+            self.lines.iter().map(String::len).sum::<usize>() + self.lines.len() * sep.len() + 3;
         let mut out = Vec::with_capacity(approx);
-        if self.has_utf8_bom {
+        if self.encoding != Encoding::Utf8 {
             out.extend_from_slice("\u{FEFF}".as_bytes());
         }
         for (i, line) in self.lines.iter().enumerate() {
@@ -595,7 +617,13 @@ impl CodeBuffer {
             };
             out.extend_from_slice(slice.as_bytes());
         }
-        out
+        let to_bytes: fn(u16) -> [u8; 2] = match self.encoding {
+            Encoding::Utf8 | Encoding::Utf8Bom => return out,
+            Encoding::Utf16Le => u16::to_le_bytes,
+            Encoding::Utf16Be => u16::to_be_bytes,
+        };
+        let text = String::from_utf8_lossy(&out);
+        text.encode_utf16().flat_map(to_bytes).collect()
     }
 
     /// Produces `\n`-joined text and line start byte offsets for syntax
@@ -2557,7 +2585,7 @@ mod tests {
     fn preserves_lf_crlf_and_utf8_bom_on_round_trip() {
         let raw_crlf = "\u{FEFF}first line  \r\nsecond\t\r\n";
         let buf = CodeBuffer::from_bytes(raw_crlf.as_bytes(), None).expect("utf8");
-        assert!(buf.has_utf8_bom);
+        assert_eq!(buf.encoding, Encoding::Utf8Bom);
         assert_eq!(buf.line_ending, LineEnding::Crlf);
         assert_eq!(buf.lines, vec!["first line  ", "second\t", ""]);
         assert_eq!(buf.serialize_bytes(false), raw_crlf.as_bytes());
@@ -2568,7 +2596,7 @@ mod tests {
 
         let raw_lf = "a\nb\n";
         let buf_lf = CodeBuffer::from_str_with_meta(raw_lf, None);
-        assert!(!buf_lf.has_utf8_bom);
+        assert_eq!(buf_lf.encoding, Encoding::Utf8);
         assert_eq!(buf_lf.line_ending, LineEnding::Lf);
         assert_eq!(buf_lf.serialize_bytes(false), raw_lf.as_bytes());
     }
@@ -2919,7 +2947,7 @@ mod tests {
                 8 => drop(buf.replace_all("a", "bb", false)),
                 9 => buf.mark_saved(buf.version, None),
                 10 if random(20) == 0 => {
-                    buf.reload("uno\nnuevo\n\ncuatro", LineEnding::Lf, false, None)
+                    buf.reload("uno\nnuevo\n\ncuatro", LineEnding::Lf, Encoding::Utf8, None)
                 }
                 _ => drop(buf.type_char(['x', '(', 'é'][random(3)], opts)),
             }
@@ -2976,13 +3004,13 @@ mod tests {
         buf.set_cursor(CursorPos::new(2, 1), false);
         buf.insert_text("!");
         buf.mark_saved(buf.version, None);
-        buf.reload("new\na\nb\nc!", LineEnding::Crlf, false, None);
+        buf.reload("new\na\nb\nc!", LineEnding::Crlf, Encoding::Utf8, None);
         assert_eq!(buf.cursor, CursorPos::new(3, 2));
         assert!(!buf.is_dirty() && buf.undo().is_none());
         assert_eq!(buf.serialize_bytes(false), b"new\r\na\r\nb\r\nc!");
         assert!(buf.take_lsp_deltas().is_empty());
         for text in ["", "a", "a\na\na", "a\n"] {
-            buf.reload(text, LineEnding::Lf, false, None);
+            buf.reload(text, LineEnding::Lf, Encoding::Utf8, None);
             assert_eq!(buf.lines.join("\n"), text);
         }
     }

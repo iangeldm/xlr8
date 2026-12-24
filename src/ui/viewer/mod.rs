@@ -1765,13 +1765,13 @@ impl FileView {
                     self.doc_id = Some(doc.id);
                     if editable {
                         self.hidden_lines = (u64::MAX, Vec::new());
-                        let (ending, bom) = (doc.line_ending, doc.has_utf8_bom);
+                        let (ending, encoding) = (doc.line_ending, doc.encoding);
                         if let Some(buf) = &mut self.buffer {
                             // The other views of the file follow it.
-                            buf.reload(&doc.text, ending, bom, doc.mtime);
+                            buf.reload(&doc.text, ending, encoding, doc.mtime);
                         } else {
                             let buf =
-                                CodeBuffer::from_normalized(&doc.text, ending, bom, doc.mtime);
+                                CodeBuffer::from_normalized(&doc.text, ending, encoding, doc.mtime);
                             self.buffer = Some(buf);
                         }
                         // Drop `Document` so editable files do not retain two copies in RAM.
@@ -1800,7 +1800,7 @@ impl FileView {
                             self.buffer = Some(CodeBuffer::from_normalized(
                                 &doc.text,
                                 doc.line_ending,
-                                doc.has_utf8_bom,
+                                doc.encoding,
                                 doc.mtime,
                             ));
                         }
@@ -3619,17 +3619,21 @@ fn render_editor_footer(
     let left_end = left_x + left_shaped.width;
     p.emit_centered_y(&left_shaped, left_x, footer.y, footer.h, muted, footer);
 
-    let (line_ending, has_bom) = if let Some(buf) = &view.buffer {
-        (buf.line_ending, buf.has_utf8_bom)
+    let (line_ending, encoding) = if let Some(buf) = &view.buffer {
+        (buf.line_ending, buf.encoding)
     } else if let Some(doc) = &view.doc {
-        (doc.line_ending, doc.has_utf8_bom)
+        (doc.line_ending, doc.encoding)
     } else {
-        (LineEnding::Lf, false)
+        (LineEnding::Lf, crate::files::code_buffer::Encoding::Utf8)
     };
     let indent = view
         .effective_indent(params.tab_size, params.insert_spaces)
         .footer_label();
-    let encoding = if has_bom { "UTF-8 BOM" } else { "UTF-8" };
+    let encoding = if encoding == crate::files::code_buffer::Encoding::Utf8Bom {
+        "UTF-8 BOM"
+    } else {
+        "UTF-8"
+    };
     let lang = language_label(&view.path);
 
     // Paint right-to-left so narrower panes gracefully drop less critical items first.
@@ -3959,7 +3963,7 @@ mod tests {
             plain: false,
             max_columns: 10,
             line_ending: crate::files::code_buffer::LineEnding::Lf,
-            has_utf8_bom: false,
+            encoding: Default::default(),
             mtime: None,
         }
     }

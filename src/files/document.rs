@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use super::code_buffer::LineEnding;
+use super::code_buffer::{Encoding, LineEnding};
 use crate::media::MediaKind;
 
 /// Identifier of a loaded document (the request that read it).
@@ -50,8 +50,8 @@ pub struct Document {
     pub max_columns: u32,
     /// Original line ending style on disk (SPEC 18).
     pub line_ending: LineEnding,
-    /// Whether the original file began with a UTF-8 BOM (`0xEF 0xBB 0xBF`).
-    pub has_utf8_bom: bool,
+    /// How the file is written on disk.
+    pub encoding: Encoding,
     /// Last-modified timestamp read from disk when opened.
     pub mtime: Option<SystemTime>,
 }
@@ -141,7 +141,7 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
         bytes = unpacked;
     }
     let force_plain = force_plain || compressed || (drawing && size > LARGE_BYTES);
-    let has_utf8_bom = bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
+    let encoding = Encoding::of(&bytes);
     let decoded = decode(&bytes);
     let line_ending = if decoded.contains("\r\n") {
         LineEnding::Crlf
@@ -156,25 +156,16 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
             lines: Some(u32::try_from(starts.len()).unwrap_or(u32::MAX)),
         });
     }
-    let max_columns = (0..starts.len())
-        .map(|i| {
-            let start = starts[i] as usize;
-            let end = starts
-                .get(i + 1)
-                .map_or(text.len(), |&n| (n as usize).saturating_sub(1));
-            display_columns(text.get(start..end).unwrap_or(""))
-        })
-        .max()
-        .unwrap_or(0);
+    let max_columns = widest_line(&text);
     Ok(Document {
         id,
         path: path.to_path_buf(),
         text: Arc::from(text),
         line_starts: Arc::from(starts),
         plain: force_plain,
-        max_columns: u32::try_from(max_columns).unwrap_or(u32::MAX),
+        max_columns,
         line_ending,
-        has_utf8_bom,
+        encoding,
         mtime,
     })
 }
@@ -184,25 +175,16 @@ pub fn load(id: DocId, path: &Path, force_plain: bool) -> Result<Document, OpenE
 pub fn from_text(id: DocId, path: &Path, text: String) -> Document {
     let text = normalize_newlines(text);
     let starts = line_starts(&text);
-    let max_columns = (0..starts.len())
-        .map(|i| {
-            let start = starts[i] as usize;
-            let end = starts
-                .get(i + 1)
-                .map_or(text.len(), |&n| (n as usize).saturating_sub(1));
-            display_columns(text.get(start..end).unwrap_or(""))
-        })
-        .max()
-        .unwrap_or(0);
+    let max_columns = widest_line(&text);
     Document {
         id,
         path: path.to_path_buf(),
         text: Arc::from(text),
         line_starts: Arc::from(starts),
         plain: true,
-        max_columns: u32::try_from(max_columns).unwrap_or(u32::MAX),
+        max_columns,
         line_ending: LineEnding::Lf,
-        has_utf8_bom: false,
+        encoding: Encoding::Utf8,
         mtime: None,
     }
 }
@@ -369,6 +351,12 @@ pub fn find_all(
     out
 }
 
+/// Display columns of the widest line of `text`.
+fn widest_line(text: &str) -> u32 {
+    let widest = text.split('\n').map(display_columns).max().unwrap_or(0);
+    u32::try_from(widest).unwrap_or(u32::MAX)
+}
+
 /// Display columns of `line` with tabs expanded, capped at
 /// [`MAX_PAINTED_CHARS`] + 1.
 pub fn display_columns(line: &str) -> usize {
@@ -477,6 +465,26 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_saved_in_the_encoding_it_had() {
+        let text = "\u{FEFF}ñandú 🚀\r\nend\r\n";
+        let le: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let be: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        for bytes in [text.as_bytes(), &text.as_bytes()[3..], &le, &be] {
+            let path = temp_file("encoding", bytes);
+            let doc = load(1, &path, false).expect("text");
+            assert_eq!(&*doc.text, "ñandú 🚀\nend\n");
+            let buffer = crate::files::code_buffer::CodeBuffer::from_normalized(
+                &doc.text,
+                doc.line_ending,
+                doc.encoding,
+                doc.mtime,
+            );
+            assert_eq!(buffer.serialize_bytes(false), bytes, "{:?}", doc.encoding);
+            let _ = fs::remove_file(&path);
+        }
+    }
+
+    #[test]
     fn lines_and_newlines() {
         let path = temp_file("lines", b"a\r\nb\rc\n\td\n");
         let doc = load(1, &path, false).expect("text");
@@ -489,13 +497,13 @@ mod tests {
         assert_eq!(doc.max_columns, 5);
         assert!(!doc.plain);
         assert_eq!(doc.line_ending, LineEnding::Crlf);
-        assert!(!doc.has_utf8_bom);
+        assert_eq!(doc.encoding, Encoding::Utf8);
         assert!(doc.mtime.is_some());
         let _ = fs::remove_file(path);
 
         let bom_path = temp_file("bom", b"\xEF\xBB\xBFhello\nworld");
         let bom_doc = load(2, &bom_path, false).expect("bom");
-        assert!(bom_doc.has_utf8_bom);
+        assert_eq!(bom_doc.encoding, Encoding::Utf8Bom);
         assert_eq!(bom_doc.line_ending, LineEnding::Lf);
         assert_eq!(&*bom_doc.text, "hello\nworld");
         let _ = fs::remove_file(bom_path);
