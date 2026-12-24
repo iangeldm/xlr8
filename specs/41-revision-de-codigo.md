@@ -243,7 +243,7 @@ El registro, `specs/41-hallazgos.md`, tiene esta forma:
 - [ ] `--bench perf`, `--bench typing` y `--bench files`: seis ejecuciones alternadas frente a la v1.15.0 en la misma máquina, por medianas. Ninguna medida empeora más de un 5 %.
 - [ ] Si una supera ese 5 %, solo se acepta si los rangos se solapan y otras seis ejecuciones no confirman la subida. Se anotan las dos tandas.
 - [x] El binario no crece.
-- [ ] fmt, clippy y tests pasan en CI en Windows, Ubuntu y macOS, con y sin las features por defecto.
+- [x] fmt, clippy y tests pasan en CI en Windows, Ubuntu y macOS, con y sin las features por defecto.
 
 ---
 
@@ -275,7 +275,7 @@ El registro, `specs/41-hallazgos.md`, tiene esta forma:
 
 - **Lectura parcial.** El alcance pedía leer cada módulo. Se leyó entero el 22 % de `src/`, por partes otro 29 % y el 49 % restante solo se barrió con búsquedas de patrones, clippy y entradas aleatorias. El detalle por módulo está en el registro.
 - **Desplazamiento del visor, sin resolver.** `scroll_frame_p99_ms` subió un 6,9 % y un 10,9 % en las dos primeras tandas y bajó un 1,0 % en la tercera; los rangos se solapan en las tres. Con la regla de esta spec no se puede aceptar: la segunda tanda confirmó la subida. No se encontró la causa en el código. La segunda tanda, en parte, y la tercera entera se midieron con un juego abierto; el usuario pidió seguir y estimar sin su efecto. Queda en el ROADMAP repetirla con el equipo libre.
-- **CI** no se ejecuta hasta el push. En Windows pasan fmt, clippy y tests, con y sin las features por defecto. Linux y macOS no se han probado a mano.
+- **Linux y macOS** no se han probado a mano. CI pasa en los tres sistemas desde `7b0dbbb`, tras adaptar tres líneas a clippy 1.101 y corregir un test intermitente en macOS.
 - `--bench perf` y `--bench typing` se midieron antes del último cambio del dibujo de emojis (`208a3c0`) y no se repitieron.
 
 **Distinto de lo previsto**
