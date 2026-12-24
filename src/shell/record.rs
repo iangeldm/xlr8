@@ -207,19 +207,11 @@ impl CommandLog {
     }
 
     /// Total lines that have scrolled into history in this session.
-    #[allow(dead_code)]
     pub fn lines_to_history(&self) -> u64 {
         self.lines_to_history
     }
 
-    /// Current number of lines retained in `alacritty_terminal`'s scrollback.
-    #[allow(dead_code)]
-    pub fn history_size(&self) -> usize {
-        self.history_size
-    }
-
     /// Oldest [`AbsLine`] still present in the scrollback buffer.
-    #[allow(dead_code)]
     pub fn oldest_available_line(&self) -> AbsLine {
         AbsLine(
             self.lines_to_history
@@ -228,13 +220,11 @@ impl CommandLog {
     }
 
     /// First `OSC 133;A` line seen in this session, if any.
-    #[allow(dead_code)]
     pub fn first_prompt_line(&self) -> Option<AbsLine> {
         self.first_prompt
     }
 
     /// Elapsed duration of the currently running command, if any.
-    #[allow(dead_code)]
     pub fn running_elapsed(&self) -> Option<Duration> {
         self.running_since.map(|since| since.elapsed())
     }

@@ -55,7 +55,6 @@ impl App {
     }
 
     /// Allocates a new monotonic request ID for interactive LSP requests.
-    #[allow(dead_code)]
     pub(super) fn lsp_alloc_request_id(&mut self) -> u64 {
         let id = self.lsp_next_request_id;
         self.lsp_next_request_id = self.lsp_next_request_id.wrapping_add(1).max(1);
@@ -72,7 +71,6 @@ impl App {
 
     /// Notifies `lsp-manager` that a file was opened (spawning the manager
     /// lazily only if the file matches an enabled LSP profile and size budget).
-    #[allow(dead_code)]
     pub(super) fn lsp_notify_did_open(
         &mut self,
         path: PathBuf,
@@ -156,7 +154,6 @@ impl App {
     }
 
     /// True when at least one LSP server for `lang` is currently `Ready`.
-    #[allow(dead_code)]
     pub(super) fn lsp_is_language_ready(&self, lang: LspLanguage) -> bool {
         self.lsp_statuses
             .iter()
@@ -302,7 +299,6 @@ impl App {
             mgr.send(LspCommand::Completion {
                 path: path.clone(),
                 request_id: req_id,
-                doc_version,
                 pos,
                 trigger_char,
             });
@@ -314,7 +310,6 @@ impl App {
                     .add(AskKind::Completion, req_id, doc_version, buf.cursor);
                 view.lsp_completion = Some(crate::lsp::completion::LspCompletionSession {
                     request_id: req_id,
-                    doc_version,
                     line: spot.line,
                     prefix_start_byte: spot.start,
                     whole_word_end: whole_word.then_some(spot.end),
@@ -424,7 +419,6 @@ impl App {
             let utf16 = crate::lsp::utf16::byte_col_to_utf16(line_str, clamped_col);
             Some((
                 v.path.clone(),
-                buf.version,
                 clamped_line,
                 clamped_col,
                 crate::lsp::protocol::LspPosition {
@@ -433,7 +427,7 @@ impl App {
                 },
             ))
         });
-        let Some((path, doc_version, line, byte_col, pos)) = target else {
+        let Some((path, line, byte_col, pos)) = target else {
             return;
         };
         let req_id = self.lsp_alloc_request_id();
@@ -441,7 +435,6 @@ impl App {
             mgr.send(LspCommand::Hover {
                 path,
                 request_id: req_id,
-                doc_version,
                 pos,
                 line,
                 byte_col,
@@ -578,14 +571,13 @@ impl App {
             let utf16 = crate::lsp::utf16::byte_col_to_utf16(buf.line(line), buf.cursor.byte_col);
             Some((
                 v.path.clone(),
-                buf.version,
                 crate::lsp::protocol::LspPosition {
                     line: line as u32,
                     character: utf16,
                 },
             ))
         });
-        let Some((path, doc_version, pos)) = target else {
+        let Some((path, pos)) = target else {
             return;
         };
         let req_id = self.lsp_alloc_request_id();
@@ -593,7 +585,6 @@ impl App {
             mgr.send(LspCommand::SignatureHelp {
                 path,
                 request_id: req_id,
-                doc_version,
                 pos,
                 trigger_char,
             });
@@ -830,7 +821,6 @@ impl App {
             LspEvent::Completion {
                 path,
                 request_id,
-                doc_version,
                 is_incomplete,
                 mut items,
             } => {
@@ -858,7 +848,6 @@ impl App {
                     );
                     view.lsp_completion = Some(crate::lsp::completion::LspCompletionSession {
                         request_id,
-                        doc_version,
                         line,
                         prefix_start_byte,
                         whole_word_end,
@@ -888,14 +877,13 @@ impl App {
                 if let Some(view) = self.active_file_view_mut()
                     && crate::lsp::utf16::paths_equal(&view.path, &path)
                 {
-                    let accepted = view.completion_resolved(request_id, entry, opts);
+                    let accepted = view.completion_resolved(request_id, *entry, opts);
                     self.note_accepted(accepted);
                 }
             }
             LspEvent::Hover {
                 path,
                 request_id,
-                doc_version,
                 line,
                 byte_col,
                 info,
@@ -907,18 +895,14 @@ impl App {
                     view.lsp_hover = info.and_then(|h| {
                         let (code_lines, doc_lines) =
                             crate::lsp::nav::parse_hover_sections(&h.contents);
-                        let formatted = crate::lsp::nav::format_hover_markdown(&h.contents);
-                        if formatted.is_empty() {
+                        if code_lines.is_empty() && doc_lines.is_empty() {
                             None
                         } else {
                             Some(crate::lsp::nav::HoverState {
                                 line,
                                 byte_col,
-                                doc_version,
-                                text: formatted,
                                 code_lines,
                                 doc_lines,
-                                request_id,
                             })
                         }
                     });
@@ -957,7 +941,6 @@ impl App {
             LspEvent::SignatureHelp {
                 path,
                 request_id,
-                doc_version,
                 info,
             } => {
                 if let Some(view) = self.active_file_view_mut()
@@ -970,7 +953,7 @@ impl App {
                         crate::lsp::actions::SignatureState {
                             line: buf.cursor.line,
                             byte_col: buf.cursor.byte_col,
-                            doc_version,
+                            doc_version: buf.version,
                             label,
                             active_param,
                         }

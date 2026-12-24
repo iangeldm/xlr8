@@ -1,8 +1,6 @@
 //! Dedicated Astro (`.astro`) LSP support: automatic `typescript.tsdk`
 //! resolution and `initializationOptions` merging (SPEC 26).
 
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};

@@ -3,9 +3,6 @@
 //! Deliberately models only the ~18 messages xlr8 actually uses, avoiding the
 //! compile-time and binary-size overhead of `lsp-types`.
 
-#![allow(dead_code)]
-
-use std::collections::HashMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -187,13 +184,6 @@ pub struct LspTextEdit {
     pub new_text: String,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LspWorkspaceEdit {
-    #[serde(default)]
-    pub changes: HashMap<String, Vec<LspTextEdit>>,
-}
-
 // ---------------------------------------------------------------------------
 // Capabilities & document sync
 // ---------------------------------------------------------------------------
@@ -209,9 +199,7 @@ pub enum TextDocumentSyncKind {
 #[derive(Debug, Clone, Default)]
 pub struct ParsedServerCapabilities {
     pub sync_kind: TextDocumentSyncKind,
-    pub completion_triggers: Vec<String>,
     pub completion_resolve: bool,
-    pub signature_triggers: Vec<String>,
     pub hover_provider: bool,
     pub definition_provider: bool,
     pub code_action_provider: bool,
@@ -237,33 +225,11 @@ impl ParsedServerCapabilities {
             _ => TextDocumentSyncKind::Full,
         };
 
-        let completion_triggers = caps
-            .get("completionProvider")
-            .and_then(|c| c.get("triggerCharacters"))
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-
         let completion_resolve = caps
             .get("completionProvider")
             .and_then(|c| c.get("resolveProvider"))
             .and_then(Value::as_bool)
             .unwrap_or(false);
-
-        let signature_triggers = caps
-            .get("signatureHelpProvider")
-            .and_then(|c| c.get("triggerCharacters"))
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
 
         let truthy_cap = |key: &str| match caps.get(key) {
             Some(Value::Bool(b)) => *b,
@@ -273,9 +239,7 @@ impl ParsedServerCapabilities {
 
         Self {
             sync_kind,
-            completion_triggers,
             completion_resolve,
-            signature_triggers,
             hover_provider: truthy_cap("hoverProvider"),
             definition_provider: truthy_cap("definitionProvider"),
             code_action_provider: truthy_cap("codeActionProvider"),
@@ -320,10 +284,6 @@ pub struct FileEvent {
 #[serde(rename_all = "camelCase")]
 pub struct PublishDiagnosticsParams {
     pub uri: String,
-    #[serde(default)]
-    pub version: Option<i64>,
-    #[serde(default)]
-    pub diagnostics: Vec<LspDiagnostic>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

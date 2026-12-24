@@ -1085,8 +1085,6 @@ impl App {
         if let Some(state) = &self.api {
             state.io.submit(move || {
                 let model = crate::files::diff::compute(
-                    "response.json",
-                    None,
                     crate::files::diff::DiffMode::All,
                     &old_text,
                     &new_text,

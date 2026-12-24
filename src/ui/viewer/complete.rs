@@ -238,11 +238,8 @@ pub(super) fn render_loading_types(
     let card = crate::lsp::nav::HoverState {
         line: buf.cursor.line,
         byte_col: buf.cursor.byte_col,
-        doc_version: buf.version,
-        text: String::new(),
         code_lines: Vec::new(),
         doc_lines: vec![LOADING_TYPES.to_owned()],
-        request_id: 0,
     };
     render_hover_card(p, view, &card, params, body);
 }

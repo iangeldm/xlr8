@@ -1382,7 +1382,7 @@ mod tests {
                 mode,
                 0,
             );
-            v.apply(Ok(compute(path, old_path, mode, old, new)), None);
+            v.apply(Ok(compute(mode, old, new)), None);
             v
         };
         let drawn = |v: &DiffView| {
@@ -1494,7 +1494,7 @@ mod tests {
             DiffMode::All,
             1,
         );
-        v.apply(Ok(compute("f.txt", None, DiffMode::All, &old, &new)), None);
+        v.apply(Ok(compute(DiffMode::All, &old, &new)), None);
         v
     }
 
@@ -1531,7 +1531,7 @@ mod tests {
         );
         // A new diff keeps the opened folds.
         let old = numbered(40);
-        v.apply(Ok(compute("f.txt", None, DiffMode::All, &old, &old)), None);
+        v.apply(Ok(compute(DiffMode::All, &old, &old)), None);
         assert_eq!(v.expanded_folds.len(), 2);
     }
 
@@ -1546,8 +1546,6 @@ mod tests {
         let old = numbered(40);
         v.apply(
             Ok(compute(
-                "f.txt",
-                None,
                 DiffMode::All,
                 &old,
                 &old.replace("line 5\n", "line five\n"),

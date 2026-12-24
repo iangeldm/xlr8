@@ -200,7 +200,6 @@ fn hover_at(h: &Harness, request_id: u64, character: u32) -> LspCommand {
     LspCommand::Hover {
         path: h.path.clone(),
         request_id,
-        doc_version: 0,
         pos: at(0, character),
         line: 0,
         byte_col: character as usize,
@@ -277,7 +276,6 @@ fn a_hover_asked_while_the_server_starts_is_sent_once_it_is_ready() {
     h.core.handle_command(LspCommand::Hover {
         path: h.path.clone(),
         request_id: 1,
-        doc_version: 0,
         pos: at(0, 4),
         line: 0,
         byte_col: 4,
@@ -397,7 +395,6 @@ impl Recorded {
         self.h.core.handle_command(LspCommand::Completion {
             path: self.h.path.clone(),
             request_id: 1,
-            doc_version: 0,
             pos: at(0, 0),
             trigger_char: None,
         });

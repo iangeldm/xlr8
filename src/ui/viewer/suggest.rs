@@ -601,7 +601,6 @@ mod tests {
         let spot = view.completion_spot(true).unwrap();
         view.lsp_completion = Some(LspCompletionSession {
             request_id: 1,
-            doc_version: 0,
             line: spot.line,
             prefix_start_byte: spot.start,
             whole_word_end: Some(spot.end),

@@ -1,8 +1,6 @@
 //! JSON-RPC 2.0 `Content-Length` stdio transport with dedicated reader/writer
 //! threads and guaranteed OS process-tree cleanup (SPEC 26).
 
-#![allow(dead_code)]
-
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -525,7 +523,6 @@ mod tests {
             caps.sync_kind,
             crate::lsp::protocol::TextDocumentSyncKind::Incremental
         );
-        assert_eq!(caps.completion_triggers, vec![".", "/"]);
         assert!(caps.completion_resolve);
         assert!(caps.hover_provider);
         assert!(caps.definition_provider);

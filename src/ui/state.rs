@@ -32,7 +32,7 @@ pub enum SshButton {
 
 /// Stable identifier of an interactive UI region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)] // Variants used across topbar, sidebar, overlays, statusbar and toasts.
+// Variants used across topbar, sidebar, overlays, statusbar and toasts.
 pub enum WidgetId {
     /// The status bar's `⇄ N` of an SSH tab (SPEC 36).
     StatusForwards,
@@ -54,7 +54,6 @@ pub enum WidgetId {
     WelcomeStart,
     /// Minimize, maximize/restore or close of the custom title bar.
     WindowButton(super::chrome::WindowButton),
-    SidebarToggle,
     Tab(TabId),
     TabClose(TabId),
     NewTab,
@@ -305,7 +304,7 @@ pub struct HitRegion {
 
 /// Outcome of routing a pointer move to [`UiState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // Used by App pointer routing in Steps 5–7.
+// Used by App pointer routing in Steps 5–7.
 pub struct PointerMoveOutcome {
     /// Whether the pointer is currently over a registered UI hit region.
     pub over_ui: bool,
@@ -338,7 +337,7 @@ impl WidgetId {
 pub struct UiState {
     pub hovered: Option<WidgetId>,
     pub pressed: Option<WidgetId>,
-    #[allow(dead_code)] // Used by keyboard-focusable widgets in SPEC 07/10.
+    // Used by keyboard-focusable widgets in SPEC 07/10.
     pub focused: Option<WidgetId>,
     pub hover_since: Option<Instant>,
     pub cursor_pos: Option<[f32; 2]>,
@@ -346,7 +345,7 @@ pub struct UiState {
     hits: Vec<HitRegion>,
 }
 
-#[allow(dead_code)] // Wired into App in Steps 5–7.
+// Wired into App in Steps 5–7.
 impl UiState {
     pub fn new() -> Self {
         Self::default()
@@ -411,7 +410,6 @@ impl UiState {
     }
 
     /// Returns the rectangle of the topmost registered hit region matching `id`.
-    #[allow(dead_code)]
     pub fn rect_of(&self, id: WidgetId) -> Option<Rect> {
         self.hits.iter().rev().find(|h| h.id == id).map(|h| h.rect)
     }
@@ -543,7 +541,7 @@ impl UiState {
 /// Computes a tooltip box anchored to `anchor`, clamped inside `viewport` with
 /// `margin` px clearance from the window edges. Prefers below `anchor` and
 /// flips above if it would overflow the bottom edge.
-#[allow(dead_code)] // Used when rendering tooltips in Steps 5–7.
+// Used when rendering tooltips in Steps 5–7.
 pub fn place_tooltip(
     anchor: Rect,
     box_w: f32,

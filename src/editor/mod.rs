@@ -26,7 +26,6 @@ const MAX_UNDO_HISTORY: usize = 200;
 
 /// Snapshot passed to completion providers (SPEC 09 extension point).
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct EditorSnapshot {
     pub text: String,
     pub cursor_byte: usize,
@@ -39,7 +38,6 @@ pub struct EditorSnapshot {
 
 /// One completion candidate returned by a [`CompletionProvider`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct CompletionItem {
     pub label: String,
     pub insert_text: String,
@@ -78,17 +76,17 @@ impl CompletionKind {
 }
 
 /// Extension contract for SPEC 09 (ghost text + popup suggestions).
-#[allow(dead_code)]
 pub trait CompletionProvider: Send {
     fn ghost_text(&self, snapshot: &EditorSnapshot) -> Option<String>;
     fn completions(&self, snapshot: &EditorSnapshot) -> Vec<CompletionItem>;
 }
 
-/// Default no-op completion provider used in SPEC 08.
+/// A completion provider that suggests nothing.
+#[cfg(test)]
 #[derive(Debug, Default)]
-#[allow(dead_code)]
 pub struct NullCompletionProvider;
 
+#[cfg(test)]
 impl CompletionProvider for NullCompletionProvider {
     fn ghost_text(&self, _snapshot: &EditorSnapshot) -> Option<String> {
         None
@@ -125,7 +123,6 @@ const SCROLL_MARGIN_CELLS: f32 = 4.0;
 
 /// Pure multiline command editor state.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct InputEditor {
     text: String,
     cursor: usize,
@@ -153,7 +150,6 @@ impl Default for InputEditor {
     }
 }
 
-#[allow(dead_code)]
 impl InputEditor {
     pub fn new() -> Self {
         Self {
@@ -196,6 +192,7 @@ impl InputEditor {
         self.cursor
     }
 
+    #[cfg(test)]
     pub fn anchor(&self) -> Option<usize> {
         self.anchor
     }
@@ -303,6 +300,7 @@ impl InputEditor {
     }
 
     /// Logical lines (without trailing `\n`). Always returns at least one entry.
+    #[cfg(test)]
     pub fn lines(&self) -> Vec<&str> {
         self.text.split('\n').collect()
     }
@@ -438,6 +436,7 @@ impl InputEditor {
         self.history_cursor = None;
     }
 
+    #[cfg(test)]
     pub fn insert_char(&mut self, c: char) {
         let mut buf = [0u8; 4];
         let s = c.encode_utf8(&mut buf);
@@ -883,14 +882,12 @@ impl InputEditor {
 
 /// Whether pressing Enter (with `shift` held or not) should submit the command
 /// rather than inserting a newline.
-#[allow(dead_code)]
 pub fn should_submit(submit_on_enter: bool, shift: bool) -> bool {
     submit_on_enter != shift
 }
 
 /// Builds a consecutively-deduplicated session history (oldest..newest) from
 /// command strings, skipping empty/whitespace-only entries.
-#[allow(dead_code)]
 pub fn session_history<'a>(commands: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for cmd in commands {
@@ -924,7 +921,6 @@ pub fn guard_after_resize(bytes: &mut Vec<u8>, shell: ShellKind, resized: bool) 
 /// - Multiline commands are wrapped in bracketed paste (`ESC [ 200 ~` …
 ///   `ESC [ 201 ~`) before the trailing `\r` when `bracketed_paste` is active;
 ///   otherwise newlines are sent adapted to `shell`.
-#[allow(dead_code)]
 pub fn format_for_pty(text: &str, bracketed_paste: bool, shell: ShellKind) -> Vec<u8> {
     let normalized = normalize_newlines(text);
     if !normalized.contains('\n') {

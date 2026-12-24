@@ -133,7 +133,6 @@ impl Paths {
 }
 
 // Used from steps 4, 6 and 7 of SPEC 14 (lock, store, restore).
-#[allow(dead_code)]
 impl Paths {
     /// `data_dir/session.json` (SPEC 14): the saved session's metadata.
     pub fn session_file(&self) -> PathBuf {

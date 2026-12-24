@@ -4,8 +4,6 @@
 //! first preview) and produces a block tree with 0-based inclusive source
 //! line ranges so preview <-> code navigation stays synchronized.
 
-#![allow(dead_code)]
-
 mod emoji;
 pub mod fetch;
 mod html;

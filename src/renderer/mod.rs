@@ -389,14 +389,14 @@ impl Renderer {
     }
 
     /// Mutable access to the font set for UI text shaping.
-    #[allow(dead_code)] // Used by UI builders in Steps 5–7.
+    // Used by UI builders in Steps 5–7.
     pub fn fonts_mut(&mut self) -> &mut FontSet {
         &mut self.fonts
     }
 
     /// Rasterizes every glyph of `shaped` into the shared atlas and pushes its
     /// [`UiGlyphInstance`]s into `out` at top-left `pos` (physical pixels).
-    #[allow(dead_code)] // Used by UI builders in Steps 5–7.
+    // Used by UI builders in Steps 5–7.
     /// Draws a tool logo at `px` (square) with its top-left at `pos`, in
     /// its own colors at `alpha`: the variant for a light (`light`) or dark
     /// background. Its color layers are rasterized once per size into the
@@ -797,7 +797,7 @@ impl Renderer {
 
     /// Updates the space reserved for chrome bars. Returns whether the insets
     /// changed (the caller then resizes the terminal and PTY).
-    #[allow(dead_code)] // Used by top bar / status bar in subsequent steps.
+    // Used by top bar / status bar in subsequent steps.
     pub fn set_insets(&mut self, insets: ViewportInsets) -> bool {
         if insets == self.insets {
             return false;
@@ -998,7 +998,6 @@ impl Renderer {
 
     /// Controls whether the native terminal grid pass is skipped (true in
     /// blocks view; false in `DirectTui` and `Classic` modes).
-    #[allow(dead_code)]
     /// Moves the grid passes down by `dy` physical pixels (the fraction of
     /// a line of a smooth scroll; `0` at rest).
     pub fn set_grid_scroll(&mut self, dy: f32) {
@@ -1023,7 +1022,6 @@ impl Renderer {
 
     /// Emits projected terminal rows directly from `term` into `out` (zero-copy
     /// block rendering) using the shared glyph atlas and palette.
-    #[allow(dead_code)]
     /// Projects terminal cells from a pre-captured [`ProjectedRowsSnapshot`]
     /// into `out` without holding `term.lock()` (SPEC 20).
     pub fn emit_projected_snapshot(

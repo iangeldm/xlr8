@@ -19,7 +19,6 @@ use crate::ui::design::{BLOCK_BANNER_H, BLOCK_HEADER_H, SPACE};
 
 /// Input routing mode for a tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum InputMode {
     /// Integrated shell at prompt: own input editor active, block view shown.
     Editor,
@@ -33,7 +32,6 @@ pub enum InputMode {
 
 /// Computes the active [`InputMode`] for a tab from shell integration state,
 /// config, running command state, and terminal modes.
-#[allow(dead_code)]
 pub fn compute_input_mode(
     integrated: bool,
     blocks_enabled: bool,
@@ -56,10 +54,8 @@ pub fn compute_input_mode(
 
 /// Identifier of a rendered block (`0` = pre-command banner, `>0` = [`CommandRecord::id`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)]
 pub struct BlockId(pub u64);
 
-#[allow(dead_code)]
 impl BlockId {
     pub const BANNER: BlockId = BlockId(0);
     /// The `Session restored · <date>` band between the restored blocks and
@@ -74,7 +70,6 @@ impl BlockId {
 
 /// Per-block UI metadata not owned by the PTY reader thread.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct BlockMeta {
     pub git_branch: Option<String>,
     pub collapsed: bool,
@@ -82,7 +77,6 @@ pub struct BlockMeta {
 
 /// Scaled physical-pixel metrics used to lay out blocks in [`BlockViewport`].
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
 pub struct BlockMetrics {
     pub cell_height_px: f32,
     pub header_height_px: f32,
@@ -92,7 +86,6 @@ pub struct BlockMetrics {
     pub truncation_banner_px: f32,
 }
 
-#[allow(dead_code)]
 impl BlockMetrics {
     pub fn scaled(cell_height_px: f32, scale: f32) -> Self {
         Self {
@@ -109,7 +102,6 @@ impl BlockMetrics {
 
 /// Layout entry for one block inside the virtual scroll space (physical px).
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
 pub struct BlockLayoutEntry {
     pub id: BlockId,
     /// Top Y offset in virtual scroll coordinates (px).
@@ -131,13 +123,11 @@ pub struct BlockLayoutEntry {
 
 impl BlockLayoutEntry {
     /// Bottom Y offset in virtual scroll coordinates.
-    #[allow(dead_code)]
     pub fn y_end(&self) -> f32 {
         self.y_start + self.height
     }
 
     /// Y offset where the first output row starts inside this block (virtual coords).
-    #[allow(dead_code)]
     pub fn output_y_start(&self, metrics: BlockMetrics) -> f32 {
         let mut y = self.y_start + self.header_height;
         if self.header_height > 0.0 {
@@ -165,7 +155,6 @@ struct ViewAnchor {
 
 /// Virtual scroll viewport over command blocks (O(log N) lookup by Y offset).
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct BlockViewport {
     pub entries: Vec<BlockLayoutEntry>,
     pub total_height: f32,
@@ -207,7 +196,6 @@ impl Default for BlockViewport {
     }
 }
 
-#[allow(dead_code)]
 impl BlockViewport {
     pub fn new() -> Self {
         Self {
@@ -764,7 +752,6 @@ impl BlockViewport {
 
 /// Converts an [`AbsLine`] into an `alacritty_terminal` grid [`Line`], returning
 /// `None` if the line has been evicted from scrollback or is beyond the screen.
-#[allow(dead_code)]
 pub fn abs_line_to_grid_line(
     abs_line: AbsLine,
     lines_to_history: u64,
@@ -782,7 +769,6 @@ pub fn abs_line_to_grid_line(
 
 /// Extracts the output text of a [`CommandRecord`] directly from `term`'s grid
 /// and scrollback (zero duplicate storage), respecting wrapped lines.
-#[allow(dead_code)]
 pub fn extract_record_output<T>(
     term: &Term<T>,
     record: &CommandRecord,
@@ -843,7 +829,6 @@ pub fn extract_record_output<T>(
 
 /// Checks whether the pre-command region `[AbsLine(0)..first_prompt)` has any
 /// non-whitespace cells in `term`. Returns `Some((AbsLine(0), count))` if so.
-#[allow(dead_code)]
 pub fn detect_banner_lines<T>(
     term: &Term<T>,
     first_prompt: Option<AbsLine>,

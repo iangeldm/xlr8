@@ -84,7 +84,6 @@ impl Ask {
 pub struct SignatureState {
     pub line: usize,
     pub byte_col: usize,
-    #[allow(dead_code)]
     pub doc_version: u64,
     pub label: String,
     pub active_param: Option<String>,

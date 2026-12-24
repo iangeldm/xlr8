@@ -519,7 +519,7 @@ mod tests {
         v.layout.body = Rect::new(0.0, 0.0, 400.0, 100.0);
         v.layout.line_h = 10.0;
         v.set_editor(FileView::new(path, "f.txt".into(), 2));
-        assert!(v.apply(Ok(compute("f.txt", None, DiffMode::All, &old, &new)), None));
+        assert!(v.apply(Ok(compute(DiffMode::All, &old, &new)), None));
         assert!(!v.live, "the file is still being read");
         let mut doc = from_text(2, std::path::Path::new("f.txt"), new);
         doc.plain = false;
@@ -562,7 +562,7 @@ mod tests {
     fn recompute(v: &mut DiffView, old: &str) {
         let version = buffer(v).version;
         let (text, _) = buffer(v).to_arc_text_and_line_starts();
-        let model = compute("f.txt", None, DiffMode::All, old, &text);
+        let model = compute(DiffMode::All, old, &text);
         assert!(v.apply(Ok(model), Some(version)));
         assert!(!v.is_stale());
         check(v);
@@ -581,7 +581,7 @@ mod tests {
             assert_eq!(v.edited().unwrap().line_str(4), "x");
             assert_eq!(v.edited().unwrap().line_str(6), "line five");
             // An answer about the text of before is dropped.
-            let model = compute("f.txt", None, DiffMode::All, &old, "other");
+            let model = compute(DiffMode::All, &old, "other");
             assert!(!v.apply(Ok(model), Some(0)));
             recompute(&mut v, &old);
             assert_eq!(buffer(&mut v).cursor, CursorPos::new(6, 0));
@@ -742,10 +742,7 @@ mod tests {
                 1,
             );
             v.set_editor(FileView::new(path, "f.txt".into(), 2));
-            v.apply(
-                Ok(compute("f.txt", old_path, DiffMode::Unstaged, old, new)),
-                None,
-            );
+            v.apply(Ok(compute(DiffMode::Unstaged, old, new)), None);
             v
         };
         let read = |v: &mut DiffView, text: &str, plain: bool| {

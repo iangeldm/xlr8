@@ -476,7 +476,7 @@ pub enum ButtonKind {
     /// Other actions: raised fill and a hairline border.
     Secondary,
     /// Low emphasis: no fill until hovered.
-    #[allow(dead_code)] // Part of the component set; SPEC 13 uses it.
+    // Part of the component set; SPEC 13 uses it.
     Ghost,
     /// Destructive actions, and the second step of a confirmation.
     Danger,
@@ -811,7 +811,7 @@ pub fn chip(
 
 /// Tone of a status [`badge`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // `Warning` is part of the component set.
+// `Warning` is part of the component set.
 pub enum Tone {
     Neutral,
     Success,

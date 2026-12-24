@@ -399,7 +399,6 @@ pub fn complete_relative_import_paths(
 
 /// Active completion popup state anchored to the editor cursor.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct EditorCompletionPopup {
     pub prefix_start_byte: usize,
     /// End of what accepting replaces: the cursor, or the end of its word.
@@ -410,12 +409,10 @@ pub struct EditorCompletionPopup {
 }
 
 impl EditorCompletionPopup {
-    #[allow(dead_code)]
     pub fn selected_word(&self) -> Option<&str> {
         self.candidates.get(self.selected).map(|c| c.word.as_str())
     }
 
-    #[allow(dead_code)]
     pub fn move_selection(&mut self, delta: isize) {
         if self.candidates.is_empty() {
             self.selected = 0;

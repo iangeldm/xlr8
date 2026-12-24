@@ -8,7 +8,6 @@ pub mod lock;
 pub mod model;
 pub mod mosaic;
 pub mod prelude;
-#[allow(dead_code)]
 pub mod snapshot;
 pub mod store;
 pub mod window;

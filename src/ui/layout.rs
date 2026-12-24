@@ -12,7 +12,7 @@ pub struct Rect {
     pub h: f32,
 }
 
-#[allow(dead_code)] // Helpers used across topbar, statusbar, toasts and tooltips.
+// Helpers used across topbar, statusbar, toasts and tooltips.
 impl Rect {
     pub const fn new(x: f32, y: f32, w: f32, h: f32) -> Self {
         Self { x, y, w, h }
@@ -71,7 +71,7 @@ pub struct Padding {
     pub left: f32,
 }
 
-#[allow(dead_code)] // Helpers used across UI widgets.
+// Helpers used across UI widgets.
 impl Padding {
     pub const fn all(v: f32) -> Self {
         Self {
@@ -94,9 +94,7 @@ impl Padding {
 
 /// Cross-axis alignment inside a [`Row`] or [`Column`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // All variants part of the public layout toolkit.
 pub enum Align {
-    Start,
     Center,
     End,
 }
@@ -104,7 +102,6 @@ pub enum Align {
 impl Align {
     pub fn offset(self, available: f32, item: f32) -> f32 {
         match self {
-            Self::Start => 0.0,
             Self::Center => ((available - item) * 0.5).floor(),
             Self::End => (available - item).floor(),
         }
@@ -114,7 +111,7 @@ impl Align {
 /// Immediate-mode horizontal layout that allocates slots from the left and/or
 /// right edges, leaving the middle available as a flexible spacer.
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)] // Used by top bar and status bar in Steps 6–7.
+// Used by top bar and status bar in Steps 6–7.
 pub struct Row {
     rect: Rect,
     left: f32,
@@ -125,7 +122,7 @@ pub struct Row {
     has_right: bool,
 }
 
-#[allow(dead_code)] // Used by top bar and status bar in Steps 6–7.
+// Used by top bar and status bar in Steps 6–7.
 impl Row {
     pub fn new(rect: Rect, gap: f32, align: Align) -> Self {
         Self {
@@ -180,43 +177,27 @@ impl Row {
     }
 }
 
-/// Immediate-mode vertical layout allocating slots from the top or bottom.
+/// Immediate-mode vertical layout allocating slots from the bottom.
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)] // Used by toast stack in Step 5.
+// Used by toast stack in Step 5.
 pub struct Column {
     rect: Rect,
-    top: f32,
     bottom: f32,
     gap: f32,
     align: Align,
-    has_top: bool,
     has_bottom: bool,
 }
 
-#[allow(dead_code)] // Used by toast stack in Step 5.
+// Used by toast stack in Step 5.
 impl Column {
     pub fn new(rect: Rect, gap: f32, align: Align) -> Self {
         Self {
             rect,
-            top: rect.y,
             bottom: rect.bottom(),
             gap,
             align,
-            has_top: false,
             has_bottom: false,
         }
-    }
-
-    /// Allocates a slot from the top edge.
-    pub fn next(&mut self, width: f32, height: f32) -> Rect {
-        if self.has_top {
-            self.top += self.gap;
-        }
-        let x = self.rect.x + self.align.offset(self.rect.w, width);
-        let y = self.top;
-        self.top += height;
-        self.has_top = true;
-        Rect::new(x, y, width, height)
     }
 
     /// Allocates a slot from the bottom edge (stacks upward, e.g. toasts).
@@ -233,7 +214,7 @@ impl Column {
 }
 
 /// Converts a theme [`Rgb`] + alpha (`0.0..=1.0`) to normalized RGBA floats.
-#[allow(dead_code)] // Used by UI rendering in Steps 5–7.
+// Used by UI rendering in Steps 5–7.
 pub fn rgba(rgb: Rgb, alpha: f32) -> [f32; 4] {
     [
         f32::from(rgb.0) / 255.0,
@@ -244,7 +225,7 @@ pub fn rgba(rgb: Rgb, alpha: f32) -> [f32; 4] {
 }
 
 /// Linearly interpolates two RGBA colors by `t` (`0.0..=1.0`).
-#[allow(dead_code)] // Used by hover and fade transitions.
+// Used by hover and fade transitions.
 pub fn lerp_color(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
     let t = t.clamp(0.0, 1.0);
     [

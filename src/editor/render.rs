@@ -44,9 +44,7 @@ fn direct_strip_h() -> f32 {
 
 /// Computed geometry of the rendered input editor panel (physical pixels).
 #[derive(Debug, Clone, Copy, Default)]
-#[allow(dead_code)]
 pub struct EditorLayout {
-    pub panel_rect: Rect,
     pub text_rect: Rect,
     pub line_height_px: f32,
     pub cell_width_px: f32,
@@ -56,7 +54,6 @@ pub struct EditorLayout {
 }
 
 /// Inputs required to render the input editor panel for one frame.
-#[allow(dead_code)]
 pub struct EditorRenderContext<'a> {
     pub area: Rect,
     pub profile: Option<&'a Profile>,
@@ -83,16 +80,12 @@ pub struct EditorRenderContext<'a> {
     pub running_elapsed: Option<&'a str>,
     pub hovered: Option<WidgetId>,
     pub cursor_visible: bool,
-    /// The editor has the keyboard (window focused, nothing else open): it
-    /// shows the focus ring.
-    pub focused: bool,
     /// Last finished command of the tab: state, exit code and duration.
     pub last_status: Option<(CommandState, Option<i32>, Option<Duration>)>,
 }
 
 /// Colored text segment produced for one rendered editor line.
 #[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code)]
 pub struct StyledSegment {
     pub text: String,
     pub color: [f32; 4],
@@ -100,7 +93,6 @@ pub struct StyledSegment {
 }
 
 /// Computes the physical pixel height of the input editor panel.
-#[allow(dead_code)]
 pub fn compute_editor_height_px(
     line_count: usize,
     max_height_lines: usize,
@@ -123,7 +115,6 @@ pub fn compute_editor_height_px(
 /// 0-based `(logical_line, char_col)` pair for mouse click/drag selection.
 /// Outside of it (a drag) the position is out of view too, so the view
 /// scrolls after the cursor.
-#[allow(dead_code)]
 pub fn hit_test_line_col(layout: &EditorLayout, px: f32, py: f32) -> (usize, usize) {
     let row = if layout.line_height_px > 0.0 {
         ((py - layout.text_rect.y) / layout.line_height_px)
@@ -143,7 +134,6 @@ pub fn hit_test_line_col(layout: &EditorLayout, px: f32, py: f32) -> (usize, usi
 }
 
 /// Resolves the theme RGBA color for a lexical [`TokenKind`].
-#[allow(dead_code)]
 pub fn token_color(kind: TokenKind, theme: &Theme) -> [f32; 4] {
     match kind {
         TokenKind::CommandValid => rgba(theme.ui.success, 1.0),
@@ -158,7 +148,6 @@ pub fn token_color(kind: TokenKind, theme: &Theme) -> [f32; 4] {
 /// Splits one logical line `[line_start..line_end)` into colored segments using
 /// `spans`, appending optional `ghost_text` in `theme.ui.text_muted` right after
 /// `cursor_byte` when the cursor lies at the end of this line.
-#[allow(dead_code)]
 pub fn build_line_segments(
     full_text: &str,
     line_start: usize,
@@ -225,7 +214,6 @@ pub fn build_line_segments(
 
 /// Renders either the active multiline input editor or its dimmed
 /// `DirectCommand` bar into `out`, appending hit regions to `hits`.
-#[allow(dead_code)]
 /// `caret_motion` (with `ui.smooth_cursor`): the animation map, the tab id
 /// and the frame time; the caret slides to its new place (SPEC 12).
 pub fn render_editor(
@@ -266,7 +254,6 @@ pub fn render_editor(
 
     if ctx.dimmed_direct {
         return EditorLayout {
-            panel_rect: panel,
             text_rect: Rect::default(),
             line_height_px: ctx.line_height_px,
             cell_width_px: ctx.cell_width_px,
@@ -539,7 +526,6 @@ pub fn render_editor(
     }
 
     EditorLayout {
-        panel_rect: panel,
         text_rect,
         line_height_px: ctx.line_height_px,
         cell_width_px: ctx.cell_width_px,
@@ -1086,7 +1072,6 @@ mod tests {
     fn hit_test_maps_pixels_to_line_and_column() {
         let layout = EditorLayout {
             scroll_x: 0.0,
-            panel_rect: Rect::new(0.0, 400.0, 800.0, 120.0),
             text_rect: Rect::new(12.0, 430.0, 776.0, 80.0),
             line_height_px: 20.0,
             cell_width_px: 10.0,
@@ -1108,7 +1093,6 @@ mod tests {
             visible_lines: 2,
             scroll_line: 3,
             scroll_x: 250.0,
-            ..EditorLayout::default()
         };
         // Cell 7 of the view is character 32 of the line.
         assert_eq!(hit_test_line_col(&layout, 20.0 + 70.0, 125.0), (4, 32));

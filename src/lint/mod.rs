@@ -1,7 +1,5 @@
 //! Code editor diagnostics, local syntax validation, CLI linters, and formatting (SPEC 19).
 
-#![allow(dead_code)]
-
 pub mod cli;
 pub mod format;
 pub mod local;

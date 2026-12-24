@@ -242,7 +242,7 @@ mod tests {
     use crate::files::diff::{DiffMode, compute};
 
     fn rows(old: &str, new: &str) -> Vec<DiffRow> {
-        compute("a.md", None, DiffMode::All, old, new).rows_inline
+        compute(DiffMode::All, old, new).rows_inline
     }
 
     #[test]

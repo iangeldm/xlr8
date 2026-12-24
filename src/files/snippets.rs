@@ -4,8 +4,6 @@
 //! candidates on each keystroke takes microseconds (< 0.05 ms) with zero work
 //! when no candidate prefix matches.
 
-#![allow(dead_code)]
-
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
@@ -28,20 +26,6 @@ impl SnippetBody {
         match self {
             Self::Single(s) => s.replace("\r\n", "\n").replace('\r', "\n"),
             Self::Lines(lines) => lines.join("\n"),
-        }
-    }
-
-    /// Returns the snippet body as individual lines.
-    #[allow(dead_code)]
-    pub fn to_lines(&self) -> Vec<String> {
-        match self {
-            Self::Single(s) => s
-                .replace("\r\n", "\n")
-                .replace('\r', "\n")
-                .split('\n')
-                .map(str::to_owned)
-                .collect(),
-            Self::Lines(lines) => lines.clone(),
         }
     }
 }
@@ -102,13 +86,7 @@ pub struct ActiveSnippetSession {
 }
 
 impl ActiveSnippetSession {
-    /// Returns the currently active tabstop, if any.
-    pub fn current_stop(&self) -> Option<SnippetTabstop> {
-        self.stops.get(self.current).copied()
-    }
-
     /// True if `pos` lies within `[self.start, self.end]`.
-    #[allow(dead_code)]
     pub fn contains(&self, pos: CursorPos) -> bool {
         pos >= self.start && pos <= self.end
     }
@@ -216,7 +194,6 @@ pub fn language_id_for_path(path: &Path) -> &'static str {
 }
 
 /// Supported built-in language IDs for the Settings UI filter/editor.
-#[allow(dead_code)]
 pub const KNOWN_SNIPPET_LANGUAGES: &[&str] = &[
     "html",
     "typescript",
@@ -347,7 +324,6 @@ impl SnippetIndex {
     }
 
     /// True if `ch` is an exact 1-character snippet prefix for `language` (or `*`).
-    #[allow(dead_code)]
     pub fn has_single_char_trigger(&self, language: &str, ch: char) -> bool {
         self.single_char_triggers
             .get(language)
@@ -393,7 +369,6 @@ impl SnippetIndex {
     }
 
     /// Returns all active snippets for `language` (without `"*"` unless `language == "*"`).
-    #[allow(dead_code)]
     pub fn entries_for_language(&self, language: &str) -> &[SnippetEntry] {
         self.by_language.get(language).map_or(&[], Vec::as_slice)
     }
@@ -624,7 +599,6 @@ fn parse_braced_tabstop(src: &str, start: usize) -> Option<(u32, String, usize)>
 /// Imports snippets from either xlr8's native `{ "html": [UserSnippet, ...] }`
 /// format or VS Code's `{ "Snippet Name": { "prefix": "...", "body": [...], "description": "..." } }`
 /// format (placed under `default_language`).
-#[allow(dead_code)]
 pub fn import_snippets_json(
     json_str: &str,
     default_language: &str,
@@ -694,7 +668,6 @@ pub fn import_snippets_json(
 }
 
 /// Exports user snippets map as pretty-printed JSON.
-#[allow(dead_code)]
 pub fn export_snippets_json(
     by_language: &BTreeMap<String, Vec<UserSnippet>>,
 ) -> Result<String, String> {

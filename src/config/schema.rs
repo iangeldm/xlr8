@@ -105,7 +105,7 @@ pub fn theme_schema() -> String {
 #[cfg(test)]
 #[derive(JsonSchema)]
 #[schemars(deny_unknown_fields, title = "xlr8 code theme")]
-#[allow(dead_code)]
+#[allow(dead_code)] // Only its schema is used.
 struct CodeThemeFile {
     /// Theme name, used in `"code_editor.theme"`; the file's name if omitted.
     name: Option<String>,
@@ -118,7 +118,7 @@ struct CodeThemeFile {
 #[cfg(test)]
 #[derive(JsonSchema)]
 #[schemars(deny_unknown_fields)]
-#[allow(dead_code)]
+#[allow(dead_code)] // Only its schema is used.
 struct CodeThemeColors {
     /// Editor background: luminance at most 0.2 (dark) or at least 0.6
     /// (light).

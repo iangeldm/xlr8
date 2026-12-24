@@ -59,7 +59,7 @@ impl RectInstance {
     }
 
     /// Solid axis-aligned rectangle without radius, border, shadow or clip.
-    #[allow(dead_code)] // Used by chrome bars and widgets in subsequent steps.
+    // Used by chrome bars and widgets in subsequent steps.
     pub fn solid(pos: [f32; 2], size: [f32; 2], color: [f32; 4]) -> Self {
         Self {
             pos,
@@ -179,7 +179,7 @@ pub struct UiDrawList {
 }
 
 impl UiDrawList {
-    #[allow(dead_code)] // Used when App reuses a UiDrawList across frames.
+    // Used when App reuses a UiDrawList across frames.
     pub fn clear(&mut self) {
         self.backdrops.clear();
         self.rects.clear();
@@ -205,13 +205,13 @@ impl UiDrawList {
         self.backdrops.push(snap_rect(rect));
     }
 
-    #[allow(dead_code)] // Used by chrome bars, toasts and tooltips.
+    // Used by chrome bars, toasts and tooltips.
     /// Pushes `rect` aligned to physical pixels (see [`snap_rect`]).
     pub fn push_rect(&mut self, rect: RectInstance) {
         self.rects.push(snap_rect(rect));
     }
 
-    #[allow(dead_code)] // Used by UI text and icons.
+    // Used by UI text and icons.
     pub fn push_glyph(&mut self, glyph: UiGlyphInstance) {
         self.glyphs.push(glyph);
     }
@@ -243,7 +243,7 @@ impl UiDrawList {
 
     /// Closes the current z-layer so subsequent rects draw on top of the
     /// glyphs emitted so far.
-    #[allow(dead_code)] // Used when separating chrome, toasts and tooltips.
+    // Used when separating chrome, toasts and tooltips.
     pub fn finish_layer(&mut self) {
         let rect_end = u32::try_from(self.rects.len()).unwrap_or(u32::MAX);
         let glyph_end = u32::try_from(self.glyphs.len()).unwrap_or(u32::MAX);

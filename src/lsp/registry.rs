@@ -1,8 +1,6 @@
 //! Multi-language LSP server registry, project-root detection, and project-first
 //! binary resolution with session caching (SPEC 26).
 
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 

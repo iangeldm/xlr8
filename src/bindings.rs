@@ -435,7 +435,6 @@ impl Action {
     }
 
     /// Human-readable title for the command palette.
-    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             Action::Copy => "Copy",
@@ -540,7 +539,6 @@ impl Action {
     }
 
     /// 0-based tab index for `SelectTab1..=SelectTab9`.
-    #[allow(dead_code)]
     pub fn select_tab_index(self) -> Option<usize> {
         match self {
             Action::SelectTab1 => Some(0),
@@ -784,7 +782,6 @@ impl Keymap {
     /// Human-readable label of the shortcut currently bound to `action` for
     /// display in UI surfaces such as the command palette (e.g. `Ctrl+Shift+T`
     /// on Windows/Linux or `⌘T` on macOS).
-    #[allow(dead_code)]
     pub fn combo_label(&self, action: Action, platform: Platform) -> Option<String> {
         let combo = self.combo_of(action)?;
         Some(format_combo_label(combo, platform))

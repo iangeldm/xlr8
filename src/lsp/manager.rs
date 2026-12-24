@@ -6,8 +6,6 @@
 //! crash retry with 30 s cooldown, 45 ms `didChange` coalescing with immediate
 //! flush before interactive requests, and guaranteed process-tree cleanup.
 
-#![allow(dead_code)]
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -70,7 +68,6 @@ pub enum LspCommand {
     Completion {
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         pos: LspPosition,
         trigger_char: Option<String>,
     },
@@ -82,7 +79,6 @@ pub enum LspCommand {
     Hover {
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         pos: LspPosition,
         line: usize,
         byte_col: usize,
@@ -95,7 +91,6 @@ pub enum LspCommand {
     SignatureHelp {
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         pos: LspPosition,
         trigger_char: Option<String>,
     },
@@ -161,30 +156,26 @@ pub enum LspEvent {
         key: ServerKey,
         server_name: String,
         state: ServerState,
-        capabilities: Option<ParsedServerCapabilities>,
     },
     Diagnostics {
         path: PathBuf,
         server_name: String,
-        version: Option<u64>,
         diagnostics: Vec<LspDiagnostic>,
     },
     Completion {
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         is_incomplete: bool,
         items: Vec<CompletionEntry>,
     },
     CompletionResolved {
         path: PathBuf,
         request_id: u64,
-        entry: CompletionEntry,
+        entry: Box<CompletionEntry>,
     },
     Hover {
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         line: usize,
         byte_col: usize,
         info: Option<HoverInfo>,
@@ -197,7 +188,6 @@ pub enum LspEvent {
     SignatureHelp {
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         info: Option<SignatureHelpInfo>,
     },
     CodeActions {
@@ -268,14 +258,12 @@ enum PendingRequestKind {
     Initialize,
     Completion {
         path: PathBuf,
-        doc_version: u64,
     },
     CompletionResolve {
         path: PathBuf,
     },
     Hover {
         path: PathBuf,
-        doc_version: u64,
         line: usize,
         byte_col: usize,
     },
@@ -284,7 +272,6 @@ enum PendingRequestKind {
     },
     SignatureHelp {
         path: PathBuf,
-        doc_version: u64,
     },
     CodeAction {
         path: PathBuf,
@@ -481,10 +468,9 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             LspCommand::Completion {
                 path,
                 request_id,
-                doc_version,
                 pos,
                 trigger_char,
-            } => self.on_completion(path, request_id, doc_version, pos, trigger_char),
+            } => self.on_completion(path, request_id, pos, trigger_char),
             LspCommand::CompletionResolve {
                 path,
                 request_id,
@@ -493,11 +479,10 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             LspCommand::Hover {
                 path,
                 request_id,
-                doc_version,
                 pos,
                 line,
                 byte_col,
-            } => self.on_hover(path, request_id, doc_version, pos, line, byte_col),
+            } => self.on_hover(path, request_id, pos, line, byte_col),
             LspCommand::Definition {
                 path,
                 request_id,
@@ -506,10 +491,9 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             LspCommand::SignatureHelp {
                 path,
                 request_id,
-                doc_version,
                 pos,
                 trigger_char,
-            } => self.on_signature_help(path, request_id, doc_version, pos, trigger_char),
+            } => self.on_signature_help(path, request_id, pos, trigger_char),
             LspCommand::Colors {
                 path,
                 request_id,
@@ -551,7 +535,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     key,
                     server_name,
                     state: ServerState::Unavailable { install_hint },
-                    capabilities: None,
                 });
             }
             ResolveOutcome::NeedsRepair { key, server_name } => {
@@ -559,7 +542,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     key,
                     server_name,
                     state: ServerState::NeedsRepair,
-                    capabilities: None,
                 });
             }
             ResolveOutcome::Found(resolved) => {
@@ -748,7 +730,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     key,
                     server_name,
                     state: ServerState::Starting,
-                    capabilities: None,
                 });
             }
             Err(err) => {
@@ -757,7 +738,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     key,
                     server_name: resolved.server_name,
                     state: ServerState::Failed(msg),
-                    capabilities: None,
                 });
             }
         }
@@ -951,7 +931,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         &mut self,
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         pos: LspPosition,
         trigger_char: Option<String>,
     ) {
@@ -985,10 +964,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         );
         srv.pending_requests.insert(
             rpc_id,
-            (
-                request_id,
-                PendingRequestKind::Completion { path, doc_version },
-            ),
+            (request_id, PendingRequestKind::Completion { path }),
         );
         srv.ui_to_rpc_id.insert(request_id, rpc_id);
     }
@@ -1018,7 +994,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         &mut self,
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         pos: LspPosition,
         line: usize,
         byte_col: usize,
@@ -1049,7 +1024,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     request_id,
                     PendingRequestKind::Hover {
                         path,
-                        doc_version,
                         line,
                         byte_col,
                     },
@@ -1092,7 +1066,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
         &mut self,
         path: PathBuf,
         request_id: u64,
-        doc_version: u64,
         pos: LspPosition,
         trigger_char: Option<String>,
     ) {
@@ -1123,10 +1096,7 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
             tr.send_request(rpc_id, "textDocument/signatureHelp", Some(params));
             srv.pending_requests.insert(
                 rpc_id,
-                (
-                    request_id,
-                    PendingRequestKind::SignatureHelp { path, doc_version },
-                ),
+                (request_id, PendingRequestKind::SignatureHelp { path }),
             );
             srv.ui_to_rpc_id.insert(request_id, rpc_id);
         }
@@ -1334,7 +1304,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 (self.emit)(LspEvent::Diagnostics {
                     path,
                     server_name,
-                    version: parsed.version.and_then(|v| u64::try_from(v).ok()),
                     diagnostics: diags,
                 });
             }
@@ -1366,7 +1335,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     key: key.clone(),
                     server_name,
                     state: ServerState::Failed(err_msg),
-                    capabilities: None,
                 });
             }
             match kind {
@@ -1415,18 +1383,16 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     key: key.clone(),
                     server_name,
                     state: ServerState::Ready,
-                    capabilities: Some(caps),
                 });
                 for cmd in deferred {
                     self.handle_command(cmd);
                 }
             }
-            PendingRequestKind::Completion { path, doc_version } => {
+            PendingRequestKind::Completion { path } => {
                 let (is_incomplete, items) = parse_completion_response(&result);
                 (self.emit)(LspEvent::Completion {
                     path,
                     request_id: ui_req_id,
-                    doc_version,
                     is_incomplete,
                     items,
                 });
@@ -1436,13 +1402,12 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     (self.emit)(LspEvent::CompletionResolved {
                         path,
                         request_id: ui_req_id,
-                        entry,
+                        entry: Box::new(entry),
                     });
                 }
             }
             PendingRequestKind::Hover {
                 path,
-                doc_version,
                 line,
                 byte_col,
             } => {
@@ -1450,7 +1415,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 (self.emit)(LspEvent::Hover {
                     path,
                     request_id: ui_req_id,
-                    doc_version,
                     line,
                     byte_col,
                     info,
@@ -1464,12 +1428,11 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                     locations,
                 });
             }
-            PendingRequestKind::SignatureHelp { path, doc_version } => {
+            PendingRequestKind::SignatureHelp { path } => {
                 let info = parse_signature_help_response(&result);
                 (self.emit)(LspEvent::SignatureHelp {
                     path,
                     request_id: ui_req_id,
-                    doc_version,
                     info,
                 });
             }
@@ -1622,7 +1585,6 @@ impl<F: Fn(LspEvent)> ManagerCore<F> {
                 key: key.clone(),
                 server_name: srv.resolved.server_name,
                 state: ServerState::Failed(err_msg),
-                capabilities: None,
             });
         }
     }
@@ -1991,7 +1953,6 @@ mod tests {
         let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::Completion {
             path: ts_path.clone(),
             request_id: 1,
-            doc_version: 0,
             pos: LspPosition {
                 line: arr_dot_line,
                 character: 4,
@@ -2019,7 +1980,6 @@ mod tests {
         let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::Completion {
             path: astro_path.clone(),
             request_id: 2,
-            doc_version: 0,
             pos: LspPosition {
                 line: 2,
                 character: 16,
@@ -2050,7 +2010,6 @@ mod tests {
                             let _ = cmd_tx.send(ManagerMsg::Cmd(LspCommand::Hover {
                                 path: ts_path.clone(),
                                 request_id: 3,
-                                doc_version: 0,
                                 pos: LspPosition {
                                     line: 7,
                                     character: 15,
@@ -2208,7 +2167,6 @@ mod tests {
                     Some(LspCommand::Hover {
                         path: path.clone(),
                         request_id,
-                        doc_version: 0,
                         pos,
                         line: 0,
                         byte_col: 0,
@@ -2229,7 +2187,6 @@ mod tests {
                     Some(LspCommand::Completion {
                         path: path.clone(),
                         request_id,
-                        doc_version: 0,
                         pos,
                         trigger_char: None,
                     })
@@ -2267,7 +2224,6 @@ mod tests {
                     Some(LspCommand::SignatureHelp {
                         path: path.clone(),
                         request_id,
-                        doc_version: 0,
                         pos,
                         trigger_char: Some("(".to_owned()),
                     })

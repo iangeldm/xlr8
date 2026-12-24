@@ -10,7 +10,7 @@ pub const ICON_FAMILY: &str = "lucide";
 
 /// Icons available in the embedded Lucide subset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)] // Some icons are reserved for SPEC 07/08/10/11.
+// Some icons are reserved for SPEC 07/08/10/11.
 pub enum Icon {
     Terminal,
     SquareTerminal,
@@ -110,17 +110,22 @@ pub enum Icon {
     /// Close the browser's page.
     Power,
     /// The SQL panel and its tree (SPEC 39).
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
     Database,
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
     Schema,
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
     Table,
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
     Columns,
+    #[cfg_attr(not(feature = "sql"), allow(dead_code))]
     Key,
 }
 
 impl Icon {
     /// Unicode PUA codepoint of this icon in `lucide-subset.ttf`, with its
     /// Lucide name: `scripts/icons.py` builds the font from this list.
-    #[allow(dead_code)] // Used by UI widgets in Steps 5–7.
+    // Used by UI widgets in Steps 5–7.
     pub const fn codepoint(self) -> char {
         match self {
             Self::Terminal => '\u{E181}',         // terminal
@@ -226,7 +231,7 @@ impl Icon {
 
     /// Maps a user-configured icon name (e.g. `profile.icon` in `config.json`)
     /// to a known Lucide icon.
-    #[allow(dead_code)] // Used by status bar in Step 7.
+    // Used by status bar in Step 7.
     pub fn from_name(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
             "terminal" | "shell" => Some(Self::Terminal),

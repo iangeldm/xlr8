@@ -127,7 +127,6 @@ pub enum UserEvent {
         status: Option<GitStatus>,
     },
     /// A new tab's PTY and shell started in the background `tab-spawn` thread.
-    #[allow(dead_code)]
     TabSpawned {
         id: TabId,
         profile: Profile,
@@ -135,7 +134,6 @@ pub enum UserEvent {
         initial_cwd: Option<PathBuf>,
     },
     /// Spawning a new tab's PTY or shell failed in the background thread.
-    #[allow(dead_code)]
     TabSpawnFailed {
         id: TabId,
         profile_name: String,

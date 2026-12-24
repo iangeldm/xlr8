@@ -47,11 +47,6 @@ impl TabOutputCache {
         }
     }
 
-    /// Empties the cache: the grid was reflowed to `columns`.
-    pub fn invalidate(&mut self, columns: usize) {
-        *self = Self::new(columns);
-    }
-
     /// Appends the logical line that starts at `start` and ends before
     /// `end` (physical lines), keeping at most `max` lines.
     pub fn push(&mut self, start: AbsLine, end: AbsLine, line: AnsiLine, max: usize) {
@@ -465,9 +460,5 @@ mod tests {
         assert_eq!(cache.first_abs, AbsLine(4));
         assert_eq!(cache.starts, [AbsLine(4), AbsLine(6), AbsLine(8)]);
         assert_eq!(cache.end_abs, AbsLine(10));
-        cache.invalidate(100);
-        assert!(cache.lines.is_empty());
-        assert_eq!(cache.columns, 100);
-        assert_eq!(cache.end_abs, AbsLine(0));
     }
 }

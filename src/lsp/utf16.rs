@@ -1,8 +1,6 @@
 //! UTF-16 ↔ UTF-8 column conversion with O(1) ASCII fast path and `file://` URI
 //! helpers for LSP (SPEC 26).
 
-#![allow(dead_code)]
-
 use std::path::{Path, PathBuf};
 
 /// Converts a UTF-8 byte offset within `line` into an LSP UTF-16 code-unit

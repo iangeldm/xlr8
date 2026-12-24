@@ -39,14 +39,14 @@ pub fn gamma_ratios(gamma: f32) -> [f32; 4] {
 }
 
 /// Luminance of a (normalized sRGB) text color, as DirectWrite weighs it.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub fn luma(rgb: [f32; 3]) -> f32 {
     rgb[0] * 0.30 + rgb[1] * 0.59 + rgb[2] * 0.11
 }
 
 /// CPU copy of the shader's correction, for the tests: `coverage` of a glyph
 /// pixel in text of luminance `fg_luma`, both in `[0, 1]`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub fn correct_coverage(coverage: f32, fg_luma: f32) -> f32 {
     let g = gamma_ratios(TEXT_GAMMA);
     // Light text gets no extra contrast.

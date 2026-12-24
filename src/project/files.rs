@@ -42,7 +42,7 @@ pub struct FileIndex {
     pub paths: Vec<String>,
     pub done: bool,
     pub truncated: bool,
-    /// Held only for its `Drop`.
+    /// Held only for its `Drop`, which stops the indexing.
     #[allow(dead_code)]
     pub worker: Option<FsWorker>,
     /// When the results were last rebuilt while indexing.

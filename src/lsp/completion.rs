@@ -19,8 +19,6 @@ const IMPORT_SCAN_LINES: usize = 400;
 #[derive(Debug, Clone)]
 pub struct LspCompletionSession {
     pub request_id: u64,
-    #[allow(dead_code)]
-    pub doc_version: u64,
     pub line: usize,
     pub prefix_start_byte: usize,
     /// End of the word it was asked for with `Ctrl+Space`; `None` completes
@@ -344,8 +342,7 @@ fn score_unicode(target: &str, prefix_lower: &str) -> Option<i32> {
     }
 }
 
-/// True if `ch` is a common LSP completion trigger character (`.`, `/`, `"`, `'`,
-/// `<`, `:`, `@`) or in the server's advertised `completion_triggers`.
+/// True if `ch` is a common LSP completion trigger character.
 pub fn is_lsp_trigger_char(ch: char) -> bool {
     matches!(ch, '.' | '/' | '"' | '\'' | '<' | ':' | '@')
 }

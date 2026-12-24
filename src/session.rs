@@ -682,7 +682,6 @@ impl TermSession {
     /// slow shell startups never block the UI thread. Delivers
     /// [`UserEvent::TabSpawned`] or [`UserEvent::TabSpawnFailed`] via
     /// `notifier`.
-    #[allow(dead_code)]
     pub fn spawn_async<N: SessionNotifier + 'static>(
         tab_id: TabId,
         profile: Profile,

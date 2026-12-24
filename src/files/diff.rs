@@ -188,10 +188,7 @@ pub struct Hunk {
 
 /// The diff of one file.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // `path`, `old_path`, `mode`: what the model is of (logs, tests).
 pub struct DiffModel {
-    pub path: String,
-    pub old_path: Option<String>,
     pub mode: DiffMode,
     pub old_text: Arc<str>,
     pub new_text: Arc<str>,
@@ -511,13 +508,7 @@ pub fn word_ranges(old: &str, new: &str) -> (ByteRanges, ByteRanges) {
 }
 
 /// The diff of `old` and `new` (texts with `\n` line ends).
-pub fn compute(
-    path: &str,
-    old_path: Option<&str>,
-    mode: DiffMode,
-    old: &str,
-    new: &str,
-) -> DiffModel {
+pub fn compute(mode: DiffMode, old: &str, new: &str) -> DiffModel {
     let old_lines = split_lines(old);
     let new_lines = split_lines(new);
     let ops = capture_diff_slices(Algorithm::Patience, &old_lines, &new_lines);
@@ -637,8 +628,6 @@ pub fn compute(
     let old_text: Arc<str> = Arc::from(old);
     let new_text: Arc<str> = Arc::from(new);
     DiffModel {
-        path: path.to_owned(),
-        old_path: old_path.map(str::to_owned),
         mode,
         old_starts: Arc::from(split_starts(old)),
         new_starts: Arc::from(split_starts(new)),
@@ -808,9 +797,9 @@ pub fn load(job: &DiffJob) -> Loaded {
             .all(|v| v.kind == MediaKind::Svg)
     });
     let mut diff = if same && binary(&new) {
-        Ok(compute(path, old_path, mode, "", ""))
+        Ok(compute(mode, "", ""))
     } else if drawings {
-        diff_sides(old, new, path, old_path, mode)
+        diff_sides(old, new, mode)
     } else {
         let size = side_size(&old).max(side_size(&new));
         Err(OpenError::Binary { size })
@@ -899,13 +888,7 @@ fn sides(
     })
 }
 
-fn diff_sides(
-    old: Side,
-    new: Side,
-    path: &str,
-    old_path: Option<&str>,
-    mode: DiffMode,
-) -> Result<DiffModel, OpenError> {
+fn diff_sides(old: Side, new: Side, mode: DiffMode) -> Result<DiffModel, OpenError> {
     let largest = side_size(&old).max(side_size(&new));
     if largest > LARGE_BYTES {
         return Err(OpenError::TooLarge {
@@ -925,7 +908,7 @@ fn diff_sides(
             lines: Some(lines as u32),
         });
     }
-    Ok(compute(path, old_path, mode, &old, &new))
+    Ok(compute(mode, &old, &new))
 }
 
 /// A diff to compute in `diff-worker`.
@@ -1068,7 +1051,7 @@ mod tests {
             .replace("line 20\n", "")
             .replace("line 30\n", "line thirty\n");
         let model = |old: &str, new: &str| {
-            let mut model = compute("f", None, DiffMode::All, old, new);
+            let mut model = compute(DiffMode::All, old, new);
             model.add_last_line();
             model
         };
@@ -1130,7 +1113,7 @@ mod tests {
             .replace("line 40\n", "the end");
         let cases = ends.into_iter().chain([(old.as_str(), changed.as_str())]);
         for (old, new) in cases {
-            let model = compute("f", None, DiffMode::Unstaged, old, new);
+            let model = compute(DiffMode::Unstaged, old, new);
             let mut buffer = CodeBuffer::from_str_with_meta(new, None);
             // From the last one: the lines of the others do not move.
             for hunk in model.hunks.iter().rev() {
@@ -1200,7 +1183,7 @@ mod tests {
         let new = old
             .replace("line 5\n", "line five\n")
             .replace("line 25\n", "");
-        let m = compute("f.txt", None, DiffMode::All, &old, &new);
+        let m = compute(DiffMode::All, &old, &new);
         assert_eq!(m.hunks.len(), 2);
         assert_eq!(
             (m.hunks[0].old_start, m.hunks[0].old_len),
@@ -1236,13 +1219,7 @@ mod tests {
 
     #[test]
     fn changed_words_are_marked() {
-        let m = compute(
-            "a.rs",
-            None,
-            DiffMode::All,
-            "let total = a + b;\n",
-            "let sum = a + b;\n",
-        );
+        let m = compute(DiffMode::All, "let total = a + b;\n", "let sum = a + b;\n");
         let del = &m.rows_inline[0];
         let add = &m.rows_inline[1];
         assert_eq!(del.kind, DiffRowKind::Deleted);
@@ -1261,7 +1238,7 @@ mod tests {
 
     #[test]
     fn whole_file_added_deleted_and_unchanged() {
-        let added = compute("n.txt", None, DiffMode::All, "", "a\nb\n");
+        let added = compute(DiffMode::All, "", "a\nb\n");
         assert_eq!(kinds(&added), "++");
         assert_eq!(
             added.hunks[0],
@@ -1273,19 +1250,19 @@ mod tests {
                 first_row: 0
             }
         );
-        let deleted = compute("d.txt", None, DiffMode::All, "a\nb\n", "");
+        let deleted = compute(DiffMode::All, "a\nb\n", "");
         assert_eq!(kinds(&deleted), "--");
         assert_eq!(
             (deleted.hunks[0].new_start, deleted.hunks[0].new_len),
             (0, 0)
         );
-        let same = compute("s.txt", None, DiffMode::All, "a\nb\n", "a\nb\n");
+        let same = compute(DiffMode::All, "a\nb\n", "a\nb\n");
         assert!(same.unchanged());
         assert_eq!(kinds(&same), "~");
-        let empty = compute("e.txt", None, DiffMode::All, "", "");
+        let empty = compute(DiffMode::All, "", "");
         assert!(empty.rows_inline.is_empty());
         // A missing final newline is not a change.
-        assert!(compute("x", None, DiffMode::All, "a\n", "a").unchanged());
+        assert!(compute(DiffMode::All, "a\n", "a").unchanged());
     }
 
     /// `@@ -a,b +c,d @@` headers of `git diff` output.

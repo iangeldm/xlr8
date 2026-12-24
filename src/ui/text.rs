@@ -19,7 +19,7 @@ const EVICT_BATCH: usize = MAX_CACHE_ENTRIES / 4;
 
 /// Font family category for UI text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)] // Variants used across topbar, statusbar, tooltips and toasts.
+// Variants used across topbar, statusbar, tooltips and toasts.
 pub enum UiFont {
     /// System sans-serif font (`Family::SansSerif`).
     Sans,
@@ -54,10 +54,10 @@ pub struct PositionedGlyph {
 #[derive(Debug, Clone)]
 pub struct ShapedText {
     pub width: f32,
-    #[allow(dead_code)] // Used by UI vertical centering in Steps 5–7.
+    // Used by UI vertical centering in Steps 5–7.
     pub height: f32,
     pub glyphs: Arc<[PositionedGlyph]>,
-    #[allow(dead_code)] // Used by tests and tooltip truncation checks.
+    // Used by tests and tooltip truncation checks.
     pub truncated: bool,
 }
 
@@ -166,14 +166,14 @@ impl TextCache {
         self.entries.retain(|key, _| key.font != font);
     }
 
-    #[allow(dead_code)] // Used by App/UI in subsequent steps.
+    // Used by App/UI in subsequent steps.
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Updates the active UI scale (`ui_scale * window_scale`). Clears the
     /// cache when the scale changes.
-    #[allow(dead_code)] // Used on scale/config changes.
+    // Used on scale/config changes.
     pub fn set_scale(&mut self, effective_scale: f32) {
         let bits = effective_scale.to_bits();
         if self.scale_bits != bits {
@@ -183,7 +183,7 @@ impl TextCache {
     }
 
     /// Drops all cached shaped runs (e.g. when the monospace font changes).
-    #[allow(dead_code)] // Used on config reload.
+    // Used on config reload.
     pub fn clear(&mut self) {
         self.entries.clear();
     }
@@ -202,7 +202,7 @@ impl TextCache {
     /// Shapes `text` (or returns the cached [`ShapedText`]). When `max_width`
     /// is `Some(w)` and the text overflows `w`, truncates at character
     /// boundaries with an ellipsis (`…`).
-    #[allow(dead_code)] // Used by UI widgets in Steps 4–7.
+    // Used by UI widgets in Steps 4–7.
     pub fn shape(
         &mut self,
         fonts: &mut FontSet,

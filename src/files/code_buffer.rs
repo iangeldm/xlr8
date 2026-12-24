@@ -1292,7 +1292,6 @@ impl CodeBuffer {
     /// Expands a snippet template replacing `[start..end)` in a single atomic
     /// Undo step, with the edits that come with it (an `import`), selects the first tabstop (or places the cursor at `$0`), and
     /// follows it in [`Self::snippet`] when additional tabstops remain.
-    #[allow(dead_code)]
     pub fn expand_snippet(
         &mut self,
         start: CursorPos,
@@ -1344,7 +1343,6 @@ impl CodeBuffer {
     }
 
     /// Moves cursor (and selection if non-empty) to `stop`.
-    #[allow(dead_code)]
     pub fn apply_snippet_stop(&mut self, stop: super::snippets::SnippetTabstop) {
         let start = self.clamp_pos(stop.start);
         let end = self.clamp_pos(stop.end);

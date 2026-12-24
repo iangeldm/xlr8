@@ -33,7 +33,6 @@ impl std::fmt::Debug for PathChecker {
 
 /// Lexical token category for input editor highlighting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum TokenKind {
     CommandValid,
     CommandInvalid,
@@ -45,7 +44,6 @@ pub enum TokenKind {
 
 /// Byte range inside the editor text tagged with a [`TokenKind`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub struct HighlightSpan {
     pub byte_start: usize,
     pub byte_end: usize,
@@ -54,7 +52,6 @@ pub struct HighlightSpan {
 
 /// Async `PATH` executable index + per-shell builtins for O(1) lookup on the UI thread.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct CommandIndex {
     executables: Arc<RwLock<HashSet<String>>>,
     /// The same names sorted, for prefix search (SPEC 09 completion).
@@ -65,10 +62,10 @@ pub struct CommandIndex {
     paths: Arc<OnceLock<PathChecker>>,
 }
 
-#[allow(dead_code)]
 impl CommandIndex {
     /// Spawns a background thread (`path-index`) to index executables in `PATH`.
     /// Until the first scan completes, lookups return `None` without blocking.
+    #[cfg(test)]
     pub fn spawn() -> Self {
         let index = Self::unready();
         index.start_indexing();
@@ -100,6 +97,7 @@ impl CommandIndex {
     }
 
     /// Creates a pre-populated index immediately ready (for tests).
+    #[cfg(test)]
     pub fn from_entries(entries: impl IntoIterator<Item = impl Into<String>>) -> Self {
         let set: HashSet<String> = entries
             .into_iter()
@@ -373,7 +371,6 @@ impl PathChecks {
 
 /// Tokenizes `text` into sorted, non-overlapping [`HighlightSpan`]s.
 /// Whitespace between tokens is omitted (rendered as plain text).
-#[allow(dead_code)]
 pub fn highlight_command(
     text: &str,
     index: &CommandIndex,

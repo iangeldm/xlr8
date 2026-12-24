@@ -153,12 +153,6 @@ pub fn window_opacity() -> f32 {
     f32::from_bits(OPACITY_BITS.load(Ordering::Relaxed))
 }
 
-/// Pill radius: half the height.
-#[allow(dead_code)] // Kept in the radius scale.
-pub fn radius_pill(height: f32) -> f32 {
-    height * 0.5
-}
-
 pub const BORDER_HAIRLINE: f32 = 1.0;
 pub const FOCUS_RING: f32 = 2.0;
 
@@ -169,20 +163,11 @@ impl StateAlpha {
     pub const HOVER: f32 = 0.10;
     pub const PRESSED: f32 = 0.16;
     pub const SELECTED: f32 = 0.14;
-    /// Opacity of disabled text.
-    #[allow(dead_code)] // Part of the scale; no control is disabled yet.
-    pub const DISABLED_TEXT: f32 = 0.38;
 }
 
 /// Elevation level over the grid background (level 0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // Levels 0 and 1 are drawn as plain surfaces; kept for SPEC 13.
 pub enum Elevation {
-    /// Level 0: the grid background; nothing is drawn.
-    Base,
-    /// Level 1 (`surface`): top bar, sidebar, status bar, selected block.
-    /// No shadow; the hairline border only separates.
-    Raised,
     /// Level 2 (`surface_elevated`): input editor, popups, menus, tooltips,
     /// toasts. Hairline border and a short shadow.
     Floating,
@@ -356,28 +341,10 @@ impl Design {
         Self { scale, tokens }
     }
 
-    /// `logical` in physical pixels.
-    #[allow(dead_code)] // Part of the model; painters use `Painter::s`.
-    pub fn px(&self, logical: f32) -> f32 {
-        logical * self.scale
-    }
-
     /// Colors and shadow of elevation `e`, shadows in physical pixels.
     pub fn elevation(&self, e: Elevation) -> ElevationStyle {
         let t = &self.tokens;
         match e {
-            Elevation::Base => ElevationStyle {
-                surface: [0.0; 4],
-                border: [0.0; 4],
-                shadow: None,
-                scrim: None,
-            },
-            Elevation::Raised => ElevationStyle {
-                surface: rgba(t.surface, 1.0),
-                border: rgba(t.border, 1.0),
-                shadow: None,
-                scrim: None,
-            },
             // Elevation is declared once: by a hairline border on a lighter
             // surface. On the near-black default a shadow does not read, and
             // a border under a wide soft shadow is a ghost card.
@@ -469,8 +436,7 @@ pub const MIN_TEXT_W: f32 = 80.0;
 pub const MIN_POPUP_W: f32 = 120.0;
 /// Narrowest dialog, and the smallest dialog height.
 pub const MIN_DIALOG_W: f32 = 240.0;
-#[allow(dead_code)] // Part of the scale; Stats no longer uses it.
-pub const MIN_DIALOG_H: f32 = 160.0;
+// Part of the scale; Stats no longer uses it.
 /// Number field with its steppers; also the room kept for a shortcut name.
 pub const NUMBER_FIELD_W: f32 = 160.0;
 /// Status bar: widest profile name and branch.
@@ -504,7 +470,6 @@ mod tests {
             assert!(t.line_height > t.size, "{t:?}");
         }
         assert_eq!(MONO.font, UiFont::Mono);
-        assert_eq!(radius_pill(CONTROL_H), 14.0);
     }
 
     #[test]
@@ -532,20 +497,9 @@ mod tests {
     }
 
     #[test]
-    fn px_scales_logical_pixels() {
-        assert_eq!(design(1.5).px(TITLEBAR_H), 60.0);
-        assert_eq!(design(1.0).px(SPACE[3]), 8.0);
-    }
-
-    #[test]
     fn elevation_is_a_border_and_only_overlay_has_a_scrim() {
         let d = design(2.0);
         let t = d.tokens;
-        let base = d.elevation(Elevation::Base);
-        assert_eq!(base.surface[3], 0.0);
-        assert!(base.scrim.is_none());
-        let raised = d.elevation(Elevation::Raised);
-        assert_eq!(raised.surface, rgba(t.surface, 1.0));
         let floating = d.elevation(Elevation::Floating);
         assert_eq!(floating.surface, rgba(t.surface_elevated, 1.0));
         assert_eq!(floating.border, rgba(t.border, 1.0));

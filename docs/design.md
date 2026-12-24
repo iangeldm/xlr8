@@ -35,7 +35,6 @@ it: 8 between a chip and the next, 12 around a block, 16 inside a toast, 24 in a
 | `RADIUS_SM` | 4 | keycaps, badges, small hover pills |
 | `RADIUS_MD` | 6 | buttons, fields, list rows, tabs |
 | `RADIUS_LG` | 10 | popups, menus, dialogs |
-| `radius_pill(h)` | `h / 2` | chips, switches, the direct-mode strip |
 | `BORDER_HAIRLINE` | 1 | the few lines left (never thinner than one physical pixel) |
 | `FOCUS_RING` | 2 | keyboard focus ring, in `focus` |
 

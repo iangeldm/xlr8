@@ -21,37 +21,19 @@ pub const BASE: Duration = Duration::from_millis(160);
 /// Panels and the sidebar.
 pub const SLOW: Duration = Duration::from_millis(240);
 /// Smooth cursor slide.
-#[allow(dead_code)] // Smooth cursor (SPEC 12 step 13).
+// Smooth cursor (SPEC 12 step 13).
 pub const CURSOR: Duration = Duration::from_millis(80);
-/// An exit lasts this fraction of its entrance.
-#[allow(dead_code)] // The exit of an entrance (`exit`); overlays use `FAST`.
-pub const EXIT_FACTOR: f32 = 0.75;
-
-/// Duration of the exit matching an entrance of `entrance`.
-#[allow(dead_code)] // Popup and dialog exits (SPEC 12 step 10).
-pub fn exit(entrance: Duration) -> Duration {
-    entrance.mul_f32(EXIT_FACTOR)
-}
-
 /// Easing curve of an animation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // `InCubic` and `InOutCubic` arrive with exits and scrolling.
-#[allow(clippy::enum_variant_names)] // The spec's names: every curve is cubic.
 pub enum Easing {
     /// Entrances.
     OutCubic,
-    /// Exits.
-    InCubic,
-    /// Movements from one place to another.
-    InOutCubic,
 }
 
 impl Easing {
     pub fn apply(self, t: f32) -> f32 {
         match self {
             Easing::OutCubic => ease_out_cubic(t),
-            Easing::InCubic => ease_in_cubic(t),
-            Easing::InOutCubic => ease_in_out_cubic(t),
         }
     }
 }
@@ -67,23 +49,19 @@ pub enum MotionKind {
 
 /// Identifies one animated scalar channel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(dead_code)] // Variants used across hover, tooltips, toasts, sidebar and overlays.
+// Variants used across hover, tooltips, toasts, sidebar and overlays.
 pub enum AnimKey {
     Hover(WidgetId),
     TooltipFade,
-    ToastFade(u64),
     /// Width of the left side panels.
     SidebarWidth,
     /// Width of the right side panels (v0.16.0).
     DockRightWidth,
     TabBarOpacity,
-    OverlayFade,
     /// Active tab indicator position (SPEC 12).
     TabIndicator,
     /// Position of a tab in the strip, so reordering slides it (tab id).
     TabOffset(u64),
-    /// Active session indicator of the sidebar (vertical).
-    SidebarIndicator,
     /// Position of a session row in the sidebar (tab id).
     SidebarOffset(u64),
     /// Entrance progress of a popup or menu.
@@ -96,8 +74,6 @@ pub enum AnimKey {
     SmoothCursor(u64),
     /// First visible line of a tab's file viewer (SPEC 13).
     ViewerScroll(u64),
-    /// Copy feedback of a button (a single wakeup, no frames in between).
-    CopyFeedback(WidgetId),
     /// Position and size of a window of the mosaic (tab id; 0 x, 1 y,
     /// 2 width, 3 height), so windows slide when they move (v0.17.0).
     Pane(u64, u8),
@@ -111,7 +87,6 @@ impl AnimKey {
             | AnimKey::DockRightWidth
             | AnimKey::TabIndicator
             | AnimKey::TabOffset(_)
-            | AnimKey::SidebarIndicator
             | AnimKey::SidebarOffset(_)
             | AnimKey::SmoothScroll(_)
             | AnimKey::SmoothCursor(_)
@@ -119,12 +94,9 @@ impl AnimKey {
             | AnimKey::Pane(..) => MotionKind::Move,
             AnimKey::Hover(_)
             | AnimKey::TooltipFade
-            | AnimKey::ToastFade(_)
             | AnimKey::TabBarOpacity
-            | AnimKey::OverlayFade
             | AnimKey::PopupEnter(_)
-            | AnimKey::ModalEnter
-            | AnimKey::CopyFeedback(_) => MotionKind::Fade,
+            | AnimKey::ModalEnter => MotionKind::Fade,
         }
     }
 }
@@ -166,17 +138,6 @@ pub fn ease_in_cubic(t: f32) -> f32 {
     t * t * t
 }
 
-/// Ease-in-out curve: cubic in, then cubic out.
-pub fn ease_in_out_cubic(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    if t < 0.5 {
-        4.0 * t * t * t
-    } else {
-        let u = -2.0 * t + 2.0;
-        1.0 - u * u * u / 2.0
-    }
-}
-
 /// Duration `ui.animations` allows for a `kind` animation of `duration`.
 pub fn allowed(mode: Animations, kind: MotionKind, duration: Duration) -> Duration {
     match (mode, kind) {
@@ -194,7 +155,7 @@ pub struct AnimationMap {
     mode: Animations,
 }
 
-#[allow(dead_code)] // Used by UiState, toasts and widgets.
+// Used by UiState, toasts and widgets.
 impl AnimationMap {
     /// Applies `ui.animations` to the animations started from now on.
     pub fn set_mode(&mut self, mode: Animations) {
@@ -369,19 +330,15 @@ mod tests {
         vec![
             AnimKey::Hover(w),
             AnimKey::TooltipFade,
-            AnimKey::ToastFade(1),
             AnimKey::SidebarWidth,
             AnimKey::TabBarOpacity,
-            AnimKey::OverlayFade,
             AnimKey::TabIndicator,
             AnimKey::TabOffset(1),
-            AnimKey::SidebarIndicator,
             AnimKey::SidebarOffset(1),
             AnimKey::PopupEnter(w),
             AnimKey::ModalEnter,
             AnimKey::SmoothScroll(1),
             AnimKey::SmoothCursor(1),
-            AnimKey::CopyFeedback(w),
         ]
     }
 
@@ -447,13 +404,13 @@ mod tests {
             0.0,
             100.0,
             BASE,
-            Easing::InOutCubic,
+            Easing::OutCubic,
             MotionKind::Move,
             t0,
         );
         assert!(map.is_active(t0 + BASE / 2));
         let mid = map.value(AnimKey::SmoothScroll(1), 0.0, t0 + BASE / 2);
-        assert!((mid - 50.0).abs() < 0.5, "{mid}");
+        assert!((mid - 87.5).abs() < 0.5, "{mid}");
         assert!(!map.is_active(t0 + BASE));
     }
 
@@ -491,15 +448,10 @@ mod tests {
     }
 
     #[test]
-    fn easing_curves_start_at_0_and_end_at_1() {
-        for e in [Easing::OutCubic, Easing::InCubic, Easing::InOutCubic] {
-            assert_eq!(e.apply(0.0), 0.0, "{e:?}");
-            assert_eq!(e.apply(1.0), 1.0, "{e:?}");
-        }
+    fn the_easing_curve_starts_at_0_and_ends_at_1() {
+        assert_eq!(Easing::OutCubic.apply(0.0), 0.0);
+        assert_eq!(Easing::OutCubic.apply(1.0), 1.0);
         assert!(Easing::OutCubic.apply(0.25) > 0.25);
-        assert!(Easing::InCubic.apply(0.25) < 0.25);
-        assert_eq!(Easing::InOutCubic.apply(0.5), 0.5);
-        assert_eq!(exit(Duration::from_millis(160)), Duration::from_millis(120));
     }
 
     #[test]

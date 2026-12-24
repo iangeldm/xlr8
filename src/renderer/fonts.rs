@@ -381,7 +381,7 @@ impl FontSet {
     }
 
     /// Looks up or rasterizes one UI/icon glyph into `atlas` at `size_px`.
-    #[allow(dead_code)] // Called by Renderer::emit_ui_text in Steps 5–7.
+    // Called by Renderer::emit_ui_text in Steps 5–7.
     pub fn ui_glyph(
         &mut self,
         atlas: &mut GlyphAtlas,

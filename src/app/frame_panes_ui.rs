@@ -471,10 +471,6 @@ impl App {
                 running_elapsed: elapsed_str.as_deref(),
                 hovered: hovered_widget,
                 cursor_visible: true,
-                focused: self.window_focused
-                    && mode == InputMode::Editor
-                    && matches!(self.prompt, Prompt::None)
-                    && self.settings_ui.is_none(),
                 last_status,
             };
             let caret_motion = self.settings.config.ui.smooth_cursor.then_some((
@@ -900,7 +896,6 @@ impl App {
                     running_elapsed: elapsed_str.as_deref(),
                     hovered: None,
                     cursor_visible: false,
-                    focused: false,
                     last_status,
                 };
                 render_editor(

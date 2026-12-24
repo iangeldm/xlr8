@@ -1195,7 +1195,6 @@ impl FileView {
     }
 
     /// Returns all diagnostics sorted by `(severity, start_line, start_col)`.
-    #[allow(dead_code)]
     pub fn sorted_diagnostics(&self) -> Vec<(crate::lint::Diagnostic, bool)> {
         let mut out: Vec<_> = self
             .all_diagnostics()

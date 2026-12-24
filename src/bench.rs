@@ -542,17 +542,12 @@ pub struct PerfMetrics {
 }
 
 /// Performance budgets enforced by SPEC 26 (LSP + Snippets).
-#[allow(dead_code)]
+#[cfg(test)]
 pub const SPEC26_SNIPPET_EVAL_BUDGET_US: f64 = 100.0;
-#[allow(dead_code)]
+#[cfg(test)]
 pub const SPEC26_LSP_LOCAL_FILTER_BUDGET_US: f64 = 200.0;
-#[allow(dead_code)]
-pub const SPEC26_MAX_LSP_FILE_BYTES: usize = 1024 * 1024;
-#[allow(dead_code)]
 pub const SPEC26_MAX_LSP_FILE_LINES: usize = 20_000;
-#[allow(dead_code)]
 pub const SPEC26_MAX_COMPLETION_ITEMS: usize = 50;
-#[allow(dead_code)]
 pub const SPEC26_MAX_DIAGNOSTICS_PER_DOC: usize = 200;
 
 /// Snapshot of the current process's memory, thread count and cumulative CPU
@@ -1177,7 +1172,6 @@ mod tests {
         assert!(perf_json.contains("\"image_vram_bytes\":0"));
         assert!(perf_json.contains("\"snippet_eval_us\":0.0"));
         assert!(perf_json.contains("\"lsp_local_filter_us\":0.0"));
-        assert_eq!(SPEC26_MAX_LSP_FILE_BYTES, 1024 * 1024);
         assert_eq!(SPEC26_MAX_LSP_FILE_LINES, 20_000);
         assert_eq!(SPEC26_MAX_COMPLETION_ITEMS, 50);
         assert_eq!(SPEC26_MAX_DIAGNOSTICS_PER_DOC, 200);

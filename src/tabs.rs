@@ -297,12 +297,10 @@ impl<S> TabManager<S> {
         self.tabs.is_empty()
     }
 
-    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.tabs.len()
     }
 
-    #[allow(dead_code)]
     pub fn active_index(&self) -> Option<usize> {
         (!self.tabs.is_empty()).then_some(self.active)
     }
@@ -319,7 +317,6 @@ impl<S> TabManager<S> {
         self.tabs.get_mut(self.active)
     }
 
-    #[allow(dead_code)]
     pub fn tabs(&self) -> &[Tab<S>] {
         &self.tabs
     }
@@ -328,12 +325,10 @@ impl<S> TabManager<S> {
         &mut self.tabs
     }
 
-    #[allow(dead_code)]
     pub fn index_of(&self, id: TabId) -> Option<usize> {
         self.tabs.iter().position(|t| t.id == id)
     }
 
-    #[allow(dead_code)]
     pub fn get(&self, id: TabId) -> Option<&Tab<S>> {
         self.tabs.iter().find(|t| t.id == id)
     }
@@ -372,7 +367,6 @@ impl<S> TabManager<S> {
     }
 
     /// Activates the tab with `id`. Returns `true` if the active tab changed.
-    #[allow(dead_code)]
     pub fn activate_id(&mut self, id: TabId) -> bool {
         let Some(index) = self.index_of(id) else {
             return false;
@@ -455,7 +449,6 @@ impl<S> TabManager<S> {
     }
 
     /// Moves the tab at `from` to `to`, keeping the currently active tab active.
-    #[allow(dead_code)]
     pub fn reorder(&mut self, from: usize, to: usize) -> bool {
         if from >= self.tabs.len() || to >= self.tabs.len() || from == to {
             return false;
@@ -473,7 +466,6 @@ impl<S> TabManager<S> {
 
     /// Sets or clears (`None` / blank string) the custom title of `id`.
     /// Returns `true` if the stored custom title changed.
-    #[allow(dead_code)]
     pub fn rename(&mut self, id: TabId, title: Option<String>) -> bool {
         let Some(tab) = self.get_mut(id) else {
             return false;

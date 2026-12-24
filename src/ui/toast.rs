@@ -30,7 +30,7 @@ pub const MAX_TOASTS: usize = 4;
 
 /// Severity / visual style of a toast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // Info used by future callers and tests.
+// Info used by future callers and tests.
 pub enum ToastKind {
     Info,
     Warning,

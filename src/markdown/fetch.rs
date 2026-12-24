@@ -257,7 +257,8 @@ fn dispatcher_loop<F>(
 
 /// Downloads an `http(s)` image with timeout and byte limit, then decodes
 /// raster or SVG bytes off the UI thread.
-pub fn download_and_decode(
+#[cfg(test)]
+fn download_and_decode(
     url: &str,
     max_side: u32,
     timeout: Duration,

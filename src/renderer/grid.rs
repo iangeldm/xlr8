@@ -689,7 +689,6 @@ pub fn glyph_instance(
 
 /// One terminal row projected into virtual block coordinates (physical pixels).
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[allow(dead_code)]
 pub struct ProjectedRow {
     pub abs_line: AbsLine,
     pub x_px: f32,
@@ -710,7 +709,6 @@ fn rgba_u8_to_f32(c: [u8; 4]) -> [f32; 4] {
 /// scrollback into `out` without copying grid cells. Lines outside the current
 /// scrollback/screen range (e.g. evicted or hidden `A–C` regions) are skipped.
 #[allow(clippy::too_many_arguments)]
-#[allow(dead_code)]
 /// Snapshot of the visible projected terminal rows taken under a brief
 /// `term.lock()`, so shaping, rasterization and GPU atlas uploads run lock-free
 /// (SPEC 20).
