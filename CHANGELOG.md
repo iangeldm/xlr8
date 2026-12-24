@@ -13,7 +13,7 @@ A review of the code ([SPEC 41](specs/41-revision-de-codigo.md)): it fixes what 
 
 ### Changed
 
-- **Icons keep the size of the design at every scale.** They were scaled twice, so at 125, 150 and 200 % they grew more than the text and covered it. At those scales they now look smaller. At 100 % nothing changes.
+- **Icons keep the size of the design at every scale.** They were scaled twice, so at 125, 150 and 200 % they grew more than the text and covered it. At those scales they now look smaller. On a screen at 100 % the difference is about a pixel.
 
   ![The same window at 200 %, before and after](docs/images/spec-41/icons-before-after.png)
 
