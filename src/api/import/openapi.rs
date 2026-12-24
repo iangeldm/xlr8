@@ -2,6 +2,8 @@
 //! operation, `servers[0].url` as `{{baseUrl}}`, example bodies and the
 //! security schemes as auth. Only internal `$ref`s are followed.
 
+use std::cell::Cell;
+
 use serde_json::{Map, Value, json};
 use yaml_rust2::Yaml;
 
@@ -14,6 +16,8 @@ use crate::api::url::{path_rows, url_with_query};
 
 /// Depth of an example made from a schema.
 const MAX_DEPTH: usize = 5;
+/// Values of an example: wide schemas that name each other multiply.
+const MAX_VALUES: usize = 5_000;
 
 pub fn from_yaml(text: &str) -> Result<Value, String> {
     let docs = crate::yaml::load(text)
@@ -51,9 +55,20 @@ fn to_json(yaml: &Yaml, depth: usize) -> Value {
     }
 }
 
-struct Doc<'a>(&'a Value);
+struct Doc<'a> {
+    root: &'a Value,
+    /// Values the example being made may still have.
+    left: Cell<usize>,
+}
 
 impl<'a> Doc<'a> {
+    fn new(root: &'a Value) -> Self {
+        Self {
+            root,
+            left: Cell::new(MAX_VALUES),
+        }
+    }
+
     /// `node`, or what its internal `$ref` points at.
     fn deref(&self, mut node: &'a Value) -> &'a Value {
         for _ in 0..16 {
@@ -61,7 +76,7 @@ impl<'a> Doc<'a> {
                 .get("$ref")
                 .and_then(Value::as_str)
                 .and_then(|r| r.strip_prefix('#'))
-                .and_then(|pointer| self.0.pointer(pointer))
+                .and_then(|pointer| self.root.pointer(pointer))
             else {
                 break;
             };
@@ -71,7 +86,18 @@ impl<'a> Doc<'a> {
     }
 
     /// An example value of a schema.
-    fn example(&self, schema: &'a Value, depth: usize) -> Value {
+    fn example(&self, schema: &'a Value) -> Value {
+        self.left.set(MAX_VALUES);
+        self.example_at(schema, 0)
+    }
+
+    fn example_at(&self, schema: &'a Value, depth: usize) -> Value {
+        // `allOf` may name the schema it is in.
+        let left = self.left.get();
+        if left == 0 || depth > 4 * MAX_DEPTH {
+            return Value::Null;
+        }
+        self.left.set(left - 1);
         let schema = self.deref(schema);
         for key in ["example", "default", "const"] {
             if let Some(v) = schema.get(key) {
@@ -87,7 +113,7 @@ impl<'a> Doc<'a> {
         if let Some(all) = schema.get("allOf").and_then(Value::as_array) {
             let mut merged = Map::new();
             for part in all {
-                if let Value::Object(map) = self.example(part, depth + 1) {
+                if let Value::Object(map) = self.example_at(part, depth + 1) {
                     merged.extend(map);
                 }
             }
@@ -97,7 +123,7 @@ impl<'a> Doc<'a> {
             if let Some(first) = schema.get(key).and_then(|v| v.get(0))
                 && depth < MAX_DEPTH
             {
-                return self.example(first, depth + 1);
+                return self.example_at(first, depth + 1);
             }
         }
         // 3.1 allows a list of types.
@@ -118,13 +144,13 @@ impl<'a> Doc<'a> {
                     && let Some(props) = schema.get("properties").and_then(Value::as_object)
                 {
                     for (name, prop) in props {
-                        map.insert(name.clone(), self.example(prop, depth + 1));
+                        map.insert(name.clone(), self.example_at(prop, depth + 1));
                     }
                 }
                 Value::Object(map)
             }
             "array" => match schema.get("items") {
-                Some(items) if depth < MAX_DEPTH => json!([self.example(items, depth + 1)]),
+                Some(items) if depth < MAX_DEPTH => json!([self.example_at(items, depth + 1)]),
                 _ => json!([]),
             },
             "string" => Value::String(
@@ -156,9 +182,7 @@ impl<'a> Doc<'a> {
         {
             return v.clone();
         }
-        media
-            .get("schema")
-            .map_or(Value::Null, |s| self.example(s, 0))
+        media.get("schema").map_or(Value::Null, |s| self.example(s))
     }
 }
 
@@ -184,7 +208,7 @@ fn auth_of(doc: &Doc, security: &Value, warnings: &mut Vec<String>) -> Auth {
         return Auth::None;
     };
     let Some(scheme) = doc
-        .0
+        .root
         .pointer("/components/securitySchemes")
         .and_then(|s| s.get(name))
     else {
@@ -235,7 +259,7 @@ pub fn import(value: &Value) -> Result<Imported, String> {
     if !version.starts_with('3') {
         return Err(format!("OpenAPI {version} is not supported"));
     }
-    let doc = Doc(value);
+    let doc = Doc::new(value);
     let title = value
         .pointer("/info/title")
         .and_then(Value::as_str)
@@ -357,7 +381,7 @@ fn parameters<'a>(doc: &Doc<'a>, path: &'a Value, operation: &'a Value, e: &mut 
         let example = p
             .get("example")
             .cloned()
-            .or_else(|| p.get("schema").map(|s| doc.example(s, 0)))
+            .or_else(|| p.get("schema").map(|s| doc.example(s)))
             .map(|v| plain(&v))
             .filter(|v| v != "string")
             .unwrap_or_default();
@@ -500,5 +524,22 @@ mod tests {
             got.summary(),
             "Imported 2 endpoints in 2 folders, 0 warnings"
         );
+    }
+
+    /// A schema that includes itself does not exhaust the stack, and wide
+    /// ones that name each other do not multiply without end.
+    #[test]
+    fn schemas_that_name_themselves_end() {
+        let doc = json!({"components": {"schemas": {
+            "Loop": {"allOf": [{"$ref": "#/components/schemas/Loop"}]},
+            "Wide": {"type": "object", "properties": (0..60)
+                .map(|i| (format!("p{i}"), json!({"$ref": "#/components/schemas/Wide"})))
+                .collect::<Map<_, _>>()},
+        }}});
+        let named = |name: &str| json!({"$ref": format!("#/components/schemas/{name}")});
+        let (looped, wide) = (named("Loop"), named("Wide"));
+        let doc = Doc::new(&doc);
+        assert!(doc.example(&looped).is_object());
+        assert!(doc.example(&wide).to_string().len() < 40 * MAX_VALUES);
     }
 }
