@@ -67,7 +67,7 @@ Las líneas son las del final de la revisión e incluyen los tests del propio ar
 | `src/project_search/` | 1.836 | 2026-12-24 (paso 12): leído entero el 53 %, por partes el 21 %, solo barrido el 26 % | — |
 | `src/pty_writer.rs` | 175 | 2026-12-24 (paso 14): leído entero | 49 |
 | `src/remote/` | 5.703 | 2026-12-24 (paso 13): leído entero el 85 %, por partes el 8 %, solo barrido el 6 % | 2, 46, 47, 75 |
-| `src/renderer/` | 8.391 | 2026-12-24 (paso 11): por partes el 43 %, solo barrido el 57 % | 6, 25, 28 |
+| `src/renderer/` | 8.545 | 2026-12-24 (paso 11): por partes el 43 %, solo barrido el 57 % | 6, 25, 28, 82 |
 | `src/restore/` | 3.408 | 2026-12-24 (paso 10): leído entero el 3 %, por partes el 37 %, solo barrido el 60 % | — |
 | `src/scm/` | 4.827 | 2026-12-24 (paso 12): leído entero | 30, 31, 32, 33, 34, 35, 70, 71 |
 | `src/scroll.rs` | 253 | 2026-12-24 (paso 14): leído entero | — |
@@ -184,6 +184,9 @@ Las líneas son las del final de la revisión e incluyen los tests del propio ar
 | 78 | `api/format.rs` | error | Con 20.000 corchetes anidados el sangrado ocupa muchísimo | No se aplica: respuesta irreal, y hay tope de tamaño | — |
 | 79 | `src/blocks/` | error | Con la ventana muy estrecha al 200 %, la hora de un bloque pisa su carpeta | No se aplica: ya pasaba en la v1.15.0 y cambia lo que se ve. Al ROADMAP | — |
 | 80 | `bench.rs` | error | `--bench typing` deja carpetas `xlr8-bench-typing-*` en la carpeta temporal | No se aplica: solo afecta a quien mide. Al ROADMAP | — |
+| 81 | `yaml.rs`, `Cargo.toml` | dependencia | El analizador de YAML estaba dos veces en el binario, que crecía 130 KB frente a la v1.15.0 | Corregido: una sola copia, y `usvg` se compila para ocupar menos. El binario queda por debajo de la v1.15.0 | c472ea8 |
+| 82 | `renderer/mod.rs`, `renderer/image.rs` | rendimiento | Cada emoji en color (hallazgo 6) tenía su textura y su dibujo: una pantalla llena de ellos se desplazaba un 13 % más lento que en la v1.15.0 | Corregido: comparten una textura y se dibujan juntos. Test y capturas | 208a3c0 |
+| 83 | `ui/viewer/` | error | En una línea con resaltado, el texto que sigue a un emoji puede pisar al de al lado | No se aplica: ya pasaba en la v1.15.0 y cambia lo que se ve. Al ROADMAP | — |
 
 ## Disco en el hilo de la interfaz
 
@@ -204,4 +207,4 @@ El resto de lecturas y escrituras que aparecen en `src/app/` van en un hilo apar
 - `px_scales_logical_pixels`: probaba una función que solo usaba ese test.
 - Las comprobaciones sobre código quitado en `3e4c90b` dentro de otros tests, que siguen.
 
-Total: 1.890 pasan y 11 se ignoran, frente a 1.864 con ignorados en la v1.15.0.
+Total: 1.895 pasan y 11 se ignoran, frente a 1.864 con ignorados en la v1.15.0.

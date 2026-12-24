@@ -69,6 +69,7 @@ Cambian lo que se ve o lo acordado en otra spec:
 | La vista previa en vivo no comprueba la cabecera `Host` | Solo escucha en `localhost`. Para la auditoría de seguridad. |
 | En Linux y macOS, un pegado de hasta 64 KB aún puede bloquear si el búfer está lleno | Poco probable. |
 | Al 200 % y con la ventana muy estrecha, la hora de un bloque pisa su carpeta | Cambia lo que se ve. |
+| En el editor de código, el texto que sigue a un emoji puede pisar al de al lado | Ya pasaba en la v1.15.0. Cambia lo que se ve. |
 | `--bench typing` deja carpetas en la carpeta temporal | Solo afecta a quien mide. |
 
 Funciones que nunca se conectaron y cuyo código se quitó: el tope de tamaño de archivo para los servidores de lenguaje, la detección de rutas externas de solo lectura y los caracteres que abren el autocompletado según el servidor.
