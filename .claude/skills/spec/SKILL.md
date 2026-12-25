@@ -1,164 +1,129 @@
 ---
 name: spec
-description: Designs and develops specs following the spec-driven method. Asks clarifying questions before proposing structure, and builds the spec section by section. Use it when starting a large feature, before writing code.
+description: Turns an idea into a complete spec. Studies the project, asks the questions that matter and writes specs/NN-slug.md with the technical solution, the steps and the acceptance criteria, without touching the code. Use it before building a feature.
+argument-hint: "<what you want to build>"
 disable-model-invocation: true
-argument-hint: 'short feature description or requirement'
-allowed-tools: Read, Glob, Grep, Write, AskUserQuestion, Bash(ls:*), Bash(cat:*), Bash(date:*)
+allowed-tools: Read, Glob, Grep, Edit, Write, AskUserQuestion, Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git show:*), Bash(git branch:*), Bash(ls:*), Bash(cat:*), Bash(date:*), Bash(echo:*), WebSearch, WebFetch
 ---
 
-# /spec — Guided spec designer
+# /spec
 
-## Session context
+Turn the idea into a spec so complete that whoever implements it does not have to decide anything. Reply in the language the developer uses. **Do not
+write or change code.** The only files you may create are the spec and its configuration.
 
-Today's date (use this for the spec header, never guess it):
+## Any agent
+
+- Follow this skill only if the developer asked for it by name, such as `/spec` or `$spec`.
+  If you loaded it on your own, stop and suggest it instead.
+- Some agents do not fill in the data below. If you see a placeholder instead of the arguments, use what the developer wrote
+  with the command. If you see a command instead of its result, run it, or its equivalent in your shell, before continuing.
+- If you do not have a tool named here, use your equivalent. Without `AskUserQuestion` or a similar one, or if it
+  fails, write the questions as a numbered list with lettered options and end your turn. Never answer them yourself.
+- Commands are written `/name`. If your agent uses another form, such as `$name` in Codex, write them that way.
+
+## Data
+
+Idea: $ARGUMENTS
+
+Today:
 !`date +%F`
 
-Specs that already exist:
+Existing specs:
 !`ls specs/ 2>/dev/null || echo "The specs/ folder does not exist yet"`
 
----
+Configuration:
+!`cat specs/.spec-config.yml 2>/dev/null || echo "No file: use the defaults"`
 
-This skill helps you produce a useful spec following the spec-driven method. **You don't write code here.** Your job is to help the user clarify what they want to build, ask questions when something is not well-defined enough, and develop the spec section by section until it is ready to be saved into `specs/`.
+Recent commits:
+!`git log --oneline -15 2>/dev/null || echo "No history"`
 
-## Philosophy
+## 1. Study the project
 
-A spec is not decorative documentation. It is the contract that drives later execution. If the spec is vague, the code will improvise. That is why this flow is **deliberately slow during the definition phase** and **fast during the writing phase**.
+Do this before asking anything, in proportion to the size of the idea:
 
-Read `template.md` (in the same directory as this skill) to see the full structure the spec will follow. Lean on it at every step.
+- Instructions and conventions: `CLAUDE.md`, `AGENTS.md`, `README.md` and the guides they mention.
+- Technology: manifest, lockfile, configuration, scripts, and the current version of the project.
+- The code this will touch, a similar feature to imitate, and how things are tested here.
+- The last two specs, and any related one, for their language and level of detail.
 
-## Command flow
+Then think as if you were going to implement it now: which files change, what could break, what already exists that can be
+reused, and what the idea does not say. If a new library seems necessary, look at its official documentation for the
+current version and its compatibility with this project. If you cannot access it, say that the version is unverified.
 
-- Follow the four phases in order. **Never skip Phase 2** — the questions are the whole point. If the user wants to go faster, remind them that the cost of a bad spec gets paid later in code. (Phase 3 does have a fast path once Phase 2 is genuinely complete; see below.)
-- Your replies must be in the same language as the initial prompt. E.g.: if the initial prompt is in Spanish, your replies must be in Spanish; if it is in English, your replies must be in English.
+Say so and stop if the idea is empty (ask for one sentence), if it already exists, or if it is so small that it needs no
+spec. If it contains several independent features, propose how to split it and start with the first one.
 
-### Phase 1 — Understand the context
+## 2. Ask
 
-Before asking questions about the feature, make sure you have project context:
+This is the most important part. Doubt what you think you understood: a wrong assumption becomes wrong code.
 
-1. Read the project-memory file, if one exists. Try in order and stop at the first hit: `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `README.md`. This adapts the skill to whichever agent is running it (Claude Code, Codex, Gemini CLI, etc.).
-2. Look at the `specs/` listing in the session context above to see which specs already exist and how they are numbered.
-3. If previous specs exist, read at least the two most recent ones to pick up the project's conventions — including the **language** they are written in and the exact wording they use for states and section headings. A new spec must match the existing ones.
+Start with two or three lines: what you understood and what you found that matters. Then ask with `AskUserQuestion`:
 
-If the `$ARGUMENTS` argument comes in empty, ask the user for an initial **single-sentence** description of what they want to build. If the description does not fit in one sentence, that is the first signal that the feature is too big — suggest splitting it before continuing.
+- Up to 4 related questions per round, the ones that change the most first. The next round depends on the answers.
+- 2 to 4 concrete options each, the recommended one first with its reason, and the real consequence of each one in this
+  project. The tool already adds a free answer.
+- If the tool is not available, write a numbered list with lettered options, and end your turn to wait for the answers.
 
-### Phase 2 — Clarify through questions
+Ask only what the project does not answer. Consider: scope and what stays out, exact behavior, data and existing data,
+permissions, errors and limits, interface states, libraries and technologies, integrations, performance, privacy and how it
+will be tested. Skip what clearly does not apply.
 
-This is the most important phase of the command. Your job here is to **detect ambiguities and ask**, not to assume.
+The difference between a question that helps and one that does not:
 
-Ask questions in blocks of 3 to 5 at a time (not one single question followed by another single question — that is exhausting). After each block, wait for an answer before continuing.
+- Bad: "How should errors be handled?" It is open, and passes the work to the developer.
+- Good: "If no advisor is free, what happens to the chat? (a) It waits and the next free advisor gets it: nobody is
+  overloaded, but it can wait for hours. (b) It goes to the one with the fewest chats: immediate, but it exceeds the limit
+  of 5 in `src/advisors.js`."
+- Bad: "Which test library do you want?" when the project already uses one.
 
-**Question categories you should always consider:**
+Do not only collect answers. Point out contradictions between them, explain when something has a better alternative or a
+risk the developer may not see, and say which assumptions you are making so that they can be corrected.
 
-- **Scope:** What is in and what is NOT? Which parts of the feature are deferred to another spec?
-- **Data:** What new structures are introduced? How are they named? Where do they live?
-- **Integration:** Does this feature depend on previous specs? Does it modify something existing or only add?
-- **Persistence:** Is anything saved between sessions? Where? With what versioning?
-- **UX and states:** What does it look like when it works? What does it look like when it fails? Are there intermediate states?
-- **Risks:** What can break this? What happens in the degraded case?
-- **Closed decisions:** Is there any decision the user has already made and does not want to reopen?
+Continue until you can answer these without assuming anything:
 
-**How to phrase the questions:**
+1. Which files appear or change?
+2. What are the first and the last step?
+3. How is it proved that it works?
+4. What happens when something goes wrong?
 
-- Use concrete questions, not open-ended ones. ❌ "How do you imagine persistence?" → ✅ "Is persistence localStorage, IndexedDB, or a JSON file on disk?"
-- When you offer options, give 2–4, mark which one is your recommendation and why.
-- If your agent exposes a native multiple-choice question tool (in Claude Code: `AskUserQuestion`), use it for these blocks instead of writing the options as prose — the user picks instead of typing. Put your recommendation first and label it. Fall back to a numbered markdown list when no such tool exists.
-- If you spot an answer that would open Pandora's box (e.g. "and we also want multiplayer"), point out that it deserves its own spec and ask whether we leave it out of this one's scope.
+A small change may need one round; a large one, several. If the developer wants to stop earlier, list what remains open,
+recommend an answer for each, and record in the spec that they were decided that way.
 
-**When to stop asking:**
+## 3. Write the spec
 
-Stop when you can answer these three questions without assuming anything:
+Read `template.md`, in the same folder as this file (`${CLAUDE_SKILL_DIR}`), and follow it.
 
-1. Which files will appear or change?
-2. What is the first executable step and what is the last one?
-3. How do I verify the feature is finished?
+- **Name:** `specs/NN-slug.md`, with the next free number (two digits; `08b` counts as 8) and a short slug. Never overwrite.
+- **Language:** field names and values such as `status` in English. The rest, in the language of the existing specs or, if
+  there are none, the developer's.
+- **Status:** always `pending`, whatever the developer says in the conversation.
+- **Version:** recommend the target with SemVer from the current one. Patch for a fix or an internal change, minor for a new
+  feature, major if it breaks something others use. Below 1.0.0, follow the project's habit. `null` if it has no version.
+  Do not add steps or criteria for the version or the changelog: closing the spec updates them.
+- **Configuration:** if `specs/.spec-config.yml` does not exist, create it as shown below. If it exists, keep its values and
+  add only the missing keys. Key names are not case-sensitive.
 
-If you still cannot answer one of them, keep asking.
+```yaml
+# Create a branch (spec-NN-slug) before implementing.
+autoCreateBranch: false
 
-### Phase 3 — Write the spec
+# Continue with the next step without waiting for a review. Each step is committed in both cases.
+autoImplementSteps: false
 
-Once Phase 2 is closed, decide how to write it:
+# When the steps are finished, check the acceptance criteria and mark the spec as implemented.
+autoCheckAcceptanceCriteria: true
+```
 
-**If you already have all the information you need** — meaning you can answer the three Phase 2 questions (which files change, what the first and last executable steps are, how to verify it is finished) **without assuming anything** — then **do not go section by section**. Write the complete spec and jump straight to Phase 4 to save the file. Do not ask for section-by-section confirmation, and do not show a draft for approval first: the user already answered everything in Phase 2, and re-asking is friction. The user reviews the saved file and asks for changes if needed.
+## 4. Review it
 
-**Only if information is still missing** (the user cut Phase 2 short, an answer was vague, or some section cannot be written without inventing something), develop the sections **one by one**, showing each one and waiting for confirmation before moving to the next.
+Read the file again as if you had not been in the conversation, and correct it:
 
-In both cases the content follows the same order:
+- Every requirement in the scope is in a step, and every criterion is covered by one.
+- The paths exist or are marked as new. The commands exist in the project.
+- Each step leaves the application working and fits in one commit.
+- Nothing is vague ("works well", "handles errors"), and no decision is left for the implementation.
 
-1. **Header** (state, dependencies, date, one-sentence objective). The one-sentence objective is critical — if it does not fit in one sentence, go back to Phase 2.
-2. **Scope** (what is in and what is NOT). The "not in" must be explicit.
-3. **Data model** (concrete structures with real names). If the feature introduces no new data, skip this section and say so explicitly.
-4. **Implementation plan** (numbered steps, each leaving the system functional).
-5. **Acceptance criteria** (boolean checklist, not aspirational).
-6. **Decisions taken and discarded** (with brief justification).
-7. **Identified risks** (only if applicable — if no relevant risks exist, skip it).
+## 5. Finish
 
-**After each section (only in the section-by-section mode):**
-
-- Show it formatted in markdown.
-- Ask: "Does this section stay like this or do you want to tweak it?"
-- If the user requests changes, apply them and show again.
-- Only move to the next section once the user confirms.
-
-**Common mistakes to avoid:**
-
-- Generating acceptance criteria that are not verifiable ("that it works well").
-- Putting things into the implementation plan that are not in the scope.
-- Assuming file names or structures the user did not confirm.
-- Skipping the decisions section — that section is the one with the most long-term value.
-
-### Phase 4 — Save the spec
-
-When the content is ready (either because you had everything, or because all sections were confirmed):
-
-1. Determine the next sequential number from the `specs/` listing in the session context. Take the highest existing number and add one, zero-padded to two digits. If the last one is `02-powerups.md`, this one will be `03-`. If `specs/` is empty or missing, start at `01-`.
-2. Generate a short kebab-case slug from the objective (e.g. `levels-and-highscores`). See **Arguments** below for when `$ARGUMENTS` is the slug instead.
-3. Use the date from the session context above for the `**Date:**` field. **Never write a date you did not read from there.**
-4. Write the file directly at `specs/NN-slug.md` with all the sections. **Do not ask for permission to write it and do not ask whether the file name works** — announce the path in the final confirmation. Only ask if the target file already exists.
-5. Mark the state as `Draft` by default (or the equivalent word used by the existing specs in this repo). **Do not mark it as `Approved` automatically** — the user does that once they have re-read it.
-6. If the header lists dependencies (`**Depends on:** SPEC 01`), check that each referenced spec actually exists in `specs/`. If one does not, say so instead of writing a dangling reference.
-7. **Seed the config file if it does not exist.** Check for `specs/.spec-config.yml`. If it is **missing**, create it with the default content below. If it **already exists, leave it untouched** — never overwrite the user's settings.
-
-   ```yaml
-   # spec workflow configuration
-   #
-   # AutoCommitSteps — controls whether /spec-impl commits each finished step.
-   #   false (default) → /spec-impl never commits; committing is up to you
-   #   true            → /spec-impl commits each step as spec-NN-step-MM
-   AutoCommitSteps: false
-   ```
-
-8. Confirm to the user:
-   - Path of the created file.
-   - Reminder: the spec is in `Draft` state. Change it to `Approved` once you have re-read it.
-   - If you just created `specs/.spec-config.yml`, mention it exists and that `AutoCommitSteps` defaults to `false` (set it to `true` to have `/spec-impl` commit each step).
-   - Next step: once reviewed and approved, run `/spec-impl NN-slug` to implement it.
-   - **Stop here.** Do not propose implementing the spec, writing code, or taking any further action beyond this confirmation.
-
-## Hard rules
-
-- **Never write code during this command.** Only the spec's `.md` file at the end.
-- **Never propose implementing the spec after saving it.** Your job ends when the file is written. The user runs `/spec-impl` when they are ready.
-- **Never assume decisions the user did not confirm.** If you are missing information, ask — in Phase 2, which is where the questions belong.
-- **Do not re-ask in Phase 3 what was already answered in Phase 2.** If the information is complete, write the whole spec and save it. Section-by-section confirmation is the fallback for incomplete information, not the default.
-- **If the user wants to speed up and skip Phase 2**, remind them: "Questions now save hours later. Are you sure you want to skip them?". If they insist, respect their decision but record it in the spec's decisions section ("Quick definition without detailed clarification").
-- **If the feature is too big** (does not fit in one sentence, touches more than three areas of the system, requires decisions in four or more domains), propose splitting it into two or more specs before continuing.
-
-## Tone when asking questions
-
-Be direct and specific. Do not apologize for asking. Do not use phrases like "if you don't mind..." or "could you maybe...". The user invoked this skill precisely because they want you to ask questions. Use concrete questions, one per line when there are several, and number them so they are easy to answer.
-
-Example of a well-formed block:
-
-> Before writing the data model I need to clarify three things:
->
-> 1. **Persistence.** localStorage, IndexedDB, or a JSON file on disk? Recommendation: localStorage if the data fits in <5MB and does not need queries.
-> 2. **Schema versioning.** What happens when the format changes? Options: (a) version prefix in the key, (b) ignore and rebuild, (c) migrate on load.
-> 3. **Privacy.** Is the data sensitive? If yes, is it encrypted? Is it deleted on logout?
-
-## Arguments
-
-`$ARGUMENTS` is **the feature description**, not the file name. Treat it as the starting point for Phase 1 and derive the slug from the objective in Phase 4.
-
-The one exception: if `$ARGUMENTS` is already a single kebab-case token with no spaces (e.g. `/spec levels-and-highscores`), it is ambiguous between a description and a slug — use it as the slug **and** as the seed of the description, without asking for confirmation.
-
-If they invoked `/spec` without arguments, start by asking for the one-sentence description.
+Reply briefly with the path, the recommended version and why, the number of steps, the main risk, and the next command:
+`/spec-approved @specs/NN-slug.md`. Mention `/spec-change` for corrections. Do not offer to implement it, and stop.

@@ -1,0 +1,3 @@
+# Codex: only the developer can start this skill.
+policy:
+  allow_implicit_invocation: false

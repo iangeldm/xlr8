@@ -1,182 +1,123 @@
-# Template for a useful spec
+# Spec template
 
-This file is the reference the `/spec` skill consults when generating specs. Each section includes its purpose and a minimal example. **It is not text to be copied verbatim** — it is the shape the skill must respect.
+Copy the structure, not the examples. Omit the sections marked as optional when they add nothing. Translate the headings to
+the language of the spec; never the metadata.
 
+- One idea per sentence. Exact names: files, functions, tables, routes, texts.
+- Describe the solution. Include code only for contracts and data structures.
+- A small spec fits on one page. Do not fill sections to make it look complete.
+
+````markdown
+---
+id: 39
+title: "Assign advisors by segment"
+status: pending
+type: feature
+size: medium
+currentVersion: 1.2.0
+targetVersion: 1.3.0
+dependsOn: []
+newDependencies: []
+branch: null
+createdAt: 2026-01-31
+approvedAt: null
+implementedAt: null
 ---
 
-## Header
+# Spec 39: Assign advisors by segment
 
-Every spec starts with metadata in a blockquote (no tables, no blocks, simple as shown below) format:
+> One sentence that explains what will exist when this is finished.
 
-```markdown
-# SPEC NN — Short, descriptive title
+## Why
 
-> **Status:** Draft
-> **Depends on:** SPEC 01, SPEC 02
-> **Date:** YYYY-MM-DD
-> **Objective:** A single sentence. If you need two sentences, the feature is too big.
-```
+The problem and who has it.
 
-**Valid states:** `Draft`, `In review`, `Approved`, `Implemented`, `Obsolete`.
-
-> The labels above are the English defaults. The skills also accept equivalents in any language (e.g. Spanish `Borrador` / `En revisión` / `Aprobado` / `Implementado` / `Obsoleto`). Pick one set per repo and stay consistent.
-
-**Objective rule:** one sentence that a human reads in 5 seconds and understands what is going to be built. If it doesn't fit in one sentence, split the feature.
-
----
-
-## Section 1 — Why this spec exists (optional)
-
-For specs that take non-obvious decisions or break project patterns, a brief section explaining the **why** of the work. Not the what — the what comes later.
-
-For simple specs, omit it.
-
----
-
-## Section 2 — Scope
-
-Two explicit sub-blocks. **Both are mandatory.**
-
-```markdown
 ## Scope
 
-**In:**
+**In**
 
-- Concrete thing one.
-- Concrete thing two.
+- Concrete behavior.
 
-**Out of scope (for future specs):**
+**Out**
 
-- Something that could be done but not now.
-- Something that came up in the conversation but is not in.
-```
+- What was mentioned or could be expected, and is not included. With the reason if it is not obvious.
 
-**Why "out" matters:** it captures the things the user mentioned during the question phase but were decided to be deferred. Without that record, during implementation there will be a temptation to slip them in "while we're at it".
+## Project context
 
----
+Files and patterns to follow, what is reused, and which conventions apply. With paths.
 
-## Section 3 — Data model
+## Technical solution
 
-The concrete structures that appear or change. Use real code, not abstract pseudocode.
+How it will work, from the entry to the result. Technologies and libraries, with their version and the reason for each new
+one.
 
-```markdown
-## Data model
+## Data
 
-\`\`\`js
-// Game state
-const state = {
-level: 1,
-score: 0,
-highScores: [/* { score, level, date } */],
-};
-\`\`\`
+Optional. Real structures, names and types, indexes, and what happens to the existing data.
 
-Conventions:
-
-- Coordinates: origin top-left.
-- Velocities in pixels/frame.
-```
-
-If the feature introduces no new data, write it explicitly: _"This feature introduces no new data structures. It reuses the model from SPEC 01."_
-
----
-
-## Section 4 — Implementation plan
-
-Numbered steps. Each step must leave the system in a **functional and runnable** state. No "implement half and continue tomorrow".
-
-```markdown
 ## Implementation plan
 
-1. Create file X with an empty skeleton.
-2. Implement function A in X. Manual test: run Y, see Z.
-3. Wire X to existing module W.
-4. ...
-```
+Each step leaves the application working and is one commit.
 
-**Rules:**
+- [ ] **Step 1: Add the segment to conversations**
+  - Files: `prisma/schema.prisma`, `prisma/migrations/` (new)
+  - Do: what changes, with enough detail not to have to decide anything.
+  - Check: `pnpm test segments`
+  - Covers: AC-1
+  - Commit: `feat(conversations): add the customer segment`
 
-- Each step must be commitable on its own.
-- If a step requires more than 30–50 lines of code, split it.
-- The last step of the plan is **not** "test everything" — that is the acceptance criteria.
-
----
-
-## Section 5 — Acceptance criteria
-
-Boolean checklist. Each item can be verified with yes or no.
-
-```markdown
 ## Acceptance criteria
 
-- [ ] The game loads without errors in the console.
-- [ ] Breaking a brick adds exactly 10 points.
-- [ ] Reloading the page preserves the high-scores.
-```
+Each one is answered with yes or no.
 
-**Anti-patterns to avoid:**
+- [ ] **AC-1** (test): Given a new chat, when the customer chooses "Sales", then the chat has the segment `sales`.
+- [ ] **AC-2** (command): `pnpm build` finishes without errors.
+- [ ] **AC-3** (manual): On a 375 px screen, the list has no horizontal scroll.
 
-- ❌ "That it works well." → not verifiable.
-- ❌ "Good UX." → subjective.
-- ❌ "No bugs." → not operational.
-- ✅ "Pressing Esc pauses the game and shows the menu." → verifiable, boolean.
+<!-- Not valid: "Assignment works well", "Errors are handled", "It is fast". Write what is done and what is seen:
+"With 200 advisors, assigning a chat takes less than 100 ms in `pnpm bench`". Do not copy this comment. -->
 
----
+## Edge cases and errors
 
-## Section 6 — Decisions taken and discarded
+| Case | Expected result |
+| --- | --- |
+| Two chats arrive at the same time | Each one gets a single advisor |
 
-The section that has the most value 3 months from now. Capture **what you considered**, not just what you chose.
+## Security and privacy
 
-```markdown
+Optional. Who can do what, where it is checked, and which data is exposed.
+
 ## Decisions
 
-- **Yes:** localStorage for persistence. Fits in <5MB and we don't need queries.
-- **No:** IndexedDB. Overengineering for this case.
-- **Yes:** versioned key (`save:v1`). Lets us migrate the schema later without breaking.
-- **No:** cloud sync. Goes in another spec if it ever lands.
-```
+- **Chosen:** what and why.
+- **Rejected:** what and why.
 
-Each decision ideally has a brief reason. Decisions without a reason are the first ones to be questioned later.
-
----
-
-## Section 7 — Identified risks (optional)
-
-Only when there are non-obvious risks. Simple table:
-
-```markdown
 ## Risks
 
-| Risk                                  | Mitigation                                                                  |
-| ------------------------------------- | --------------------------------------------------------------------------- |
-| localStorage disabled in private mode | Fallback to in-memory object. The game still runs, it just doesn't persist. |
-| Future incompatible schema            | Key includes `:v1`. Migration documented in `persistence.js`.               |
-```
+Optional.
 
-For small specs or very contained features, omit it.
+| Risk | Mitigation |
+| --- | --- |
 
----
+## Commit rules
 
-## Final section — What is NOT in (reinforcement)
+- One commit per step, only when its checks pass. The next step does not start before that.
+- Conventional Commits, or the style of the repository.
+- Clean messages about the change. No co-authors, no "Generated with" and no names of AI tools or models, in commits,
+  branches or pull requests.
 
-Repeat explicitly at the end what **will not** be done in this spec. This repetition is deliberate — the Scope section already says it, but at the end of the document it serves as a reminder when someone reads only the last lines.
+## History
 
-```markdown
-## What is **not** in this spec
+- 2026-01-31: created.
+````
 
-- Visual editor (another spec if it ever lands).
-- Multiplayer.
-- Mobile version.
+## Values
 
-Each one of those, if it lands, goes in its own spec.
-```
-
----
-
-## Global rules about the whole document
-
-- **One sentence per idea.** If a sentence has two commas and a semicolon, split it.
-- **Concrete names.** If you say "the levels module", say `src/levels.js`. If you say "a key", give the exact string.
-- **No TODOs.** A TODO in a spec means the decision was not made. Make it or note it as a pending decision with a reason.
-- **No long executable code.** The spec describes; the code is written afterwards. Short snippets to illustrate data structures are fine; full functions are not.
-- **Standard markdown.** No weird extensions. It must render on GitHub without surprises.
+| Field | Values |
+| --- | --- |
+| `status` | `pending`, `approved`, `in-progress`, `implemented`, `obsolete` |
+| `type` | `feature`, `fix`, `refactor`, `performance`, `security`, `docs`, `chore` |
+| `size` | `small`, `medium`, `large` |
+| `dependsOn` | Numbers of specs that must be implemented first |
+| `newDependencies` | Agreed libraries with their version, such as `["date-fns@4.1.0"]` |
+| `branch` | Filled in by `/spec-impl` when it creates one |

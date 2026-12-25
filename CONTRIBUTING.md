@@ -10,17 +10,18 @@ Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
 Non-trivial features and architectural changes in `xlr8` follow a lightweight
 spec-driven process in `specs/`:
 
-1. **Draft (`Borrador` / `Draft`)** — Outline the objective, scope, data model,
-   implementation plan, acceptance criteria, decisions, and risks.
-2. **In review (`En revisión` / `In review`)** — Open a discussion or issue to
+1. **`pending`** — Outline the scope, technical solution, implementation plan,
+   acceptance criteria, decisions, and risks. Open a discussion or issue to
    align on design trade-offs before writing code.
-3. **Approved (`Aprobado` / `Approved`)** — Ready for step-by-step
-   implementation following the spec's plan.
-4. **Implemented (`Implementado` / `Implemented`)** — All acceptance criteria
-   verified, changelog and docs updated.
+2. **`approved`** — Ready for step-by-step implementation following the spec's
+   plan.
+3. **`in-progress`** — Being implemented, one commit per step.
+4. **`implemented`** — All acceptance criteria verified, changelog and docs
+   updated.
 
-Contributors using AI-assisted workflows can use `/spec` to draft a spec and
-`/spec-impl` to implement an approved spec. Small bug fixes, typo corrections,
+Contributors using AI-assisted workflows can use the
+[SpecFlow](https://github.com/iangeldm/specflow) skills: `/spec` to draft a spec,
+`/spec-approved` to approve it and `/spec-impl` to implement it. Small bug fixes, typo corrections,
 and documentation tweaks do not need a full spec.
 
 ## Building from Source

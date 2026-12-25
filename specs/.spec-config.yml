@@ -1,8 +1,12 @@
-# spec workflow configuration
+# SpecFlow configuration (https://github.com/iangeldm/specflow)
 #
-# All work happens directly on `main`: /spec-impl never creates branches.
-#
-# AutoCommitSteps — controls whether /spec-impl commits each finished step.
-#   false (default) → /spec-impl never commits; committing is up to you
-#   true            → /spec-impl commits each step as spec-NN-step-MM
-AutoCommitSteps: false
+# All work happens directly on `main`: keep autoCreateBranch as false.
+
+# Create a branch (spec-NN-slug) before implementing.
+autoCreateBranch: false
+
+# Continue with the next step without waiting for a review. Each step is committed in both cases.
+autoImplementSteps: false
+
+# When the steps are finished, check the acceptance criteria and mark the spec as implemented.
+autoCheckAcceptanceCriteria: true

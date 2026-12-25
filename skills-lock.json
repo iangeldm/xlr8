@@ -1,0 +1,69 @@
+{
+  "skills": {
+    "spec": {
+      "commit": "ebef755db950b924bd8fcf831b92aff5469544bd",
+      "computedHash": "023ee29727225c60c9f202592a745de9364ef6e131dafc85675f85784a07be13",
+      "installMode": "copy",
+      "skillPath": "skills/spec/SKILL.md",
+      "source": "iangeldm/specflow",
+      "sourceType": "github"
+    },
+    "spec-approved": {
+      "commit": "ebef755db950b924bd8fcf831b92aff5469544bd",
+      "computedHash": "b50a41d3d3e3708202e13761d0a226c98d353c53aec2b7f54966a81df1ad2826",
+      "installMode": "copy",
+      "skillPath": "skills/spec-approved/SKILL.md",
+      "source": "iangeldm/specflow",
+      "sourceType": "github"
+    },
+    "spec-ask": {
+      "commit": "ebef755db950b924bd8fcf831b92aff5469544bd",
+      "computedHash": "352eed70835ded9671fa013c2951705b33742811d63826bb12451c823e58dbe6",
+      "installMode": "copy",
+      "skillPath": "skills/spec-ask/SKILL.md",
+      "source": "iangeldm/specflow",
+      "sourceType": "github"
+    },
+    "spec-change": {
+      "commit": "ebef755db950b924bd8fcf831b92aff5469544bd",
+      "computedHash": "255bca0bbfb73fa2330b7442681d76be64d60edf20927dfc770afcc6e95417ce",
+      "installMode": "copy",
+      "skillPath": "skills/spec-change/SKILL.md",
+      "source": "iangeldm/specflow",
+      "sourceType": "github"
+    },
+    "spec-check": {
+      "commit": "ebef755db950b924bd8fcf831b92aff5469544bd",
+      "computedHash": "07e851caf1fed1ad66fd013bad2290674922a4e8614d2dd3b6540ed7dbe64c76",
+      "installMode": "copy",
+      "skillPath": "skills/spec-check/SKILL.md",
+      "source": "iangeldm/specflow",
+      "sourceType": "github"
+    },
+    "spec-fix": {
+      "commit": "ebef755db950b924bd8fcf831b92aff5469544bd",
+      "computedHash": "c6de277331dcf90714148437994493662588b5dd6c53a1eda049ff86beaf4564",
+      "installMode": "copy",
+      "skillPath": "skills/spec-fix/SKILL.md",
+      "source": "iangeldm/specflow",
+      "sourceType": "github"
+    },
+    "spec-impl": {
+      "commit": "ebef755db950b924bd8fcf831b92aff5469544bd",
+      "computedHash": "96d4e62eac41c1e50f4a932a81a0685a5a28491dfa7c4ceaa2ced83af87ac97a",
+      "installMode": "copy",
+      "skillPath": "skills/spec-impl/SKILL.md",
+      "source": "iangeldm/specflow",
+      "sourceType": "github"
+    },
+    "spec-list": {
+      "commit": "ebef755db950b924bd8fcf831b92aff5469544bd",
+      "computedHash": "a2dbcffefd76e243b6d5a0f98cb3f022249bab2ade8a26283a985ae4c2d074d0",
+      "installMode": "copy",
+      "skillPath": "skills/spec-list/SKILL.md",
+      "source": "iangeldm/specflow",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
