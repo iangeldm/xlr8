@@ -24,7 +24,7 @@ use crate::ui::settings::controls::EditOutcome;
 use crate::ui::settings::worker::{SettingsJob, write_patches};
 use crate::ui::sidebar::{SidebarSection, ToolsTab};
 use crate::ui::state::WidgetId;
-use crate::ui::toast::ToastKind;
+use crate::ui::toast::{ToastAction, ToastKind};
 use crate::ui::viewer::TabView;
 use crate::ui::widgets::ButtonKind;
 
@@ -121,6 +121,14 @@ impl App {
             ExtensionsEvent::Written(Ok(())) => {
                 self.extensions_step = Step::Settled;
                 self.mark_extensions_migrated();
+                // Only here, so only after the update.
+                self.toasts.push_with_action(
+                    ToastKind::Info,
+                    "Choose what xlr8 loads in Extensions".to_owned(),
+                    Some(ToastAction::OpenExtensions),
+                    Instant::now(),
+                );
+                self.schedule_redraw();
             }
             // Not marked: the next start does it again.
             ExtensionsEvent::Written(Err(err)) => self.push_toast(
@@ -181,6 +189,13 @@ impl App {
         if shown && self.extensions_usage.last.as_ref() != Some(&usage) {
             self.extensions_usage.last = Some(usage);
             self.schedule_redraw();
+        }
+    }
+
+    /// Opens the view where it was left; it does nothing if it is open.
+    pub(super) fn ensure_extensions_view(&mut self) {
+        if self.prompt.extensions_panel().is_none() {
+            self.toggle_extensions_view();
         }
     }
 
@@ -1416,6 +1431,46 @@ mod tests {
             assert!(lines.iter().any(|l| l == "1 open connection"), "{lines:?}");
             assert!(lines.iter().any(|l| l.ends_with("of results")), "{lines:?}");
         });
+    }
+
+    #[test]
+    fn welcome_opens_the_extensions() {
+        let Some(test) = TestApp::start(&[], json!({})) else {
+            return;
+        };
+        test.run(|app, _| {
+            app.app_state.welcome_seen = false;
+            app.open_welcome();
+            app.welcome_button(None);
+            assert!(matches!(app.prompt, Prompt::Welcome(_)));
+            app.welcome_button(Some(WidgetId::WelcomeExtensions));
+            assert!(matches!(app.prompt, Prompt::Extensions(_)));
+            assert!(app.app_state.welcome_seen);
+        });
+    }
+
+    #[test]
+    fn welcome_to_the_extensions_only_after_the_update() {
+        let Some(test) = TestApp::start(&[], json!({})) else {
+            return;
+        };
+        let told = |app: &App| {
+            let toasts = app.toasts.toasts().iter();
+            toasts
+                .filter(|t| matches!(t.action, Some(ToastAction::OpenExtensions)))
+                .count()
+        };
+        test.run(move |app, _| {
+            assert_eq!(told(app), 0);
+            app.app_state.extensions_migrated = false;
+            app.on_extensions_event(ExtensionsEvent::Written(Err("full".to_owned())));
+            assert_eq!(told(app), 0, "the next start tries again");
+            app.on_extensions_event(ExtensionsEvent::Written(Ok(())));
+            assert_eq!(told(app), 1);
+            assert!(app.app_state.extensions_migrated);
+        });
+        test.restart(&[]);
+        test.run(move |app, _| assert_eq!(told(app), 0));
     }
 
     #[test]

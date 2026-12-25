@@ -55,6 +55,8 @@ pub enum WidgetId {
     AppMenu,
     /// `Get started` of the welcome screen (SPEC 12).
     WelcomeStart,
+    /// «Open Extensions», in the welcome screen.
+    WelcomeExtensions,
     /// Minimize, maximize/restore or close of the custom title bar.
     WindowButton(super::chrome::WindowButton),
     Tab(TabId),

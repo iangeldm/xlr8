@@ -59,6 +59,8 @@ pub enum ToastAction {
     },
     /// «Open Guide»: opens a documentation page.
     OpenGuide(&'static str),
+    /// «Open»: the Extensions view.
+    OpenExtensions,
 }
 
 impl ToastAction {
@@ -67,6 +69,7 @@ impl ToastAction {
             Self::ShowGitOutput => "Show Output",
             Self::RunInTerminal { .. } => "Run in Terminal",
             Self::OpenGuide(_) => "Open Guide",
+            Self::OpenExtensions => "Open",
         }
     }
 }

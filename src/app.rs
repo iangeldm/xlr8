@@ -1751,6 +1751,18 @@ impl App {
         self.schedule_redraw();
     }
 
+    /// A press on the welcome screen.
+    fn welcome_button(&mut self, hit: Option<WidgetId>) {
+        match hit {
+            Some(WidgetId::WelcomeStart) => self.dismiss_welcome(),
+            Some(WidgetId::WelcomeExtensions) => {
+                self.dismiss_welcome();
+                self.ensure_extensions_view();
+            }
+            _ => {}
+        }
+    }
+
     /// Closes the welcome screen; the first time, records it in
     /// `state.json` (off the UI thread).
     fn dismiss_welcome(&mut self) {

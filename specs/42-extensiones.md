@@ -390,7 +390,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-23
   - Commit: `feat(extensions): show what each one is using`
 
-- [ ] **Paso 14: Bienvenida y aviso de actualización**
+- [x] **Paso 14: Bienvenida y aviso de actualización**
   - Archivos: `src/ui/welcome.rs`, `src/app.rs`, `src/app/extensions_ui.rs`
   - Hacer: la línea y el botón de la bienvenida, y el aviso único tras migrar.
   - Comprobar: `cargo test welcome`

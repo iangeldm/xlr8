@@ -1,6 +1,6 @@
 //! Welcome screen (SPEC 12): on the first run, a level 3 card over the
 //! scrim with six shortcuts shown as keycaps, taken from the real
-//! `keybindings`. `Esc`, `Enter` or `Get started` dismiss it (and record
+//! `keybindings`, and where the optional features are (SPEC 42). `Esc`, `Enter` or `Get started` dismiss it (and record
 //! `welcome_seen` in `state.json`); the palette's `Show welcome` brings it
 //! back.
 
@@ -26,6 +26,9 @@ pub const SHORTCUTS: [(Action, &str); 6] = [
     (Action::ToggleSidebar, "Sidebar"),
     (Action::HistorySearch, "Search the history"),
 ];
+
+/// Under the shortcuts, with the button that opens the view.
+const EXTENSIONS: &str = "APIs, SQL, SSH, a browser and more are in Extensions.";
 
 /// State of the open welcome screen.
 #[derive(Debug, Clone, Default)]
@@ -83,6 +86,7 @@ pub fn render_welcome(
         BODY,
         Some(p.s(WELCOME_W) - pad * 2.0),
     );
+    let extensions = p.styled(EXTENSIONS, BODY, Some(p.s(WELCOME_W) - pad * 2.0));
     let button_h = p.s(super::design::metric_control_h());
     let logo = p.s(super::design::LOGO_HERO).round();
     let h = pad
@@ -93,6 +97,8 @@ pub fn render_welcome(
         + hint.height
         + p.s(SPACE[5])
         + row_h * state.rows.len() as f32
+        + p.s(SPACE[5])
+        + extensions.height
         + p.s(SPACE[5])
         + button_h
         + pad;
@@ -139,7 +145,21 @@ pub fn render_welcome(
         y += row_h;
     }
     y += p.s(SPACE[5]);
+    p.emit(&extensions, x, y, muted, card);
+    y += extensions.height + p.s(SPACE[5]);
 
+    widgets::button(
+        &mut p,
+        ui_state,
+        hits,
+        x,
+        y,
+        "Open Extensions",
+        None,
+        ButtonKind::Secondary,
+        WidgetId::WelcomeExtensions,
+        card,
+    );
     // `Get started`, right-aligned: measure, then place.
     let label = "Get started";
     let label_w = p.styled(label, super::design::LABEL, None).width;

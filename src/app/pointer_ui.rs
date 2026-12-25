@@ -1138,7 +1138,7 @@ impl App {
             button,
             pos,
         } = *click;
-        // The welcome screen takes every click; `Get started` closes it.
+        // The welcome screen takes every click; its buttons close it.
         if matches!(self.prompt, Prompt::Welcome(_)) {
             if pressed && button == MouseButton::Left {
                 let hit = self
@@ -1146,9 +1146,7 @@ impl App {
                     .hit_test(pos[0], pos[1])
                     .filter(|h| h.enabled)
                     .map(|h| h.id);
-                if hit == Some(WidgetId::WelcomeStart) {
-                    self.dismiss_welcome();
-                }
+                self.welcome_button(hit);
             }
             return true;
         }
