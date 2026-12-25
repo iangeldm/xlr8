@@ -7348,6 +7348,8 @@ dependencies = [
  "toml 0.8.2",
  "trash",
  "two-face",
+ "unicode-segmentation",
+ "unicode-width",
  "ureq",
  "url",
  "webpki-roots 0.26.11",

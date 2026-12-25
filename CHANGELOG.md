@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Text after an emoji no longer covers what is next to it in the code editor and the diffs.** An emoji, and a Chinese, Japanese or Korean character, now takes two columns, as in the terminal. The cursor, the selection, the clicks and the word wrap follow.
+- The arrows, `Backspace` and `Delete` of the code editor take an emoji made of several, like `👩‍💻`, as one character.
+
 ## [1.15.2] - 2026-12-24
 
 ### Fixed

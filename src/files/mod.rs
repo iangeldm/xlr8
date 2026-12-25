@@ -8,6 +8,7 @@
 pub mod code_buffer;
 pub mod color_text;
 pub mod colors;
+pub mod columns;
 pub mod complete;
 pub mod diff;
 pub mod document;

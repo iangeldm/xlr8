@@ -62,6 +62,10 @@ syntect = { version = "5.3.0", default-features = false, features = ["parsing", 
 trash = "~5.2.9"
 # Local TOML and YAML syntax validation (SPEC 19): pure Rust, MSRV <= 1.85.
 toml = { version = "0.8", default-features = false, features = ["parse"] }
+# The columns of an emoji or an ideograph in the code editor; both already in
+# the dependency tree.
+unicode-segmentation = "1.12"
+unicode-width = "0.2"
 # OpenRouter over HTTPS (SPEC 17): blocking, on `ai-worker`; rustls with
 # ring (no OpenSSL, no aws-lc build), no async runtime.
 ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] }

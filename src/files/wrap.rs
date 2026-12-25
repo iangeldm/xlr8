@@ -3,6 +3,7 @@
 //! Only the lines wider than the view are kept, so a file without them costs
 //! one length check per line when the text, the folds or the width change.
 
+use super::columns::cells;
 use super::document::MAX_PAINTED_CHARS;
 use super::fold::Folds;
 use crate::ui::viewer::swatches::{drawn, edge};
@@ -179,23 +180,18 @@ impl WrapMap {
 /// separator when there is one in the second half of the row, and the indent
 /// of its next rows (the line's own, while it leaves half the width).
 fn breaks(text: &str, cols: usize, tab: usize, swatches: &[usize]) -> (Vec<usize>, usize) {
-    let tab = tab.max(1);
     let mut starts = Vec::new();
     let mut hang = 0;
     let mut indented = true;
     let (mut col, mut start) = (0, 0);
     // The column after the last character a row may break after.
     let mut soft = None;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
+    for cell in cells(text, tab) {
         if col >= MAX_PAINTED_CHARS {
             break;
         }
-        let next = if c == '\t' {
-            (col / tab + 1) * tab
-        } else {
-            col + 1
-        };
+        let c = cell.text.chars().next().unwrap_or(' ');
+        let next = cell.end();
         if indented {
             if c.is_whitespace() {
                 hang = next;
@@ -214,7 +210,7 @@ fn breaks(text: &str, cols: usize, tab: usize, swatches: &[usize]) -> (Vec<usize
                 soft.filter(|&soft| soft > start + width / 2 && soft <= col)
                     .unwrap_or(col)
             };
-            if at == next && chars.peek().is_none() {
+            if at == next && cell.byte + cell.text.len() == text.len() {
                 break;
             }
             starts.push(at);
@@ -261,6 +257,9 @@ mod tests {
         let (starts, hang) = breaks("    aaaa bbbb cccc dddd", 16, 4, &[]);
         assert_eq!((starts, hang), (vec![14], 4));
         assert_eq!(breaks("short", 16, 4, &[]), (vec![], 0));
+        // Two columns each, and never cut in half.
+        assert_eq!(breaks(&"🚀".repeat(8), 16, 4, &[]), (vec![], 0));
+        assert_eq!(breaks(&"🚀".repeat(9), 17, 4, &[]), (vec![16], 0));
     }
 
     #[test]

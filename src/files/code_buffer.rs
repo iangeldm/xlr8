@@ -17,6 +17,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use super::columns::{self, next_char, prev_char};
+
 /// Maximum number of undo entries kept per buffer.
 pub const MAX_UNDO_ENTRIES: usize = 500;
 /// Consecutive single-line character insertions within this window merge into
@@ -731,18 +733,7 @@ impl CodeBuffer {
 
     /// Visual column (0-based, expanding tabs to `tab_size` stops) of `pos`.
     pub fn visual_col(&self, pos: CursorPos, tab_size: usize) -> usize {
-        let tab = tab_size.max(1);
-        let line = self.line(pos.line);
-        let end = pos.byte_col.min(line.len());
-        let mut col = 0usize;
-        for ch in line[..end].chars() {
-            if ch == '\t' {
-                col += tab - (col % tab);
-            } else {
-                col += 1;
-            }
-        }
-        col
+        columns::column_of_byte(self.line(pos.line), pos.byte_col, tab_size)
     }
 
     /// Byte offset inside `lines[line]` closest to `target_visual_col`.
@@ -752,24 +743,7 @@ impl CodeBuffer {
         target_visual_col: usize,
         tab_size: usize,
     ) -> usize {
-        let tab = tab_size.max(1);
-        let s = self.line(line);
-        let mut col = 0usize;
-        for (byte_idx, ch) in s.char_indices() {
-            if col >= target_visual_col {
-                return byte_idx;
-            }
-            let step = if ch == '\t' { tab - (col % tab) } else { 1 };
-            if target_visual_col < col + step {
-                return if target_visual_col - col < step.div_ceil(2) {
-                    byte_idx
-                } else {
-                    byte_idx + ch.len_utf8()
-                };
-            }
-            col += step;
-        }
-        s.len()
+        columns::byte_of_column(self.line(line), target_visual_col, tab_size)
     }
 
     /// Moves cursor to `pos`, extending selection when `extend` is true.
@@ -2214,19 +2188,6 @@ fn split_lines_preserving_trailing(text: &str) -> Vec<String> {
     }
     lines.push(text[start..].to_owned());
     lines
-}
-
-fn prev_char(s: &str, byte: usize) -> usize {
-    let byte = byte.min(s.len());
-    s[..byte].char_indices().next_back().map_or(0, |(i, _)| i)
-}
-
-fn next_char(s: &str, byte: usize) -> usize {
-    let byte = byte.min(s.len());
-    s[byte..]
-        .chars()
-        .next()
-        .map_or(s.len(), |c| byte + c.len_utf8())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

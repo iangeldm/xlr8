@@ -1148,7 +1148,7 @@ fn paint_cell(
             resolve_color(&code.colors.syntax, run.color, code.colors.foreground),
             1.0,
         );
-        let x = cell.text_x - shift + (run.col - col0) as f32 * char_w;
+        let x = cell.text_x - shift + (run.col as f32 - col0 as f32) * char_w;
         p.emit_centered_y(&shaped, x, y, line_h, color, cell.text_clip);
     }
 }

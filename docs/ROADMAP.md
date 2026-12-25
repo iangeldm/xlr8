@@ -64,7 +64,6 @@ Hecho en la [SPEC 41](../specs/41-revision-de-codigo.md); cada hallazgo está en
 | La vista previa en vivo no comprueba la cabecera `Host` | Solo escucha en `localhost`. Para la auditoría de seguridad. |
 | En Linux y macOS, un pegado de hasta 64 KB aún puede bloquear si el búfer está lleno | Poco probable. |
 | Al 200 % y con la ventana muy estrecha, la hora de un bloque pisa su carpeta | Cambia lo que se ve. |
-| En el editor de código, el texto que sigue a un emoji puede pisar al de al lado | Ya pasaba en la v1.15.0. Cambia lo que se ve. |
 | El desplazamiento del visor puede ser un 6 % más lento que en la v1.15.0 | Subió en dos de tres tandas (0,14 y 0,27 ms), sin causa encontrada. Hay que repetir `--bench files` con el equipo libre ([`PERFORMANCE.md`](PERFORMANCE.md)). |
 | `--bench typing` deja carpetas en la carpeta temporal | Solo afecta a quien mide. |
 

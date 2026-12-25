@@ -3,6 +3,14 @@
 Cambios publicados por decisión directa del equipo, fuera del flujo de specs.
 Cada entrada dice qué se hizo y por qué no tuvo spec.
 
+## Sin publicar — Emojis en el editor de código (2026-12-24)
+
+El hallazgo 83 de la [SPEC 41](41-hallazgos.md), que se dejó sin corregir porque cambia lo que se ve. El usuario pidió corregirlo al ver una captura.
+
+- Un emoji o un carácter chino, japonés o coreano ocupa dos columnas en el editor y en los diffs. Todo cuenta con `src/files/columns.rs`: el dibujo, el cursor, los clics y el ajuste de línea.
+- Las flechas, `Backspace` y `Supr` tratan como uno solo un emoji hecho de varios.
+- `unicode-segmentation` y `unicode-width` pasan a dependencias directas; ya se compilaban.
+
 ## v1.15.2 — Codificación y secretos (2026-12-24)
 
 Dos decisiones que dejó abiertas la [SPEC 41](41-revision-de-codigo.md), tomadas por el usuario al cerrarla.

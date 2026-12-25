@@ -2436,9 +2436,7 @@ pub fn draw(
         {
             let layout = win.body.layout;
             let line = buffer.cursor.line as f32 - win.body.scroll_line;
-            let column = buffer.line(buffer.cursor.line)[..buffer.cursor.byte_col]
-                .chars()
-                .count();
+            let column = buffer.visual_col(buffer.cursor, usize::from(params.tab_size));
             anchor = Rect::new(
                 layout.text.x + column as f32 * layout.char_w - win.body.scroll_x,
                 layout.text.y + line * layout.line_h,

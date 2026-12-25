@@ -3,6 +3,7 @@
 //! visible lines are shaped and painted; columns come from the font's
 //! advance, so a line is cut to the visible columns before shaping.
 
+use crate::files::columns::{self, Cell, cells};
 use crate::files::indent::Indents;
 use crate::files::wrap::Segment;
 use crate::ui::icons::Icon;
@@ -51,20 +52,7 @@ pub struct Run {
 /// Display column of UTF-8 byte offset `byte` in `line`, expanding tabs to
 /// `tab_size` stops.
 pub fn column_of_byte_tab(line: &str, byte: usize, tab_size: usize) -> usize {
-    let tab = tab_size.max(1);
-    let end = byte.min(line.len());
-    let mut col = 0usize;
-    for (i, c) in line.char_indices() {
-        if i >= end {
-            break;
-        }
-        if c == '\t' {
-            col = (col / tab + 1) * tab;
-        } else {
-            col += 1;
-        }
-    }
-    col
+    columns::column_of_byte(line, byte, tab_size)
 }
 
 /// Display width of `line` in columns, expanding tabs to `tab_size` stops.
@@ -75,19 +63,11 @@ pub fn display_columns_tab(line: &str, tab_size: usize) -> usize {
 /// Display column of 0-based character column `char_col` in `line`, expanding
 /// tabs to `tab_size` stops.
 pub fn char_col_to_display_col(line: &str, char_col: usize, tab_size: usize) -> usize {
-    let tab = tab_size.max(1);
-    let mut col = 0usize;
-    for (idx, c) in line.chars().enumerate() {
-        if idx >= char_col {
-            break;
-        }
-        if c == '\t' {
-            col = (col / tab + 1) * tab;
-        } else {
-            col += 1;
-        }
-    }
-    col
+    let byte = line
+        .char_indices()
+        .nth(char_col)
+        .map_or(line.len(), |c| c.0);
+    columns::column_of_byte(line, byte, tab_size)
 }
 
 /// Formats a diagnostic into a hover tooltip showing severity, rule code,
@@ -193,60 +173,69 @@ pub fn painted_runs_into(
     runs: &mut Vec<Run>,
 ) {
     runs.clear();
-    let tab = tab_size.max(1);
     let end = first.saturating_add(count);
-    let mut last_end_col = 0usize;
-    let mut push = |col: usize, c: char, color: SyntaxColor, bold: bool| {
-        let col = drawn(starts, col);
+    // Where the last run ends; `None`: nothing goes after it.
+    let mut last_end_col = None;
+    let mut push = |cell: Cell, color: SyntaxColor, bold: bool| {
+        let col = drawn(starts, cell.col);
+        let is_loose = cell.is_loose();
+        let after = (!is_loose).then_some(col + cell.width);
         if let Some(last) = runs.last_mut()
+            && !is_loose
             && last.color == color
             && last.bold == bold
-            && last_end_col == col
+            && last_end_col == Some(col)
         {
-            last.text.push(c);
-            last_end_col = col + 1;
+            last.text.push_str(cell.text);
+            last_end_col = after;
             return;
         }
         let mut text = String::with_capacity(16);
-        text.push(c);
+        text.push_str(cell.text);
         runs.push(Run {
             col,
             text,
             color,
             bold,
         });
-        last_end_col = col + 1;
+        last_end_col = after;
     };
-    let mut col = 0usize;
     let mut si = 0usize;
-    for (i, c) in line.char_indices() {
-        if col >= end {
+    for cell in cells(line, tab_size) {
+        if cell.col >= end {
             break;
         }
-        if col >= MAX_PAINTED_CHARS {
-            if col >= first {
-                push(col, '…', SyntaxColor::Plain, false);
+        if cell.col >= MAX_PAINTED_CHARS {
+            if cell.col >= first {
+                let more = Cell {
+                    text: "…",
+                    width: 1,
+                    ..cell
+                };
+                push(more, SyntaxColor::Plain, false);
             }
             break;
         }
-        while si < spans.len() && (spans[si].byte_end as usize) <= i {
+        while si < spans.len() && (spans[si].byte_end as usize) <= cell.byte {
             si += 1;
         }
         let (color, bold) = match spans.get(si) {
-            Some(s) if (s.byte_start as usize) <= i => (s.color, s.bold),
+            Some(s) if (s.byte_start as usize) <= cell.byte => (s.color, s.bold),
             _ => (SyntaxColor::Plain, false),
         };
-        if c == '\t' {
-            let next = (col / tab + 1) * tab;
-            for k in col.max(first)..next.min(end) {
-                push(k, ' ', color, bold);
+        if cell.text == "\t" {
+            for col in cell.col.max(first)..cell.end().min(end) {
+                let space = Cell {
+                    text: " ",
+                    col,
+                    width: 1,
+                    ..cell
+                };
+                push(space, color, bold);
             }
-            col = next;
-        } else {
-            if col >= first {
-                push(col, c, color, bold);
-            }
-            col += 1;
+        } else if cell.end() > first {
+            // An emoji half out of the window is drawn whole.
+            push(cell, color, bold);
         }
     }
 }
@@ -925,6 +914,31 @@ mod tests {
         assert_eq!(tab2, "  x");
         assert_eq!(column_of_byte_tab("\tx", 1, 2), 2);
         assert_eq!(display_columns_tab("a\tb", 2), 3);
+    }
+
+    #[test]
+    fn what_follows_an_emoji_starts_at_its_column() {
+        let spans = [StyledSpan {
+            byte_start: 0,
+            byte_end: "\"🎉🎉 ok".len() as u32,
+            color: SyntaxColor::String,
+            bold: false,
+        }];
+        let runs = |first| -> Vec<(usize, String)> {
+            let runs = painted_runs("\"🎉🎉 ok\", x", &spans, first, 40);
+            runs.into_iter().map(|r| (r.col, r.text)).collect()
+        };
+        let at = |col, text: &str| (col, text.to_owned());
+        let all = [
+            at(0, "\""),
+            at(1, "🎉"),
+            at(3, "🎉"),
+            at(5, " ok"),
+            at(8, "\", x"),
+        ];
+        assert_eq!(runs(0), all);
+        // The window starts in the middle of the second one.
+        assert_eq!(runs(4), all[2..]);
     }
 
     #[test]

@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use super::code_buffer::{Encoding, LineEnding, from_windows_1252};
+use super::columns::{self, cells};
 use crate::media::MediaKind;
 
 /// Identifier of a loaded document (the request that read it).
@@ -356,63 +357,38 @@ pub fn find_all(
 
 /// Display columns of the widest line of `text`.
 fn widest_line(text: &str) -> u32 {
-    let widest = text.split('\n').map(display_columns).max().unwrap_or(0);
+    let mut widest = 0;
+    for line in text.split('\n') {
+        // Bytes are never fewer than columns, tabs aside.
+        if line.len() > widest || line.as_bytes().contains(&b'\t') {
+            widest = widest.max(display_columns(line));
+        }
+    }
     u32::try_from(widest).unwrap_or(u32::MAX)
 }
 
 /// Display columns of `line` with tabs expanded, capped at
 /// [`MAX_PAINTED_CHARS`] + 1.
 pub fn display_columns(line: &str) -> usize {
-    let mut col = 0usize;
-    for c in line.chars() {
-        col = if c == '\t' {
-            (col / TAB_WIDTH + 1) * TAB_WIDTH
-        } else {
-            col + 1
-        };
-        if col > MAX_PAINTED_CHARS {
+    let mut end = 0;
+    for cell in cells(line, TAB_WIDTH) {
+        end = cell.end();
+        if end > MAX_PAINTED_CHARS {
             return MAX_PAINTED_CHARS + 1;
         }
     }
-    col
+    end
 }
 
 /// Display column where byte `byte` of `line` starts (tabs expanded).
 pub fn column_of_byte(line: &str, byte: usize) -> usize {
-    let mut col = 0usize;
-    for (i, c) in line.char_indices() {
-        if i >= byte {
-            break;
-        }
-        col = if c == '\t' {
-            (col / TAB_WIDTH + 1) * TAB_WIDTH
-        } else {
-            col + 1
-        };
-    }
-    col
+    columns::column_of_byte(line, byte, TAB_WIDTH)
 }
 
 /// Byte offset of the character boundary nearest display column `col`
 /// (a click in the middle of a tab goes to its nearest edge).
 pub fn byte_of_column(line: &str, col: usize) -> usize {
-    let mut at = 0usize;
-    for (i, c) in line.char_indices() {
-        let next = if c == '\t' {
-            (at / TAB_WIDTH + 1) * TAB_WIDTH
-        } else {
-            at + 1
-        };
-        if col < next {
-            return if col - at <= (next - at) / 2 {
-                i
-            } else {
-                i + c.len_utf8()
-            };
-        }
-        at = next;
-    }
-    line.len()
+    columns::byte_of_column(line, col, TAB_WIDTH)
 }
 
 /// The painted text of `line` without colors (tests check the colored
@@ -662,6 +638,8 @@ mod tests {
         let long = "x".repeat(MAX_PAINTED_CHARS + 50);
         assert!(painted_slice(&long, MAX_PAINTED_CHARS - 2, 10).ends_with("xx…"));
         assert_eq!(display_columns(&long), MAX_PAINTED_CHARS + 1);
+        assert_eq!(widest_line("🚀🚀\nabcde\n\t\tx\nabc"), 9);
+        assert_eq!(widest_line("🚀🚀🚀\nabcde"), 6);
     }
 
     #[test]
