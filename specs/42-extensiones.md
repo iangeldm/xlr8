@@ -369,7 +369,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-11, AC-18, AC-19
   - Commit: `feat(extensions): make the SQL client optional and keep its windows`
 
-- [ ] **Paso 11: Remote**
+- [x] **Paso 11: Remote**
   - Archivos: `src/app/remote_ui.rs`, `src/ui/topbar.rs`, `src/app/extensions_ui.rs`
   - Hacer: `remote_sync` exige la extensión. Desactivar apaga `remote.enabled`; activar no lo enciende. Si la configuración trae `remote.enabled: true` con la extensión desactivada, no se escucha.
   - Comprobar: `cargo test remote_off`

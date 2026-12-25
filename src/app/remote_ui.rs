@@ -21,6 +21,7 @@ use crate::config::RemoteConfig;
 use crate::config::patch::ConfigPatch;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
+use crate::extensions::ExtensionId;
 use crate::history::History;
 use crate::input::mouse::{MouseAction, MouseButton, MouseReport, encode_mouse};
 use crate::input::{KeyInput, KeyState, KeyboardMode, Mods, encode_key};
@@ -442,7 +443,8 @@ impl App {
         if self.bench.is_some() {
             return;
         }
-        let wanted = self.settings.config.remote;
+        let mut wanted = self.settings.config.remote;
+        wanted.enabled &= self.extension_on(ExtensionId::Remote);
         let running = self.remote.as_ref().map(|r| r.config);
         match (wanted.enabled, running) {
             (false, None) => {}
@@ -572,6 +574,31 @@ impl App {
         self.send_settings_job(crate::ui::settings::worker::SettingsJob::Patch(patch));
         self.remote_sync();
         self.schedule_redraw();
+    }
+
+    /// What turning the extension off closes.
+    pub(super) fn remote_work(&self) -> Vec<String> {
+        let state = self.remote.as_ref();
+        let Some(state) = state.filter(|s| !matches!(s.status, RemoteStatus::Failed(_))) else {
+            return Vec::new();
+        };
+        vec![match &state.client {
+            Some(client) => format!("Remote access, with 1 device connected: {}", client.name),
+            None => "Remote access, with no device connected".to_owned(),
+        }]
+    }
+
+    /// Turns the access off with the extension. The approved devices stay.
+    pub(super) fn remote_off(&mut self) {
+        self.remote_keep_closed();
+        self.remote_shutdown(true);
+    }
+
+    /// The extension never opens the access by itself: the user does.
+    pub(super) fn remote_keep_closed(&mut self) {
+        if self.settings.config.remote.enabled {
+            self.set_remote_enabled(false);
+        }
     }
 
     /// Settings' retry after a failed start.

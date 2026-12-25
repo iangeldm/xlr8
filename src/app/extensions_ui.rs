@@ -484,6 +484,7 @@ impl App {
             #[cfg(feature = "sql")]
             ExtensionId::Sql => self.sql_work(),
             ExtensionId::Browser => self.browser_work(),
+            ExtensionId::Remote => self.remote_work(),
             _ => Vec::new(),
         }
     }
@@ -495,6 +496,7 @@ impl App {
             #[cfg(feature = "sql")]
             ExtensionId::Sql => self.sql_off(),
             ExtensionId::Browser => self.browser_release(),
+            ExtensionId::Remote => self.remote_off(),
             ExtensionId::LanguageServers => self.lsp_release(),
             ExtensionId::Linters => self.linters_release(),
             ExtensionId::AiCommit => self.ai_release(),
@@ -506,6 +508,10 @@ impl App {
     /// `config.json` changed outside the view and says `wanted`: with work
     /// open, an extension waits for it to end.
     fn follow_extensions(&mut self, wanted: ExtensionSet) {
+        let remote = ExtensionId::Remote;
+        if wanted.contains(remote) && !self.extension_on(remote) {
+            self.remote_keep_closed();
+        }
         self.apply_extensions(self.extensions.with(wanted));
         for &id in ExtensionId::ALL {
             if wanted.contains(id) || !self.extension_on(id) {
@@ -545,6 +551,9 @@ impl App {
 
     /// Turns `id` on or off and saves it.
     pub(super) fn set_extension(&mut self, id: ExtensionId, on: bool) {
+        if id == ExtensionId::Remote && on && !self.extension_on(id) {
+            self.remote_keep_closed();
+        }
         let mut set = self.extensions;
         set.set(id, on);
         self.keep_extension(id);
@@ -1097,6 +1106,48 @@ mod tests {
                 app.prompt = Prompt::None;
             });
         }
+    }
+
+    #[test]
+    fn remote_off_frees_its_port_and_stays_closed() {
+        use crate::remote::devices::{DeviceBook, DeviceStore};
+        let devices = |test: &TestApp| crate::remote::devices_file(&test.paths().data_dir);
+        let config = json!({"remote": {"enabled": true}});
+        let Some(test) = TestApp::start(&[ExtensionId::Remote], config) else {
+            return;
+        };
+        let file = devices(&test);
+        std::fs::create_dir_all(file.parent().expect("folder")).expect("folder");
+        let before = DeviceStore::default().to_json();
+        std::fs::write(&file, &before).expect("devices");
+        let book = DeviceBook::load(&file).expect("devices");
+        let port = test.run(move |app, _| {
+            let port = app.remote_bench_server(book).expect("a server");
+            app.toggle_extensions_view();
+            app.ask_extension_off(ExtensionId::Remote);
+            assert!(matches!(app.prompt, Prompt::ExtensionConfirm(_)));
+            app.extension_confirm_button(TURN_OFF);
+            assert!(!app.extension_on(ExtensionId::Remote));
+            assert!(app.remote.is_none() && !app.settings.config.remote.enabled);
+            port
+        });
+        test.until("its threads", |_| threads::live(ExtensionId::Remote) == 0);
+        std::net::TcpListener::bind(("127.0.0.1", port)).expect("the port is free");
+        let paths = test.paths();
+        test.until("config.json", move |_| {
+            crate::config::load(&paths).is_ok_and(|(s, _)| !s.config.remote.enabled)
+        });
+
+        // On again, also with an access that was on in `config.json`.
+        test.run(|app, _| {
+            app.settings.config.remote.enabled = true;
+            app.remote_sync();
+            assert!(app.remote.is_none(), "off, nothing listens");
+            app.set_extension(ExtensionId::Remote, true);
+            app.remote_sync();
+            assert!(app.remote.is_none() && !app.settings.config.remote.enabled);
+        });
+        assert_eq!(std::fs::read_to_string(&file).expect("devices"), before);
     }
 
     #[test]
