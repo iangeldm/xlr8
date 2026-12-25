@@ -6,7 +6,7 @@
 autoCreateBranch: false
 
 # Continue with the next step without waiting for a review. Each step is committed in both cases.
-autoImplementSteps: false
+autoImplementSteps: true
 
 # When the steps are finished, check the acceptance criteria and mark the spec as implemented.
 autoCheckAcceptanceCriteria: true
