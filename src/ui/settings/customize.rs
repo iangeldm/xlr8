@@ -348,7 +348,7 @@ pub fn render(
     ] {
         y += p.s(SPACE[4]);
         y += heading(p, title, icon, x, y, w, clip);
-        for (i, field) in fields_of(SettingsPage::Customize) {
+        for (i, field) in fields_of(SettingsPage::Customize, state.extensions) {
             if paths.contains(&field.path) {
                 y += render_field(p, ui, hits, state, i as u16, field, x, y, w, clip) + gap;
             }

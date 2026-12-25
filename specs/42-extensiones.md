@@ -313,7 +313,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-2, AC-3, AC-4
   - Commit: `feat(extensions): store which ones are on and keep what was in use`
 
-- [ ] **Paso 3: Ocultar lo desactivado**
+- [x] **Paso 3: Ocultar lo desactivado**
   - Archivos: `src/bindings.rs`, `src/app/actions.rs`, `src/app/palette_ui.rs`, `src/ui/sidebar.rs`, `src/app/tools_ui.rs`, `src/app/frame_chrome_ui.rs`, `src/app/app_menu.rs`, `src/ui/settings/` (`mod.rs`, `fields.rs`, `pages.rs`, `search.rs`, `keybindings.rs`), `src/app/files_ui.rs`, `src/app/viewer_ui.rs`, `src/ui/scm/view.rs`, `src/app/scm_ui.rs`
   - Hacer: todos los filtros de «Dónde deja de aparecer», y `set_extension(id, on)`, que cambia el bit, guarda y reconstruye las listas. Si se guardó Browser, API o SQL como pestaña abierta y está desactivada, se abre Files.
   - Comprobar: `cargo test hidden_when_off`

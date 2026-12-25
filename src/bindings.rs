@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use winit::keyboard::{Key, NamedKey};
 
 use crate::config::{ConfigWarning, KeybindingsConfig};
+use crate::extensions::{ExtensionId, ExtensionSet};
 use crate::input::Mods;
 use crate::key_select::SelectStep;
 
@@ -192,6 +193,24 @@ impl Action {
     /// Whether this build has what the action drives.
     pub fn is_available(self) -> bool {
         cfg!(feature = "sql") || !(self.is_sql_window() || self == Action::ToggleSqlPanel)
+    }
+
+    /// The extension it belongs to (SPEC 42); `None`: the core.
+    pub fn extension(self) -> Option<ExtensionId> {
+        Some(match self {
+            Action::ApiSend | Action::ToggleApiPanel => ExtensionId::Api,
+            Action::SqlRun | Action::SqlRunAll | Action::ToggleSqlPanel => ExtensionId::Sql,
+            Action::OpenBrowser => ExtensionId::Browser,
+            Action::RemoteStop => ExtensionId::Remote,
+            Action::EditorFormat | Action::EditorRunLinter => ExtensionId::Linters,
+            Action::GitGenerateMessage => ExtensionId::AiCommit,
+            _ => return None,
+        })
+    }
+
+    /// Whether this build has it and its extension is in `on`.
+    pub fn enabled(self, on: ExtensionSet) -> bool {
+        self.is_available() && self.extension().is_none_or(|id| on.contains(id))
     }
 
     /// Whether it opens and closes a side panel or one of its tabs.
@@ -656,16 +675,22 @@ pub type Combo = (KeyId, ModMask);
 impl Keymap {
     /// The SPEC 03 table of `platform`.
     pub fn defaults(platform: Platform) -> Self {
-        Self::build(&default_combos(platform), &mut Vec::new())
+        Self::build(
+            &default_combos(platform),
+            ExtensionSet::all(),
+            &mut Vec::new(),
+        )
     }
 
     /// The defaults of `platform` with the overrides of `cfg`: the general
     /// map first, then the section of `platform`. Every section is
     /// validated; unknown actions and invalid combinations are warned about
-    /// and leave the previous binding.
+    /// and leave the previous binding. An action of an extension that is not
+    /// in `on` leaves its combination free.
     pub fn from_config(
         cfg: &KeybindingsConfig,
         platform: Platform,
+        on: ExtensionSet,
         warnings: &mut Vec<ConfigWarning>,
     ) -> Self {
         let mut combos = default_combos(platform);
@@ -713,19 +738,23 @@ impl Keymap {
                 }
             }
         }
-        Self::build(&combos, warnings)
+        Self::build(&combos, on, warnings)
     }
 
     /// Map from `combos[i]` (the combination of `Action::ALL[i]`); on a
     /// conflict the earlier action keeps the combination.
-    fn build(combos: &[Option<Combo>; Action::COUNT], warnings: &mut Vec<ConfigWarning>) -> Self {
+    fn build(
+        combos: &[Option<Combo>; Action::COUNT],
+        on: ExtensionSet,
+        warnings: &mut Vec<ConfigWarning>,
+    ) -> Self {
         let mut map = HashMap::with_capacity(combos.len());
         let mut sql = HashMap::new();
         for (action, combo) in Action::ALL.into_iter().zip(combos) {
             let Some(combo) = *combo else {
                 continue;
             };
-            if !action.is_available() {
+            if !action.enabled(on) {
                 continue;
             }
             let map = if action.is_sql_window() {
@@ -1261,7 +1290,12 @@ mod tests {
     fn keymap(json: &str, platform: Platform) -> (Keymap, Vec<ConfigWarning>) {
         let mut warnings = Vec::new();
         let cfg = crate::config::parse_config(json, &mut warnings).expect("valid JSON");
-        let map = Keymap::from_config(&cfg.keybindings, platform, &mut warnings);
+        let map = Keymap::from_config(
+            &cfg.keybindings,
+            platform,
+            ExtensionSet::all(),
+            &mut warnings,
+        );
         (map, warnings)
     }
 
@@ -1493,7 +1527,11 @@ mod tests {
     fn default_keymaps_have_zero_conflicts_on_all_platforms() {
         for platform in [Platform::Windows, Platform::Linux, Platform::Macos] {
             let mut warnings = Vec::new();
-            let map = Keymap::build(&default_combos(platform), &mut warnings);
+            let map = Keymap::build(
+                &default_combos(platform),
+                ExtensionSet::all(),
+                &mut warnings,
+            );
             assert!(
                 warnings.is_empty(),
                 "{platform:?} defaults had conflicts: {warnings:?}"
@@ -1508,8 +1546,8 @@ mod tests {
             // editor_word_wrap (v1.10.0); nor reset_layout (SPEC 35); nor
             // toggle_sql_panel (SPEC 37). sql_run and sql_run_all are the
             // query window's own map. Nor editor_edit_color and app_menu
-            // (SPEC 40).
-            let unbound = 38;
+            // (SPEC 40). Without the browser its shortcut is free (SPEC 42).
+            let unbound = if cfg!(feature = "browser") { 38 } else { 39 };
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,
@@ -1550,6 +1588,7 @@ mod tests {
 
     #[test]
     fn spec_07_defaults_pc_and_macos() {
+        let browser = cfg!(feature = "browser").then_some(Action::OpenBrowser);
         let ctrl = mods(false, true, false, false);
         let ctrl_shift = mods(true, true, false, false);
         let cmd = mods(false, false, false, true);
@@ -1585,7 +1624,7 @@ mod tests {
             assert_eq!(map.lookup(&ch("k"), ctrl_shift), Some(Action::ClearBlocks));
             assert_eq!(map.lookup(&ch("p"), ctrl_shift), Some(Action::OpenPalette));
             assert_eq!(map.lookup(&ch("e"), ctrl_shift), Some(Action::ToggleFiles));
-            assert_eq!(map.lookup(&ch("b"), ctrl_shift), Some(Action::OpenBrowser));
+            assert_eq!(map.lookup(&ch("b"), ctrl_shift), browser);
             assert_eq!(map.lookup(&ch("o"), ctrl_shift), Some(Action::OpenInEditor));
             assert_eq!(map.lookup(&ch("x"), ctrl_shift), Some(Action::OpenChanges));
         }
@@ -1611,7 +1650,7 @@ mod tests {
         assert_eq!(mac.lookup(&ch("b"), cmd), Some(Action::ToggleSidebar));
         assert_eq!(mac.lookup(&ch("p"), cmd_shift), Some(Action::OpenPalette));
         assert_eq!(mac.lookup(&ch("e"), cmd_shift), Some(Action::ToggleFiles));
-        assert_eq!(mac.lookup(&ch("b"), cmd_shift), Some(Action::OpenBrowser));
+        assert_eq!(mac.lookup(&ch("b"), cmd_shift), browser);
         assert_eq!(mac.lookup(&ch("o"), cmd_shift), Some(Action::OpenInEditor));
         assert_eq!(mac.lookup(&ch("x"), cmd_shift), Some(Action::OpenChanges));
     }
@@ -1670,7 +1709,11 @@ mod tests {
     fn maximize_shortcut_has_no_collision_and_can_be_rebound() {
         for platform in [Platform::Windows, Platform::Linux, Platform::Macos] {
             let mut warnings = Vec::new();
-            Keymap::build(&default_combos(platform), &mut warnings);
+            Keymap::build(
+                &default_combos(platform),
+                ExtensionSet::all(),
+                &mut warnings,
+            );
             assert!(warnings.is_empty(), "{platform:?}: {warnings:?}");
             let mods = match platform {
                 Platform::Macos => "cmd+shift+enter",

@@ -71,6 +71,7 @@ pub(super) fn render_problems(
     view: &FileView,
     filter: ProblemsFilter,
     scroll_y: f32,
+    can_lint: bool,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     tray: Rect,
@@ -192,25 +193,28 @@ pub(super) fn render_problems(
         enabled: true,
     });
 
-    let refresh_rect = Rect::new(close_rect.x - gap - btn_sz, btn_y, btn_sz, btn_sz);
-    let refresh_id = WidgetId::ViewerAction(ViewerAction::RunLinter);
-    if ui.hovered == Some(refresh_id) {
-        p.rect(
-            refresh_rect,
-            rgba(t.accent_soft, 0.7),
-            None,
-            p.s(radius_sm()),
-            header,
-        );
+    // Runs the linter: only with its extension.
+    if can_lint {
+        let refresh_rect = Rect::new(close_rect.x - gap - btn_sz, btn_y, btn_sz, btn_sz);
+        let refresh_id = WidgetId::ViewerAction(ViewerAction::RunLinter);
+        if ui.hovered == Some(refresh_id) {
+            p.rect(
+                refresh_rect,
+                rgba(t.accent_soft, 0.7),
+                None,
+                p.s(radius_sm()),
+                header,
+            );
+        }
+        p.icon(Icon::RotateCw, refresh_rect, icon_px, muted, header);
+        hits.push(HitRegion {
+            rect: refresh_rect,
+            id: refresh_id,
+            cursor: CursorIcon::Pointer,
+            tooltip: Some("Run Linter".to_string()),
+            enabled: true,
+        });
     }
-    p.icon(Icon::RotateCw, refresh_rect, icon_px, muted, header);
-    hits.push(HitRegion {
-        rect: refresh_rect,
-        id: refresh_id,
-        cursor: CursorIcon::Pointer,
-        tooltip: Some("Run Linter".to_string()),
-        enabled: true,
-    });
 
     // Virtualized diagnostic rows list.
     let list = Rect::new(

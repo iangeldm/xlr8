@@ -38,6 +38,11 @@ impl App {
     /// Shows the tools panel on `tab`. Files gets the keyboard.
     pub(super) fn open_tools(&mut self, tab: ToolsTab) {
         use super::detach_ui::DetachKind;
+        // Of an extension that is off (a saved layout): Files.
+        let tab = match tab.extension() {
+            Some(id) if !self.extension_on(id) => ToolsTab::Files,
+            _ => tab,
+        };
         if matches!(tab, ToolsTab::Files | ToolsTab::Changes) {
             self.warm_highlight_worker();
         }

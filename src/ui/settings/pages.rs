@@ -2,6 +2,7 @@
 //! from `FIELDS`; pages with their own editors (themes, profiles,
 //! keybindings, config.json) are added by later steps.
 
+use crate::extensions::{ExtensionId, ExtensionSet};
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
 use crate::ui::state::{HitRegion, UiState, WidgetId};
@@ -97,13 +98,20 @@ fn render_fields(
 ) -> f32 {
     let mut y = y0;
     let gap = p.s(SPACE[5]);
-    for (i, field) in fields_of(page) {
+    for (i, field) in fields_of(page, state.extensions) {
         if matches!(field.kind, FieldKind::Composite) {
             continue;
         }
         y += render_field(p, ui, hits, state, i as u16, field, x, y, w, clip) + gap;
     }
     y - y0
+}
+
+/// Whether any of the fields at `paths` shows with the extensions of `on`.
+fn any_shown(paths: &[&str], on: ExtensionSet) -> bool {
+    super::fields::FIELDS
+        .iter()
+        .any(|f| paths.contains(&f.path) && f.shown(on))
 }
 
 /// The Session page (SPEC 14): its fields in four sections, with
@@ -161,6 +169,9 @@ fn render_session(
         ("Updates", Icon::Download, &["updates.check"]),
     ];
     for (n, (title, icon, paths)) in sections.into_iter().enumerate() {
+        if !any_shown(paths, state.extensions) {
+            continue;
+        }
         if n > 0 {
             y += p.s(SPACE[4]);
         }
@@ -175,7 +186,7 @@ fn render_session(
         );
         p.emit(&heading, x + icon_px + p.s(SPACE[2]), y, p.fg(1.0), clip);
         y += heading.height + p.s(SPACE[4]);
-        for (i, field) in fields_of(SettingsPage::Session) {
+        for (i, field) in fields_of(SettingsPage::Session, state.extensions) {
             if paths.contains(&field.path) {
                 y += render_field(p, ui, hits, state, i as u16, field, x, y, w, clip) + gap;
             }
@@ -222,7 +233,7 @@ fn render_source_control(
                  state: &mut SettingsState,
                  path: &str,
                  y: &mut f32| {
-        for (i, f) in fields_of(SettingsPage::SourceControl) {
+        for (i, f) in fields_of(SettingsPage::SourceControl, state.extensions) {
             if f.path == path {
                 *y += render_field(p, ui, hits, state, i as u16, f, x, *y, w, clip) + gap;
             }
@@ -236,6 +247,9 @@ fn render_source_control(
         "source_control.graph_page_size",
     ] {
         field(p, hits, state, path, &mut y);
+    }
+    if !state.extensions.contains(ExtensionId::AiCommit) {
+        return y - y0;
     }
     y += p.s(SPACE[4]);
     heading(p, "AI commit messages (OpenRouter)", Icon::Chart, &mut y);
@@ -323,6 +337,9 @@ fn render_files(
         ),
     ];
     for (n, (title, icon, paths)) in sections.into_iter().enumerate() {
+        if !any_shown(paths, state.extensions) {
+            continue;
+        }
         if n > 0 {
             y += p.s(SPACE[4]);
         }
@@ -337,7 +354,7 @@ fn render_files(
         );
         p.emit(&heading, x + icon_px + p.s(SPACE[2]), y, p.fg(1.0), clip);
         y += heading.height + p.s(SPACE[4]);
-        for (i, field) in fields_of(SettingsPage::Files) {
+        for (i, field) in fields_of(SettingsPage::Files, state.extensions) {
             if paths.contains(&field.path) {
                 y += render_field(p, ui, hits, state, i as u16, field, x, y, w, clip) + gap;
             }

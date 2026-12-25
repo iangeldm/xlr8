@@ -523,6 +523,11 @@ impl App {
         for name in theme::list_available(None) {
             entries.push(self.theme_entry(name));
         }
+        entries.retain(|e| {
+            e.kind
+                .extension()
+                .is_none_or(|extension| self.extension_on(extension))
+        });
         entries
     }
 

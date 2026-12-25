@@ -275,7 +275,7 @@ impl App {
     /// Runs a shortcut. Returns `false` when the key should go to the PTY
     /// after all.
     pub(super) fn perform(&mut self, action: Action, event_loop: &ActiveEventLoop) -> bool {
-        if !takes_shortcut(action, &self.shortcut_focus()) {
+        if !action.enabled(self.extensions) || !takes_shortcut(action, &self.shortcut_focus()) {
             return false;
         }
         match action {

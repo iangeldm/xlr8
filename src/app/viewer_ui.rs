@@ -12,6 +12,7 @@ use super::files_ui::{EditorRequest, FileMenu, FileMenuAction, MenuReturnFocus};
 use super::{App, Prompt};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
+use crate::extensions::ExtensionId;
 use crate::files::code_buffer::{EditOptions, Encoding, ExternalFileState, comment_style_at};
 use crate::files::document::{Document, OpenError};
 use crate::files::highlight::{HighlightRequest, HighlightWorker, StyledSpan};
@@ -4655,6 +4656,9 @@ impl App {
     /// Opens Live Preview in the integrated browser (or system browser fallback)
     /// when the focused editor tab holds an `.html`/`.htm` file (SPEC 25).
     pub(super) fn html_toggle_preview(&mut self) -> bool {
+        if !self.extension_on(ExtensionId::Browser) {
+            return false;
+        }
         let Some(path) = self
             .active_file_view()
             .filter(|v| v.is_html() && v.is_loaded())

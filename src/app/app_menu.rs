@@ -10,6 +10,7 @@ use super::remote_ui::RemoteAsk;
 use super::{App, Prompt, open_link};
 use crate::bindings::{Action, Platform};
 use crate::config::LayoutMode;
+use crate::extensions::{ExtensionId, ExtensionSet};
 use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::icons::Icon;
@@ -51,6 +52,8 @@ struct Open {
     remote: bool,
     /// A phone is connected.
     connected: bool,
+    /// Which extensions have a row.
+    extensions: ExtensionSet,
 }
 
 fn rows(open: Open, shortcut: impl Fn(Action) -> Option<String>) -> Vec<MenuItem<AppMenuAction>> {
@@ -76,8 +79,11 @@ fn rows(open: Open, shortcut: impl Fn(Action) -> Option<String>) -> Vec<MenuItem
         run("Files", Icon::Files, Action::ToggleFiles).checked(tab(ToolsTab::Files)),
         run("Source Control", Icon::GitBranch, Action::OpenChanges).checked(tab(ToolsTab::Changes)),
         run("Project", Icon::FolderCog, Action::ToggleProjectPanel).checked(tab(ToolsTab::Project)),
-        run("Browser", Icon::Globe, Action::OpenBrowser).checked(tab(ToolsTab::Browser)),
     ]);
+    if open.extensions.contains(ExtensionId::Browser) {
+        let browser = run("Browser", Icon::Globe, Action::OpenBrowser);
+        panels.push(browser.checked(tab(ToolsTab::Browser)));
+    }
     panels[0].separator = true;
     rows.extend(panels);
     let remote = if open.connected {
@@ -85,12 +91,19 @@ fn rows(open: Open, shortcut: impl Fn(Action) -> Option<String>) -> Vec<MenuItem
     } else {
         "Remote"
     };
-    rows.extend([
+    rows.push(
         MenuItem::new("Stats", Some(Icon::BarChart), AppMenuAction::Stats)
             .shortcut_of(shortcut(Action::OpenStats))
             .checked(open.stats)
             .group(),
-        MenuItem::new(remote, Some(Icon::Smartphone), AppMenuAction::Remote).checked(open.remote),
+    );
+    if open.extensions.contains(ExtensionId::Remote) {
+        rows.push(
+            MenuItem::new(remote, Some(Icon::Smartphone), AppMenuAction::Remote)
+                .checked(open.remote),
+        );
+    }
+    rows.extend([
         MenuItem::new(
             "Check for Updates",
             Some(Icon::Download),
@@ -127,6 +140,7 @@ impl App {
             stats: matches!(self.prompt, Prompt::Stats(_)),
             remote: on_remote,
             connected: self.remote_client_name().is_some(),
+            extensions: self.extensions,
         };
         let keymap = &self.settings.keymap;
         let items = rows(open, |action| {
@@ -287,6 +301,9 @@ mod tests {
         let open = Open {
             sessions: Some(true),
             tools: Some(ToolsTab::Files),
+            extensions: [ExtensionId::Browser, ExtensionId::Remote]
+                .into_iter()
+                .collect(),
             ..Open::default()
         };
         let rows = rows(open, |a| map.combo_label(a, Platform::Windows));
@@ -325,6 +342,7 @@ mod tests {
     fn it_follows_the_layout_the_keymap_and_the_phone() {
         let open = Open {
             connected: true,
+            extensions: [ExtensionId::Remote].into_iter().collect(),
             ..Open::default()
         };
         let rows = rows(open, |_| None);
@@ -335,5 +353,13 @@ mod tests {
         assert!(tools.separator);
         assert!(labels(&rows).contains(&"Remote · connected"));
         assert!(rows.iter().all(|r| r.shortcut.is_none()));
+    }
+
+    #[test]
+    fn hidden_when_off_the_menu_has_no_browser_nor_remote() {
+        let rows = rows(Open::default(), |_| None);
+        assert!(!labels(&rows).contains(&"Browser"));
+        assert!(!labels(&rows).contains(&"Remote"));
+        assert!(labels(&rows).contains(&"Stats"));
     }
 }

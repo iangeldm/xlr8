@@ -10,6 +10,7 @@ use winit::window::CursorIcon;
 use crate::bindings::Action;
 use crate::config::theme::Theme;
 use crate::event::TabId;
+use crate::extensions::ExtensionId;
 use crate::project::commands::CommandList;
 use crate::project::files::FileIndex;
 use crate::project::tasks::Task;
@@ -78,6 +79,31 @@ pub enum PaletteKind {
     Git(GitCommand),
     /// A local text utility (SPEC 35).
     Utility(crate::utilities::UtilityKind),
+}
+
+impl PaletteKind {
+    /// The extension it belongs to (SPEC 42); `None`: the core.
+    pub fn extension(&self) -> Option<ExtensionId> {
+        match self {
+            PaletteKind::Action(action) => action.extension(),
+            PaletteKind::SettingsPage(page) => page.extension(),
+            PaletteKind::Ssh(_) => Some(ExtensionId::Ssh),
+            PaletteKind::Api(_) => Some(ExtensionId::Api),
+            #[cfg(feature = "sql")]
+            PaletteKind::Sql(_) => Some(ExtensionId::Sql),
+            PaletteKind::Files(
+                FilesCommand::RestartLanguageServer
+                | FilesCommand::StopAllLanguageServers
+                | FilesCommand::GoToDefinition
+                | FilesCommand::QuickFix,
+            ) => Some(ExtensionId::LanguageServers),
+            // The one that floats Files and Changes.
+            PaletteKind::Browser(BrowserCommand::FloatExplorer) => None,
+            PaletteKind::OpenPort | PaletteKind::Browser(_) => Some(ExtensionId::Browser),
+            PaletteKind::Utility(_) => Some(ExtensionId::Utilities),
+            _ => None,
+        }
+    }
 }
 
 /// Palette-only Source Control commands (SPEC 17); the others are

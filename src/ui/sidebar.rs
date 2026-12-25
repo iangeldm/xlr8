@@ -5,9 +5,11 @@ use std::time::Instant;
 
 use winit::window::CursorIcon;
 
+use crate::bindings::Action;
 use crate::config::SIDEBAR_WIDTH_RANGE;
 use crate::config::theme::Theme;
 use crate::event::TabId;
+use crate::extensions::{ExtensionId, ExtensionSet};
 use crate::renderer::Renderer;
 use crate::tabs::TabActivity;
 
@@ -109,6 +111,37 @@ impl ToolsTab {
         ToolsTab::Sql,
         ToolsTab::Browser,
     ];
+
+    /// The extension it belongs to (SPEC 42); `None`: the core.
+    pub fn extension(self) -> Option<ExtensionId> {
+        match self {
+            ToolsTab::Files | ToolsTab::Changes | ToolsTab::Project => None,
+            ToolsTab::Browser => Some(ExtensionId::Browser),
+            ToolsTab::Api => Some(ExtensionId::Api),
+            #[cfg(feature = "sql")]
+            ToolsTab::Sql => Some(ExtensionId::Sql),
+        }
+    }
+
+    /// The tabs to show with the extensions of `on`, in their order.
+    pub fn shown(on: ExtensionSet) -> impl Iterator<Item = ToolsTab> {
+        Self::ALL
+            .into_iter()
+            .filter(move |tab| tab.extension().is_none_or(|id| on.contains(id)))
+    }
+
+    /// What its shortcut does.
+    pub fn action(self) -> Action {
+        match self {
+            ToolsTab::Files => Action::ToggleFiles,
+            ToolsTab::Changes => Action::OpenChanges,
+            ToolsTab::Project => Action::ToggleProjectPanel,
+            ToolsTab::Api => Action::ToggleApiPanel,
+            #[cfg(feature = "sql")]
+            ToolsTab::Sql => Action::ToggleSqlPanel,
+            ToolsTab::Browser => Action::OpenBrowser,
+        }
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -401,8 +434,8 @@ pub struct SidebarParams<'a> {
     /// The tools panel is in a window of its own (v0.19.0), whose title bar
     /// brings it back: no move or detach button.
     pub detached: bool,
-    /// Shortcut labels of the tools tabs, for their tooltips.
-    pub tools_tips: [&'a str; TOOLS_TABS],
+    /// The tools tabs to show, with their shortcut labels for the tooltips.
+    pub tools_tips: &'a [(ToolsTab, String)],
     /// Tooltip of the Files button that opens the project search.
     pub search_tip: &'a str,
     /// Listening local servers: the badge of the Browser tab.
@@ -831,7 +864,8 @@ fn render_tools_tabs(
             tab_line(p, rect, pad, clip);
         }
     }
-    for (i, tab) in ToolsTab::ALL.into_iter().enumerate() {
+    for (tab, keys) in params.tools_tips {
+        let tab = *tab;
         let rect = Rect::new(x, area.y, h, h);
         x += h + gap;
         if rect.x >= area.right() {
@@ -874,7 +908,7 @@ fn render_tools_tabs(
             );
             p.rect(at, rgba(t.accent, 1.0), None, dot * 0.5, clip);
         }
-        let tip = match (count, params.tools_tips[i]) {
+        let tip = match (count, keys.as_str()) {
             (0, "") => tab.title().to_owned(),
             (0, keys) => format!("{} ({keys})", tab.title()),
             (n, "") => format!("{} · {n}", tab.title()),

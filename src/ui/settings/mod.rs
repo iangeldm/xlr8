@@ -28,6 +28,7 @@ pub mod themes;
 pub mod transfer;
 pub mod worker;
 
+use crate::extensions::ExtensionSet;
 #[allow(unused_imports)]
 use crate::ui::design::*;
 use std::path::PathBuf;
@@ -324,6 +325,8 @@ pub struct SliderDrag {
 #[derive(Debug)]
 pub struct SettingsState {
     pub page: SettingsPage,
+    /// The extensions that are on: the others have no page nor field.
+    pub extensions: ExtensionSet,
     /// The Remote page's data and state (SPEC 29).
     pub remote: remote::RemotePage,
     /// The SSH page (SPEC 36): empty unless it is shown.
@@ -411,6 +414,7 @@ impl SettingsState {
     pub fn new(page: SettingsPage, now: Instant, values: Value) -> Self {
         Self {
             page,
+            extensions: ExtensionSet::all(),
             remote: remote::RemotePage::default(),
             ssh: ssh::SshPage::default(),
             #[cfg(feature = "sql")]
@@ -460,6 +464,15 @@ impl SettingsState {
         }
     }
 
+    /// Which extensions are on; the page of one that is not gives way to the
+    /// first one.
+    pub fn set_extensions(&mut self, on: ExtensionSet) {
+        self.extensions = on;
+        if self.page.extension().is_some_and(|id| !on.contains(id)) {
+            self.select_page(SettingsPage::Appearance);
+        }
+    }
+
     /// Shows `page` from its top. Returns whether anything changed.
     pub fn select_page(&mut self, page: SettingsPage) -> bool {
         self.dropdown = None;
@@ -489,7 +502,7 @@ impl SettingsState {
 
     /// Next (`delta = 1`) or previous (`-1`) category, wrapping around.
     pub fn cycle_page(&mut self, delta: isize) -> bool {
-        let all = SettingsPage::ALL;
+        let all: Vec<SettingsPage> = SettingsPage::shown(self.extensions).collect();
         let i = all.iter().position(|&p| p == self.page).unwrap_or(0) as isize;
         let n = all.len() as isize;
         self.go_to(all[(i + delta).rem_euclid(n) as usize])
@@ -663,12 +676,12 @@ pub fn render_settings(
     let inset = p.s(SPACE[3]);
     // The column scrolls when the window is too short for every page.
     let step = row_h + p.s(SPACE[1]);
-    let list_h = SettingsPage::ALL.len() as f32 * step + p.s(SPACE[4]) * 2.0;
+    let list_h = SettingsPage::shown(state.extensions).count() as f32 * step + p.s(SPACE[4]) * 2.0;
     state.nav_rect = column;
     state.nav_max_scroll = (list_h - column.h).max(0.0);
     state.nav_scroll = state.nav_scroll.clamp(0.0, state.nav_max_scroll);
     let mut y = column.y + p.s(SPACE[4]) - state.nav_scroll;
-    for page in SettingsPage::ALL {
+    for page in SettingsPage::shown(state.extensions) {
         let row = Rect::new(column.x + inset, y, column.w - inset * 2.0, row_h);
         let id = WidgetId::SettingsPage(page);
         let selected = state.page == page && state.search.is_empty();

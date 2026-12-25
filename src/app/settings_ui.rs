@@ -13,6 +13,7 @@ use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::config::{ConfigWarning, LayoutMode, Settings, theme};
 use crate::editor::render::compute_editor_height_px;
 use crate::event::UserEvent;
+use crate::extensions::ExtensionId;
 use crate::input::Mods;
 use crate::input::mouse::MouseButton;
 use crate::ui::settings::fields::SettingsPage;
@@ -145,6 +146,10 @@ impl App {
     /// Opens the settings screen on `page` (SPEC 10). Prompts and popups
     /// close: the screen owns the keyboard and the mouse.
     pub(super) fn open_settings(&mut self, page: SettingsPage) {
+        let page = match page.extension() {
+            Some(id) if !self.extension_on(id) => SettingsPage::Appearance,
+            _ => page,
+        };
         let now = Instant::now();
         // The Files page lists the detected editors; Extensions lists LSP/linter status.
         self.detect_editors(false);
@@ -169,9 +174,13 @@ impl App {
             }
             None => {
                 let values = serde_json::to_value(&self.settings.config).unwrap_or_default();
-                self.settings_ui = Some(SettingsState::new(page, now, values));
+                let mut state = SettingsState::new(page, now, values);
+                state.set_extensions(self.extensions);
+                self.settings_ui = Some(state);
                 // Where the OpenRouter key comes from (the keyring may block).
-                self.ai_send(crate::ai::worker::AiJob::KeyStatus);
+                if self.extension_on(ExtensionId::AiCommit) {
+                    self.ai_send(crate::ai::worker::AiJob::KeyStatus);
+                }
                 // Gallery cards and theme names, read off the UI thread.
                 if let Some(worker) = &self.settings_worker {
                     worker.send(SettingsJob::LoadThemes);

@@ -1,6 +1,8 @@
 //! Draws what is around and over the windows: bars, panels, menus, dialogs.
 
 use super::frame_ui::{Frame, FrameData, OverlaySpan, shown_activity, tab_icon};
+use crate::extensions::ExtensionId;
+use crate::ui::sidebar::ToolsTab;
 use crate::ui::state::HitRegion;
 
 use crate::bindings::Action;
@@ -290,21 +292,15 @@ impl App {
             })
             .collect();
         // The tools tabs' shortcuts and the local servers count.
-        let tools_tips = [
-            Action::ToggleFiles,
-            Action::OpenChanges,
-            Action::ToggleProjectPanel,
-            Action::ToggleApiPanel,
-            #[cfg(feature = "sql")]
-            Action::ToggleSqlPanel,
-            Action::OpenBrowser,
-        ]
-        .map(|a| {
-            self.settings
-                .keymap
-                .combo_label(a, crate::bindings::Platform::current())
-                .unwrap_or_default()
-        });
+        let tools_tips: Vec<(ToolsTab, String)> = ToolsTab::shown(self.extensions)
+            .map(|tab| {
+                let keys = self
+                    .settings
+                    .keymap
+                    .combo_label(tab.action(), crate::bindings::Platform::current());
+                (tab, keys.unwrap_or_default())
+            })
+            .collect();
         let tools_servers = self.tabs.active().map_or(0, |t| t.ports.live());
         let new_group_tip = match self
             .settings
@@ -362,6 +358,7 @@ impl App {
                     };
                     self.panel_rects.push((section, rect));
                     let (scm_ai, scm_busy, scm_busy_label) = ai_ui::scm_progress(
+                        self.extensions.contains(ExtensionId::AiCommit),
                         self.ai_generating.is_some(),
                         &self.settings.config.source_control.ai.model,
                         self.ai_key_status.as_ref(),
@@ -404,7 +401,7 @@ impl App {
                         merged: self.dock.merged,
                         tools: (section == SidebarSection::Files).then_some(self.tools_tab),
                         detached: self.solo == Some(detach_ui::DetachKind::Tools),
-                        tools_tips: std::array::from_fn(|i| tools_tips[i].as_str()),
+                        tools_tips: &tools_tips,
                         search_tip: &self.nav_tooltips.project_search,
                         api_focused: matches!(self.prompt, Prompt::ApiTree),
                         #[cfg(feature = "sql")]
@@ -580,6 +577,7 @@ impl App {
                 }
                 crate::ui::float::PanelKind::Explorer => {
                     let (scm_ai, scm_busy, scm_busy_label) = ai_ui::scm_progress(
+                        self.extensions.contains(ExtensionId::AiCommit),
                         self.ai_generating.is_some(),
                         &self.settings.config.source_control.ai.model,
                         self.ai_key_status.as_ref(),
@@ -613,7 +611,7 @@ impl App {
                         merged: false,
                         tools: None,
                         detached: false,
-                        tools_tips: [""; sidebar::TOOLS_TABS],
+                        tools_tips: &[],
                         search_tip: &self.nav_tooltips.project_search,
                         api_focused: false,
                         #[cfg(feature = "sql")]

@@ -225,6 +225,8 @@ fn render_banner(
 /// What the AI button can do now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AiButton {
+    /// The extension is off: no button.
+    Hidden,
     /// No key or no model: disabled, the tooltip says what to set.
     Unavailable,
     /// Ready with this model.
@@ -249,6 +251,7 @@ fn ai_button(
     let id = WidgetId::ScmAiGenerate;
     let hovered = ui_state.hovered == Some(id);
     let (enabled, tip) = match state {
+        AiButton::Hidden => return,
         AiButton::Unavailable => (
             false,
             "Set an OpenRouter API key and model in Settings \u{203a} Source Control".to_owned(),
@@ -864,7 +867,12 @@ pub(crate) fn render_scm(
     // The AI button inside the box, top right (a spinner while it runs).
     // A full control (v0.19.0): smaller, it was easy to miss.
     let ai_btn = p.s(metric_control_h());
-    message::layout(p, draft, header.w, ai_btn + p.s(SPACE[1]));
+    let ai_w = if *ai == AiButton::Hidden {
+        0.0
+    } else {
+        ai_btn + p.s(SPACE[1])
+    };
+    message::layout(p, draft, header.w, ai_w);
     let box_h = message::box_height(p, draft);
     let box_rect = Rect::new(header.x, top + p.s(SPACE[2]), header.w, box_h);
     let shortcut = if cfg!(target_os = "macos") {
@@ -882,7 +890,7 @@ pub(crate) fn render_scm(
         box_rect,
         &placeholder,
         message_focused,
-        ai_btn + p.s(SPACE[1]),
+        ai_w,
         hits,
     );
     let ai_rect = Rect::new(

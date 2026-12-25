@@ -23,6 +23,7 @@ pub mod problems;
 pub mod suggest;
 pub mod swatches;
 
+use crate::extensions::{ExtensionId, ExtensionSet};
 use crate::ui::api::window::ApiWindow;
 #[cfg(feature = "sql")]
 use crate::ui::sql::window::SqlWindow;
@@ -2055,6 +2056,8 @@ impl FileView {
 /// What [`render_viewer`] needs besides the view.
 #[derive(Clone)]
 pub struct ViewerParams<'a> {
+    /// What depends on an extension shows only while it is on (SPEC 42).
+    pub extensions: ExtensionSet,
     /// The details panel of images and PDF is shown (SPEC 23).
     pub details_open: bool,
     pub area: Rect,
@@ -2320,7 +2323,9 @@ pub fn render_viewer(
                             })
                         })
                         .or_else(|| {
-                            (view.is_html() && view.is_loaded()).then_some(PreviewToggle::Html)
+                            let on = params.extensions.contains(ExtensionId::Browser);
+                            (on && view.is_html() && view.is_loaded())
+                                .then_some(PreviewToggle::Html)
                         })
                         .or_else(|| {
                             let env = crate::project::env::holds_values(&view.path);
@@ -2440,6 +2445,7 @@ pub fn render_viewer(
                             view,
                             problems_filter,
                             problems_scroll_y,
+                            params.extensions.contains(ExtensionId::Linters),
                             ui,
                             hits,
                             tray,

@@ -708,7 +708,7 @@ impl App {
     /// `config.json` or a theme changed on disk.
     fn on_settings_reloaded(
         &mut self,
-        settings: Box<Settings>,
+        mut settings: Box<Settings>,
         warnings: Vec<ConfigWarning>,
         changed_at: Instant,
     ) {
@@ -727,6 +727,8 @@ impl App {
             worker.send(SettingsJob::LoadCodeThemes);
         }
         self.reload_extensions(&settings);
+        // What is on may differ from the file.
+        settings.keymap = super::extensions_ui::keymap_of(&settings.config, self.extensions);
         if self.apply_settings(*settings, changed_at)
             && let Some(text) = notice_text(&warnings)
         {

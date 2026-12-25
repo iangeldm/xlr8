@@ -17,6 +17,7 @@ use crate::bindings::{
 };
 use crate::config::patch::{ConfigPatch, JsonPath};
 use crate::config::{ConfigWarning, KeybindingsConfig};
+use crate::extensions::ExtensionSet;
 use crate::input::Mods;
 use crate::ui::icons::Icon;
 use crate::ui::layout::{Rect, rgba};
@@ -112,9 +113,13 @@ pub fn config_of(values: &Value) -> KeybindingsConfig {
 
 /// Keymap of this OS from the local values, and its warnings (conflicts
 /// already in config.json).
-pub fn keymap_of(values: &Value, platform: Platform) -> (Keymap, Vec<ConfigWarning>) {
+pub fn keymap_of(
+    values: &Value,
+    platform: Platform,
+    on: ExtensionSet,
+) -> (Keymap, Vec<ConfigWarning>) {
     let mut warnings = Vec::new();
-    let keymap = Keymap::from_config(&config_of(values), platform, &mut warnings);
+    let keymap = Keymap::from_config(&config_of(values), platform, on, &mut warnings);
     (keymap, warnings)
 }
 
@@ -188,7 +193,7 @@ impl SettingsState {
             Capture::Bind(combo) => {
                 self.capture = None;
                 self.kb_notice = None;
-                let (keymap, _) = keymap_of(&self.values, Platform::current());
+                let (keymap, _) = keymap_of(&self.values, Platform::current(), self.extensions);
                 match conflict(&keymap, action, combo) {
                     Some(other) => {
                         self.kb_conflict = Some(Conflict {
@@ -268,7 +273,7 @@ pub fn render(
 ) -> f32 {
     let theme = p.theme;
     let platform = Platform::current();
-    let (keymap, warnings) = keymap_of(&state.values, platform);
+    let (keymap, warnings) = keymap_of(&state.values, platform, state.extensions);
     let mut y = y0;
 
     for warning in warnings
@@ -368,7 +373,7 @@ pub fn render_rows(
             || "Disabled".to_owned(),
             |c| format_combo_label(c, platform),
         );
-        if !matches(action, &label, filter) {
+        if !action.enabled(state.extensions) || !matches(action, &label, filter) {
             continue;
         }
         let conflict = state.kb_conflict.filter(|c| c.action == action);
@@ -677,7 +682,7 @@ mod tests {
         let values = serde_json::to_value(Config::default()).unwrap();
         let mut s =
             SettingsState::new(SettingsPage::Keybindings, std::time::Instant::now(), values);
-        let (keymap, _) = keymap_of(&s.values, Platform::current());
+        let (keymap, _) = keymap_of(&s.values, Platform::current(), s.extensions);
         let taken = keymap.combo_of(Action::NewTab).unwrap();
         s.capture = Some(Action::OpenStats);
         let out = s.capture_key(

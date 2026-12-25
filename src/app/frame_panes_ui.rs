@@ -85,6 +85,7 @@ impl App {
                     },
                 );
                 let params = crate::ui::viewer::ViewerParams {
+                    extensions: self.extensions,
                     details_open: self.media_details,
                     area,
                     font_px: viewer_font_px,
@@ -950,6 +951,7 @@ impl App {
                     },
                 );
                 let params = crate::ui::viewer::ViewerParams {
+                    extensions: self.extensions,
                     details_open: self.media_details,
                     area: content,
                     font_px: viewer_font_px,

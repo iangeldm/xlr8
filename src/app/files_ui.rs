@@ -15,6 +15,7 @@ use super::{App, Prompt};
 use crate::clipboard::ClipboardKind;
 use crate::config::LayoutMode;
 use crate::event::UserEvent;
+use crate::extensions::ExtensionId;
 use crate::files::editors::{self, DetectedEditor, OpenTarget};
 use crate::files::ops::{self, FsOpKind, FsOpOutcome};
 use crate::files::tree::NodeKind;
@@ -1071,13 +1072,16 @@ impl App {
         if !is_dir {
             let open = MenuItem::new("Open", Some(Icon::Eye), FileMenuAction::Open);
             #[cfg(feature = "sql")]
-            let open = if super::sql_ui::is_sqlite_file(&path) {
-                MenuItem::new("Open in SQL", Some(Icon::Database), FileMenuAction::OpenSql)
-            } else {
-                open
-            };
+            let open =
+                if self.extension_on(ExtensionId::Sql) && super::sql_ui::is_sqlite_file(&path) {
+                    MenuItem::new("Open in SQL", Some(Icon::Database), FileMenuAction::OpenSql)
+                } else {
+                    open
+                };
             items.push(open);
-            if crate::browser::live_preview::is_html_path(&path) {
+            if self.extension_on(ExtensionId::Browser)
+                && crate::browser::live_preview::is_html_path(&path)
+            {
                 items.push(MenuItem::new(
                     "Live Preview",
                     Some(Icon::ExternalLink),

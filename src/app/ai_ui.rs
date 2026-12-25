@@ -10,6 +10,7 @@ use crate::ai::AiError;
 use crate::ai::models::batch_notice;
 use crate::ai::secret::KeyStatus;
 use crate::ai::worker::{AiJob, AiReply, AiWorker};
+use crate::extensions::ExtensionId;
 use crate::ui::scm::ScmTarget;
 use crate::ui::scm::view::AiButton;
 use crate::ui::toast::ToastKind;
@@ -41,7 +42,7 @@ impl App {
     /// Asks `ai-worker` once where the API key comes from (the keyring may
     /// block: never on the UI thread).
     pub(super) fn ai_ask_key_status(&mut self) {
-        if !self.ai_key_asked {
+        if !self.ai_key_asked && self.extension_on(ExtensionId::AiCommit) {
             self.ai_key_asked = true;
             self.ai_send(AiJob::KeyStatus);
         }
@@ -186,6 +187,7 @@ impl App {
 /// What Source Control shows of the work under way: the AI button, the
 /// buttons that spin and the label of a commit or sync.
 pub(super) fn scm_progress(
+    on: bool,
     generating: bool,
     model: &str,
     key: Option<&KeyStatus>,
@@ -196,7 +198,11 @@ pub(super) fn scm_progress(
         .find(|p| matches!(p.target, ScmTarget::Commit | ScmTarget::Sync))
         .map(|p| p.label);
     (
-        ai_button_for(generating, model, key),
+        if on {
+            ai_button_for(generating, model, key)
+        } else {
+            AiButton::Hidden
+        },
         pending.iter().map(|p| p.target.clone()).collect(),
         label,
     )

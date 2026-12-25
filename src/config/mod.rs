@@ -1474,10 +1474,17 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
+        let config = Config::default();
+        let keymap = Keymap::from_config(
+            &config.keybindings,
+            Platform::current(),
+            config.extensions.on(),
+            &mut Vec::new(),
+        );
         Self {
-            config: Config::default(),
+            config,
             theme: Theme::base(Variant::Dark),
-            keymap: Keymap::default(),
+            keymap,
         }
     }
 }
@@ -1517,7 +1524,12 @@ fn resolve(
 ) -> Settings {
     let mut theme = theme::resolve(&config.theme, themes_dir, warnings);
     config.appearance.apply(&mut theme);
-    let keymap = Keymap::from_config(&config.keybindings, Platform::current(), warnings);
+    let keymap = Keymap::from_config(
+        &config.keybindings,
+        Platform::current(),
+        config.extensions.on(),
+        warnings,
+    );
     Settings {
         config,
         theme,

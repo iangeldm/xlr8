@@ -25,7 +25,7 @@ use crate::config::{LayoutMode, Settings};
 use crate::editor::highlight::CommandIndex;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
-use crate::extensions::{ExtensionSet, migrate};
+use crate::extensions::{ExtensionId, ExtensionSet, migrate};
 use crate::git::GitWorker;
 use crate::history::stats::{ActiveTimer, Stats};
 use crate::history::store::{HistoryStore, StoreEvent};
@@ -699,6 +699,7 @@ impl StartPanels {
     /// As `saved_layout` left them, or as `config` says.
     fn new(
         config: &crate::config::Config,
+        on: ExtensionSet,
         saved_layout: Option<&crate::restore::model::LayoutSnapshot>,
         bench: bool,
     ) -> Self {
@@ -724,7 +725,7 @@ impl StartPanels {
             && !bench
         {
             let b = &l.browser;
-            browser.open = b.open && config.browser.embedded;
+            browser.open = b.open && config.browser.embedded && on.contains(ExtensionId::Browser);
             // Since v0.17.0 the browser lives in the tools panel.
             browser.mode = crate::ui::float::PanelMode::Docked;
             browser.dock_width = b.dock_width.clamp(
@@ -790,6 +791,8 @@ impl App {
         extensions: migrate::Startup,
         paths: Option<crate::config::paths::Paths>,
     ) -> Self {
+        let mut settings = settings;
+        settings.keymap = extensions_ui::keymap_of(&settings.config, extensions.on);
         let (restored_session, restore_notice) = startup_session;
         apply_ui_globals(&settings.config);
         let detect_ports = settings.config.browser.detect_ports;
@@ -811,7 +814,12 @@ impl App {
             explorer,
             tools_tab,
             side_from_config: tools_side_from_config,
-        } = StartPanels::new(&settings.config, saved_layout, bench.is_some());
+        } = StartPanels::new(
+            &settings.config,
+            extensions.on,
+            saved_layout,
+            bench.is_some(),
+        );
         let dock_right_logical = 0.0;
         let ui_state = starting_ui_state(&settings.config, dock.is_open(SidebarSection::Sessions));
         let mut usage_monitor = crate::usage::UsageMonitor::new();

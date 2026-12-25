@@ -14,6 +14,7 @@ use crate::config::{
     SESSION_MAX_LINES_RANGE, SESSION_MAX_SAVE_DELAY_RANGE, SIDEBAR_WIDTH_RANGE, TOOLS_WIDTH_RANGE,
     UI_SCALE_RANGE, WEIGHT_RANGE,
 };
+use crate::extensions::{ExtensionId, ExtensionSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SettingsPage {
@@ -70,6 +71,25 @@ impl SettingsPage {
         SettingsPage::ConfigJson,
         SettingsPage::Advanced,
     ];
+
+    /// The extension it belongs to (SPEC 42); `None`: the core.
+    pub fn extension(self) -> Option<ExtensionId> {
+        match self {
+            SettingsPage::Ssh => Some(ExtensionId::Ssh),
+            SettingsPage::Api => Some(ExtensionId::Api),
+            #[cfg(feature = "sql")]
+            SettingsPage::Sql => Some(ExtensionId::Sql),
+            SettingsPage::Remote => Some(ExtensionId::Remote),
+            _ => None,
+        }
+    }
+
+    /// The pages to show with the extensions of `on`, in their order.
+    pub fn shown(on: ExtensionSet) -> impl Iterator<Item = SettingsPage> {
+        Self::ALL
+            .into_iter()
+            .filter(move |page| page.extension().is_none_or(|id| on.contains(id)))
+    }
 
     pub fn title(self) -> &'static str {
         match self {
@@ -1217,16 +1237,45 @@ pub static FIELDS: &[FieldDesc] = &[
 impl FieldDesc {
     /// Whether the field applies on this OS: `window.decorations` is
     /// ignored on macOS, so its row is hidden there.
-    pub fn shown(&self) -> bool {
+    pub fn shown(&self, on: ExtensionSet) -> bool {
+        let owners = extensions_of_field(self);
+        if !owners.is_empty() && !owners.iter().any(|&id| on.contains(id)) {
+            return false;
+        }
         // The extensions have their own view (SPEC 42).
         !(cfg!(target_os = "macos") && self.path == "window.decorations")
             && !self.path.starts_with("extensions.")
     }
 }
 
+/// The extensions that use `field`: shown while any of them is on. Empty for
+/// a field of the core.
+pub fn extensions_of_field(field: &FieldDesc) -> &'static [ExtensionId] {
+    const LINTERS: [&str; 4] = [
+        "code_editor.lint_on_save",
+        "code_editor.format_on_save",
+        "code_editor.linters",
+        "code_editor.formatters",
+    ];
+    match field.path {
+        "browser.detect_ports" => &[ExtensionId::Browser, ExtensionId::Api],
+        path if path.starts_with("browser.") => &[ExtensionId::Browser],
+        path if path.starts_with("source_control.ai.") => &[ExtensionId::AiCommit],
+        path if path.starts_with("code_editor.lsp.") => &[ExtensionId::LanguageServers],
+        path if LINTERS.contains(&path) => &[ExtensionId::Linters],
+        _ => match field.page.extension() {
+            Some(ExtensionId::Ssh) => &[ExtensionId::Ssh],
+            Some(ExtensionId::Api) => &[ExtensionId::Api],
+            Some(ExtensionId::Sql) => &[ExtensionId::Sql],
+            Some(ExtensionId::Remote) => &[ExtensionId::Remote],
+            _ => &[],
+        },
+    }
+}
+
 /// Indices into [`FIELDS`] whose label, help or JSON key contains `query`,
 /// case-insensitively. An empty (or blank) query matches nothing.
-pub fn search(query: &str) -> Vec<usize> {
+pub fn search(query: &str, on: ExtensionSet) -> Vec<usize> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return Vec::new();
@@ -1234,7 +1283,7 @@ pub fn search(query: &str) -> Vec<usize> {
     FIELDS
         .iter()
         .enumerate()
-        .filter(|(_, f)| f.shown())
+        .filter(|(_, f)| f.shown(on))
         .filter(|(_, f)| {
             f.label.to_lowercase().contains(&query)
                 || f.help.to_lowercase().contains(&query)
@@ -1245,11 +1294,14 @@ pub fn search(query: &str) -> Vec<usize> {
 }
 
 /// Fields shown on `page`, in registry order.
-pub fn fields_of(page: SettingsPage) -> impl Iterator<Item = (usize, &'static FieldDesc)> {
+pub fn fields_of(
+    page: SettingsPage,
+    on: ExtensionSet,
+) -> impl Iterator<Item = (usize, &'static FieldDesc)> {
     FIELDS
         .iter()
         .enumerate()
-        .filter(move |(_, f)| f.page == page && f.shown())
+        .filter(move |(_, f)| f.page == page && f.shown(on))
 }
 
 #[cfg(test)]
@@ -1258,6 +1310,37 @@ mod tests {
     use crate::config::schema::config_schema;
     use serde_json::{Map, Value};
     use std::collections::BTreeMap;
+
+    #[test]
+    fn hidden_when_off_settings_have_no_page_nor_field_of_it() {
+        for &id in ExtensionId::ALL {
+            let mut on = ExtensionSet::all();
+            on.set(id, false);
+            assert!(SettingsPage::shown(on).all(|p| p.extension() != Some(id)));
+            for page in SettingsPage::ALL {
+                for (_, field) in fields_of(page, on) {
+                    let owners = extensions_of_field(field);
+                    assert!(owners.is_empty() || owners.iter().any(|&o| on.contains(o)));
+                }
+            }
+        }
+        let none = ExtensionSet::default();
+        assert!(search("openrouter", none).is_empty());
+        assert!(search("browser.", none).is_empty());
+        assert!(search("code_editor.lsp", none).is_empty());
+        assert!(search("format on save", none).is_empty());
+        // Finding ports serves the browser and the API client.
+        for id in [ExtensionId::Browser, ExtensionId::Api] {
+            let on: ExtensionSet = [id].into_iter().collect();
+            assert_eq!(
+                !search("browser.detect_ports", on).is_empty(),
+                on.contains(id)
+            );
+        }
+        // On again: where it was.
+        let all: Vec<SettingsPage> = SettingsPage::shown(ExtensionSet::all()).collect();
+        assert_eq!(all, SettingsPage::ALL);
+    }
 
     /// Leaf keys of the schema with their description and enum, `profiles`
     /// and `keybindings` treated as leaves.
@@ -1378,13 +1461,18 @@ mod tests {
                 .windows(2)
                 .all(|w| order(w[0].page) <= order(w[1].page))
         );
-        assert_eq!(fields_of(Layout).count(), 7);
-        assert!(fields_of(Themes).next().is_none());
+        assert_eq!(fields_of(Layout, ExtensionSet::all()).count(), 7);
+        assert!(fields_of(Themes, ExtensionSet::all()).next().is_none());
     }
 
     #[test]
     fn search_matches_label_help_and_key_case_insensitively() {
-        let paths = |q: &str| -> Vec<&str> { search(q).iter().map(|&i| FIELDS[i].path).collect() };
+        let paths = |q: &str| -> Vec<&str> {
+            search(q, ExtensionSet::all())
+                .iter()
+                .map(|&i| FIELDS[i].path)
+                .collect()
+        };
         let size = paths("size");
         assert!(size.contains(&"font.size"), "{size:?}");
         // "size" appears in help text too ("multiple of the font size").
@@ -1404,9 +1492,13 @@ mod tests {
 
     #[test]
     fn title_bar_row_is_hidden_only_on_macos() {
-        let shown = fields_of(Appearance).any(|(_, f)| f.path == "window.decorations");
+        let shown =
+            fields_of(Appearance, ExtensionSet::all()).any(|(_, f)| f.path == "window.decorations");
         assert_eq!(shown, !cfg!(target_os = "macos"));
-        assert_eq!(search("title bar").is_empty(), cfg!(target_os = "macos"));
-        assert!(fields_of(Appearance).any(|(_, f)| f.path == "ui.animations"));
+        assert_eq!(
+            search("title bar", ExtensionSet::all()).is_empty(),
+            cfg!(target_os = "macos")
+        );
+        assert!(fields_of(Appearance, ExtensionSet::all()).any(|(_, f)| f.path == "ui.animations"));
     }
 }
