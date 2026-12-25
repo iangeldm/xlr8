@@ -21,14 +21,14 @@ pub mod vars;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use self::io::IoHandle;
 use self::model::{ApiIndex, HistoryEntry, ProjectLocalState};
 use self::run::{Job, Outcome};
 use self::store::{Loaded, Location, ProjectMeta, Store};
+use crate::extensions::hangup::Hangup;
 use crate::extensions::{ExtensionId, threads};
 
 /// Requests running at once; more wait in a queue.
@@ -69,6 +69,8 @@ pub enum ApiEvent {
         error: bool,
         text: String,
     },
+    /// How [`ApiState::write_all`] went.
+    Written(Result<(), String>),
     /// «Copy as cURL with secrets» is ready.
     Clipboard {
         text: String,
@@ -99,6 +101,21 @@ pub enum Pick {
 /// Where the threads send their events.
 pub type Sink = Arc<dyn Fn(ApiEvent) + Send + Sync>;
 
+/// What could not be written, by project and whether it is its local state.
+type Failed = Arc<Mutex<HashMap<(String, bool), String>>>;
+
+fn failures(failed: &Failed) -> std::sync::MutexGuard<'_, HashMap<(String, bool), String>> {
+    failed.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn note(failed: &Failed, id: &str, local: bool, result: Result<(), String>) {
+    let key = (id.to_owned(), local);
+    match result {
+        Ok(()) => failures(failed).remove(&key),
+        Err(error) => failures(failed).insert(key, error),
+    };
+}
+
 /// A project in memory.
 #[derive(Debug, Clone)]
 pub struct LoadedProject {
@@ -116,7 +133,7 @@ pub struct LoadedProject {
 pub struct InFlight {
     pub project: String,
     pub endpoint: String,
-    pub cancel: Arc<AtomicBool>,
+    pub cancel: Hangup,
     pub running: bool,
     /// «Save full to file»: the response on screen stays.
     pub saving: bool,
@@ -140,6 +157,9 @@ pub struct ApiState {
     queue: VecDeque<Job>,
     next_id: u64,
     listed: bool,
+    failed: Failed,
+    /// Something was queued since [`Self::write_all`] asked how it went.
+    unchecked: bool,
 }
 
 impl std::fmt::Debug for ApiState {
@@ -176,6 +196,8 @@ impl ApiState {
             queue: VecDeque::new(),
             next_id: 0,
             listed: false,
+            failed: Failed::default(),
+            unchecked: false,
         }
     }
 
@@ -311,6 +333,19 @@ impl ApiState {
     /// Writes what is due (`force`: everything pending). Returns the ids of
     /// the projects whose file was queued and the next deadline.
     pub fn flush(&mut self, now: Instant, force: bool) -> (Vec<String>, Option<Instant>) {
+        if force {
+            // Another try for what could not be written.
+            for (id, local) in failures(&self.failed).keys() {
+                if let Some(p) = self.open.get_mut(id) {
+                    let at = if *local {
+                        &mut p.save_local_at
+                    } else {
+                        &mut p.save_at
+                    };
+                    *at = Some(now);
+                }
+            }
+        }
         let mut saved = Vec::new();
         let mut next: Option<Instant> = None;
         for (id, p) in &mut self.open {
@@ -319,8 +354,12 @@ impl ApiState {
                 p.save_at = None;
                 let (path, project) = (p.path.clone(), p.project.clone());
                 let sink = Arc::clone(&self.sink);
+                let failed = Arc::clone(&self.failed);
+                self.unchecked = true;
                 self.io.submit(move || {
-                    if let Err(err) = store::save(&path, &project) {
+                    let result = store::save(&path, &project).map_err(|e| e.to_string());
+                    note(&failed, &project.id, false, result.clone());
+                    if let Err(err) = result {
                         sink(ApiEvent::Toast {
                             error: true,
                             text: format!("Could not save {}: {err}", path.display()),
@@ -332,8 +371,14 @@ impl ApiState {
             if p.save_local_at.is_some_and(due) {
                 p.save_local_at = None;
                 let (store, id, local) = (self.store.clone(), id.clone(), p.local.clone());
+                let failed = Arc::clone(&self.failed);
+                self.unchecked = true;
                 self.io.submit(move || {
-                    if let Err(err) = store.save_local_state(&id, &local) {
+                    let result = store
+                        .save_local_state(&id, &local)
+                        .map_err(|e| e.to_string());
+                    note(&failed, &id, true, result.clone());
+                    if let Err(err) = result {
                         log::warn!("api: cannot save the local state: {err}");
                     }
                 });
@@ -343,6 +388,23 @@ impl ApiState {
             }
         }
         (saved, next)
+    }
+
+    /// Writes everything pending. `true`: it is on disk already; `false`:
+    /// [`ApiEvent::Written`] will say how it went.
+    pub fn write_all(&mut self) -> bool {
+        self.flush(Instant::now(), true);
+        if !std::mem::take(&mut self.unchecked) {
+            return true;
+        }
+        let sink = Arc::clone(&self.sink);
+        let failed = Arc::clone(&self.failed);
+        // After the ones before it.
+        self.io.submit(move || {
+            let error = failures(&failed).values().next().cloned();
+            sink(ApiEvent::Written(error.map_or(Ok(()), Err)));
+        });
+        false
     }
 
     pub fn next_id(&mut self) -> u64 {
@@ -361,7 +423,7 @@ impl ApiState {
             InFlight {
                 project: job.project.id.clone(),
                 endpoint: job.endpoint.clone(),
-                cancel: Arc::clone(&job.cancel),
+                cancel: job.cancel.clone(),
                 running: false,
                 saving: job.save_to.is_some(),
             },
@@ -402,7 +464,7 @@ impl ApiState {
             let Some(job) = self.queue.pop_front() else {
                 break;
             };
-            if job.cancel.load(Ordering::Relaxed) {
+            if job.cancel.cancelled() {
                 self.in_flight.remove(&job.id);
                 continue;
             }
@@ -415,7 +477,7 @@ impl ApiState {
     /// Cancels: the UI shows it at once; a running thread ends on its own.
     pub fn cancel(&mut self, id: u64) {
         if let Some(f) = self.in_flight.get(&id) {
-            f.cancel.store(true, Ordering::Relaxed);
+            f.cancel.cancel();
         }
         if let Some(at) = self.queue.iter().position(|j| j.id == id) {
             self.queue.remove(at);
@@ -426,7 +488,7 @@ impl ApiState {
     pub fn cancel_all(&mut self) {
         self.queue.clear();
         for f in self.in_flight.values() {
-            f.cancel.store(true, Ordering::Relaxed);
+            f.cancel.cancel();
         }
     }
 }
@@ -439,6 +501,7 @@ impl Drop for ApiState {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
     use std::sync::mpsc::channel;
 
     use super::*;
@@ -517,7 +580,7 @@ mod tests {
                     config: ApiConfig::default(),
                     secrets: state.secrets.clone(),
                     roots: state.roots.clone(),
-                    cancel: Arc::default(),
+                    cancel: Hangup::default(),
                     save_to: None,
                 };
                 state.submit(job)

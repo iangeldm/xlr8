@@ -3,7 +3,6 @@
 //! on the UI thread.
 
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::capture;
@@ -14,6 +13,7 @@ use super::secrets::{NO_KEYRING, Secrets};
 use super::vars::{PROJECT_SCOPE, env_scope, variable_account};
 use super::{ApiEvent, Sink, format, history};
 use crate::config::ApiConfig;
+use crate::extensions::hangup::Hangup;
 use crate::files::document::is_binary;
 use crate::ui::api::window::ResponseInfo;
 
@@ -29,7 +29,7 @@ pub struct Job {
     /// The `.env` of `{{env.X}}` (SPEC 32).
     pub env: Option<crate::project::env::EnvSource>,
     pub roots: Roots,
-    pub cancel: Arc<AtomicBool>,
+    pub cancel: Hangup,
     /// «Save full to file».
     pub save_to: Option<std::path::PathBuf>,
 }
@@ -315,7 +315,7 @@ mod tests {
                 config: ApiConfig::default(),
                 secrets: secrets.clone(),
                 roots: Roots::default(),
-                cancel: Arc::default(),
+                cancel: Hangup::default(),
                 save_to: None,
             };
             let outcome = run(&job, &sink).expect("sent");

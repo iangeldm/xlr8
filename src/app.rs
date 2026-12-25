@@ -155,6 +155,12 @@ pub struct App {
     /// The ones that were turned off outside the view with work open: they
     /// turn off when it ends.
     extensions_ending: ExtensionSet,
+    /// The ones that are closing what they have open, and which of those
+    /// `config.json` must hear about.
+    extensions_stopping: ExtensionSet,
+    extensions_unsaved: ExtensionSet,
+    /// Windows to close once the terminal that takes their place is there.
+    closes_after_spawn: Option<(TabId, Vec<TabId>)>,
     /// The last time the view turned one on or off: `config.json` may still
     /// have what was there before.
     extensions_set_at: Option<Instant>,
@@ -529,7 +535,8 @@ pub struct App {
     notify_limit: crate::notifications::RateLimit,
     /// The `port-probe` thread (SPEC 14), started with the first probe.
     port_prober: Option<crate::ports::PortProber>,
-    /// `browser.detect_ports`, shared with every reader's detection.
+    /// `browser.detect_ports` with an extension that uses them, shared with
+    /// every reader's detection.
     ports_enabled: Arc<std::sync::atomic::AtomicBool>,
     /// Sessions of tabs closed while busy, being stopped (SPEC 14).
     background_close: crate::shutdown::BackgroundClose<TermSession>,
@@ -807,7 +814,9 @@ impl App {
         settings.keymap = extensions_ui::keymap_of(&settings.config, extensions.on);
         let (restored_session, restore_notice) = startup_session;
         apply_ui_globals(&settings.config);
-        let detect_ports = settings.config.browser.detect_ports;
+        let detect_ports = settings.config.browser.detect_ports
+            && (extensions.on.contains(ExtensionId::Browser)
+                || extensions.on.contains(ExtensionId::Api));
         let max_entries = settings.config.history.max_entries;
         let nav_tooltips = NavTooltips::build(&settings.keymap);
         // Deferred past the first frame in `after_present` (SPEC 20) so
@@ -849,6 +858,9 @@ impl App {
             extensions: extensions.on,
             extensions_step: extensions.step,
             extensions_ending: ExtensionSet::default(),
+            extensions_stopping: ExtensionSet::default(),
+            extensions_unsaved: ExtensionSet::default(),
+            closes_after_spawn: None,
             extensions_set_at: None,
             paths,
             window: None,
@@ -1229,7 +1241,7 @@ impl App {
 
     /// Spawns a new tab asynchronously on the `tab-spawn` thread, inheriting
     /// the active tab's cwd when `profile` does not define one.
-    fn spawn_tab(&mut self, profile: Profile) {
+    fn spawn_tab(&mut self, profile: Profile) -> TabId {
         let id = self.tabs.allocate_id();
         let group = self
             .next_spawn_group
@@ -1248,6 +1260,7 @@ impl App {
             self.proxy.clone(),
             self.settings.config.clone(),
         );
+        id
     }
 
     /// Resolves the default profile from `config.json`.

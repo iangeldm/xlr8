@@ -42,7 +42,15 @@ impl Hangup {
     pub fn connector(&self, tls: Arc<rustls::ClientConfig>) -> Arc<Connector> {
         Arc::new(Connector {
             line: self.clone(),
-            tls,
+            tls: Some(tls),
+        })
+    }
+
+    /// The same without TLS.
+    pub fn plain(&self) -> Arc<Connector> {
+        Arc::new(Connector {
+            line: self.clone(),
+            tls: None,
         })
     }
 
@@ -75,10 +83,10 @@ fn wake(socket: &TcpStream) {
     }
 }
 
-/// A TLS client that keeps the sockets of its connections at hand.
+/// A client that keeps the sockets of its connections at hand.
 pub struct Connector {
     line: Hangup,
-    tls: Arc<rustls::ClientConfig>,
+    tls: Option<Arc<rustls::ClientConfig>>,
 }
 
 impl TlsConnector for Connector {
@@ -88,7 +96,10 @@ impl TlsConnector for Connector {
         io: Box<dyn ReadWrite>,
     ) -> Result<Box<dyn ReadWrite>, ureq::Error> {
         self.line.hold(io.as_ref());
-        self.tls.connect(dns_name, io)
+        match &self.tls {
+            Some(tls) => tls.connect(dns_name, io),
+            None => Ok(io),
+        }
     }
 }
 

@@ -144,6 +144,13 @@ impl SshSession {
         }
     }
 
+    /// Whether a local forwarding waits for its check.
+    pub fn checking(&self) -> bool {
+        let running = matches!(self.state(), SshState::Connecting | SshState::Open);
+        let mut forwards = self.forwards.iter();
+        running && forwards.any(|f| f.status == ForwardStatus::Unknown)
+    }
+
     pub fn state(&self) -> SshState {
         if self.restored {
             return SshState::Restored;

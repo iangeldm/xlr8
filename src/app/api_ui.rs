@@ -4,13 +4,13 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
+use super::extensions_ui::Release;
 use super::{App, Prompt};
 use crate::api::capture::{path_at_line, path_of};
 use crate::api::model::{
@@ -25,6 +25,8 @@ use crate::api::{ApiEvent, ApiState, Pick, Sink, curl, history, import, request}
 use crate::bindings::Action;
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
+use crate::extensions::ExtensionId;
+use crate::extensions::hangup::Hangup;
 use crate::input::Mods;
 use crate::input::reach::Reach;
 use crate::ports::PortState;
@@ -119,14 +121,15 @@ impl App {
 
     /// Whether something of the client is on screen.
     fn api_wanted(&self) -> bool {
-        wanted(
-            self.tools_visible(),
-            self.tools_tab,
-            self.tabs
-                .tabs()
-                .iter()
-                .any(|t| matches!(t.view, TabView::Api(_))),
-        )
+        self.extension_on(ExtensionId::Api)
+            && wanted(
+                self.tools_visible(),
+                self.tools_tab,
+                self.tabs
+                    .tabs()
+                    .iter()
+                    .any(|t| matches!(t.view, TabView::Api(_))),
+            )
     }
 
     /// The client's state, created on first use.
@@ -208,10 +211,39 @@ impl App {
         next
     }
 
+    /// What turning it off closes.
+    pub(super) fn api_work(&self) -> Vec<String> {
+        let running = self.api.as_ref().map_or(0, |s| s.in_flight.len());
+        let is_window = |t: &&crate::tabs::Tab| matches!(t.view, TabView::Api(_));
+        let windows = self.tabs.tabs().iter().filter(is_window).count();
+        [
+            (running, "request in progress", "requests in progress"),
+            (windows, "request window", "request windows"),
+        ]
+        .into_iter()
+        .filter(|(n, ..)| *n > 0)
+        .map(|(n, one, many)| format!("{n} {}", if n == 1 { one } else { many }))
+        .collect()
+    }
+
+    /// Turns the client off: once everything is written, its requests and
+    /// windows go. [`Self::api_tick`] frees the rest.
+    pub(super) fn api_off(&mut self) -> Release {
+        if let Some(state) = &mut self.api {
+            if !state.write_all() {
+                return Release::Later;
+            }
+            state.cancel_all();
+        }
+        self.close_windows_of(|view| matches!(view, TabView::Api(_)));
+        Release::Done
+    }
+
     /// Frees the client: pending changes are written, requests cancelled.
     fn api_release(&mut self) {
         if let Some(mut state) = self.api.take() {
             state.flush(Instant::now(), true);
+            state.io.finish();
         }
         self.sidebar.api = ApiPanel::default();
         // The workers the client's editors started go with it, unless a
@@ -314,6 +346,7 @@ impl App {
                 };
                 self.push_toast(kind, text);
             }
+            ApiEvent::Written(result) => self.extension_released(ExtensionId::Api, result),
             ApiEvent::Picked { purpose, path } => self.on_api_picked(purpose, path),
             ApiEvent::Clipboard { text } => self.on_api_curl_ready(text),
             ApiEvent::Imported { id, path } => self.on_api_imported(id, path),
@@ -350,7 +383,7 @@ impl App {
         }
         let Some(done) = done else { return };
         // Cancelled: the window already shows it.
-        if done.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        if done.cancel.cancelled() {
             return;
         }
         let outcome = match result {
@@ -1033,7 +1066,7 @@ impl App {
             secrets: state.secrets.clone(),
             env,
             roots: state.roots.clone(),
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Hangup::default(),
             save_to,
         })
     }

@@ -2,7 +2,7 @@
 //! thread. The thread starts with the first job and ends after 5 s without
 //! one, so an idle client has no threads.
 
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -58,6 +58,11 @@ impl IoHandle {
             .is_some()
     }
 
+    /// Ends the thread after what is queued, without waiting for `idle`.
+    pub fn finish(&self) {
+        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     /// Queues `job`, starting the thread if needed. Jobs run in order.
     pub fn submit(&self, job: impl FnOnce() + Send + 'static) {
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
@@ -103,7 +108,9 @@ fn run(rx: &Receiver<Job>, slot: &Mutex<Option<Sender<Job>>>, idle: Duration) {
                         drop(slot);
                         job();
                     }
-                    Err(_) => {
+                    // Told to finish: the slot may be of another thread.
+                    Err(TryRecvError::Disconnected) => return,
+                    Err(TryRecvError::Empty) => {
                         *slot = None;
                         return;
                     }
@@ -116,6 +123,28 @@ fn run(rx: &Receiver<Job>, slot: &Mutex<Option<Sender<Job>>>, idle: Duration) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finishing_runs_what_is_queued_and_does_not_wait() {
+        let io = IoHandle::new(Duration::from_secs(60));
+        let (tx, rx) = channel();
+        for n in 0..3 {
+            let tx = tx.clone();
+            io.submit(move || {
+                thread::sleep(Duration::from_millis(10));
+                let _ = tx.send(n);
+            });
+        }
+        drop(tx);
+        io.finish();
+        assert!(!io.running());
+        assert_eq!(rx.iter().collect::<Vec<_>>(), [0, 1, 2]);
+        let limit = std::time::Instant::now() + Duration::from_secs(5);
+        while threads::live(ExtensionId::Api) > 0 {
+            assert!(std::time::Instant::now() < limit, "the thread stays");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
 
     #[test]
     fn jobs_run_in_order_and_the_thread_ends_when_idle() {

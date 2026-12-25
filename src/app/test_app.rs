@@ -36,6 +36,8 @@ struct Host {
     jobs: Receiver<Job>,
     /// When the app asked to be woken up.
     deadline: Option<Instant>,
+    /// How many apps it has had.
+    apps: usize,
 }
 
 impl Host {
@@ -112,6 +114,7 @@ fn event_loop() -> Option<&'static Loop> {
                     panicked: None,
                     jobs: received,
                     deadline: None,
+                    apps: 0,
                 };
                 let _ = event_loop.run_app(&mut host);
             })
@@ -206,6 +209,12 @@ impl TestApp {
                 Some(paths),
             );
             app.home_dir = Some(home);
+            // The end of a shell of the app before this one may arrive now:
+            // its tab must not be one of these.
+            for _ in 0..host.apps * 100 {
+                app.tabs.allocate_id();
+            }
+            host.apps += 1;
             app.spawn_tab(shell());
             host.app = Some(app);
         });

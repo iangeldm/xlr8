@@ -5,12 +5,12 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::model::Method;
 use super::multipart::{Multipart, Part};
+use crate::extensions::hangup::Hangup;
 
 /// Bytes read between two checks of the cancel flag.
 const BLOCK: usize = 64 * 1024;
@@ -317,8 +317,28 @@ fn proxy_of(request: &Request, url: &url::Url) -> Result<Option<ureq::Proxy>, Er
 }
 
 /// Sends `request`, following redirects. `cancel` is checked between
-/// blocks: connecting and waiting for headers end with the time limit.
-pub fn send(request: &Request, cancel: &AtomicBool, roots: &Roots) -> Result<Response, Error> {
+/// blocks, and cancelling closes the connection. Finding the host, the first
+/// contact with it, and plain `http` through a proxy end with the time limit.
+pub fn send(request: &Request, cancel: &Hangup, roots: &Roots) -> Result<Response, Error> {
+    let result = exchange(request, cancel, roots);
+    cancel.done();
+    // Its connection was closed: the error says nothing else.
+    if cancel.cancelled() {
+        return Err(Error::Cancelled);
+    }
+    result
+}
+
+/// `ureq` only hands over the connections of `https`, and [`Hangup`] needs
+/// those of `http` too: the same request with the other scheme.
+fn as_https(url: &url::Url) -> Option<url::Url> {
+    let mut other = url.clone();
+    other.set_scheme("https").ok()?;
+    other.set_port(url.port_or_known_default()).ok()?;
+    Some(other)
+}
+
+fn exchange(request: &Request, cancel: &Hangup, roots: &Roots) -> Result<Response, Error> {
     let started = Instant::now();
     let deadline = started + request.timeout;
     let mut url = parse_url(&request.url)?;
@@ -327,7 +347,7 @@ pub fn send(request: &Request, cancel: &AtomicBool, roots: &Roots) -> Result<Res
     let mut payload = request.payload.clone();
     let mut redirects = Vec::new();
     loop {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.cancelled() {
             return Err(Error::Cancelled);
         }
         let left = deadline.saturating_duration_since(Instant::now());
@@ -338,23 +358,37 @@ pub fn send(request: &Request, cancel: &AtomicBool, roots: &Roots) -> Result<Res
             .redirects(0)
             .timeout(left)
             .try_proxy_from_env(false);
+        let proxy = proxy_of(request, &url)?;
+        let mut target = url.clone();
+        let mut call_headers = headers.clone();
         if url.scheme() == "https" {
-            agent = agent.tls_config(tls_config(request, roots)?);
+            agent = agent.tls_connector(cancel.connector(tls_config(request, roots)?));
+        } else if proxy.is_none()
+            && let Some(other) = as_https(&url)
+        {
+            agent = agent.tls_connector(cancel.plain());
+            target = other;
+            if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("host")) {
+                let host = url.host_str().unwrap_or_default();
+                let host = match url.port() {
+                    Some(port) => format!("{host}:{port}"),
+                    None => host.to_owned(),
+                };
+                call_headers.push(("Host".to_owned(), host));
+            }
         }
-        if let Some(proxy) = proxy_of(request, &url)? {
+        if let Some(proxy) = proxy {
             agent = agent.proxy(proxy);
         }
-        let call = build(&agent.build(), method, &url, &headers);
+        let call = build(&agent.build(), method, &target, &call_headers);
         let reply = match dispatch(call, &payload) {
             Ok(reply) => reply,
             Err(Fail::Body(err)) => return Err(Error::Other(err.to_string())),
             Err(Fail::Ureq(err)) => match *err {
                 ureq::Error::Status(_, reply) => reply,
                 ureq::Error::Transport(err) => {
-                    if cancel.load(Ordering::Relaxed) {
-                        return Err(Error::Cancelled);
-                    }
-                    return Err(classify(&err.to_string(), Instant::now() >= deadline));
+                    let text = err.to_string().replace(target.as_str(), url.as_str());
+                    return Err(classify(&text, Instant::now() >= deadline));
                 }
             },
         };
@@ -500,7 +534,7 @@ fn response_headers(reply: &ureq::Response) -> Vec<(String, String)> {
 fn receive(
     reply: ureq::Response,
     request: &Request,
-    cancel: &AtomicBool,
+    cancel: &Hangup,
     deadline: Instant,
     response: &mut Response,
 ) -> Result<(), Error> {
@@ -516,7 +550,7 @@ fn receive(
 fn read_body(
     reply: ureq::Response,
     request: &Request,
-    cancel: &AtomicBool,
+    cancel: &Hangup,
     deadline: Instant,
     response: &mut Response,
     mut file: Option<&File>,
@@ -524,7 +558,7 @@ fn read_body(
     let mut reader = reply.into_reader();
     let mut block = vec![0; BLOCK];
     loop {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.cancelled() {
             return Err(Error::Cancelled);
         }
         let n = match reader.read(&mut block) {
@@ -637,7 +671,7 @@ mod tests {
     fn get(url: &str) -> Result<Response, Error> {
         send(
             &Request::new(Method::Get, url),
-            &AtomicBool::new(false),
+            &Hangup::default(),
             &Roots::default(),
         )
     }
@@ -660,7 +694,7 @@ mod tests {
         let mut request = Request::new(Method::Post, &format!("{base}/p?q=a b"));
         request.headers = vec![("X-Test".to_owned(), "yes".to_owned())];
         request.payload = Payload::Bytes(b"hello".to_vec());
-        let response = send(&request, &AtomicBool::new(false), &Roots::default()).expect("sent");
+        let response = send(&request, &Hangup::default(), &Roots::default()).expect("sent");
         assert_eq!(response.status, 404);
         assert_eq!(response.status_text, "Not Found");
         let echo = String::from_utf8(response.body.clone()).expect("utf8");
@@ -698,11 +732,11 @@ mod tests {
         assert_eq!((response.status, response.redirects.len()), (200, 3));
         let mut request = Request::new(Method::Get, &format!("{base}/3"));
         request.follow_redirects = false;
-        let response = send(&request, &AtomicBool::new(false), &Roots::default()).expect("sent");
+        let response = send(&request, &Hangup::default(), &Roots::default()).expect("sent");
         assert_eq!((response.status, response.redirects.len()), (302, 0));
         request.follow_redirects = true;
         request.max_redirects = 2;
-        let err = send(&request, &AtomicBool::new(false), &Roots::default()).expect_err("too many");
+        let err = send(&request, &Hangup::default(), &Roots::default()).expect_err("too many");
         assert!(err.to_string().contains("redirects"), "{err}");
     }
 
@@ -716,7 +750,7 @@ mod tests {
         });
         let mut request = Request::new(Method::Get, &format!("{base}/slow"));
         request.timeout = Duration::from_millis(200);
-        let cancel = AtomicBool::new(false);
+        let cancel = Hangup::default();
         let err = send(&request, &cancel, &Roots::default()).expect_err("slow");
         assert_eq!(err, Error::Timeout);
 
@@ -736,6 +770,35 @@ mod tests {
     }
 
     #[test]
+    fn cancelling_ends_a_request_without_answer() {
+        let base = test_server(|_, _, _| std::thread::sleep(Duration::from_secs(20)));
+        let cancel = Hangup::default();
+        let other = cancel.clone();
+        let started = Instant::now();
+        let request = Request::new(Method::Get, &base);
+        let sent = std::thread::spawn(move || send(&request, &other, &Roots::default()));
+        std::thread::sleep(Duration::from_millis(150));
+        cancel.cancel();
+        assert_eq!(sent.join().expect("join"), Err(Error::Cancelled));
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_plain_request_says_its_own_host() {
+        let base = test_server(|head, _, s| answer(s, "200 OK", "", head.as_bytes()));
+        let response = get(&base).expect("sent");
+        let head = String::from_utf8_lossy(&response.body).into_owned();
+        let host = base.trim_start_matches("http://");
+        assert!(head.contains(&format!("Host: {host}\r\n")), "{head}");
+        assert_eq!(head.matches("Host:").count(), 1);
+        let default = as_https(&url::Url::parse("http://a.com/x").expect("url"));
+        assert_eq!(default.expect("url").as_str(), "https://a.com:80/x");
+        // The other scheme stays out of the errors.
+        let err = get("http://127.0.0.1:1/x").expect_err("closed").to_string();
+        assert!(!err.contains("https"), "{err}");
+    }
+
+    #[test]
     fn cancelling_stops_the_download() {
         let base = test_server(|_, _, s| {
             let _ = s.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
@@ -744,11 +807,11 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
         });
-        let cancel = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&cancel);
+        let cancel = Hangup::default();
+        let flag = cancel.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(150));
-            flag.store(true, Ordering::Relaxed);
+            flag.cancel();
         });
         let started = Instant::now();
         let mut request = Request::new(Method::Get, &base);
@@ -774,7 +837,7 @@ mod tests {
         std::fs::write(&path, vec![7; 100_000]).expect("write");
         let mut request = Request::new(Method::Put, &base);
         request.payload = Payload::File(path.clone());
-        let cancel = AtomicBool::new(false);
+        let cancel = Hangup::default();
         let response = send(&request, &cancel, &Roots::default()).expect("sent");
         assert_eq!(response.body, vec![7; 100_000]);
         request.payload = Payload::Multipart(vec![Part::File {
@@ -814,7 +877,7 @@ mod tests {
             password: None,
         });
         let response =
-            send(&request, &AtomicBool::new(false), &Roots::default()).expect("through proxy");
+            send(&request, &Hangup::default(), &Roots::default()).expect("through proxy");
         let head = String::from_utf8_lossy(&response.body).into_owned();
         assert!(head.contains("example.invalid"), "{head}");
     }
@@ -825,7 +888,7 @@ mod tests {
         let roots = Roots::default();
         send(
             &Request::new(Method::Get, &base),
-            &AtomicBool::new(false),
+            &Hangup::default(),
             &roots,
         )
         .expect("sent");

@@ -949,7 +949,8 @@ impl App {
         if let Some(state) = self.prompt.extensions_panel_mut() {
             let states = crate::ui::extensions::States {
                 on: self.extensions,
-                turning_off: self.extensions_ending,
+                turning_off: self.extensions_ending.with(self.extensions_stopping),
+                stopping: self.extensions_stopping,
                 installing: super::extensions_ui::installing(&self.tools),
             };
             let area = Rect::new(

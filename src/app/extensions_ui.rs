@@ -24,6 +24,7 @@ use crate::ui::settings::worker::{SettingsJob, write_patches};
 use crate::ui::sidebar::{SidebarSection, ToolsTab};
 use crate::ui::state::WidgetId;
 use crate::ui::toast::ToastKind;
+use crate::ui::viewer::TabView;
 use crate::ui::widgets::ButtonKind;
 
 /// How long a change of the view takes to be in `config.json`.
@@ -58,6 +59,13 @@ impl Prompt {
             _ => None,
         }
     }
+}
+
+/// How closing what an extension has open went.
+pub(super) enum Release {
+    Done,
+    /// [`App::extension_released`] will say it.
+    Later,
 }
 
 /// What `ext-migrate` answers.
@@ -308,13 +316,14 @@ impl App {
     pub(super) fn extension_states(&self) -> States {
         States {
             on: self.extensions,
-            turning_off: self.extensions_ending,
+            turning_off: self.extensions_ending.with(self.extensions_stopping),
             installing: installing(&self.tools),
+            stopping: self.extensions_stopping,
         }
     }
 
     fn press_extension_switch(&mut self, id: ExtensionId) {
-        if self.tools.busy(id) {
+        if self.tools.busy(id) || self.extensions_stopping.contains(id) {
             return;
         }
         // One that is turning off stays.
@@ -402,54 +411,108 @@ impl App {
     /// Closes what `id` has open and turns it off; if it cannot, it stays on
     /// and says why.
     fn turn_extension_off(&mut self, id: ExtensionId) {
+        self.extensions_unsaved.set(id, true);
+        self.end_extension(id);
+    }
+
+    fn end_extension(&mut self, id: ExtensionId) {
         match self.extension_release(id) {
-            Ok(()) => self.set_extension(id, false),
-            Err(err) => self.extension_kept_on(id, &err),
+            Release::Done => {
+                self.extensions_stopping.set(id, false);
+                self.extensions_ending.set(id, false);
+                if self.extensions_unsaved.contains(id) {
+                    self.extensions_unsaved.set(id, false);
+                    self.set_extension(id, false);
+                } else {
+                    let mut on = self.extensions;
+                    on.set(id, false);
+                    self.apply_extensions(on);
+                }
+            }
+            Release::Later => self.extensions_stopping.set(id, true),
+        }
+        self.schedule_redraw();
+    }
+
+    /// `id` closed what it had open, or could not.
+    pub(super) fn extension_released(&mut self, id: ExtensionId, result: Result<(), String>) {
+        // Turned on again meanwhile.
+        if !self.extensions_stopping.contains(id) {
+            return;
+        }
+        match result {
+            // Something may have changed since it was asked.
+            Ok(()) => self.end_extension(id),
+            Err(err) => {
+                self.keep_extension(id);
+                let name = id.spec().name;
+                self.push_toast(ToastKind::Error, format!("{name} is still on: {err}"));
+            }
         }
     }
 
-    fn extension_kept_on(&mut self, id: ExtensionId, err: &str) {
-        let name = id.spec().name;
-        self.push_toast(ToastKind::Error, format!("{name} is still on: {err}"));
+    /// Whatever was turning `id` off stops.
+    fn keep_extension(&mut self, id: ExtensionId) {
+        self.extensions_ending.set(id, false);
+        self.extensions_stopping.set(id, false);
+        self.extensions_unsaved.set(id, false);
+    }
+
+    /// Closes the windows that `whose` picks. xlr8 ends with its last one: a
+    /// terminal opens first if there is nothing else.
+    pub(super) fn close_windows_of(&mut self, whose: fn(&TabView) -> bool) {
+        let tabs = self.tabs.tabs().iter();
+        let windows: Vec<_> = tabs.filter(|t| whose(&t.view)).map(|t| t.id).collect();
+        if windows.is_empty() {
+            return;
+        }
+        // Another extension may be closing its own right now.
+        let going = |id| windows.contains(id) || self.pending_force_closes.contains(id);
+        if !self.tabs.tabs().iter().all(|t| going(&t.id)) {
+            self.pending_force_closes.extend(windows);
+        } else {
+            let profile = self.default_profile();
+            let terminal = self.spawn_tab(profile);
+            self.closes_after_spawn = Some((terminal, windows));
+        }
     }
 
     /// What turning `id` off closes, one line each.
-    fn extension_work(&self, _id: ExtensionId) -> Vec<String> {
-        Vec::new()
+    fn extension_work(&self, id: ExtensionId) -> Vec<String> {
+        match id {
+            ExtensionId::Api => self.api_work(),
+            _ => Vec::new(),
+        }
     }
 
-    /// Closes everything of `id` and frees it. `Err`: something of it could
-    /// not be saved, so nothing was closed.
-    fn extension_release(&mut self, id: ExtensionId) -> Result<(), String> {
+    /// Closes everything of `id` and frees it.
+    fn extension_release(&mut self, id: ExtensionId) -> Release {
         match id {
+            ExtensionId::Api => return self.api_off(),
             ExtensionId::LanguageServers => self.lsp_release(),
             ExtensionId::Linters => self.linters_release(),
             ExtensionId::AiCommit => self.ai_release(),
             _ => {}
         }
-        Ok(())
+        Release::Done
     }
 
     /// `config.json` changed outside the view and says `wanted`: with work
     /// open, an extension waits for it to end.
     fn follow_extensions(&mut self, wanted: ExtensionSet) {
-        let mut on = self.extensions.with(wanted);
+        self.apply_extensions(self.extensions.with(wanted));
         for &id in ExtensionId::ALL {
             if wanted.contains(id) || !self.extension_on(id) {
-                self.extensions_ending.set(id, false);
-            } else if self.extensions_ending.contains(id) {
+                self.keep_extension(id);
+            } else if self.extension_states().turning_off.contains(id) {
                 // Told already.
             } else if self.extension_work(id).is_empty() {
-                match self.extension_release(id) {
-                    Ok(()) => on.set(id, false),
-                    Err(err) => self.extension_kept_on(id, &err),
-                }
+                self.end_extension(id);
             } else {
                 self.extensions_ending.set(id, true);
                 self.push_toast(ToastKind::Info, ending_text(id));
             }
         }
-        self.apply_extensions(on);
         self.schedule_redraw();
     }
 
@@ -459,17 +522,13 @@ impl App {
         if self.extensions_ending == ExtensionSet::default() {
             return;
         }
-        let mut on = self.extensions;
         for &id in ExtensionId::ALL {
-            if self.extensions_ending.contains(id) && self.extension_work(id).is_empty() {
-                self.extensions_ending.set(id, false);
-                match self.extension_release(id) {
-                    Ok(()) => on.set(id, false),
-                    Err(err) => self.extension_kept_on(id, &err),
-                }
+            let waits = self.extensions_ending.contains(id);
+            if waits && !self.extensions_stopping.contains(id) && self.extension_work(id).is_empty()
+            {
+                self.end_extension(id);
             }
         }
-        self.apply_extensions(on);
     }
 
     fn open_extension_settings(&mut self, id: ExtensionId) {
@@ -482,7 +541,7 @@ impl App {
     pub(super) fn set_extension(&mut self, id: ExtensionId, on: bool) {
         let mut set = self.extensions;
         set.set(id, on);
-        self.extensions_ending.set(id, false);
+        self.keep_extension(id);
         self.extensions_set_at = Some(Instant::now());
         if id == ExtensionId::LanguageServers && on && !self.settings.config.code_editor.lsp.enabled
         {
@@ -529,6 +588,7 @@ impl App {
             // Its page shows where the key comes from.
             self.ai_ask_key_status();
         }
+        self.sync_port_detection();
         self.lsp_offer_to_turn_on();
         let servers = ExtensionId::LanguageServers;
         if on.contains(servers) && !before.contains(servers) {
@@ -696,6 +756,169 @@ mod tests {
         });
         test.until("ai-worker to end", |_| {
             threads::live(ExtensionId::AiCommit) == 0
+        });
+    }
+
+    /// A project with one endpoint at `url`, its panel and its window open.
+    fn open_endpoint(test: &TestApp, url: &str) -> std::path::PathBuf {
+        use crate::api::model::{ApiProject, Endpoint, Item};
+        use crate::api::store::{self, Store};
+        let mut project = ApiProject::new("Shop");
+        let mut endpoint = Endpoint::new("list");
+        endpoint.url = url.to_owned();
+        let id = endpoint.id.clone();
+        project.items.push(Item::Endpoint(Box::new(endpoint)));
+        let file = Store::new(&test.paths().data_dir).new_local_path(&project.id);
+        store::save(&file, &project).expect("project");
+        test.run(|app, _| app.open_tools(ToolsTab::Api));
+        test.until("the project", |app| {
+            app.api
+                .as_ref()
+                .is_some_and(|s| s.current_project().is_some())
+        });
+        test.run(move |app, _| app.api_open_endpoint(&id));
+        test.until("its window", |app| app.api_work() == ["1 request window"]);
+        file
+    }
+
+    fn rename_project(app: &mut App, name: &str) {
+        let state = app.api.as_mut().expect("the client");
+        let id = state.current.clone().expect("a project");
+        state.open.get_mut(&id).expect("open").project.name = name.to_owned();
+        state.touch(&id, Instant::now());
+    }
+
+    #[test]
+    fn api_off_writes_the_changes_and_ends_its_requests() {
+        let base = crate::api::http::test_server(|_, _, _| {
+            std::thread::sleep(Duration::from_secs(20));
+        });
+        let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
+            return;
+        };
+        let file = open_endpoint(&test, &base);
+        test.run(|app, _| {
+            let mut tabs = app.tabs.tabs().iter();
+            let window = tabs.find(|t| matches!(t.view, TabView::Api(_)));
+            let window = window.expect("a window").id;
+            app.api_send(window);
+            let work = ["1 request in progress", "1 request window"];
+            assert_eq!(app.api_work(), work);
+        });
+        // It is waiting for the answer.
+        std::thread::sleep(Duration::from_millis(200));
+        test.run(|app, _| {
+            app.toggle_extensions_view();
+            rename_project(app, "Renamed");
+            app.ask_extension_off(ExtensionId::Api);
+            assert!(matches!(app.prompt, Prompt::ExtensionConfirm(_)));
+            app.extension_confirm_button(TURN_OFF);
+        });
+        test.until("API Client off", |app| {
+            !app.extension_on(ExtensionId::Api) && app.api.is_none() && app.api_work().is_empty()
+        });
+        let text = std::fs::read_to_string(&file).expect("project");
+        assert!(text.contains("Renamed"));
+        test.until("its threads", |_| threads::live(ExtensionId::Api) == 0);
+        test.run(|app, _| {
+            assert_eq!(app.tabs.len(), 1, "the terminal stays");
+            app.open_tools(ToolsTab::Api);
+            assert_eq!(app.api_tick(Instant::now()), None);
+            assert!(app.api.is_none());
+        });
+    }
+
+    #[test]
+    fn api_off_waits_for_what_cannot_be_written() {
+        let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
+            return;
+        };
+        let file = open_endpoint(&test, "http://127.0.0.1:1");
+        // A folder cannot be replaced by a file.
+        std::fs::remove_file(&file).expect("remove");
+        std::fs::create_dir_all(file.join("in the way")).expect("folder");
+        test.run(|app, _| {
+            app.toasts = crate::ui::toast::ToastManager::new();
+            rename_project(app, "Renamed");
+            app.turn_extension_off(ExtensionId::Api);
+            assert!(app.extension_states().stopping.contains(ExtensionId::Api));
+        });
+        test.until("the failure", |app| {
+            app.extensions_stopping == ExtensionSet::default()
+        });
+        test.run(|app, _| {
+            assert!(app.extension_on(ExtensionId::Api));
+            assert_eq!(app.api_work(), ["1 request window"]);
+            let mut toasts = app.toasts.toasts().iter();
+            assert!(toasts.any(|t| t.message.starts_with("API Client is still on: ")));
+        });
+        // The next time, what was not written goes first.
+        std::fs::remove_dir_all(&file).expect("remove");
+        test.run(|app, _| app.turn_extension_off(ExtensionId::Api));
+        test.until("API Client off", |app| !app.extension_on(ExtensionId::Api));
+        let text = std::fs::read_to_string(&file).expect("project");
+        assert!(text.contains("Renamed"));
+    }
+
+    #[test]
+    fn api_off_with_nothing_else_open_leaves_a_terminal() {
+        let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
+            return;
+        };
+        open_endpoint(&test, "http://127.0.0.1:1");
+        test.run(|app, event_loop| {
+            let mut tabs = app.tabs.tabs().iter();
+            let terminal = tabs.find(|t| t.view.is_terminal()).expect("a terminal").id;
+            app.close_tab(terminal, event_loop);
+            assert_eq!(app.tabs.len(), 1);
+            app.turn_extension_off(ExtensionId::Api);
+        });
+        test.until("the terminal alone", |app| {
+            let tabs = app.tabs.tabs();
+            tabs.len() == 1 && tabs[0].view.is_terminal()
+        });
+    }
+
+    #[test]
+    fn port_detection_only_for_the_extensions_that_use_it() {
+        use std::sync::atomic::Ordering;
+        let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
+            return;
+        };
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = server.local_addr().expect("address").port();
+        let print = move |app: &mut App| {
+            let tab = app.tabs.active().expect("a terminal");
+            let line = format!("echo http://localhost:{port}/\r");
+            tab.session.write(line.as_bytes());
+        };
+        let found = move |app: &mut App| {
+            let tab = app.tabs.active().expect("a terminal");
+            tab.ports.urls.iter().any(|u| u.port == port)
+        };
+        test.run(move |app, _| {
+            assert!(app.ports_enabled.load(Ordering::Relaxed));
+            print(app);
+        });
+        test.until("the port", found);
+        test.until("port-probe", |app| app.port_prober.is_some());
+        test.run(|app, _| app.turn_extension_off(ExtensionId::Api));
+        test.run(move |app, _| {
+            assert!(!app.extension_on(ExtensionId::Api));
+            assert!(!app.ports_enabled.load(Ordering::Relaxed));
+            assert!(!found(app));
+            assert!(app.port_prober.is_none());
+        });
+        test.until("port-probe to end", |_| threads::live_shared() == 0);
+        // Printed again: nobody looks.
+        test.run(move |app, _| print(app));
+        std::thread::sleep(Duration::from_millis(500));
+        test.run(move |app, _| {
+            assert!(!found(app) && app.port_prober.is_none());
+            if ExtensionId::ALL.contains(&ExtensionId::Browser) {
+                app.set_extension(ExtensionId::Browser, true);
+                assert!(app.ports_enabled.load(Ordering::Relaxed));
+            }
         });
     }
 

@@ -867,6 +867,9 @@ impl App {
         mut session: Box<TermSession>,
         initial_cwd: Option<PathBuf>,
     ) {
+        if let Some((_, windows)) = self.closes_after_spawn.take_if(|(tab, _)| *tab == id) {
+            self.pending_force_closes.extend(windows);
+        }
         let size = self.current_term_size();
         session.resize(size);
         let mut tab = Tab::new(id, *session, profile, initial_cwd);

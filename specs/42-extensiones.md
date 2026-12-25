@@ -348,7 +348,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-11, AC-13, AC-14
   - Commit: `feat(extensions): make language servers optional and move their installers`
 
-- [ ] **Paso 8: API Client y detección de puertos**
+- [x] **Paso 8: API Client y detección de puertos**
   - Archivos: `src/app/api_ui.rs`, `src/api/mod.rs`, `src/app/ports_ui.rs`, `src/app/project_ports.rs`, `src/app/extensions_ui.rs`
   - Hacer: trabajo abierto y liberación de API, con el fallo de escritura. `ports_enabled` y `port_prober` según «Detección de puertos».
   - Comprobar: `cargo test api_off` y `cargo test port_detection`

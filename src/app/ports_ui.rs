@@ -10,6 +10,7 @@ use winit::keyboard::{Key, NamedKey};
 
 use super::{App, Prompt};
 use crate::event::{TabId, UserEvent};
+use crate::extensions::ExtensionId;
 use crate::ports::{PROBE_RETRIES, PROBE_RETRY_EVERY, PortProber, PortScanner, Probe};
 use crate::ui::browser_menu::{BrowserMenu, openable, port_url};
 use crate::ui::state::WidgetId;
@@ -34,10 +35,29 @@ impl App {
         ))
     }
 
-    /// `browser.detect_ports` changed (or startup).
+    /// `browser.detect_ports` or the extensions changed (or startup). Only
+    /// the browser and the API client use the ports (SPEC 42).
     pub(super) fn sync_port_detection(&mut self) {
-        let on = self.settings.config.browser.detect_ports;
+        let used = [ExtensionId::Browser, ExtensionId::Api];
+        let on = self.settings.config.browser.detect_ports
+            && used.into_iter().any(|id| self.extension_on(id));
         self.ports_enabled.store(on, Ordering::Relaxed);
+        if !on {
+            for tab in self.tabs.tabs_mut() {
+                tab.ports = crate::ports::TabPorts::default();
+            }
+            self.drop_idle_prober();
+        }
+    }
+
+    /// Without port detection, `port-probe` lives while a forwarding of an
+    /// SSH tab waits for its check.
+    fn drop_idle_prober(&mut self) {
+        let detecting = self.ports_enabled.load(Ordering::Relaxed);
+        let mut tabs = self.tabs.tabs().iter();
+        if !detecting && !tabs.any(|t| t.session.ssh().is_some_and(|s| s.checking())) {
+            self.port_prober = None;
+        }
     }
 
     /// `UserEvent::PortDetected`.
@@ -86,6 +106,7 @@ impl App {
         // A local forwarding of an SSH tab (SPEC 36).
         if let Some(ssh) = self.tabs.get_mut(tab).and_then(|t| t.session.ssh_mut()) {
             ssh.forward_probed(port, listening);
+            self.drop_idle_prober();
             self.schedule_redraw();
             return;
         }

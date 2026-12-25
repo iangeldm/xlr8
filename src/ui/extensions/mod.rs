@@ -60,6 +60,8 @@ pub struct States {
     pub turning_off: ExtensionSet,
     /// Their tools are being installed or removed: they cannot change.
     pub installing: ExtensionSet,
+    /// Closing what they had open: they cannot change either.
+    pub stopping: ExtensionSet,
 }
 
 impl States {
@@ -167,7 +169,7 @@ impl ExtensionsPanelState {
         let mut stops = vec![Focus::Search];
         if let Some(id) = self.shown() {
             stops.push(Focus::Switch);
-            if states.of(id) == ExtensionState::TurningOff {
+            if states.of(id) == ExtensionState::TurningOff && !states.stopping.contains(id) {
                 stops.push(Focus::OffNow);
             }
             if states.on.contains(id) && settings_page(id).is_some() {
@@ -435,7 +437,7 @@ fn render_switch(
     id: WidgetId,
     clip: Rect,
 ) {
-    if states.installing.contains(ext) {
+    if states.installing.with(states.stopping).contains(ext) {
         widgets::switch(p, ui, &mut Vec::new(), slot, on, id, clip);
         let veil = rgba(p.theme.background, 0.55);
         p.rect(slot, veil, None, 0.0, clip);
@@ -510,7 +512,7 @@ fn render_detail(
     let mut button_x = label_x + text.width + p.s(SPACE[5]);
     let buttons = [
         (
-            now == ExtensionState::TurningOff,
+            now == ExtensionState::TurningOff && !states.stopping.contains(spec.id),
             "Turn off now",
             Icon::Power,
             WidgetId::ExtensionOffNow,
