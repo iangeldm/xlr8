@@ -1148,10 +1148,10 @@ impl App {
         // the windows the native pipeline does not draw (all of them
         // while one is dragged), the gutters, and the dragged window
         // over the rest, faded under the pointer.
-        // Under the settings or the Stats view nothing of the mosaic
+        // Under the settings, Stats or Extensions nothing of the mosaic
         // takes the pointer: no gutter hover, no window headers.
-        let overlay_over_mosaic =
-            self.settings_ui.is_some() || matches!(self.prompt, Prompt::Stats(_));
+        let overlay_over_mosaic = self.settings_ui.is_some()
+            || matches!(self.prompt, Prompt::Stats(_) | Prompt::Extensions(_));
         let hits_before_mosaic = hits.len();
         {
             let [w, h] = renderer.surface_size();

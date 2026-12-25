@@ -48,6 +48,7 @@ struct Open {
     /// The tab of the tools panel on screen.
     tools: Option<ToolsTab>,
     settings: bool,
+    extensions_view: bool,
     stats: bool,
     remote: bool,
     /// A phone is connected.
@@ -66,6 +67,7 @@ fn rows(open: Open, shortcut: impl Fn(Action) -> Option<String>) -> Vec<MenuItem
         run("Settings", Icon::Settings, Action::OpenSettings)
             .checked(open.settings)
             .group(),
+        run("Extensions", Icon::Blocks, Action::OpenExtensions).checked(open.extensions_view),
         run("Command Palette", Icon::Search, Action::OpenPalette),
         run("New Terminal", Icon::SquareTerminal, Action::NewTab).group(),
         run("New Group", Icon::LayersPlus, Action::NewGroup),
@@ -137,6 +139,7 @@ impl App {
                 .then(|| self.panel_visible(SidebarSection::Sessions)),
             tools: self.tools_visible().then_some(self.tools_tab),
             settings: self.settings_ui.is_some() && !on_remote,
+            extensions_view: matches!(self.prompt, Prompt::Extensions(_)),
             stats: matches!(self.prompt, Prompt::Stats(_)),
             remote: on_remote,
             connected: self.remote_client_name().is_some(),
@@ -312,6 +315,7 @@ mod tests {
             [
                 "About xlr8",
                 "Settings",
+                "Extensions",
                 "Command Palette",
                 "New Terminal",
                 "New Group",
@@ -361,5 +365,7 @@ mod tests {
         assert!(!labels(&rows).contains(&"Browser"));
         assert!(!labels(&rows).contains(&"Remote"));
         assert!(labels(&rows).contains(&"Stats"));
+        // The view is always there: it is how they come back.
+        assert!(labels(&rows).contains(&"Extensions"));
     }
 }

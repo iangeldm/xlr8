@@ -911,6 +911,10 @@ impl App {
             self.stats_key(event);
             return;
         }
+        if matches!(self.prompt, Prompt::Extensions(_)) {
+            self.extensions_key(event);
+            return;
+        }
         if matches!(self.prompt, Prompt::Welcome(_)) {
             if matches!(
                 event.logical_key,

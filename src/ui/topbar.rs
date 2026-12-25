@@ -190,6 +190,9 @@ pub struct TopbarParams<'a> {
     pub menu_tip: &'a str,
     /// The label of the update button, when there is a newer release.
     pub update: Option<&'a str>,
+    /// The button of the Extensions view: whether it is open, and its
+    /// tooltip.
+    pub extensions: Option<(bool, &'a str)>,
 }
 
 /// State of the window buttons of a custom title bar.
@@ -305,6 +308,28 @@ pub fn render_topbar(
     app_button(
         params, ui_state, theme, scale, renderer, text_cache, out, hits, &mut row, bar,
     );
+
+    // The Extensions view (SPEC 42), next to the window's buttons.
+    if viewport_w >= super::design::EXTENSIONS_BUTTON_MIN_W * scale
+        && let Some((open, tip)) = params.extensions
+    {
+        let mut p = Painter::new(renderer, text_cache, out, theme, scale);
+        let size = p.s(metric_control_h());
+        let slot = row.next_right(size, size);
+        let icon_px = p.s(super::design::ICON_MD);
+        super::widgets::bar_button(
+            &mut p,
+            ui_state,
+            hits,
+            slot,
+            Icon::Blocks,
+            icon_px,
+            WidgetId::ExtensionsButton,
+            open,
+            Some(tip.to_owned()),
+            bar,
+        );
+    }
 
     // A newer release: see-through yellow, so it is noticed and not loud.
     if let Some(label) = params.update {

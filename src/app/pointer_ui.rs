@@ -121,6 +121,7 @@ pub(super) const MOUSE_ORDER: &[(&str, MouseStage)] = &[
     ("profile_menu", App::mouse_profile_menu),
     ("completion", App::mouse_completion),
     ("stats", App::mouse_stats),
+    ("extensions", App::mouse_extensions),
     ("history_search", App::mouse_history_search),
     ("branch_picker", App::mouse_branch_picker),
     ("palette", App::mouse_palette),
@@ -136,6 +137,7 @@ pub(super) const MOUSE_ORDER: &[(&str, MouseStage)] = &[
 pub(super) const WHEEL_ORDER: &[(&str, WheelStage)] = &[
     ("settings", App::wheel_settings),
     ("stats", App::wheel_stats),
+    ("extensions", App::wheel_extensions),
     ("profile_menu", App::wheel_profile_menu),
     ("palette", App::wheel_palette),
     ("float", App::wheel_float),
@@ -216,6 +218,11 @@ impl App {
             ScrollTarget::Stats => {
                 if let Prompt::Stats(state) = &mut self.prompt {
                     state.scroll = offset.clamp(0.0, state.max_scroll);
+                }
+            }
+            ScrollTarget::Extensions => {
+                if let Prompt::Extensions(state) = &mut self.prompt {
+                    state.detail_scroll = offset.clamp(0.0, state.detail_max_scroll);
                 }
             }
             ScrollTarget::Viewer => self.viewer_set_offset(offset),
@@ -1963,6 +1970,7 @@ impl App {
                 self.window_button(button, event_loop);
             }
             WidgetId::AppMenu => self.toggle_app_menu(),
+            WidgetId::ExtensionsButton => self.toggle_extensions_view(),
             WidgetId::ToolsTab(tab)
                 if self.solo_tools()
                     && matches!(
@@ -2390,6 +2398,30 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// The Extensions view (SPEC 42): like Stats, a press outside it goes on.
+    pub(super) fn mouse_extensions(&mut self, click: &Click, _: &ActiveEventLoop) -> bool {
+        if !click.pressed || !matches!(self.prompt, Prompt::Extensions(_)) {
+            return false;
+        }
+        let [x, y] = click.pos;
+        let hit = self.ui_state.hit_test(x, y).map(|h| h.id);
+        self.extensions_press(x, y, hit)
+    }
+
+    pub(super) fn wheel_extensions(&mut self, wheel: &Wheel) -> bool {
+        let Prompt::Extensions(state) = &mut self.prompt else {
+            return false;
+        };
+        let dy = match wheel.delta {
+            MouseScrollDelta::LineDelta(_, y) => -y * wheel.line,
+            MouseScrollDelta::PixelDelta(p) => -p.y as f32,
+        };
+        if state.wheel(wheel.px, wheel.py, dy) {
+            self.schedule_redraw();
+        }
+        true
     }
 
     /// The Stats view.
@@ -2860,6 +2892,7 @@ mod tests {
                 "profile_menu",
                 "completion",
                 "stats",
+                "extensions",
                 "history_search",
                 "branch_picker",
                 "palette",
@@ -2876,6 +2909,7 @@ mod tests {
             [
                 "settings",
                 "stats",
+                "extensions",
                 "profile_menu",
                 "palette",
                 "float",

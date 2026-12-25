@@ -26,6 +26,8 @@ pub enum ScrollTarget {
     HistorySearch,
     Settings,
     Stats,
+    /// The detail of the Extensions view.
+    Extensions,
     /// The file viewer of the active tab (SPEC 13).
     Viewer,
 }

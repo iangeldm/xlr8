@@ -320,7 +320,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-5, AC-6
   - Commit: `feat(extensions): hide everything that belongs to one that is off`
 
-- [ ] **Paso 4: Vista Extensions**
+- [x] **Paso 4: Vista Extensions**
   - Archivos: `src/ui/extensions/mod.rs` (nuevo), `src/app/extensions_ui.rs` (nuevo), `src/app.rs`, `src/bindings.rs`, `src/ui/topbar.rs`, `src/ui/icons.rs`, `assets/icons/lucide-subset.ttf`, `src/app/app_menu.rs`, `src/ui/state.rs`, `src/app/pointer_ui.rs`, `src/app/keys_ui.rs`, `src/app/frame_chrome_ui.rs`, `src/app/frame_panes_ui.rs`, `src/app/browser_ui.rs`
   - Hacer: la vista descrita, sin consumo todavía. Regenerar la fuente con `scripts/icons.py`. El interruptor llama a `set_extension`.
   - Comprobar: `cargo test extensions_view` y abrirla en claro y oscuro a escala 1 y 1,5

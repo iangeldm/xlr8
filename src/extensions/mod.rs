@@ -2,9 +2,6 @@
 //! are on. They are part of the binary; one that is off shows nothing and has
 //! no threads, processes, timers or state.
 
-// The view that shows all of it comes with its own step.
-#![allow(dead_code)]
-
 pub mod migrate;
 pub mod threads;
 
@@ -70,7 +67,7 @@ static SPECS: [ExtensionSpec; ExtensionId::COUNT] = [
         adds: &[
             "The SQL tab in the tools panel",
             "Query windows",
-            "\u{ab}Open in SQL\u{bb} for the SQLite files of the project",
+            "\u{201c}Open in SQL\u{201d} for the SQLite files of the project",
             "The SQL page in Settings",
             "The SQL commands of the palette",
         ],
@@ -123,7 +120,7 @@ static SPECS: [ExtensionSpec; ExtensionId::COUNT] = [
         summary: "Open hosts in tabs with blocks and port forwarding",
         description: "Profiles for your hosts, and the ones of ~/.ssh/config, with command \
                       blocks on the host, forwarded ports and saved passwords. Typing \
-                      \u{ab}ssh host\u{bb} in a terminal works with or without it.",
+                      \u{201c}ssh host\u{201d} in a terminal works with or without it.",
         adds: &[
             "The SSH profiles and the hosts of ~/.ssh/config",
             "Port forwarding from the tab",

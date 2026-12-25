@@ -94,6 +94,8 @@ pub enum Icon {
     FolderCog,
     /// New group.
     LayersPlus,
+    /// The Extensions view (SPEC 42).
+    Blocks,
     /// Merge and split the side panels.
     Merge,
     Split,
@@ -198,6 +200,7 @@ impl Icon {
             Self::Files => '\u{E0CF}',            // files
             Self::FolderCog => '\u{E331}',        // folder-cog
             Self::LayersPlus => '\u{E6E6}',       // layers-plus
+            Self::Blocks => '\u{E4FA}',           // blocks
             Self::Merge => '\u{E44C}',            // combine
             Self::Split => '\u{E098}',            // columns-2
             Self::Undo => '\u{E2A1}',             // undo-2

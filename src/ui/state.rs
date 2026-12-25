@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use winit::window::CursorIcon;
 
 use crate::event::TabId;
+use crate::extensions::ExtensionId;
 
 use super::anim::{AnimKey, AnimationMap};
 use super::layout::Rect;
@@ -151,6 +152,17 @@ pub enum WidgetId {
     StatsItem(u32),
     /// «Close» of the Stats view.
     StatsClose,
+    /// The Extensions view (SPEC 42) and its parts: a row of the list, its
+    /// switch, and the controls of the detail.
+    ExtensionsPanel,
+    ExtensionsSearch,
+    ExtensionRow(ExtensionId),
+    ExtensionSwitch(ExtensionId),
+    ExtensionDetailSwitch,
+    ExtensionSettings,
+    ExtensionsClose,
+    /// Its button in the top bar.
+    ExtensionsButton,
     /// Category of the settings screen (SPEC 10).
     SettingsPage(SettingsPage),
     /// Button of the settings screen not tied to a field (SPEC 10).

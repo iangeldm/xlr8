@@ -116,6 +116,10 @@ impl App {
             remote_live: remote_name.is_some(),
             menu_tip: &self.nav_tooltips.app_menu,
             update: update_label.as_deref(),
+            extensions: Some((
+                matches!(self.prompt, Prompt::Extensions(_)),
+                &self.nav_tooltips.extensions,
+            )),
         };
         #[cfg(windows)]
         if let Some(snap) = &self.snap {
@@ -723,7 +727,10 @@ impl App {
         // The bars of the SSH tabs that are not connected (SPEC 36),
         // away from the cursor so the last message stays readable.
         if self.settings_ui.is_none()
-            && !matches!(self.prompt, Prompt::Stats(_) | Prompt::Welcome(_))
+            && !matches!(
+                self.prompt,
+                Prompt::Stats(_) | Prompt::Extensions(_) | Prompt::Welcome(_)
+            )
         {
             for pane in &self.mosaic.panes {
                 let Some(tab) = self.tabs.get(pane.id) else {
@@ -935,6 +942,34 @@ impl App {
                 );
             }
             *overlay_drawn = Some((OverlayKind::HistorySearch, from, self.ui_draw.mark()));
+        }
+        if let Prompt::Extensions(state) = &mut self.prompt {
+            let area = Rect::new(
+                work_insets.left,
+                work_insets.top,
+                (viewport.w - work_insets.left - work_insets.right).max(0.0),
+                (viewport.h - work_insets.top).max(0.0),
+            );
+            let mut p = Painter::new(
+                renderer,
+                &mut self.text_cache,
+                &mut self.ui_draw,
+                &self.settings.theme,
+                ui_scale,
+            );
+            let states = crate::ui::extensions::States {
+                on: self.extensions,
+                ..Default::default()
+            };
+            crate::ui::extensions::render(&mut p, &self.ui_state, hits, state, states, area);
+            let metrics = ScrollMetrics {
+                content: state.detail_rect.h + state.detail_max_scroll,
+                view: state.detail_rect.h,
+                offset: state.detail_scroll,
+            };
+            let target = ScrollTarget::Extensions;
+            self.scrollbars
+                .draw(&mut p, target, state.detail_rect, metrics, now);
         }
         if let Prompt::Stats(state) = &mut self.prompt {
             let from = self.ui_draw.mark();

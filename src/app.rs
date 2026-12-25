@@ -628,6 +628,7 @@ const PENDING_TAB_TIMEOUT: Duration = Duration::from_secs(2);
 /// only when `config.keybindings` changes.
 struct NavTooltips {
     app_menu: String,
+    extensions: String,
     sessions: String,
     scroll_bottom: String,
     project_search: String,
@@ -642,6 +643,7 @@ impl NavTooltips {
             };
         Self {
             app_menu: label(Action::AppMenu, "Menu"),
+            extensions: label(Action::OpenExtensions, "Extensions"),
             sessions: label(Action::ToggleSidebar, "Sessions"),
             scroll_bottom: label(Action::ScrollBottom, "Scroll to bottom"),
             project_search: label(Action::FindInProject, "Search in project"),
@@ -1356,7 +1358,10 @@ impl App {
         self.hover_link = None;
         self.completion = None;
         self.pending_tab = None;
-        if !matches!(self.prompt, Prompt::None | Prompt::Stats(_)) {
+        if !matches!(
+            self.prompt,
+            Prompt::None | Prompt::Stats(_) | Prompt::Extensions(_)
+        ) {
             if matches!(self.prompt, Prompt::RenameTab { .. }) {
                 self.commit_rename_tab();
             } else {
@@ -1777,6 +1782,8 @@ enum Prompt {
     HistorySearch(Box<HistorySearchState>),
     /// Usage statistics modal (SPEC 09).
     Stats(StatsPanelState),
+    /// The Extensions view (SPEC 42).
+    Extensions(Box<crate::ui::extensions::ExtensionsPanelState>),
     /// Welcome screen (SPEC 12).
     Welcome(WelcomeState),
     /// The sidebar's search field has the keyboard (SPEC 12); the text

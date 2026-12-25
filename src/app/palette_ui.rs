@@ -342,6 +342,7 @@ impl App {
                 | Action::ResetStats => Icon::Chart,
                 Action::HistorySearch => Icon::Search,
                 Action::OpenSettings => Icon::Settings,
+                Action::OpenExtensions => Icon::Blocks,
                 _ => icon,
             };
             entries.push(PaletteEntry {

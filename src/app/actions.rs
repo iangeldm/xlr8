@@ -558,6 +558,10 @@ impl App {
                 self.open_history_search();
                 true
             }
+            Action::OpenExtensions => {
+                self.toggle_extensions_view();
+                true
+            }
             Action::OpenStats
             | Action::PauseHistory
             | Action::ClearHistory

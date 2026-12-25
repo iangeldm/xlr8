@@ -397,6 +397,13 @@ pub const SETTINGS_EMPTY_H: f32 = 200.0;
 pub const THEME_CARD_W: f32 = 232.0;
 pub const THEME_CARD_H: f32 = 204.0;
 pub const THEME_PREVIEW_H: f32 = 112.0;
+/// Extensions view: the list, a row of it (its summary takes two lines) and
+/// the widest detail.
+pub const EXTENSIONS_LIST_W: f32 = 340.0;
+pub const EXTENSIONS_ROW_H: f32 = 64.0;
+pub const EXTENSIONS_DETAIL_MAX_W: f32 = 640.0;
+/// The window's width from which the top bar has the Extensions button.
+pub const EXTENSIONS_BUTTON_MIN_W: f32 = 600.0;
 /// Stats view: navigation column, widest page, chart height.
 pub const STATS_NAV_W: f32 = 220.0;
 pub const STATS_CONTENT_MAX_W: f32 = 1120.0;

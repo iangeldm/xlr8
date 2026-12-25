@@ -12,6 +12,7 @@ pub mod confirm_dialog;
 pub mod context_menu;
 pub mod design;
 pub mod dock;
+pub mod extensions;
 pub mod files;
 pub mod float;
 pub mod forwards_menu;

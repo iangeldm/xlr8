@@ -554,6 +554,7 @@ impl App {
             | Prompt::RemoteConfirm(_)
             | Prompt::KillConfirm(_)
             | Prompt::Stats(_)
+            | Prompt::Extensions(_)
             | Prompt::Welcome(_)
             | Prompt::CloseConfirm(_)
             | Prompt::ScmConfirm(_)

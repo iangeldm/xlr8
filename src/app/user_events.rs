@@ -694,6 +694,11 @@ impl App {
                 self.browser_url_paste(&line);
             }
             Prompt::ProjectSearch => self.project_search_paste(first_line),
+            Prompt::Extensions(state) => {
+                state.search.insert_str(first_line);
+                state.search_changed();
+                self.schedule_redraw();
+            }
             Prompt::FilesInlineEdit => {
                 self.files_inline_paste(first_line);
             }

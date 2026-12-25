@@ -89,6 +89,8 @@ pub fn live(id: ExtensionId) -> usize {
 }
 
 /// Shared threads alive now.
+// The live usage of the view shows it.
+#[allow(dead_code)]
 pub fn live_shared() -> usize {
     counters()[SHARED].load(Ordering::SeqCst)
 }

@@ -181,6 +181,8 @@ pub enum Action {
     SelectScreenBottom,
     /// The menu of `xlr8`, at the left of the title bar (SPEC 40).
     AppMenu,
+    /// Opens the Extensions view, or closes it (SPEC 42).
+    OpenExtensions,
 }
 
 impl Action {
@@ -244,7 +246,7 @@ impl Action {
     }
 
     /// Total number of actions.
-    pub const COUNT: usize = 98;
+    pub const COUNT: usize = 99;
 
     /// Every action, in priority order: on a conflict the first one wins.
     pub const ALL: [Action; Self::COUNT] = [
@@ -346,6 +348,7 @@ impl Action {
         Action::SelectScreenTop,
         Action::SelectScreenBottom,
         Action::AppMenu,
+        Action::OpenExtensions,
     ];
 
     /// Name in `config.json`.
@@ -449,6 +452,7 @@ impl Action {
             Action::SelectScreenTop => "select_screen_top",
             Action::SelectScreenBottom => "select_screen_bottom",
             Action::AppMenu => "app_menu",
+            Action::OpenExtensions => "open_extensions",
         }
     }
 
@@ -547,6 +551,7 @@ impl Action {
             Action::SelectScreenTop => "Select: To Top of Screen",
             Action::SelectScreenBottom => "Select: To Bottom of Screen",
             Action::AppMenu => "App Menu",
+            Action::OpenExtensions => "Extensions",
             Action::RemoteStop => "Stop Remote",
             Action::ToggleProjectPanel => "Project: Open Panel",
             Action::FindInProject => "Find in Project",
@@ -1022,6 +1027,8 @@ fn default_combos(platform: Platform) -> [Option<Combo>; Action::COUNT] {
         Some((named(NamedKey::ArrowUp), edge_select)),
         Some((named(NamedKey::ArrowDown), edge_select)),
         // app_menu.
+        None,
+        // open_extensions.
         None,
     ]
 }
@@ -1546,8 +1553,9 @@ mod tests {
             // editor_word_wrap (v1.10.0); nor reset_layout (SPEC 35); nor
             // toggle_sql_panel (SPEC 37). sql_run and sql_run_all are the
             // query window's own map. Nor editor_edit_color and app_menu
-            // (SPEC 40). Without the browser its shortcut is free (SPEC 42).
-            let unbound = if cfg!(feature = "browser") { 38 } else { 39 };
+            // (SPEC 40); nor open_extensions (SPEC 42), and without the browser
+            // its shortcut is free.
+            let unbound = if cfg!(feature = "browser") { 39 } else { 40 };
             let expected = match platform {
                 // copy_or_interrupt and paste_or_literal are None on macOS.
                 Platform::Macos => Action::COUNT - unbound - 2,

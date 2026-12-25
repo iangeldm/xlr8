@@ -1,14 +1,23 @@
 //! The extensions in the app (SPEC 42): which ones are on, and the update of
 //! the ones in use.
 
-use super::{App, NavTooltips, run_in_background};
-use crate::bindings::{Keymap, Platform};
+use winit::event::KeyEvent;
+use winit::keyboard::{Key, NamedKey};
+use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+
+use super::{App, NavTooltips, Prompt, run_in_background};
+use crate::bindings::{Action, Keymap, Platform};
+use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::config::{Config, Settings};
 use crate::event::UserEvent;
 use crate::extensions::migrate::{self, Startup, Step};
 use crate::extensions::{ExtensionId, ExtensionSet};
+use crate::input::Mods;
+use crate::ui::extensions::{Focus, States, settings_page};
+use crate::ui::settings::controls::EditOutcome;
 use crate::ui::settings::worker::{SettingsJob, write_patches};
 use crate::ui::sidebar::{SidebarSection, ToolsTab};
+use crate::ui::state::WidgetId;
 use crate::ui::toast::ToastKind;
 
 /// What `ext-migrate` answers.
@@ -117,8 +126,127 @@ impl App {
         }
     }
 
+    /// Opens the view, or closes it.
+    pub(super) fn toggle_extensions_view(&mut self) {
+        if matches!(self.prompt, Prompt::Extensions(_)) {
+            self.prompt = Prompt::None;
+        } else if self.close_settings() {
+            // Both take the terminals' place: one at a time.
+            self.completion = None;
+            self.prompt = Prompt::Extensions(Box::default());
+        }
+        self.schedule_redraw();
+    }
+
+    pub(super) fn extensions_key(&mut self, event: &KeyEvent) {
+        let mods = Mods::from_winit(&self.modifiers);
+        let shortcut = self
+            .settings
+            .keymap
+            .lookup(&event.key_without_modifiers(), mods);
+        if shortcut == Some(Action::OpenExtensions) {
+            return self.toggle_extensions_view();
+        }
+        let states = self.extension_states();
+        let line = (40.0 * self.effective_ui_scale()).round();
+        let Prompt::Extensions(state) = &mut self.prompt else {
+            return;
+        };
+        let searching = state.focus == Focus::Search;
+        match &event.logical_key {
+            Key::Named(NamedKey::Escape) => {
+                if !state.clear_search() {
+                    self.prompt = Prompt::None;
+                }
+            }
+            Key::Named(NamedKey::ArrowDown) => state.step(1),
+            Key::Named(NamedKey::ArrowUp) => state.step(-1),
+            Key::Named(NamedKey::PageDown) => {
+                let [x, y] = [state.detail_rect.x, state.detail_rect.y];
+                state.wheel(x, y, state.detail_rect.h - line);
+            }
+            Key::Named(NamedKey::PageUp) => {
+                let [x, y] = [state.detail_rect.x, state.detail_rect.y];
+                state.wheel(x, y, line - state.detail_rect.h);
+            }
+            Key::Named(NamedKey::Tab) => {
+                state.step_focus(if mods.shift() { -1 } else { 1 }, states);
+            }
+            Key::Named(NamedKey::Enter | NamedKey::Space) if !searching => {
+                let (focus, shown) = (state.focus, state.shown());
+                match (focus, shown) {
+                    (Focus::Switch, Some(id)) => self.press_extension_switch(id),
+                    (Focus::Settings, Some(id)) => self.open_extension_settings(id),
+                    _ => {}
+                }
+            }
+            _ if searching && matches!(shortcut, Some(Action::Paste | Action::PasteOrLiteral)) => {
+                self.clipboard
+                    .load(ClipboardKind::Clipboard, PasteTarget::SearchQuery);
+            }
+            key if searching => {
+                let text = event.text.as_ref().map(|t| t.as_str());
+                if state.search.handle_key(key, text, mods) == EditOutcome::Changed {
+                    state.search_changed();
+                }
+            }
+            _ => {}
+        }
+        self.schedule_redraw();
+    }
+
+    /// A press at `x`, `y`, on `hit`; `false` outside the view.
+    pub(super) fn extensions_press(&mut self, x: f32, y: f32, hit: Option<WidgetId>) -> bool {
+        let Prompt::Extensions(state) = &mut self.prompt else {
+            return false;
+        };
+        if !state.rect.contains(x, y) {
+            return false;
+        }
+        state.focus_visible = false;
+        match hit {
+            Some(WidgetId::ExtensionsSearch) => state.focus = Focus::Search,
+            Some(WidgetId::ExtensionRow(id)) => state.select(id),
+            Some(WidgetId::ExtensionSwitch(id)) => {
+                state.select(id);
+                self.press_extension_switch(id);
+            }
+            Some(WidgetId::ExtensionDetailSwitch) => {
+                state.focus = Focus::Switch;
+                if let Some(id) = state.shown() {
+                    self.press_extension_switch(id);
+                }
+            }
+            Some(WidgetId::ExtensionSettings) => {
+                if let Some(id) = state.shown() {
+                    self.open_extension_settings(id);
+                }
+            }
+            Some(WidgetId::ExtensionsClose) => self.prompt = Prompt::None,
+            _ => {}
+        }
+        self.schedule_redraw();
+        true
+    }
+
+    fn extension_states(&self) -> States {
+        States {
+            on: self.extensions,
+            ..States::default()
+        }
+    }
+
+    fn press_extension_switch(&mut self, id: ExtensionId) {
+        self.set_extension(id, !self.extension_on(id));
+    }
+
+    fn open_extension_settings(&mut self, id: ExtensionId) {
+        if let Some(page) = settings_page(id).filter(|_| self.extension_on(id)) {
+            self.open_settings(page);
+        }
+    }
+
     /// Turns `id` on or off and saves it.
-    #[allow(dead_code)]
     pub(super) fn set_extension(&mut self, id: ExtensionId, on: bool) {
         let mut set = self.extensions;
         set.set(id, on);
@@ -155,8 +283,11 @@ impl App {
         if let Some(state) = &mut self.settings_ui {
             state.set_extensions(on);
         }
-        // The menu lists what was on when it opened.
+        // They list what was on when they opened.
         self.app_menu = None;
+        if matches!(self.prompt, Prompt::Palette(_) | Prompt::ContextMenu(_)) {
+            self.prompt = Prompt::None;
+        }
         self.schedule_redraw();
     }
 }
@@ -175,7 +306,7 @@ pub(super) fn keymap_of(config: &Config, on: ExtensionSet) -> Keymap {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bindings::{Action, parse_combo};
+    use crate::bindings::parse_combo;
     use crate::ui::palette::PaletteKind;
 
     fn all_but(id: ExtensionId) -> ExtensionSet {
