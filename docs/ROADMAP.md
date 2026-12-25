@@ -1,6 +1,6 @@
 # Roadmap
 
-Specs pendientes de xlr8 después de v1.15.2. El prompt de cada una para `/spec` está en [`SPEC-PLAN.md`](SPEC-PLAN.md). Lo ya publicado está en [`CHANGELOG.md`](../CHANGELOG.md) y en [`specs/`](../specs/); las ideas descartadas de este archivo siguen en el historial de git.
+Specs pendientes de xlr8 después de v1.15.3. El prompt de cada una para `/spec` está en [`SPEC-PLAN.md`](SPEC-PLAN.md). Lo ya publicado está en [`CHANGELOG.md`](../CHANGELOG.md) y en [`specs/`](../specs/); las ideas descartadas de este archivo siguen en el historial de git.
 
 Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`.
 

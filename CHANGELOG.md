@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.3] - 2026-12-25
+
 ### Fixed
 
 - **Text after an emoji no longer covers what is next to it in the code editor and the diffs.** An emoji, and a Chinese, Japanese or Korean character, now takes two columns, as in the terminal. The cursor, the selection, the clicks and the word wrap follow.
@@ -1177,7 +1179,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.15.2...HEAD
+[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.15.3...HEAD
+[1.15.3]: https://github.com/iangeldm/xlr8/compare/v1.15.2...v1.15.3
 [1.15.2]: https://github.com/iangeldm/xlr8/compare/v1.15.1...v1.15.2
 [1.15.1]: https://github.com/iangeldm/xlr8/compare/v1.15.0...v1.15.1
 [1.15.0]: https://github.com/iangeldm/xlr8/compare/v1.14.0...v1.15.0

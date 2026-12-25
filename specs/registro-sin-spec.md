@@ -3,7 +3,7 @@
 Cambios publicados por decisión directa del equipo, fuera del flujo de specs.
 Cada entrada dice qué se hizo y por qué no tuvo spec.
 
-## Sin publicar — Emojis en el editor de código (2026-12-24)
+## v1.15.3 — Emojis en el editor de código (2026-12-25)
 
 El hallazgo 83 de la [SPEC 41](41-hallazgos.md), que se dejó sin corregir porque cambia lo que se ve. El usuario pidió corregirlo al ver una captura.
 
