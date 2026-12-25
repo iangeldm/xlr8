@@ -481,6 +481,8 @@ impl App {
     fn extension_work(&self, id: ExtensionId) -> Vec<String> {
         match id {
             ExtensionId::Api => self.api_work(),
+            #[cfg(feature = "sql")]
+            ExtensionId::Sql => self.sql_work(),
             ExtensionId::Browser => self.browser_work(),
             _ => Vec::new(),
         }
@@ -490,6 +492,8 @@ impl App {
     fn extension_release(&mut self, id: ExtensionId) -> Release {
         match id {
             ExtensionId::Api => return self.api_off(),
+            #[cfg(feature = "sql")]
+            ExtensionId::Sql => self.sql_off(),
             ExtensionId::Browser => self.browser_release(),
             ExtensionId::LanguageServers => self.lsp_release(),
             ExtensionId::Linters => self.linters_release(),
@@ -609,6 +613,14 @@ impl App {
 pub(super) fn installing(tools: &Tools) -> ExtensionSet {
     let ids = ExtensionId::ALL.iter().copied();
     ids.filter(|&id| tools.busy(id)).collect()
+}
+
+/// The ones there are, with how many.
+pub(super) fn counted<const N: usize>(what: [(usize, &str, &str); N]) -> Vec<String> {
+    what.into_iter()
+        .filter(|(n, ..)| *n > 0)
+        .map(|(n, one, many)| format!("{n} {}", if n == 1 { one } else { many }))
+        .collect()
 }
 
 /// What the user can do to let `id` turn off.
@@ -878,6 +890,124 @@ mod tests {
         test.until("the terminal alone", |app| {
             let tabs = app.tabs.tabs();
             tabs.len() == 1 && tabs[0].view.is_terminal()
+        });
+    }
+
+    #[cfg(feature = "sql")]
+    fn sql_windows(app: &App) -> Vec<(crate::event::TabId, &crate::ui::sql::window::SqlWindow)> {
+        let tabs = app.tabs.tabs().iter();
+        tabs.filter_map(|t| match &t.view {
+            TabView::Sql(w) => Some((t.id, &**w)),
+            _ => None,
+        })
+        .collect()
+    }
+
+    #[cfg(feature = "sql")]
+    fn database(test: &TestApp) -> std::path::PathBuf {
+        let file = test.dir.join("home").join("shop.db");
+        let db = rusqlite::Connection::open(&file).expect("database");
+        db.execute_batch("CREATE TABLE a (id INTEGER)")
+            .expect("a table");
+        file
+    }
+
+    #[cfg(feature = "sql")]
+    #[test]
+    fn sql_off_keeps_its_windows_and_rolls_back() {
+        use crate::ui::sql::window::{RunStatus, Target};
+        const WRITE: &str = "BEGIN; INSERT INTO a VALUES (1);";
+        let Some(test) = TestApp::start(&[ExtensionId::Sql], json!({})) else {
+            return;
+        };
+        let file = database(&test);
+        let target = Target::Temporary(file.clone());
+        test.run(move |app, _| {
+            app.sql_open_window(Target::Saved("abc".to_owned()), "select 2".to_owned());
+            app.sql_open_window(target, WRITE.to_owned());
+        });
+        test.until("its connection", |app| {
+            sql_windows(app).iter().any(|(_, w)| w.connection.is_some())
+        });
+        test.run(|app, _| {
+            let tab = app.sql_active().expect("a window");
+            let view = &mut app.tabs.get_mut(tab).expect("its tab").view;
+            let TabView::Sql(window) = view else {
+                panic!("not a query window");
+            };
+            window.writes_unlocked = true;
+            app.sql_run(tab, true);
+        });
+        let open = "1 open transaction, which is rolled back";
+        test.until("the transaction", move |app| {
+            app.sql_work() == ["2 query windows", open]
+        });
+        let kept = test.run(|app, _| {
+            app.toggle_extensions_view();
+            app.ask_extension_off(ExtensionId::Sql);
+            assert!(matches!(app.prompt, Prompt::ExtensionConfirm(_)));
+            app.extension_confirm_button(TURN_OFF);
+            assert!(!app.extension_on(ExtensionId::Sql));
+            serde_json::to_string(&app.sql_snapshot()).expect("json")
+        });
+        test.until("the client to go", |app| {
+            sql_windows(app).is_empty() && app.sql.state.is_none()
+        });
+        test.until("its threads", |_| threads::live(ExtensionId::Sql) == 0);
+        let db = rusqlite::Connection::open(&file).expect("database");
+        let rows: i64 = db
+            .query_row("SELECT count(*) FROM a", [], |r| r.get(0))
+            .expect("count");
+        assert_eq!(rows, 0);
+
+        // The next run, with it still off, saves them as they were.
+        test.restart(&[]);
+        let saved = kept.clone();
+        test.run(move |app, _| {
+            app.sql_saved_windows(&serde_json::from_str::<Vec<_>>(&saved).expect("windows"));
+            app.sql_restore_pending();
+            assert!(sql_windows(app).is_empty() && app.sql.state.is_none());
+            let again = serde_json::to_string(&app.sql_snapshot()).expect("json");
+            assert_eq!(again, saved);
+            app.set_extension(ExtensionId::Sql, true);
+        });
+        test.until("its windows", |app| sql_windows(app).len() == 2);
+        test.run(move |app, _| {
+            let windows = sql_windows(app);
+            let texts: Vec<String> = windows.iter().map(|(_, w)| w.text()).collect();
+            assert_eq!(texts, ["select 2", WRITE]);
+            assert_eq!(windows[0].1.target, Target::Saved("abc".to_owned()));
+            assert_eq!(windows[1].1.target, Target::Temporary(file));
+            for (_, window) in windows {
+                assert!(matches!(window.status, RunStatus::Idle));
+                assert!(window.worker.is_none(), "nothing ran");
+            }
+        });
+    }
+
+    #[cfg(feature = "sql")]
+    #[test]
+    fn sql_off_offers_it_for_a_database() {
+        use crate::files::document::OpenError;
+        use crate::ui::viewer::ViewerAction;
+        let Some(test) = TestApp::start(&[], json!({})) else {
+            return;
+        };
+        let file = database(&test);
+        let path = file.clone();
+        test.run(move |app, _| app.open_file(path));
+        test.until("the card", |app| {
+            first_file(app).is_some_and(|v| v.error == Some(OpenError::Database))
+        });
+        test.run(|app, _| app.viewer_action(ViewerAction::TurnOnSql));
+        test.until("the client instead", |app| {
+            first_file(app).is_none() && sql_windows(app).len() == 1
+        });
+        test.run(move |app, _| {
+            assert!(app.extension_on(ExtensionId::Sql));
+            let target = &sql_windows(app)[0].1.target;
+            assert_eq!(*target, crate::ui::sql::window::Target::Temporary(file));
+            assert!(app.sql_active().is_some(), "it has the focus");
         });
     }
 

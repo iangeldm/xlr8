@@ -117,7 +117,7 @@ impl App {
     pub(super) fn open_file(&mut self, path: PathBuf) {
         // A database opens in the SQL client (SPEC 37).
         #[cfg(feature = "sql")]
-        if super::sql_ui::is_sqlite_file(&path) {
+        if self.extension_on(ExtensionId::Sql) && super::sql_ui::is_sqlite_file(&path) {
             self.sql_open_file(path);
             return;
         }
@@ -320,6 +320,13 @@ impl App {
             });
         }
         let is_shared = shared.is_some();
+        #[cfg(feature = "sql")]
+        if !self.extension_on(ExtensionId::Sql)
+            && new.is_some_and(|path| super::sql_ui::is_sqlite_file(&path))
+            && !matches!(result, Err(OpenError::Io(_)))
+        {
+            result = Err(OpenError::Database);
+        }
         let view = self
             .tabs
             .tabs_mut()
@@ -1505,6 +1512,21 @@ impl App {
                         message,
                     });
                 });
+            }
+            #[cfg(feature = "sql")]
+            ViewerAction::TurnOnSql => {
+                self.set_extension(ExtensionId::Sql, true);
+                let card = self.active_tab();
+                let card = card.and_then(|t| Some((t.id, t.view.active_file()?)));
+                // First: the last window would close xlr8.
+                self.open_file(path);
+                if let Some((pane, index)) = card {
+                    let window = self.tabs.active_id();
+                    self.editor_tab_close_now(pane, index);
+                    if let Some(window) = window {
+                        self.focus_pane(window);
+                    }
+                }
             }
             ViewerAction::OpenPlain => {
                 let request = self.request_file(path, true);

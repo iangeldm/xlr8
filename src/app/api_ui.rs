@@ -10,7 +10,7 @@ use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
-use super::extensions_ui::Release;
+use super::extensions_ui::{Release, counted};
 use super::{App, Prompt};
 use crate::api::capture::{path_at_line, path_of};
 use crate::api::model::{
@@ -216,14 +216,10 @@ impl App {
         let running = self.api.as_ref().map_or(0, |s| s.in_flight.len());
         let is_window = |t: &&crate::tabs::Tab| matches!(t.view, TabView::Api(_));
         let windows = self.tabs.tabs().iter().filter(is_window).count();
-        [
+        counted([
             (running, "request in progress", "requests in progress"),
             (windows, "request window", "request windows"),
-        ]
-        .into_iter()
-        .filter(|(n, ..)| *n > 0)
-        .map(|(n, one, many)| format!("{n} {}", if n == 1 { one } else { many }))
-        .collect()
+        ])
     }
 
     /// Turns the client off: once everything is written, its requests and

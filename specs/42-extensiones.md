@@ -362,7 +362,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-11, AC-17
   - Commit: `feat(extensions): make the browser optional`
 
-- [ ] **Paso 10: SQL Client**
+- [x] **Paso 10: SQL Client**
   - Archivos: `src/app/sql_ui.rs`, `src/app/session_ui.rs`, `src/app/viewer_ui.rs`, `src/ui/viewer/mod.rs`, `src/app/extensions_ui.rs`
   - Hacer: trabajo abierto, liberación, conservación de ventanas y la tarjeta de archivos SQLite.
   - Comprobar: `cargo test sql_off`

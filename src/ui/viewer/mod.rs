@@ -430,6 +430,9 @@ pub enum ViewerAction {
     BannerReload,
     /// «Keep Mine» button in the external-change banner (SPEC 18).
     BannerKeep,
+    /// Turns the SQL client on and opens the file there (SPEC 42).
+    #[cfg(feature = "sql")]
+    TurnOnSql,
     /// Install, Repair or Open Settings of the language server strip (SPEC 40).
     LspStrip,
     /// «Dismiss» of the language server strip (SPEC 40).
@@ -3947,6 +3950,13 @@ fn render_error(
                 "Cannot read the diff".to_owned(),
                 message.clone(),
                 vec![("Close", ViewerAction::Close, true)],
+            ),
+            #[cfg(feature = "sql")]
+            OpenError::Database => (
+                Icon::Database,
+                "SQLite database".to_owned(),
+                "Turn on SQL Client to browse it.".to_owned(),
+                vec![("Turn on", ViewerAction::TurnOnSql, true)],
             ),
             // Never kept as an error: the media viewer takes it.
             OpenError::Media(..) => return,

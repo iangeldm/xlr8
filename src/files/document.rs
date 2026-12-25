@@ -94,6 +94,9 @@ pub enum OpenError {
         size: u64,
         lines: Option<u32>,
     },
+    /// A SQLite file while the SQL client is off (SPEC 42).
+    #[cfg(feature = "sql")]
+    Database,
     Io(String),
 }
 

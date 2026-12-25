@@ -212,6 +212,11 @@ impl SqlWindow {
         text
     }
 
+    /// Whether that is not all of it.
+    pub fn cut_in_session(&self) -> bool {
+        self.text().len() > SESSION_TEXT
+    }
+
     pub fn dirty(&self) -> bool {
         self.version() != self.clean_version
     }

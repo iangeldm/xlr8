@@ -10,10 +10,12 @@ use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
+use super::extensions_ui::counted;
 use super::{App, Prompt};
 use crate::bindings::Action;
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
+use crate::extensions::ExtensionId;
 use crate::files::code_buffer::{CodeBuffer, CursorPos};
 use crate::input::Mods;
 use crate::input::mouse::MouseButton;
@@ -204,12 +206,56 @@ impl App {
 
     /// Whether something of the client is on screen.
     fn sql_wanted(&self) -> bool {
-        (self.tools_visible() && self.tools_tab == ToolsTab::Sql)
-            || self.sql_windows().next().is_some()
-            || self
-                .settings_ui
-                .as_ref()
-                .is_some_and(|s| s.page == SettingsPage::Sql)
+        self.extension_on(ExtensionId::Sql)
+            && ((self.tools_visible() && self.tools_tab == ToolsTab::Sql)
+                || self.sql_windows().next().is_some()
+                || self
+                    .settings_ui
+                    .as_ref()
+                    .is_some_and(|s| s.page == SettingsPage::Sql))
+    }
+
+    /// What turning it off closes.
+    pub(super) fn sql_work(&self) -> Vec<String> {
+        let count = |what: fn(&SqlWindow) -> bool| self.sql_windows().filter(|w| what(w.1)).count();
+        counted([
+            (count(|_| true), "query window", "query windows"),
+            (
+                count(SqlWindow::cut_in_session),
+                "of them over 256 KB: the rest of its text is lost",
+                "of them over 256 KB: the rest of their text is lost",
+            ),
+            (
+                count(SqlWindow::running),
+                "query in progress",
+                "queries in progress",
+            ),
+            (
+                count(open_transaction),
+                "open transaction, which is rolled back",
+                "open transactions, which are rolled back",
+            ),
+            (
+                count(|w| w.export.handle.is_some()),
+                "export in progress",
+                "exports in progress",
+            ),
+        ])
+    }
+
+    /// Turns the client off: its windows close and are kept for when it is
+    /// on again. [`Self::sql_tick`] frees the rest.
+    pub(super) fn sql_off(&mut self) {
+        self.sql.restore = self.sql_snapshot();
+        for tab in self.tabs.tabs_mut() {
+            if let TabView::Sql(w) = &mut tab.view {
+                // Their threads end; the window may wait for a terminal.
+                w.worker = None;
+                w.export = ExportState::default();
+            }
+        }
+        self.close_windows_of(|view| matches!(view, TabView::Sql(_)));
+        self.mark_session_dirty();
     }
 
     /// The client's state, created on first use.
@@ -217,13 +263,16 @@ impl App {
         if self.sql.state.is_some() {
             return true;
         }
+        if !self.extension_on(ExtensionId::Sql) {
+            return false;
+        }
         let Some(data) = self.data_dir.clone() else {
             return false;
         };
         // `--bench sql` keeps its connections with its data.
         let config = self
             .bench_sql_config_dir()
-            .or_else(|| crate::config::paths::Paths::detect().map(|p| p.config_dir));
+            .or_else(|| self.paths.as_ref().map(|p| p.config_dir.clone()));
         let Some(config) = config else {
             return false;
         };
@@ -643,6 +692,7 @@ impl App {
     /// Nothing connects until **Run**.
     pub(super) fn sql_restore_pending(&mut self) {
         if self.sql.restore.is_empty()
+            || !self.extension_on(ExtensionId::Sql)
             || !self.pending_restore.is_empty()
             || !self.deferred_restore.is_empty()
             || self.tabs.active().is_none()
@@ -707,6 +757,10 @@ impl App {
 
     /// The query windows `session.json` keeps.
     pub(super) fn sql_snapshot(&self) -> Vec<SqlWindowSnapshot> {
+        if !self.extension_on(ExtensionId::Sql) {
+            // The ones that are closing are in there.
+            return self.sql.restore.clone();
+        }
         self.sql_windows()
             .map(|(id, w)| {
                 let (connection, path) = match &w.target {
@@ -877,16 +931,13 @@ impl App {
         event: impl FnOnce(PathBuf) -> SqlEvent + Send + 'static,
     ) {
         let proxy = self.proxy.clone();
-        let spawned = crate::extensions::threads::spawn(
-            crate::extensions::ExtensionId::Sql,
-            "sql-dialog",
-            move || {
+        let spawned =
+            crate::extensions::threads::spawn(ExtensionId::Sql, "sql-dialog", move || {
                 if let Some(file) = pollster::block_on(future) {
                     let event = event(file.path().to_path_buf());
                     let _ = proxy.send_event(UserEvent::Sql(Box::new(event)));
                 }
-            },
-        );
+            });
         if let Err(err) = spawned {
             log::warn!("sql: cannot open the file dialog: {err}");
         }
@@ -1396,9 +1447,7 @@ impl App {
     /// Asks before a window with an open transaction closes. Returns whether
     /// it did.
     pub(super) fn sql_confirm_close(&mut self, tab: TabId) -> bool {
-        let open = self.sql_window(tab).is_some_and(|w| {
-            w.in_transaction || w.worker.as_ref().is_some_and(ConnWorker::in_transaction)
-        });
+        let open = self.sql_window(tab).is_some_and(open_transaction);
         if open {
             self.sql_confirm(
                 "Transaction open",
@@ -2322,6 +2371,11 @@ impl App {
         let run = self.bench.as_ref()?.sql.as_ref()?;
         Some(run.data.config_dir())
     }
+}
+
+fn open_transaction(window: &SqlWindow) -> bool {
+    let worker = window.worker.as_ref();
+    window.in_transaction || worker.is_some_and(ConnWorker::in_transaction)
 }
 
 /// By its extension: `.db`, `.sqlite` or `.sqlite3`.
