@@ -285,13 +285,13 @@ El [panel Project](/es/docs/daily-use/project-panel/).
 
 Git en el panel de herramientas.
 
-| Clave                               | Tipo      | Por defecto | Rango / Valores                | Descripción                                                                                          |
-| ----------------------------------- | --------- | ----------- | ------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `source_control.auto_fetch_minutes` | `integer` | `0`         | `0` – `1440`                   | Minutos entre cada `git fetch` automático; `0` lo apaga.                                             |
-| `source_control.confirm_discard`    | `boolean` | `true`      | `true` / `false`               | Pregunta antes de descartar cambios.                                                                 |
-| `source_control.smart_commit`       | `string`  | `"ask"`     | `"ask"`, `"always"`, `"never"` | Qué hacer cuando no hay nada preparado.                                                              |
-| `source_control.graph_page_size`    | `integer` | `200`       | `50` – `2000`                  | Commits que carga cada página del grafo.                                                             |
-| `source_control.ai.model`           | `string`  | `""`        | Modelo de OpenRouter           | Escribe los mensajes de commit; vacío oculta el botón. La clave se guarda en el llavero del sistema. |
+| Clave                               | Tipo      | Por defecto | Rango / Valores                | Descripción                                                                                                                                                                                          |
+| ----------------------------------- | --------- | ----------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source_control.auto_fetch_minutes` | `integer` | `0`         | `0` – `1440`                   | Minutos entre cada `git fetch` automático; `0` lo apaga.                                                                                                                                             |
+| `source_control.confirm_discard`    | `boolean` | `true`      | `true` / `false`               | Pregunta antes de descartar cambios.                                                                                                                                                                 |
+| `source_control.smart_commit`       | `string`  | `"ask"`     | `"ask"`, `"always"`, `"never"` | Qué hacer cuando no hay nada preparado.                                                                                                                                                              |
+| `source_control.graph_page_size`    | `integer` | `200`       | `50` – `2000`                  | Commits que carga cada página del grafo.                                                                                                                                                             |
+| `source_control.ai.model`           | `string`  | `""`        | Modelo de OpenRouter           | Escribe los mensajes de commit; vacío oculta el botón. De los archivos con secretos (`.env`, `prod.env`, `.dev.vars`, claves) solo se envía el nombre. La clave se guarda en el llavero del sistema. |
 
 ---
 
