@@ -118,6 +118,8 @@ mod session_ui;
 mod shutdown_ui;
 mod ssh_ui;
 mod tabs_ui;
+#[cfg(test)]
+mod test_app;
 mod tools_ui;
 mod update_ui;
 mod utility_ui;
@@ -150,6 +152,12 @@ pub struct App {
     extensions: ExtensionSet,
     /// What is left to do about them after an update.
     extensions_step: migrate::Step,
+    /// The ones that were turned off outside the view with work open: they
+    /// turn off when it ends.
+    extensions_ending: ExtensionSet,
+    /// The last time the view turned one on or off: `config.json` may still
+    /// have what was there before.
+    extensions_set_at: Option<Instant>,
     /// Where `config.json` is; `None` without a config directory.
     paths: Option<crate::config::paths::Paths>,
     /// The API client (SPEC 28): `None` until its tab or a window opens.
@@ -838,6 +846,8 @@ impl App {
         Self {
             extensions: extensions.on,
             extensions_step: extensions.step,
+            extensions_ending: ExtensionSet::default(),
+            extensions_set_at: None,
             paths,
             window: None,
             renderer: None,
@@ -1784,6 +1794,8 @@ enum Prompt {
     Stats(StatsPanelState),
     /// The Extensions view (SPEC 42).
     Extensions(Box<crate::ui::extensions::ExtensionsPanelState>),
+    /// «Turn off SQL Client?», over that view.
+    ExtensionConfirm(Box<extensions_ui::ExtensionConfirm>),
     /// Welcome screen (SPEC 12).
     Welcome(WelcomeState),
     /// The sidebar's search field has the keyboard (SPEC 12); the text
@@ -2076,6 +2088,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        self.settle_extensions();
         self.sync_project();
         self.sync_api_env();
         #[cfg(feature = "sql")]

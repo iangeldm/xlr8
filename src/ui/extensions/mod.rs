@@ -19,6 +19,7 @@ pub enum Focus {
     #[default]
     Search,
     Switch,
+    OffNow,
     Settings,
 }
 
@@ -144,6 +145,9 @@ impl ExtensionsPanelState {
         let mut stops = vec![Focus::Search];
         if let Some(id) = self.shown() {
             stops.push(Focus::Switch);
+            if states.of(id) == ExtensionState::TurningOff {
+                stops.push(Focus::OffNow);
+            }
             if states.on.contains(id) && settings_page(id).is_some() {
                 stops.push(Focus::Settings);
             }
@@ -455,23 +459,35 @@ fn render_detail(
     };
     let label_x = switch.right() + p.s(SPACE[4]);
     p.emit_centered_y(&text, label_x, switch.y, switch.h, color, area);
-    if now != ExtensionState::Off && settings_page(spec.id).is_some() {
-        let button = widgets::button(
-            p,
-            ui,
-            hits,
-            label_x + text.width + p.s(SPACE[5]),
-            switch.y,
+    let mut button_x = label_x + text.width + p.s(SPACE[5]);
+    let buttons = [
+        (
+            now == ExtensionState::TurningOff,
+            "Turn off now",
+            Icon::Power,
+            WidgetId::ExtensionOffNow,
+            Focus::OffNow,
+        ),
+        (
+            now != ExtensionState::Off && settings_page(spec.id).is_some(),
             "Open settings",
-            Some(Icon::Settings),
-            ButtonKind::Secondary,
+            Icon::Settings,
             WidgetId::ExtensionSettings,
-            area,
-        );
-        if state.focus == Focus::Settings && state.focus_visible {
+            Focus::Settings,
+        ),
+    ];
+    for (shown, label, icon, id, focus) in buttons {
+        if !shown {
+            continue;
+        }
+        let kind = ButtonKind::Secondary;
+        let y = switch.y;
+        let button = widgets::button(p, ui, hits, button_x, y, label, Some(icon), kind, id, area);
+        if state.focus == focus && state.focus_visible {
             let radius = p.s(radius_md());
             widgets::focus_ring(p, button, radius, area);
         }
+        button_x = button.right() + p.s(SPACE[3]);
     }
     y += switch.h + p.s(SPACE[6]);
 

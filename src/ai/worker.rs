@@ -3,8 +3,7 @@
 //! come back as `UserEvent::Ai`.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 
 use winit::event_loop::EventLoopProxy;
 
@@ -14,6 +13,7 @@ use super::models::{self, ModelInfo};
 use super::openrouter;
 use super::secret::{self, ApiKey, KeyStatus, KeyringStore, SecretStore};
 use crate::event::UserEvent;
+use crate::extensions::hangup::Hangup;
 use crate::extensions::{ExtensionId, threads};
 
 /// What `ai-worker` is asked to do.
@@ -55,10 +55,20 @@ pub enum AiReply {
 }
 
 /// Handle to the `ai-worker` thread (started the first time it is needed).
+/// Dropping it ends its requests, and the thread with them.
 pub struct AiWorker {
-    tx: mpsc::Sender<(AiJob, Arc<AtomicBool>)>,
-    /// The cancel flag of the last generation.
-    current: Arc<AtomicBool>,
+    tx: mpsc::Sender<(AiJob, Hangup)>,
+    /// Cancels the last generation.
+    current: Hangup,
+    /// Cancels everything else.
+    rest: Hangup,
+}
+
+impl Drop for AiWorker {
+    fn drop(&mut self) {
+        self.current.cancel();
+        self.rest.cancel();
+    }
 }
 
 impl AiWorker {
@@ -73,10 +83,20 @@ impl AiWorker {
     where
         E: FnMut(AiReply) + Send + 'static,
     {
-        let (tx, rx) = mpsc::channel::<(AiJob, Arc<AtomicBool>)>();
+        let (tx, rx) = mpsc::channel::<(AiJob, Hangup)>();
+        let rest = Hangup::default();
+        let dropped = rest.clone();
+        // Nobody waits for the answers of a worker that is gone.
+        let mut emit = move |reply| {
+            if !dropped.cancelled() {
+                emit(reply);
+            }
+        };
         let spawned = threads::spawn(ExtensionId::AiCommit, "ai-worker", move || {
             while let Ok((job, cancel)) = rx.recv() {
-                if cancel.load(Ordering::Acquire) {
+                // A key that was typed is saved all the same.
+                let keeps = matches!(job, AiJob::SaveKey(_) | AiJob::DeleteKey);
+                if cancel.cancelled() && !keeps {
                     continue;
                 }
                 match job {
@@ -107,7 +127,7 @@ impl AiWorker {
                         let env = secret::env_key();
                         let result = match secret::resolve(&KeyringStore, env.as_deref()) {
                             None => Err(AiError::NoKey),
-                            Some((key, _)) => openrouter::test(&key, &model),
+                            Some((key, _)) => openrouter::test(&key, &model, &cancel),
                         };
                         emit(AiReply::Test(result));
                     }
@@ -133,7 +153,7 @@ impl AiWorker {
                             emit(AiReply::Delta(delta));
                         });
                         let result = match result {
-                            Ok(()) if cancel.load(Ordering::Acquire) => Err(AiError::Cancelled),
+                            _ if cancel.cancelled() => Err(AiError::Cancelled),
                             Ok(()) => Ok(generate::tidy_message(&text)),
                             Err(err) => Err(err),
                         };
@@ -148,13 +168,14 @@ impl AiWorker {
                                 &dir.join(models::CACHE_FILE),
                                 now,
                                 force,
-                                models::fetch_models,
+                                || models::fetch_models(&cancel),
                             ),
-                            None => models::fetch_models().map(|m| (m, false)),
+                            None => models::fetch_models(&cancel).map(|m| (m, false)),
                         };
                         emit(AiReply::Models(result));
                     }
                 }
+                cancel.done();
             }
         });
         if let Err(err) = spawned {
@@ -162,20 +183,21 @@ impl AiWorker {
         }
         Self {
             tx,
-            current: Arc::new(AtomicBool::new(false)),
+            current: Hangup::default(),
+            rest,
         }
     }
 
     /// Queues `job`. Only a new generation cancels the one running.
     pub fn send(&mut self, job: AiJob) {
         if matches!(job, AiJob::Generate { .. }) {
-            self.current.store(true, Ordering::Release);
-            self.current = Arc::default();
+            self.current.cancel();
+            self.current = Hangup::default();
         }
         let cancel = match job {
-            AiJob::Generate { .. } => Arc::clone(&self.current),
+            AiJob::Generate { .. } => self.current.clone(),
             // Cancelling a generation leaves the rest alone.
-            _ => Arc::default(),
+            _ => self.rest.clone(),
         };
         if self.tx.send((job, cancel)).is_err() {
             log::warn!("ai-worker is gone");
@@ -184,7 +206,7 @@ impl AiWorker {
 
     /// Cancels the generation.
     pub fn cancel(&self) {
-        self.current.store(true, Ordering::Release);
+        self.current.cancel();
     }
 }
 

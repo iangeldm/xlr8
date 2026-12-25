@@ -8,6 +8,8 @@ use serde_json::json;
 
 use super::AiError;
 use super::secret::ApiKey;
+use crate::api::http::bundled_client_config;
+use crate::extensions::hangup::Hangup;
 
 pub const CHAT_URL: &str = "https://openrouter.ai/api/v1/chat/completions";
 /// The app name OpenRouter shows in its dashboard.
@@ -33,9 +35,15 @@ pub fn chat_request(agent: &ureq::Agent, key: &ApiKey) -> ureq::Request {
         .set("X-Title", APP_TITLE)
 }
 
+/// A client whose requests `hangup` can end.
+pub fn agent(hangup: &Hangup) -> Result<ureq::AgentBuilder, AiError> {
+    let tls = bundled_client_config().map_err(AiError::Network)?;
+    Ok(ureq::AgentBuilder::new().tls_connector(hangup.connector(tls)))
+}
+
 /// Settings' «Test»: answers the model that replied.
-pub fn test(key: &ApiKey, model: &str) -> Result<String, AiError> {
-    let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).build();
+pub fn test(key: &ApiKey, model: &str, hangup: &Hangup) -> Result<String, AiError> {
+    let agent = agent(hangup)?.timeout(TIMEOUT).build();
     let response = chat_request(&agent, key)
         .set("Content-Type", "application/json")
         .send_string(&test_body(model).to_string())

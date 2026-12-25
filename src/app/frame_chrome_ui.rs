@@ -117,7 +117,7 @@ impl App {
             menu_tip: &self.nav_tooltips.app_menu,
             update: update_label.as_deref(),
             extensions: Some((
-                matches!(self.prompt, Prompt::Extensions(_)),
+                self.prompt.extensions_panel().is_some(),
                 &self.nav_tooltips.extensions,
             )),
         };
@@ -729,7 +729,10 @@ impl App {
         if self.settings_ui.is_none()
             && !matches!(
                 self.prompt,
-                Prompt::Stats(_) | Prompt::Extensions(_) | Prompt::Welcome(_)
+                Prompt::Stats(_)
+                    | Prompt::Extensions(_)
+                    | Prompt::ExtensionConfirm(_)
+                    | Prompt::Welcome(_)
             )
         {
             for pane in &self.mosaic.panes {
@@ -943,7 +946,11 @@ impl App {
             }
             *overlay_drawn = Some((OverlayKind::HistorySearch, from, self.ui_draw.mark()));
         }
-        if let Prompt::Extensions(state) = &mut self.prompt {
+        if let Some(state) = self.prompt.extensions_panel_mut() {
+            let states = crate::ui::extensions::States {
+                on: self.extensions,
+                turning_off: self.extensions_ending,
+            };
             let area = Rect::new(
                 work_insets.left,
                 work_insets.top,
@@ -957,10 +964,6 @@ impl App {
                 &self.settings.theme,
                 ui_scale,
             );
-            let states = crate::ui::extensions::States {
-                on: self.extensions,
-                ..Default::default()
-            };
             crate::ui::extensions::render(&mut p, &self.ui_state, hits, state, states, area);
             let metrics = ScrollMetrics {
                 content: state.detail_rect.h + state.detail_max_scroll,
@@ -1223,6 +1226,23 @@ impl App {
                 ui_scale,
             );
             crate::ui::confirm_dialog::render(&mut p, &self.ui_state, hits, viewport, dialog);
+        }
+        if let Prompt::ExtensionConfirm(confirm) = &self.prompt {
+            self.ui_draw.finish_layer();
+            let mut p = Painter::new(
+                renderer,
+                &mut self.text_cache,
+                &mut self.ui_draw,
+                &self.settings.theme,
+                ui_scale,
+            );
+            let dialog = &confirm.dialog;
+            crate::ui::confirm_dialog::render(&mut p, &self.ui_state, hits, viewport, dialog);
+            let focused = WidgetId::ConfirmButton(confirm.focus);
+            if let Some(hit) = hits.iter().rev().find(|h| h.id == focused) {
+                let radius = p.s(crate::ui::design::radius_md());
+                crate::ui::widgets::focus_ring(&mut p, hit.rect, radius, viewport);
+            }
         }
         if let Prompt::ApiConfirm(dialog) = &self.prompt {
             self.ui_draw.finish_layer();

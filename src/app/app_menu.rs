@@ -139,7 +139,7 @@ impl App {
                 .then(|| self.panel_visible(SidebarSection::Sessions)),
             tools: self.tools_visible().then_some(self.tools_tab),
             settings: self.settings_ui.is_some() && !on_remote,
-            extensions_view: matches!(self.prompt, Prompt::Extensions(_)),
+            extensions_view: self.prompt.extensions_panel().is_some(),
             stats: matches!(self.prompt, Prompt::Stats(_)),
             remote: on_remote,
             connected: self.remote_client_name().is_some(),

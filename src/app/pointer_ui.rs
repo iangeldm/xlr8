@@ -1029,6 +1029,19 @@ impl App {
             }
             return true;
         }
+        if matches!(self.prompt, Prompt::ExtensionConfirm(_)) {
+            if pressed && button == MouseButton::Left {
+                let hit = self
+                    .ui_state
+                    .hit_test(pos[0], pos[1])
+                    .filter(|h| h.enabled)
+                    .map(|h| h.id);
+                if let Some(WidgetId::ConfirmButton(button)) = hit {
+                    self.extension_confirm_button(button);
+                }
+            }
+            return true;
+        }
         if matches!(self.prompt, Prompt::ApiConfirm(_)) {
             if pressed && button == MouseButton::Left {
                 let hit = self

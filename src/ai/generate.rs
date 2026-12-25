@@ -12,14 +12,13 @@
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::json;
 
 use super::AiError;
-use super::openrouter::{TIMEOUT, chat_request};
+use super::openrouter::{TIMEOUT, agent, chat_request};
 use super::secret::ApiKey;
+use crate::extensions::hangup::Hangup;
 use crate::scm::exec::GitCmd;
 use crate::scm::ops::LOCAL_TIMEOUT;
 
@@ -328,10 +327,10 @@ pub fn collect_input(repo: &Path, recent: u32, max_diff_kb: u32) -> PromptInput 
 pub fn stream(
     key: &ApiKey,
     body: &serde_json::Value,
-    cancel: &Arc<AtomicBool>,
+    cancel: &Hangup,
     mut on_delta: impl FnMut(String),
 ) -> Result<(), AiError> {
-    let agent = ureq::AgentBuilder::new()
+    let agent = agent(cancel)?
         .timeout_connect(TIMEOUT)
         .timeout_read(TIMEOUT)
         .build();
@@ -341,7 +340,7 @@ pub fn stream(
         .map_err(super::http_error)?;
     let reader = BufReader::new(response.into_reader());
     for line in reader.lines() {
-        if cancel.load(Ordering::Acquire) {
+        if cancel.cancelled() {
             return Err(AiError::Cancelled);
         }
         let line = line.map_err(|err| {

@@ -1,7 +1,9 @@
 //! The extensions in the app (SPEC 42): which ones are on, and the update of
 //! the ones in use.
 
-use winit::event::KeyEvent;
+use std::time::{Duration, Instant};
+
+use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
@@ -13,12 +15,48 @@ use crate::event::UserEvent;
 use crate::extensions::migrate::{self, Startup, Step};
 use crate::extensions::{ExtensionId, ExtensionSet};
 use crate::input::Mods;
-use crate::ui::extensions::{Focus, States, settings_page};
+use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
+use crate::ui::extensions::{ExtensionsPanelState, Focus, States, settings_page};
 use crate::ui::settings::controls::EditOutcome;
 use crate::ui::settings::worker::{SettingsJob, write_patches};
 use crate::ui::sidebar::{SidebarSection, ToolsTab};
 use crate::ui::state::WidgetId;
 use crate::ui::toast::ToastKind;
+use crate::ui::widgets::ButtonKind;
+
+/// How long a change of the view takes to be in `config.json`.
+const SAVED_WITHIN: Duration = Duration::from_secs(1);
+
+/// The question before turning off one with work open.
+pub(super) struct ExtensionConfirm {
+    pub dialog: ConfirmDialog<ExtensionId>,
+    /// The button that `Enter` presses.
+    pub focus: u8,
+    /// The view under it.
+    panel: Box<ExtensionsPanelState>,
+}
+
+const CANCEL: u8 = 0;
+const TURN_OFF: u8 = 1;
+
+impl Prompt {
+    /// The Extensions view, also under its question.
+    pub(super) fn extensions_panel(&self) -> Option<&ExtensionsPanelState> {
+        match self {
+            Prompt::Extensions(panel) => Some(panel),
+            Prompt::ExtensionConfirm(confirm) => Some(&confirm.panel),
+            _ => None,
+        }
+    }
+
+    pub(super) fn extensions_panel_mut(&mut self) -> Option<&mut ExtensionsPanelState> {
+        match self {
+            Prompt::Extensions(panel) => Some(panel),
+            Prompt::ExtensionConfirm(confirm) => Some(&mut confirm.panel),
+            _ => None,
+        }
+    }
+}
 
 /// What `ext-migrate` answers.
 #[derive(Debug)]
@@ -98,14 +136,19 @@ impl App {
     }
 
     /// `config.json` was read again.
-    pub(super) fn reload_extensions(&mut self, settings: &Settings) {
+    pub(super) fn reload_extensions(&mut self, settings: &Settings, changed_at: Instant) {
         // A bench keeps the ones it started with.
         if self.bench.is_some() {
             return;
         }
         match self.extensions_step {
             Step::Settled | Step::Mark => {
-                self.apply_extensions(settings.config.extensions.on());
+                let saving = self
+                    .extensions_set_at
+                    .is_some_and(|at| changed_at < at + SAVED_WITHIN);
+                if !saving {
+                    self.follow_extensions(settings.config.extensions.on());
+                }
             }
             // The file does not have the section yet.
             Step::Upgrade(_) => {}
@@ -176,6 +219,7 @@ impl App {
                 let (focus, shown) = (state.focus, state.shown());
                 match (focus, shown) {
                     (Focus::Switch, Some(id)) => self.press_extension_switch(id),
+                    (Focus::OffNow, Some(id)) => self.ask_extension_off(id),
                     (Focus::Settings, Some(id)) => self.open_extension_settings(id),
                     _ => {}
                 }
@@ -222,6 +266,11 @@ impl App {
                     self.open_extension_settings(id);
                 }
             }
+            Some(WidgetId::ExtensionOffNow) => {
+                if let Some(id) = state.shown() {
+                    self.ask_extension_off(id);
+                }
+            }
             Some(WidgetId::ExtensionsClose) => self.prompt = Prompt::None,
             _ => {}
         }
@@ -229,15 +278,164 @@ impl App {
         true
     }
 
-    fn extension_states(&self) -> States {
+    pub(super) fn extension_states(&self) -> States {
         States {
             on: self.extensions,
-            ..States::default()
+            turning_off: self.extensions_ending,
         }
     }
 
     fn press_extension_switch(&mut self, id: ExtensionId) {
-        self.set_extension(id, !self.extension_on(id));
+        // One that is turning off stays.
+        if self.extension_on(id) && !self.extensions_ending.contains(id) {
+            self.ask_extension_off(id);
+        } else {
+            self.set_extension(id, true);
+        }
+    }
+
+    /// Turns `id` off; with work open, asks first.
+    fn ask_extension_off(&mut self, id: ExtensionId) {
+        let work = self.extension_work(id);
+        if work.is_empty() {
+            self.turn_extension_off(id);
+        } else {
+            self.confirm_extension_off(id, &work);
+        }
+    }
+
+    fn confirm_extension_off(&mut self, id: ExtensionId, work: &[String]) {
+        let Prompt::Extensions(panel) = std::mem::replace(&mut self.prompt, Prompt::None) else {
+            return;
+        };
+        self.prompt = Prompt::ExtensionConfirm(Box::new(ExtensionConfirm {
+            dialog: ConfirmDialog {
+                title: format!("Turn off {}?", id.spec().name),
+                message: Some(work.join("\n")),
+                warning: None,
+                buttons: vec![
+                    DialogButton::new("Cancel", ButtonKind::Secondary),
+                    DialogButton::new("Turn off", ButtonKind::Danger),
+                ],
+                cancel: CANCEL,
+                dont_ask: None,
+                purpose: id,
+            },
+            focus: CANCEL,
+            panel,
+        }));
+        self.schedule_redraw();
+    }
+
+    pub(super) fn extension_confirm_button(&mut self, button: u8) {
+        if button != CANCEL && button != TURN_OFF {
+            return;
+        }
+        match std::mem::replace(&mut self.prompt, Prompt::None) {
+            Prompt::ExtensionConfirm(confirm) => {
+                self.prompt = Prompt::Extensions(confirm.panel);
+                if button == TURN_OFF {
+                    self.turn_extension_off(confirm.dialog.purpose);
+                }
+            }
+            other => self.prompt = other,
+        }
+        self.schedule_redraw();
+    }
+
+    pub(super) fn extension_confirm_key(&mut self, event: &KeyEvent) {
+        if event.state != ElementState::Pressed {
+            return;
+        }
+        let Prompt::ExtensionConfirm(confirm) = &mut self.prompt else {
+            return;
+        };
+        match &event.logical_key {
+            Key::Named(NamedKey::Tab | NamedKey::ArrowLeft | NamedKey::ArrowRight) => {
+                confirm.focus = if confirm.focus == CANCEL {
+                    TURN_OFF
+                } else {
+                    CANCEL
+                };
+            }
+            Key::Named(NamedKey::Enter | NamedKey::Space) => {
+                let button = confirm.focus;
+                self.extension_confirm_button(button);
+            }
+            Key::Named(NamedKey::Escape) => self.extension_confirm_button(CANCEL),
+            _ => {}
+        }
+        self.schedule_redraw();
+    }
+
+    /// Closes what `id` has open and turns it off; if it cannot, it stays on
+    /// and says why.
+    fn turn_extension_off(&mut self, id: ExtensionId) {
+        match self.extension_release(id) {
+            Ok(()) => self.set_extension(id, false),
+            Err(err) => self.extension_kept_on(id, &err),
+        }
+    }
+
+    fn extension_kept_on(&mut self, id: ExtensionId, err: &str) {
+        let name = id.spec().name;
+        self.push_toast(ToastKind::Error, format!("{name} is still on: {err}"));
+    }
+
+    /// What turning `id` off closes, one line each.
+    fn extension_work(&self, _id: ExtensionId) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// Closes everything of `id` and frees it. `Err`: something of it could
+    /// not be saved, so nothing was closed.
+    fn extension_release(&mut self, id: ExtensionId) -> Result<(), String> {
+        if id == ExtensionId::AiCommit {
+            self.ai_release();
+        }
+        Ok(())
+    }
+
+    /// `config.json` changed outside the view and says `wanted`: with work
+    /// open, an extension waits for it to end.
+    fn follow_extensions(&mut self, wanted: ExtensionSet) {
+        let mut on = self.extensions.with(wanted);
+        for &id in ExtensionId::ALL {
+            if wanted.contains(id) || !self.extension_on(id) {
+                self.extensions_ending.set(id, false);
+            } else if self.extensions_ending.contains(id) {
+                // Told already.
+            } else if self.extension_work(id).is_empty() {
+                match self.extension_release(id) {
+                    Ok(()) => on.set(id, false),
+                    Err(err) => self.extension_kept_on(id, &err),
+                }
+            } else {
+                self.extensions_ending.set(id, true);
+                self.push_toast(ToastKind::Info, ending_text(id));
+            }
+        }
+        self.apply_extensions(on);
+        self.schedule_redraw();
+    }
+
+    /// Before the loop waits: the ones whose work ended turn off. Whatever
+    /// ends it wakes the loop, so nothing else has to.
+    pub(super) fn settle_extensions(&mut self) {
+        if self.extensions_ending == ExtensionSet::default() {
+            return;
+        }
+        let mut on = self.extensions;
+        for &id in ExtensionId::ALL {
+            if self.extensions_ending.contains(id) && self.extension_work(id).is_empty() {
+                self.extensions_ending.set(id, false);
+                match self.extension_release(id) {
+                    Ok(()) => on.set(id, false),
+                    Err(err) => self.extension_kept_on(id, &err),
+                }
+            }
+        }
+        self.apply_extensions(on);
     }
 
     fn open_extension_settings(&mut self, id: ExtensionId) {
@@ -250,6 +448,8 @@ impl App {
     pub(super) fn set_extension(&mut self, id: ExtensionId, on: bool) {
         let mut set = self.extensions;
         set.set(id, on);
+        self.extensions_ending.set(id, false);
+        self.extensions_set_at = Some(Instant::now());
         self.apply_extensions(set);
         // An update that was not written yet: the whole section, as a part
         // of it would turn the others off.
@@ -282,6 +482,8 @@ impl App {
         }
         if let Some(state) = &mut self.settings_ui {
             state.set_extensions(on);
+            // Its page shows where the key comes from.
+            self.ai_ask_key_status();
         }
         // They list what was on when they opened.
         self.app_menu = None;
@@ -290,6 +492,17 @@ impl App {
         }
         self.schedule_redraw();
     }
+}
+
+/// What the user can do to let `id` turn off.
+fn ending_text(id: ExtensionId) -> String {
+    let what = match id {
+        ExtensionId::Browser => "you close its page",
+        ExtensionId::Remote => "you stop it",
+        ExtensionId::Ssh => "you close its tabs",
+        _ => "you close its windows",
+    };
+    format!("{} turns off when {what}", id.spec().name)
 }
 
 /// The shortcuts of `config` with the extensions of `on`; its warnings were
@@ -305,14 +518,129 @@ pub(super) fn keymap_of(config: &Config, on: ExtensionSet) -> Keymap {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    use super::super::test_app::TestApp;
     use super::*;
     use crate::bindings::parse_combo;
+    use crate::extensions::threads;
     use crate::ui::palette::PaletteKind;
 
     fn all_but(id: ExtensionId) -> ExtensionSet {
         let mut on = ExtensionSet::all();
         on.set(id, false);
         on
+    }
+
+    fn saved(test: &TestApp, id: ExtensionId) -> bool {
+        let (settings, _) = crate::config::load(&test.paths()).expect("config");
+        settings.config.extensions.on().contains(id)
+    }
+
+    #[test]
+    fn turning_off_with_work_open_asks_first() {
+        let all = ExtensionId::ALL;
+        let Some(test) = TestApp::start(all, json!({})) else {
+            return;
+        };
+        let ask = |app: &mut App| {
+            app.confirm_extension_off(ExtensionId::Api, &["1 request window".to_owned()]);
+            let Prompt::ExtensionConfirm(confirm) = &app.prompt else {
+                panic!("no question");
+            };
+            assert_eq!(confirm.dialog.title, "Turn off API Client?");
+            assert_eq!(confirm.focus, CANCEL);
+        };
+        test.run(move |app, _| {
+            app.toggle_extensions_view();
+            ask(app);
+            app.extension_confirm_button(CANCEL);
+            assert!(app.extension_on(ExtensionId::Api));
+            assert!(matches!(app.prompt, Prompt::Extensions(_)));
+        });
+        assert!(saved(&test, ExtensionId::Api));
+        test.run(move |app, _| {
+            ask(app);
+            app.extension_confirm_button(TURN_OFF);
+            assert!(!app.extension_on(ExtensionId::Api));
+            assert!(matches!(app.prompt, Prompt::Extensions(_)));
+        });
+        let paths = test.paths();
+        test.until("config.json", move |_| {
+            crate::config::load(&paths).is_ok_and(|(s, _)| {
+                let on = s.config.extensions.on();
+                !on.contains(ExtensionId::Api) && on.contains(ExtensionId::Ssh)
+            })
+        });
+    }
+
+    #[test]
+    fn turning_off_from_outside_the_view() {
+        let Some(test) = TestApp::start(&[ExtensionId::Api, ExtensionId::Ssh], json!({})) else {
+            return;
+        };
+        // Nothing open: at once.
+        test.reload(json!({}), &[ExtensionId::Api, ExtensionId::Utilities]);
+        test.run(|app, _| {
+            assert!(!app.extension_on(ExtensionId::Ssh));
+            assert!(app.extension_on(ExtensionId::Utilities));
+            // One that waits for its work, and is wanted again.
+            app.extensions_ending.set(ExtensionId::Api, true);
+        });
+        test.reload(json!({}), &[ExtensionId::Api]);
+        test.run(|app, _| {
+            assert!(app.extension_on(ExtensionId::Api));
+            assert_eq!(app.extensions_ending, ExtensionSet::default());
+            // Its work ended.
+            app.extensions_ending.set(ExtensionId::Api, true);
+            app.settle_extensions();
+            assert!(!app.extension_on(ExtensionId::Api));
+            // The switch, and the file with what was there before it.
+            app.set_extension(ExtensionId::Api, true);
+        });
+        test.reload(json!({}), &[]);
+        test.run(|app, _| assert!(app.extension_on(ExtensionId::Api)));
+    }
+
+    #[test]
+    fn ai_release_ends_its_thread_and_keeps_the_message() {
+        use crate::ai::models::{CACHE_FILE, CACHE_VERSION, ModelCache, write_cache};
+        use crate::ai::worker::{AiJob, AiReply};
+        let Some(test) = TestApp::start(&[ExtensionId::AiCommit], json!({})) else {
+            return;
+        };
+        // The model list from the cache: a job without the network.
+        let now = crate::history::unix_secs(std::time::SystemTime::now());
+        let cache = ModelCache {
+            version: CACHE_VERSION,
+            fetched_at: now as i64,
+            models: Vec::new(),
+        };
+        write_cache(&test.paths().data_dir.join(CACHE_FILE), &cache).expect("cache");
+        let repo = test.dir.join("home");
+        test.run(move |app, _| {
+            app.ai_send(AiJob::Models { force: false });
+            assert_eq!(threads::live(ExtensionId::AiCommit), 1);
+            let draft = app.sidebar.scm.drafts.entry(repo.clone()).or_default();
+            draft.show_streaming("half an answer");
+            app.ai_generating = Some(super::super::ai_ui::Generating {
+                repo: repo.clone(),
+                previous: "what I wrote".to_owned(),
+                text: "half an answer".to_owned(),
+            });
+            app.ask_extension_off(ExtensionId::AiCommit);
+            assert!(!app.extension_on(ExtensionId::AiCommit));
+            assert!(app.ai_worker.is_none());
+            assert_eq!(app.sidebar.scm.drafts[&repo].text(), "what I wrote");
+            // An answer that was on its way.
+            app.on_ai_reply(AiReply::Delta("late".to_owned()));
+            assert_eq!(app.sidebar.scm.drafts[&repo].text(), "what I wrote");
+            app.ai_ask_key_status();
+            assert!(app.ai_worker.is_none(), "it is not started again");
+        });
+        test.until("ai-worker to end", |_| {
+            threads::live(ExtensionId::AiCommit) == 0
+        });
     }
 
     #[test]

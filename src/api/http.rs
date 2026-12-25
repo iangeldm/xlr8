@@ -225,6 +225,11 @@ fn tls_config(request: &Request, roots: &Roots) -> Result<Arc<rustls::ClientConf
     client_config(store).map_err(Error::Tls)
 }
 
+/// TLS that trusts the certificates that come with xlr8.
+pub(crate) fn bundled_client_config() -> Result<Arc<rustls::ClientConfig>, String> {
+    client_config(Some(Arc::new(bundled_roots())))
+}
+
 /// TLS that trusts `roots`; `None` accepts any certificate.
 // `ureq` builds rustls with ring; the deprecation is about post-quantum key
 // exchange, which the other provider would add at the cost of a second one.

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::AiError;
+use crate::extensions::hangup::Hangup;
 
 pub const MODELS_URL: &str = "https://openrouter.ai/api/v1/models";
 /// Cache file name in the data directory.
@@ -181,8 +182,8 @@ pub fn load_models(
 
 /// Downloads the list from OpenRouter (no key; the user agent is the
 /// HTTP client's).
-pub fn fetch_models() -> Result<Vec<ModelInfo>, AiError> {
-    let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).build();
+pub fn fetch_models(hangup: &Hangup) -> Result<Vec<ModelInfo>, AiError> {
+    let agent = super::openrouter::agent(hangup)?.timeout(TIMEOUT).build();
     let response = agent.get(MODELS_URL).call().map_err(super::http_error)?;
     let text = response
         .into_string()

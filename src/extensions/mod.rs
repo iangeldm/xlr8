@@ -2,6 +2,7 @@
 //! are on. They are part of the binary; one that is off shows nothing and has
 //! no threads, processes, timers or state.
 
+pub mod hangup;
 pub mod migrate;
 pub mod threads;
 

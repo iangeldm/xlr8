@@ -158,6 +158,10 @@ impl App {
             self.sql_confirm_key(event);
             return true;
         }
+        if matches!(self.prompt, Prompt::ExtensionConfirm(_)) {
+            self.extension_confirm_key(event);
+            return true;
+        }
         if matches!(self.prompt, Prompt::ApiConfirm(_)) {
             self.api_confirm_key(event);
             return true;

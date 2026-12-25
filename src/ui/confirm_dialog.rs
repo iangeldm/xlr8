@@ -42,6 +42,7 @@ impl DialogButton {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConfirmDialog<T> {
     pub title: String,
+    /// Its lines, each on its own in the dialog.
     pub message: Option<String>,
     /// A line in the warning color under the message.
     pub warning: Option<String>,
@@ -86,10 +87,13 @@ pub fn render<T>(
         .min((viewport.w - p.s(SPACE[7])).max(p.s(MIN_DIALOG_W)));
     let inner_w = (w - pad * 2.0).max(0.0);
     let title = p.styled(&dialog.title, TITLE, Some(inner_w));
-    let message = dialog
+    let message: Vec<_> = dialog
         .message
-        .as_ref()
-        .map(|m| p.styled(m, BODY, Some(inner_w)));
+        .iter()
+        .flat_map(|m| m.lines())
+        .map(|line| p.styled(line, BODY, Some(inner_w)))
+        .collect();
+    let message_h: f32 = message.iter().map(|m| m.height).sum();
     let warning = dialog
         .warning
         .as_ref()
@@ -103,7 +107,11 @@ pub fn render<T>(
     let gap = p.s(SPACE[4]);
     let h = pad * 2.0
         + title.height
-        + message.as_ref().map_or(0.0, |m| gap + m.height)
+        + if message.is_empty() {
+            0.0
+        } else {
+            gap + message_h
+        }
         + warning.as_ref().map_or(0.0, |m| gap + m.height)
         + if check_h > 0.0 { gap + check_h } else { 0.0 }
         + gap
@@ -129,10 +137,12 @@ pub fn render<T>(
     let fg = p.fg(1.0);
     p.emit(&title, x, y, fg, modal);
     y += title.height;
-    if let Some(message) = &message {
+    if !message.is_empty() {
         y += gap;
-        p.emit(message, x, y, rgba(t.text_muted, 1.0), modal);
-        y += message.height;
+    }
+    for line in &message {
+        p.emit(line, x, y, rgba(t.text_muted, 1.0), modal);
+        y += line.height;
     }
     if let Some(warning) = &warning {
         y += gap;

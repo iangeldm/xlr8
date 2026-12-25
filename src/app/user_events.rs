@@ -731,7 +731,7 @@ impl App {
         {
             worker.send(SettingsJob::LoadCodeThemes);
         }
-        self.reload_extensions(&settings);
+        self.reload_extensions(&settings, changed_at);
         // What is on may differ from the file.
         settings.keymap = super::extensions_ui::keymap_of(&settings.config, self.extensions);
         if self.apply_settings(*settings, changed_at)

@@ -160,6 +160,7 @@ pub enum WidgetId {
     ExtensionSwitch(ExtensionId),
     ExtensionDetailSwitch,
     ExtensionSettings,
+    ExtensionOffNow,
     ExtensionsClose,
     /// Its button in the top bar.
     ExtensionsButton,

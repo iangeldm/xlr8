@@ -327,7 +327,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-7, AC-8
   - Commit: `feat(extensions): add the Extensions view`
 
-- [ ] **Paso 5: Desactivar con aviso; IA y utilidades**
+- [x] **Paso 5: Desactivar con aviso; IA y utilidades**
   - Archivos: `src/app/extensions_ui.rs`, `src/app/ai_ui.rs`, `src/app/utility_ui.rs`, `src/app/settings_ui.rs`, `src/app/user_events.rs`
   - Hacer: `extension_work`, `extension_release`, `Prompt::ExtensionConfirm`, `TurningOff` y el cambio desde fuera. Liberación de AI Commit Messages y Text Utilities.
   - Comprobar: `cargo test turning_off` y `cargo test ai_release`

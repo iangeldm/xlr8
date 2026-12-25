@@ -18,12 +18,12 @@ use crate::ui::toast::ToastKind;
 /// A message being generated.
 #[derive(Debug, Clone)]
 pub(super) struct Generating {
-    repo: PathBuf,
+    pub(super) repo: PathBuf,
     /// The box's text before: `Ctrl+Z` (and a cancel or error) bring it
     /// back.
-    previous: String,
+    pub(super) previous: String,
     /// What arrived so far.
-    text: String,
+    pub(super) text: String,
 }
 
 impl App {
@@ -106,8 +106,23 @@ impl App {
         self.schedule_redraw();
     }
 
+    /// Its extension turned off: nothing is generated, asked nor kept. The
+    /// message box has again what was in it.
+    pub(super) fn ai_release(&mut self) {
+        if let Some(job) = self.ai_generating.take() {
+            self.ai_restore_previous_of(&job);
+        }
+        self.ai_worker = None;
+        self.ai_key_status = None;
+        self.ai_key_asked = false;
+    }
+
     /// `UserEvent::Ai`: the generator's pieces, and what Settings shows.
     pub(super) fn on_ai_reply(&mut self, reply: AiReply) {
+        // Asked before it was turned off.
+        if !self.extension_on(ExtensionId::AiCommit) {
+            return;
+        }
         match reply {
             AiReply::Delta(delta) => {
                 if let Some(job) = &mut self.ai_generating {
