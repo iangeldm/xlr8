@@ -87,7 +87,7 @@ impl ConnectionStatus {
 }
 
 impl ConnTree {
-    fn status(&self) -> ConnectionStatus {
+    pub fn status(&self) -> ConnectionStatus {
         match self.nodes.get(&SchemaPath::Root) {
             Some(Node::Loading) => ConnectionStatus::Connecting,
             Some(Node::Loaded(_)) => ConnectionStatus::Connected,

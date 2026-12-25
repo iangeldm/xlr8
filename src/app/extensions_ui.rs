@@ -14,7 +14,8 @@ use crate::config::patch::ConfigPatch;
 use crate::config::{Config, Settings};
 use crate::event::UserEvent;
 use crate::extensions::migrate::{self, Startup, Step};
-use crate::extensions::{ExtensionId, ExtensionSet};
+use crate::extensions::usage::{self, Known, Usage};
+use crate::extensions::{ExtensionId, ExtensionSet, threads};
 use crate::input::Mods;
 use crate::lsp::extensions::EXTENSIONS;
 use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
@@ -29,6 +30,17 @@ use crate::ui::widgets::ButtonKind;
 
 /// How long a change of the view takes to be in `config.json`.
 const SAVED_WITHIN: Duration = Duration::from_secs(1);
+
+/// How often the view measures.
+const USAGE_EVERY: Duration = Duration::from_secs(2);
+
+/// What the extensions use, while the view shows it.
+#[derive(Default)]
+pub(super) struct UsageWatch {
+    pub last: Option<Usage>,
+    measuring: bool,
+    at: Option<Instant>,
+}
 
 /// The question before turning off one with work open.
 pub(super) struct ExtensionConfirm {
@@ -73,6 +85,8 @@ pub(super) enum Release {
 pub enum ExtensionsEvent {
     /// The keyring and `PATH`: extensions to turn on too.
     Found(ExtensionSet),
+    /// What each one uses.
+    Measured(Box<Usage>),
     /// `config.json` has the result, or why not.
     Written(Result<(), String>),
     /// The files again, once `config.json` parses.
@@ -103,6 +117,7 @@ impl App {
                 self.apply_extensions(self.extensions.with(more));
                 self.write_extensions_update();
             }
+            ExtensionsEvent::Measured(usage) => self.on_extensions_usage(*usage),
             ExtensionsEvent::Written(Ok(())) => {
                 self.extensions_step = Step::Settled;
                 self.mark_extensions_migrated();
@@ -122,6 +137,92 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Measures what the extensions use every [`USAGE_EVERY`], only while the
+    /// view is on screen; returns when to come back.
+    pub(super) fn extensions_usage_tick(&mut self, now: Instant) -> Option<Instant> {
+        let minimized = self.window.as_ref().and_then(|w| w.is_minimized());
+        if self.prompt.extensions_panel().is_none() || minimized == Some(true) {
+            self.extensions_usage.last = None;
+            self.extensions_usage.at = None;
+            return None;
+        }
+        if self.extensions_usage.measuring {
+            return None;
+        }
+        if let Some(at) = self.extensions_usage.at.filter(|at| now < *at) {
+            return Some(at);
+        }
+        let known = self.extensions_known();
+        let proxy = self.proxy.clone();
+        let spawned = threads::spawn_plain("ext-usage", move || {
+            let usage = Box::new(usage::measure(known));
+            let event = ExtensionsEvent::Measured(usage);
+            let _ = proxy.send_event(UserEvent::Extensions(event));
+        });
+        let at = now + USAGE_EVERY;
+        self.extensions_usage.at = Some(at);
+        match spawned {
+            Ok(_) => {
+                self.extensions_usage.measuring = true;
+                None
+            }
+            Err(err) => {
+                log::warn!("cannot start ext-usage: {err}");
+                Some(at)
+            }
+        }
+    }
+
+    fn on_extensions_usage(&mut self, usage: Usage) {
+        self.extensions_usage.measuring = false;
+        let shown = self.prompt.extensions_panel().is_some();
+        if shown && self.extensions_usage.last.as_ref() != Some(&usage) {
+            self.extensions_usage.last = Some(usage);
+            self.schedule_redraw();
+        }
+    }
+
+    /// The part of the usage that is in the windows and the panels.
+    fn extensions_known(&self) -> Known {
+        let mut known = Known {
+            page_open: self.browser.open,
+            ..Known::default()
+        };
+        let remote = self.remote.as_ref().is_some_and(|r| r.client.is_some());
+        known.connections[ExtensionId::Remote as usize] = u32::from(remote);
+        for tab in self.tabs.tabs() {
+            if let Some(ssh) = tab.session.ssh()
+                && !super::ssh_ui::is_down(&tab.session)
+            {
+                let pid = tab.session.shell_pid();
+                known
+                    .processes
+                    .extend(pid.map(|pid| (ExtensionId::Ssh, pid)));
+                let open = ssh.state() == crate::ssh::session::SshState::Open;
+                known.connections[ExtensionId::Ssh as usize] += u32::from(open);
+            }
+            match &tab.view {
+                TabView::Api(window) => {
+                    if let crate::ui::api::window::Run::Done(response) = &window.run {
+                        let bytes = response.raw.len() + response.text.len();
+                        known.data_bytes[ExtensionId::Api as usize] += bytes as u64;
+                    }
+                }
+                #[cfg(feature = "sql")]
+                TabView::Sql(window) => {
+                    let bytes = window.result.as_ref().map_or(0, |r| r.memory_bytes());
+                    known.data_bytes[ExtensionId::Sql as usize] += bytes as u64;
+                }
+                _ => {}
+            }
+        }
+        #[cfg(feature = "sql")]
+        {
+            known.connections[ExtensionId::Sql as usize] = self.sql_open_connections();
+        }
+        known
     }
 
     /// Writes the section off the UI thread; `state.json` is marked once it
@@ -663,7 +764,6 @@ mod tests {
     use super::super::test_app::TestApp;
     use super::*;
     use crate::bindings::parse_combo;
-    use crate::extensions::threads;
     use crate::lsp::strip::StripAction;
     use crate::ui::palette::PaletteKind;
 
@@ -1263,6 +1363,58 @@ mod tests {
             // Nor by the lists that show the hosts.
             app.open_profile_menu(None);
             assert_eq!(threads::live(ExtensionId::Ssh), 0);
+        });
+    }
+
+    #[test]
+    fn extension_usage_only_while_the_view_is_open() {
+        let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
+            return;
+        };
+        test.run(|app, _| {
+            assert_eq!(app.extensions_usage_tick(Instant::now()), None);
+            assert!(!app.extensions_usage.measuring);
+            app.toggle_extensions_view();
+        });
+        test.until("the usage", |app| app.extensions_usage.last.is_some());
+        test.run(|app, _| {
+            assert!(app.extensions_usage_tick(Instant::now()).is_some());
+            app.toggle_extensions_view();
+            assert_eq!(app.extensions_usage_tick(Instant::now()), None);
+            assert_eq!(app.extensions_usage.last, None);
+        });
+    }
+
+    #[cfg(feature = "sql")]
+    #[test]
+    fn extension_usage_of_an_open_query() {
+        use crate::ui::sql::window::Target;
+        let Some(test) = TestApp::start(&[ExtensionId::Sql], json!({})) else {
+            return;
+        };
+        let target = Target::Temporary(database(&test));
+        test.run(move |app, _| app.sql_open_window(target, "select 'one row'".to_owned()));
+        test.until("its connection", |app| {
+            sql_windows(app).iter().any(|(_, w)| w.connection.is_some())
+        });
+        test.run(|app, _| {
+            let tab = app.sql_active().expect("a window");
+            app.sql_run(tab, true);
+        });
+        test.until("the result", |app| {
+            sql_windows(app).iter().any(|(_, w)| w.result.is_some())
+        });
+        test.run(|app, _| app.toggle_extensions_view());
+        test.until("the usage", |app| app.extensions_usage.last.is_some());
+        test.run(|app, _| {
+            let usage = app.extensions_usage.last.as_ref().expect("measured");
+            let of = usage.of(ExtensionId::Sql);
+            assert!(of.threads >= 1 && of.data_bytes > 0, "{of:?}");
+            assert_eq!(of.connections, 1);
+            let lines = usage.lines(ExtensionId::Sql);
+            assert!(lines.iter().any(|l| l.contains("thread")), "{lines:?}");
+            assert!(lines.iter().any(|l| l == "1 open connection"), "{lines:?}");
+            assert!(lines.iter().any(|l| l.ends_with("of results")), "{lines:?}");
         });
     }
 

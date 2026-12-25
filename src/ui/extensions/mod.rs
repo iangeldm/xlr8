@@ -15,6 +15,7 @@ use super::settings::controls::LineEdit;
 use super::settings::fields::SettingsPage;
 use super::state::{HitRegion, UiState, WidgetId};
 use super::widgets::{self, ButtonKind, Painter, Tone};
+use crate::extensions::usage::Usage;
 use crate::extensions::{ExtensionId, ExtensionSet, ExtensionSpec, ExtensionState};
 
 /// What has the keyboard. `Tab` goes around them.
@@ -230,12 +231,14 @@ impl ExtensionsPanelState {
 }
 
 /// Draws the view in `area` (the terminal's place between the side panels).
+#[allow(clippy::too_many_arguments)]
 pub fn render(
     p: &mut Painter,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     state: &mut ExtensionsPanelState,
     states: States,
+    usage: Option<&Usage>,
     tools: &Tools,
     area: Rect,
 ) {
@@ -263,7 +266,7 @@ pub fn render(
     let edge = Rect::new(column.right() - line, column.y, line, column.h);
     p.rect(edge, border, None, 0.0, area);
     let detail = Rect::new(column.right(), area.y, (area.w - column_w).max(0.0), area.h);
-    render_detail(p, ui, hits, state, states, tools, detail);
+    render_detail(p, ui, hits, state, states, usage, tools, detail);
 
     let size = p.s(metric_control_h());
     let close = Rect::new(
@@ -446,12 +449,14 @@ fn render_switch(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_detail(
     p: &mut Painter,
     ui: &UiState,
     hits: &mut Vec<HitRegion>,
     state: &mut ExtensionsPanelState,
     states: States,
+    usage: Option<&Usage>,
     tools: &Tools,
     area: Rect,
 ) {
@@ -556,6 +561,14 @@ fn render_detail(
             }
         }
     }
+    y = section(p, "Right now", x, y, w, area);
+    let (text, lines) = right_now(now, usage, spec.id);
+    if let Some(text) = text {
+        y = paragraph(p, text, muted, x, y, w, area);
+    }
+    for line in lines {
+        y = bullet(p, &line, x, y, w, area);
+    }
     state.stops.clear();
     let focus = state.focus_visible.then_some(state.focus);
     let stops = &mut state.stops;
@@ -564,6 +577,22 @@ fn render_detail(
     let height = y - top + pad * 2.0;
     state.detail_max_scroll = (height - area.h).max(0.0);
     state.detail_scroll = state.detail_scroll.min(state.detail_max_scroll);
+}
+
+/// What `id` uses: a sentence, or one line for each thing.
+fn right_now(
+    state: ExtensionState,
+    usage: Option<&Usage>,
+    id: ExtensionId,
+) -> (Option<&'static str>, Vec<String>) {
+    if state == ExtensionState::Off {
+        return (Some("Off: uses nothing"), Vec::new());
+    }
+    let Some(usage) = usage else {
+        return (Some("Measuring\u{2026}"), Vec::new());
+    };
+    let lines = usage.lines(id);
+    (lines.is_empty().then_some("Idle"), lines)
 }
 
 /// `text` in lines of `w`; returns where the next thing goes.
@@ -675,6 +704,18 @@ mod tests {
         assert!(state.clear_search());
         assert_eq!(state.shown(), Some(ExtensionId::Api));
         assert!(!state.clear_search(), "Esc closes the view now");
+    }
+
+    #[test]
+    fn extension_usage_in_the_view() {
+        let said = |state, usage| right_now(state, usage, ExtensionId::Sql);
+        let idle = Usage::default();
+        let off = said(ExtensionState::Off, Some(&idle));
+        assert_eq!(off, (Some("Off: uses nothing"), Vec::new()));
+        let on = said(ExtensionState::On, None);
+        assert_eq!(on.0, Some("Measuring\u{2026}"));
+        let on = said(ExtensionState::On, Some(&idle));
+        assert_eq!(on, (Some("Idle"), Vec::new()));
     }
 
     #[test]

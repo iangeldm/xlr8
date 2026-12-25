@@ -3,14 +3,28 @@
 //! once it is off.
 
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{Builder, JoinHandle};
 
 use super::ExtensionId;
 
-/// One counter per extension, and the last one for the shared threads.
-type Counters = [AtomicUsize; ExtensionId::COUNT + 1];
+/// What is alive now.
+#[derive(Default)]
+struct Counters {
+    /// One per extension, and the last one for the shared threads.
+    threads: [AtomicUsize; ExtensionId::COUNT + 1],
+    processes: Mutex<Vec<(ExtensionId, u32)>>,
+}
+
+impl Counters {
+    fn processes(&self) -> MutexGuard<'_, Vec<(ExtensionId, u32)>> {
+        self.processes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 const SHARED: usize = ExtensionId::COUNT;
 
 #[cfg(not(test))]
@@ -40,14 +54,14 @@ struct Alive {
 impl Alive {
     fn new(slot: usize) -> Self {
         let counters = counters();
-        counters[slot].fetch_add(1, Ordering::SeqCst);
+        counters.threads[slot].fetch_add(1, Ordering::SeqCst);
         Self { counters, slot }
     }
 }
 
 impl Drop for Alive {
     fn drop(&mut self) {
-        self.counters[self.slot].fetch_sub(1, Ordering::SeqCst);
+        self.counters.threads[self.slot].fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -100,14 +114,42 @@ pub fn spawn_plain<T: Send + 'static>(
 
 /// Threads of `id` alive now.
 pub fn live(id: ExtensionId) -> usize {
-    counters()[id as usize].load(Ordering::SeqCst)
+    counters().threads[id as usize].load(Ordering::SeqCst)
 }
 
 /// Shared threads alive now.
-// The live usage of the view shows it.
-#[allow(dead_code)]
 pub fn live_shared() -> usize {
-    counters()[SHARED].load(Ordering::SeqCst)
+    counters().threads[SHARED].load(Ordering::SeqCst)
+}
+
+/// A process of an extension, known while this lives.
+pub struct Held {
+    counters: Arc<Counters>,
+    process: (ExtensionId, u32),
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut processes = self.counters.processes();
+        if let Some(at) = processes.iter().position(|p| *p == self.process) {
+            processes.swap_remove(at);
+        }
+    }
+}
+
+/// Says that `pid` works for `id`, with every process it starts.
+pub fn hold_process(id: ExtensionId, pid: u32) -> Held {
+    let counters = counters();
+    counters.processes().push((id, pid));
+    Held {
+        counters,
+        process: (id, pid),
+    }
+}
+
+/// The processes that the extensions started and did not see end.
+pub fn processes() -> Vec<(ExtensionId, u32)> {
+    counters().processes().clone()
 }
 
 #[cfg(test)]

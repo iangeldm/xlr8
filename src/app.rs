@@ -159,6 +159,7 @@ pub struct App {
     /// `config.json` must hear about.
     extensions_stopping: ExtensionSet,
     extensions_unsaved: ExtensionSet,
+    extensions_usage: extensions_ui::UsageWatch,
     /// Windows to close once the terminal that takes their place is there.
     closes_after_spawn: Option<(TabId, Vec<TabId>)>,
     /// The last time the view turned one on or off: `config.json` may still
@@ -865,6 +866,7 @@ impl App {
             extensions_ending: ExtensionSet::default(),
             extensions_stopping: ExtensionSet::default(),
             extensions_unsaved: ExtensionSet::default(),
+            extensions_usage: Default::default(),
             closes_after_spawn: None,
             extensions_set_at: None,
             paths,
@@ -2312,6 +2314,7 @@ impl ApplicationHandler<UserEvent> for App {
         let shutdown_at = self.shutdown_tick(now, event_loop);
         let background_at = self.background_close_tick(now);
         let ssh_stop_at = self.ssh_stop_tick(now);
+        let usage_at = self.extensions_usage_tick(now);
         let scrollbar_at = self.scrollbars.next_hide(now);
         self.run_pending_detach(event_loop);
         let detached_at = self.detached_tick(now);
@@ -2376,6 +2379,7 @@ impl ApplicationHandler<UserEvent> for App {
             files_drag_at,
             background_at,
             ssh_stop_at,
+            usage_at,
             shutdown_at,
         ]
         .into_iter()

@@ -5,6 +5,7 @@
 pub mod hangup;
 pub mod migrate;
 pub mod threads;
+pub mod usage;
 
 use crate::ui::icons::Icon;
 

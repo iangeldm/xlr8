@@ -82,7 +82,7 @@ fn format_pct(pct: f32) -> String {
     }
 }
 
-fn format_bytes(bytes: u64) -> String {
+pub fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;
     const GB: f64 = MB * 1024.0;
@@ -191,6 +191,11 @@ impl UsageMonitor {
     }
 }
 
+/// The memory the process `pid` holds now; `None` if it cannot be read.
+pub fn memory_of(pid: u32) -> Option<u64> {
+    platform::memory_of(pid)
+}
+
 fn logical_cpus() -> f64 {
     std::thread::available_parallelism()
         .map(|n| n.get() as f64)
@@ -205,7 +210,7 @@ mod platform {
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
 
-    use windows_sys::Win32::Foundation::{FILETIME, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
     use windows_sys::Win32::System::Performance::{
         PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PdhAddEnglishCounterW, PdhCloseQuery,
         PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
@@ -213,7 +218,9 @@ mod platform {
     use windows_sys::Win32::System::ProcessStatus::{
         K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX,
     };
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
 
     const PDH_MORE_DATA: u32 = 0x8000_07D2;
     const PDH_CSTATUS_VALID_DATA: u32 = 0x0000_0000;
@@ -358,7 +365,8 @@ mod platform {
             self.last_cpu_100ns = cpu_100ns;
             self.last_instant = Some(now);
 
-            let ram_bytes = read_working_set_bytes();
+            // SAFETY: a pseudo-handle that is always valid.
+            let ram_bytes = unsafe { working_set(GetCurrentProcess()) }.unwrap_or(0);
             let gpu_pct = if gpu_active {
                 self.gpu.as_mut().and_then(PdhGpu::sample)
             } else {
@@ -396,22 +404,32 @@ mod platform {
         }
     }
 
-    fn read_working_set_bytes() -> u64 {
+    pub fn memory_of(pid: u32) -> Option<u64> {
+        // SAFETY: the handle is checked and closed.
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if handle == 0 {
+                return None;
+            }
+            let bytes = working_set(handle);
+            CloseHandle(handle);
+            bytes
+        }
+    }
+
+    /// # Safety
+    /// `handle` is an open process handle with query access.
+    unsafe fn working_set(handle: HANDLE) -> Option<u64> {
         // SAFETY: `PROCESS_MEMORY_COUNTERS_EX` is POD with `cb` initialized to its exact size.
         unsafe {
-            let handle: HANDLE = GetCurrentProcess();
             let mut pmc: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
             pmc.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
-            if K32GetProcessMemoryInfo(
+            let ok = K32GetProcessMemoryInfo(
                 handle,
                 (&mut pmc as *mut PROCESS_MEMORY_COUNTERS_EX).cast(),
                 pmc.cb,
-            ) != 0
-            {
-                pmc.WorkingSetSize as u64
-            } else {
-                0
-            }
+            );
+            (ok != 0).then_some(pmc.WorkingSetSize as u64)
         }
     }
 }
@@ -478,7 +496,7 @@ mod platform {
             AppUsage {
                 cpu_pct,
                 gpu_pct,
-                ram_bytes: read_statm_rss_bytes(self.page_size),
+                ram_bytes: read_statm_rss_bytes("self", self.page_size).unwrap_or(0),
             }
         }
     }
@@ -501,15 +519,16 @@ mod platform {
         }
     }
 
-    fn read_statm_rss_bytes(page_size: u64) -> u64 {
-        let Ok(text) = std::fs::read_to_string("/proc/self/statm") else {
-            return 0;
-        };
-        text.split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse::<u64>().ok())
-            .map(|pages| pages.saturating_mul(page_size))
-            .unwrap_or(0)
+    pub fn memory_of(pid: u32) -> Option<u64> {
+        // SAFETY: a plain query without pointers.
+        let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        read_statm_rss_bytes(&pid.to_string(), u64::try_from(page_size).ok()?)
+    }
+
+    fn read_statm_rss_bytes(process: &str, page_size: u64) -> Option<u64> {
+        let text = std::fs::read_to_string(format!("/proc/{process}/statm")).ok()?;
+        let pages: u64 = text.split_whitespace().nth(1)?.parse().ok()?;
+        Some(pages.saturating_mul(page_size))
     }
 
     /// Reads per-process DRM GPU engine nanoseconds from `/proc/self/fdinfo/*`
@@ -619,6 +638,19 @@ mod platform {
         }
     }
 
+    pub fn memory_of(pid: u32) -> Option<u64> {
+        let pid = libc::c_int::try_from(pid).ok()?;
+        let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+        // SAFETY: `proc_taskinfo` is POD, and the call writes at most `size`
+        // bytes into it.
+        unsafe {
+            let mut info: libc::proc_taskinfo = std::mem::zeroed();
+            let out = (&mut info as *mut libc::proc_taskinfo).cast();
+            let read = libc::proc_pidinfo(pid, libc::PROC_PIDTASKINFO, 0, out, size);
+            (read == size).then_some(info.pti_resident_size)
+        }
+    }
+
     fn read_mach_rss_bytes() -> Option<u64> {
         #[repr(C)]
         struct MachTaskBasicInfo {
@@ -658,6 +690,10 @@ mod platform {
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod platform {
     use super::AppUsage;
+
+    pub fn memory_of(_pid: u32) -> Option<u64> {
+        None
+    }
 
     pub struct Sampler;
 

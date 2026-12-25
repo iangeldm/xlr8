@@ -56,16 +56,31 @@ pub struct Terminals {
 /// Parents followed before giving up.
 const MAX_DEPTH: usize = 64;
 
-/// The terminal whose shell `pid` descends from. A parent younger than its
-/// child is a reused PID and ends the chain.
+/// The terminal whose shell `pid` descends from.
 fn owner(pid: u32, snapshot: &Snapshot, terminals: &Terminals) -> Option<TabId> {
+    let shells = &terminals.shells;
+    ancestor(pid, &snapshot.processes, |at| {
+        shells
+            .iter()
+            .find(|(_, shell)| *shell == at)
+            .map(|(tab, _)| *tab)
+    })
+}
+
+/// What `found` says of `pid` or of the closest process it descends from. A
+/// parent younger than its child is a reused PID and ends the chain.
+pub fn ancestor<T>(
+    pid: u32,
+    processes: &HashMap<u32, Process>,
+    found: impl Fn(u32) -> Option<T>,
+) -> Option<T> {
     let mut at = pid;
     for _ in 0..MAX_DEPTH {
-        if let Some((tab, _)) = terminals.shells.iter().find(|(_, shell)| *shell == at) {
-            return Some(*tab);
+        if let Some(found) = found(at) {
+            return Some(found);
         }
-        let process = snapshot.processes.get(&at)?;
-        let parent = snapshot.processes.get(&process.parent);
+        let process = processes.get(&at)?;
+        let parent = processes.get(&process.parent);
         let reused = parent
             .and_then(|p| p.started)
             .zip(process.started)
@@ -275,6 +290,19 @@ fn signal(pid: u32, force: bool) -> Result<(), String> {
     }
 }
 
+/// Every process of the machine. Windows does not say when each one started:
+/// [`date`] asks it.
+pub fn processes() -> Result<HashMap<u32, Process>, String> {
+    platform::processes()
+}
+
+/// Reads when `pid` and those it descends from started, if it is not known.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn date(processes: &mut HashMap<u32, Process>, pid: u32) {
+    #[cfg(windows)]
+    platform::date(processes, pid);
+}
+
 /// Every listening port of the machine.
 pub fn scan() -> Result<Snapshot, String> {
     platform::scan()
@@ -321,22 +349,26 @@ mod platform {
         let mut processes = processes()?;
         // Start times only of the listeners and their ancestors.
         for listener in &listeners {
-            let mut at = listener.pid.unwrap_or(0);
-            for _ in 0..super::MAX_DEPTH {
-                let Some(process) = processes.get_mut(&at) else {
-                    break;
-                };
-                if process.started.is_some() {
-                    break;
-                }
-                process.started = started(at);
-                at = process.parent;
-            }
+            date(&mut processes, listener.pid.unwrap_or(0));
         }
         Ok(Snapshot {
             listeners,
             processes,
         })
+    }
+
+    pub fn date(processes: &mut HashMap<u32, Process>, pid: u32) {
+        let mut at = pid;
+        for _ in 0..super::MAX_DEPTH {
+            let Some(process) = processes.get_mut(&at) else {
+                break;
+            };
+            if process.started.is_some() {
+                break;
+            }
+            process.started = started(at);
+            at = process.parent;
+        }
     }
 
     /// The port is in network byte order in the low 16 bits.
@@ -389,7 +421,7 @@ mod platform {
         Err("Cannot list the TCP ports".to_owned())
     }
 
-    fn processes() -> Result<HashMap<u32, Process>, String> {
+    pub fn processes() -> Result<HashMap<u32, Process>, String> {
         // SAFETY: the snapshot handle is checked and closed; `entry` has its
         // size set as the API asks.
         unsafe {
@@ -483,7 +515,7 @@ mod platform {
     use std::collections::{HashMap, HashSet};
     use std::fs;
 
-    use super::{Listener, Snapshot, parse_proc_stat, parse_proc_tcp};
+    use super::{Listener, Process, Snapshot, parse_proc_stat, parse_proc_tcp};
 
     pub fn kill(pid: u32, expected: u64, force: bool) -> Result<(), String> {
         let now = fs::read_to_string(format!("/proc/{pid}/stat"))
@@ -494,6 +526,16 @@ mod platform {
             return Err(super::PID_REUSED.to_owned());
         }
         super::signal(pid, force)
+    }
+
+    pub fn processes() -> Result<HashMap<u32, Process>, String> {
+        let entries = fs::read_dir("/proc").map_err(|e| format!("Cannot list /proc: {e}"))?;
+        let process = |entry: fs::DirEntry| {
+            let pid = entry.file_name().to_str()?.parse::<u32>().ok()?;
+            let stat = fs::read_to_string(entry.path().join("stat")).ok()?;
+            Some((pid, parse_proc_stat(&stat)?))
+        };
+        Ok(entries.filter_map(Result::ok).filter_map(process).collect())
     }
 
     pub fn scan() -> Result<Snapshot, String> {
@@ -559,21 +601,26 @@ mod platform {
 
 #[cfg(all(unix, not(target_os = "linux")))]
 mod platform {
+    use std::collections::HashMap;
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use super::{Snapshot, parse_lsof, parse_ps};
+    use super::{Process, Snapshot, parse_lsof, parse_ps};
 
     const TIMEOUT: Duration = Duration::from_secs(2);
 
     pub fn kill(pid: u32, expected: u64, force: bool) -> Result<(), String> {
-        let processes = run("/bin/ps", &["-A", "-o", "pid=,ppid=,lstart=,comm="])?;
-        if parse_ps(&processes).get(&pid).and_then(|p| p.started) != Some(expected) {
+        if processes()?.get(&pid).and_then(|p| p.started) != Some(expected) {
             return Err(super::PID_REUSED.to_owned());
         }
         super::signal(pid, force)
+    }
+
+    pub fn processes() -> Result<HashMap<u32, Process>, String> {
+        let processes = run("/bin/ps", &["-A", "-o", "pid=,ppid=,lstart=,comm="])?;
+        Ok(parse_ps(&processes))
     }
 
     pub fn scan() -> Result<Snapshot, String> {
@@ -581,10 +628,9 @@ mod platform {
             "/usr/sbin/lsof",
             &["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pn"],
         )?;
-        let processes = run("/bin/ps", &["-A", "-o", "pid=,ppid=,lstart=,comm="])?;
         Ok(Snapshot {
             listeners: parse_lsof(&listening),
-            processes: parse_ps(&processes),
+            processes: processes()?,
         })
     }
 

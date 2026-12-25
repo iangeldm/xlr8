@@ -6,6 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use super::{NO_PROGRAM, SshTarget, command};
+use crate::extensions::{ExtensionId, threads};
 use crate::scm::exec::{collect, drain};
 
 /// `ssh` is killed after this.
@@ -65,6 +66,7 @@ pub fn connect(program: Option<&Path>, target: &SshTarget) -> String {
         Ok(child) => child,
         Err(err) => return format!("Cannot run ssh: {err}"),
     };
+    let _held = threads::hold_process(ExtensionId::Ssh, child.id());
     let stderr = child.stderr.take().map(drain);
     let deadline = Instant::now() + TIMEOUT;
     loop {

@@ -968,7 +968,8 @@ impl App {
                 ui_scale,
             );
             let (ui, tools) = (&self.ui_state, &self.tools);
-            crate::ui::extensions::render(&mut p, ui, hits, state, states, tools, area);
+            let usage = self.extensions_usage.last.as_ref();
+            crate::ui::extensions::render(&mut p, ui, hits, state, states, usage, tools, area);
             let metrics = ScrollMetrics {
                 content: state.detail_rect.h + state.detail_max_scroll,
                 view: state.detail_rect.h,

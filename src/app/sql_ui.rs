@@ -37,7 +37,9 @@ use crate::ui::settings::sql::SqlCommand;
 use crate::ui::sidebar::ToolsTab;
 use crate::ui::sql::SqlWidget;
 use crate::ui::sql::dialog::{PasswordDialog, Waiting};
-use crate::ui::sql::panel::{ConnectionStatus, Group, Node, RowKey, RowKind, SqlPanel, TreeRow};
+use crate::ui::sql::panel::{
+    ConnTree, ConnectionStatus, Group, Node, RowKey, RowKind, SqlPanel, TreeRow,
+};
 use crate::ui::sql::window::{ExportState, HistoryList, RunStatus, SqlWindow, Target, done_line};
 use crate::ui::state::WidgetId;
 use crate::ui::toast::ToastKind;
@@ -361,6 +363,14 @@ impl App {
             .collect();
         self.sidebar.sql.windows = windows;
         self.sql_rebuild();
+    }
+
+    /// The connections open now: those of the tree and of the windows.
+    pub(super) fn sql_open_connections(&self) -> u32 {
+        let trees = self.sidebar.sql.trees.values().map(ConnTree::status);
+        let windows = self.sql_window_statuses().map(|(_, status)| status);
+        let open = trees.chain(windows);
+        open.filter(|s| *s == ConnectionStatus::Connected).count() as u32
     }
 
     fn sql_window_statuses(&self) -> impl Iterator<Item = (&str, ConnectionStatus)> {

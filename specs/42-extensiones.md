@@ -383,7 +383,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-11, AC-21, AC-22
   - Commit: `feat(extensions): make SSH optional and keep the output of its tabs`
 
-- [ ] **Paso 13: Consumo en vivo**
+- [x] **Paso 13: Consumo en vivo**
   - Archivos: `src/extensions/usage.rs` (nuevo), `src/usage.rs`, `src/project/ports.rs`, `src/ui/extensions/mod.rs`, `src/app/extensions_ui.rs`, `src/event.rs`
   - Hacer: `ExtensionUsage`, memoria por proceso en los tres sistemas y la sección «Right now».
   - Comprobar: `cargo test extension_usage`

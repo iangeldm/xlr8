@@ -88,6 +88,7 @@ pub enum TransportEvent {
 /// launched via `.cmd` on Windows) terminates when dropped.
 struct ProcessGuard {
     child: Child,
+    _held: threads::Held,
     #[cfg(windows)]
     job: Option<WindowsJob>,
 }
@@ -117,6 +118,7 @@ impl ProcessGuard {
         let job = WindowsJob::assign_child(&child);
 
         Ok(Self {
+            _held: threads::hold_process(ExtensionId::LanguageServers, child.id()),
             child,
             #[cfg(windows)]
             job,

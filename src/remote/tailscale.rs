@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::extensions::{ExtensionId, threads};
 use crate::scm::exec::{collect, drain};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -132,6 +133,7 @@ fn run_with_timeout(program: &PathBuf, args: &[&str], limit: Duration) -> Result
         std::io::ErrorKind::PermissionDenied => Error::Permission,
         _ => Error::Failed(err.to_string()),
     })?;
+    let _held = threads::hold_process(ExtensionId::Remote, child.id());
     let out = child.stdout.take().map(drain);
     let err = child.stderr.take().map(drain);
     let until = Instant::now() + limit;

@@ -511,6 +511,7 @@ fn run_subprocess(
     }
 
     let mut child = cmd.spawn().map_err(|e| RunError::Spawn(e.to_string()))?;
+    let _held = threads::hold_process(ExtensionId::Linters, child.id());
 
     // Drain stdout and stderr concurrently so the child can never deadlock on a full pipe.
     let stdout_pipe = child.stdout.take();
