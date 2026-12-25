@@ -481,6 +481,7 @@ impl App {
     fn extension_work(&self, id: ExtensionId) -> Vec<String> {
         match id {
             ExtensionId::Api => self.api_work(),
+            ExtensionId::Browser => self.browser_work(),
             _ => Vec::new(),
         }
     }
@@ -489,6 +490,7 @@ impl App {
     fn extension_release(&mut self, id: ExtensionId) -> Release {
         match id {
             ExtensionId::Api => return self.api_off(),
+            ExtensionId::Browser => self.browser_release(),
             ExtensionId::LanguageServers => self.lsp_release(),
             ExtensionId::Linters => self.linters_release(),
             ExtensionId::AiCommit => self.ai_release(),
@@ -877,6 +879,94 @@ mod tests {
             let tabs = app.tabs.tabs();
             tabs.len() == 1 && tabs[0].view.is_terminal()
         });
+    }
+
+    #[cfg(feature = "browser")]
+    #[test]
+    fn browser_off_ends_its_page_and_live_preview() {
+        let Some(test) = TestApp::start(&[ExtensionId::Browser], json!({})) else {
+            return;
+        };
+        let page = test.dir.join("home").join("page.html");
+        std::fs::write(&page, "<p>hi</p>").expect("page");
+        test.run(move |app, _| {
+            app.open_html_live_preview(&page);
+            assert!(app.opened_outside.is_empty() && app.live_preview.is_some());
+            let work = ["The page that is open", "Live Preview"];
+            assert_eq!(app.browser_work(), work);
+            app.toggle_extensions_view();
+            app.ask_extension_off(ExtensionId::Browser);
+            assert!(matches!(app.prompt, Prompt::ExtensionConfirm(_)));
+            app.extension_confirm_button(TURN_OFF);
+            assert!(!app.extension_on(ExtensionId::Browser));
+            assert!(app.web.is_none() && app.live_preview.is_none());
+            assert!(!app.browser.open && app.browser.page.url.is_empty());
+            assert!(app.browser_work().is_empty());
+        });
+        test.until("its threads", |_| threads::live(ExtensionId::Browser) == 0);
+    }
+
+    #[test]
+    fn browser_off_opens_the_links_outside() {
+        use crate::app::files_ui::FileMenuAction;
+        let Some(test) = TestApp::start(&[], json!({})) else {
+            return;
+        };
+        test.run(|app, _| {
+            app.open_markdown_link("https://example.invalid/a");
+            assert_eq!(app.opened_outside, ["https://example.invalid/a"]);
+            app.opened_outside.clear();
+            app.open_tools(ToolsTab::Project);
+        });
+        test.until("the project", |app| app.project.is_some());
+        test.run(|app, _| {
+            let state = app.project.as_mut().expect("a project");
+            state.ports.list = vec![crate::project::ports::ListeningPort {
+                port: 4321,
+                address: std::net::Ipv4Addr::LOCALHOST.into(),
+                pid: None,
+                started: None,
+                process: "node".to_owned(),
+                tab: None,
+            }];
+            let open = crate::ui::project::PanelAction::OpenBrowser;
+            app.port_action(0, open);
+            assert_eq!(app.opened_outside, ["http://localhost:4321"]);
+            assert!(!app.browser.open && app.browser.page.url.is_empty());
+        });
+        let page = test.dir.join("home").join("page.html");
+        std::fs::write(&page, "<p>hi</p>").expect("page");
+        let home = test.dir.join("home");
+        let shown = page.clone();
+        test.run(move |app, _| {
+            app.open_tools(ToolsTab::Files);
+            app.active_tab_mut().expect("a terminal").cwd = Some(home);
+            app.sync_files_root(true);
+        });
+        test.until("the file in the tree", move |app| {
+            let tree = app.sidebar.files.tree.as_ref();
+            tree.is_some_and(|t| t.find(&shown).is_some())
+        });
+        for on in [false, cfg!(feature = "browser")] {
+            let page = page.clone();
+            test.run(move |app, _| {
+                app.apply_extensions(if on {
+                    ExtensionSet::all()
+                } else {
+                    ExtensionSet::default()
+                });
+                let tree = app.sidebar.files.tree.as_ref().expect("a tree");
+                let row = tree.find(&page).expect("its row");
+                app.open_row_menu(WidgetId::FileRow(row), crate::ui::layout::Rect::default());
+                let Prompt::ContextMenu(menu) = &app.prompt else {
+                    panic!("no menu");
+                };
+                let mut items = menu.menu.items.iter();
+                let preview = items.any(|i| i.action == FileMenuAction::PreviewHtml);
+                assert_eq!(preview, on);
+                app.prompt = Prompt::None;
+            });
+        }
     }
 
     #[test]

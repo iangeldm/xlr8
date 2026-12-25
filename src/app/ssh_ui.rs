@@ -303,11 +303,7 @@ impl App {
                 let url = forward(index).and_then(ForwardState::url);
                 self.prompt = Prompt::None;
                 if let Some(url) = url {
-                    if self.browser_embedded() {
-                        self.open_url_in_panel(url);
-                    } else {
-                        super::open_link(&url);
-                    }
+                    self.open_url_in_panel(url);
                 }
             }
             _ if !rect.contains(pos[0], pos[1]) => self.prompt = Prompt::None,

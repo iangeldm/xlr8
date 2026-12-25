@@ -26,10 +26,11 @@ use crate::ui::toast::ToastKind;
 pub(super) const PUMP_EVERY: Duration = Duration::from_millis(16);
 
 impl App {
-    /// Pages open in the panel (`browser.embedded`, a webview available,
-    /// not in `--bench`).
+    /// Pages open in the panel (the extension on, `browser.embedded`, a
+    /// webview available, not in `--bench`).
     pub(super) fn browser_embedded(&self) -> bool {
-        self.settings.config.browser.embedded
+        self.extension_on(ExtensionId::Browser)
+            && self.settings.config.browser.embedded
             && self.browser.unavailable.is_none()
             && self.bench.is_none()
     }
@@ -118,6 +119,32 @@ impl App {
         self.session_meta_dirty = true;
         self.sync_watch();
         self.schedule_redraw();
+    }
+
+    /// What turning it off closes.
+    pub(super) fn browser_work(&self) -> Vec<String> {
+        let mut work = Vec::new();
+        if !self.browser.page.url.is_empty() {
+            work.push("The page that is open".to_owned());
+        }
+        if self.live_preview.is_some() {
+            work.push("Live Preview".to_owned());
+        }
+        work
+    }
+
+    /// Turns the browser off: its page, webview and Live Preview go. The
+    /// data of the sites stays.
+    pub(super) fn browser_release(&mut self) {
+        self.browser_close_page();
+        // Without a page there may still be a server.
+        self.live_preview = None;
+        self.browser.open = false;
+        self.browser.field = None;
+        if matches!(self.prompt, Prompt::BrowserUrl) {
+            self.prompt = Prompt::None;
+        }
+        self.sync_watch();
     }
 
     /// Starts (or retargets) the local HTTP server on `path`'s folder and opens
@@ -214,6 +241,12 @@ impl App {
     pub(super) fn open_external(&mut self, url: String) {
         if !(url.starts_with("http://") || url.starts_with("https://")) {
             log::warn!("browser: not an http(s) URL, not opened: {url}");
+            return;
+        }
+        // The tests open nothing on the desktop.
+        #[cfg(test)]
+        if true {
+            self.opened_outside.push(url);
             return;
         }
         let proxy = self.proxy.clone();

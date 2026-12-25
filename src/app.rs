@@ -573,6 +573,9 @@ pub struct App {
     web: Option<crate::browser::view::WebPane>,
     /// Pure-Rust local HTTP server for HTML Live Preview (SPEC 25).
     live_preview: Option<crate::browser::live_preview::LivePreviewServer>,
+    /// What went to the system browser.
+    #[cfg(test)]
+    opened_outside: Vec<String>,
     /// Where the panel and its page were drawn last frame.
     browser_layout: crate::ui::browser_panel::BrowserLayout,
     /// The docked panel's left edge is being dragged.
@@ -1054,6 +1057,8 @@ impl App {
             browser,
             web: None,
             live_preview: None,
+            #[cfg(test)]
+            opened_outside: Vec::new(),
             browser_layout: Default::default(),
             browser_resizing: false,
             dock_right_logical,

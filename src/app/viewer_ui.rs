@@ -5097,7 +5097,7 @@ impl App {
     /// - `http(s)://` opens via SPEC 03/14 (`open_url_in_panel` / system browser).
     /// - `#anchor` scrolls to the matching heading or footnote.
     /// - Relative paths open in a tab (in preview mode when Markdown).
-    fn open_markdown_link(&mut self, href: &str) {
+    pub(super) fn open_markdown_link(&mut self, href: &str) {
         let trimmed = href.trim();
         if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
             self.open_url_in_panel(trimmed.to_owned());

@@ -355,7 +355,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-11, AC-15, AC-16
   - Commit: `feat(extensions): make the API client optional and scan ports only when needed`
 
-- [ ] **Paso 9: Browser**
+- [x] **Paso 9: Browser**
   - Archivos: `src/app/browser_ui.rs`, `src/app/extensions_ui.rs`, `src/app/files_ui.rs`, `src/app/viewer_ui.rs`, `src/app/ssh_ui.rs`, `src/app/project_ui.rs`
   - Hacer: `browser_embedded()` exige la extensión, así que los enlaces caen al navegador del sistema. Liberación del WebView y de Live Preview, también con el panel en ventana propia.
   - Comprobar: `cargo test browser_off` y, en Windows, que no quedan procesos `msedgewebview2` hijos de xlr8
