@@ -7,6 +7,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Added
 
+- Notas de versión de `v1.15.3` en inglés y español, y docs de los emojis en el editor.
 - Notas de versión de `v1.15.2` en inglés y español, y docs de Windows-1252 y de los archivos que la IA no recibe.
 - Notas de versión de `v1.15.1` en inglés y español, y docs de los diffs de `.env` en Remote y de la codificación al guardar.
 - Notas de versión de `v1.14.0` en inglés y español, y docs del nuevo Stats, el input, el navegador, Files, SQL, los logos de los editores, las ventanas independientes, el renombrado en Files y las imágenes en los diffs.
