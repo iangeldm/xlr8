@@ -4,9 +4,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
 
 use serde::{Deserialize, Serialize};
+
+use crate::extensions::{ExtensionId, threads};
 
 pub const FORMAT: u32 = 1;
 pub const MAX_DEVICES: usize = 10;
@@ -188,9 +189,7 @@ impl DeviceBook {
         };
         if changed && self.inner.path.is_some() {
             let inner = Arc::clone(&self.inner);
-            let spawned = thread::Builder::new()
-                .name("remote-save".into())
-                .spawn(move || inner.save());
+            let spawned = threads::spawn(ExtensionId::Remote, "remote-save", move || inner.save());
             if let Err(err) = spawned {
                 log::warn!("remote: cannot save the device list: {err}");
             }

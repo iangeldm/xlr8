@@ -21,9 +21,9 @@ pub mod ws;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread;
 
 use crate::config::RemoteConfig;
+use crate::extensions::{ExtensionId, threads};
 use devices::DeviceBook;
 use tailscale::{Cli, Installed};
 
@@ -66,19 +66,17 @@ pub fn prepare(
     config: RemoteConfig,
     done: impl FnOnce(Result<Ready, String>) + Send + 'static,
 ) -> std::io::Result<()> {
-    thread::Builder::new()
-        .name("remote-ts".into())
-        .spawn(move || {
-            let result = DeviceBook::load(&devices_file(&data_dir)).and_then(|book| {
-                let cli = Installed::find().map_err(|e| e.message())?;
-                // Shared ports left by the last run.
-                web::unshare_all(&cli, &book);
-                let host = enable(&cli, &book, config).map_err(|e| e.message())?;
-                Ok(Ready { book, host })
-            });
-            done(result);
-        })
-        .map(|_| ())
+    threads::spawn(ExtensionId::Remote, "remote-ts", move || {
+        let result = DeviceBook::load(&devices_file(&data_dir)).and_then(|book| {
+            let cli = Installed::find().map_err(|e| e.message())?;
+            // Shared ports left by the last run.
+            web::unshare_all(&cli, &book);
+            let host = enable(&cli, &book, config).map_err(|e| e.message())?;
+            Ok(Ready { book, host })
+        });
+        done(result);
+    })
+    .map(|_| ())
 }
 
 fn enable(
@@ -97,20 +95,18 @@ fn enable(
 
 /// Removes the route xlr8 created, on its own thread (turning Remote off).
 pub fn remove_route(book: DeviceBook, local_port: u16) {
-    let spawned = thread::Builder::new()
-        .name("remote-ts".into())
-        .spawn(move || {
-            if let Ok(cli) = Installed::find() {
-                web::unshare_all(&cli, &book);
-            }
-            let Some(port) = book.read(|s| s.route) else {
-                return;
-            };
-            match Installed::find().and_then(|cli| tailscale::disable(&cli, port, local_port)) {
-                Ok(()) => book.update(|s| s.route = None),
-                Err(err) => log::warn!("remote: {}", err.message()),
-            }
-        });
+    let spawned = threads::spawn(ExtensionId::Remote, "remote-ts", move || {
+        if let Ok(cli) = Installed::find() {
+            web::unshare_all(&cli, &book);
+        }
+        let Some(port) = book.read(|s| s.route) else {
+            return;
+        };
+        match Installed::find().and_then(|cli| tailscale::disable(&cli, port, local_port)) {
+            Ok(()) => book.update(|s| s.route = None),
+            Err(err) => log::warn!("remote: {}", err.message()),
+        }
+    });
     if let Err(err) = spawned {
         log::warn!("remote: cannot remove the route: {err}");
     }
@@ -118,12 +114,14 @@ pub fn remove_route(book: DeviceBook, local_port: u16) {
 
 /// Turning «Share local servers» off, on its own thread.
 pub fn remove_shares(book: DeviceBook) {
-    let spawned = thread::Builder::new()
-        .name("remote-ts".into())
-        .spawn(move || match Installed::find() {
+    let spawned = threads::spawn(
+        ExtensionId::Remote,
+        "remote-ts",
+        move || match Installed::find() {
             Ok(cli) => web::unshare_all(&cli, &book),
             Err(err) => log::warn!("remote: {}", err.message()),
-        });
+        },
+    );
     if let Err(err) = spawned {
         log::warn!("remote: cannot remove the shared ports: {err}");
     }

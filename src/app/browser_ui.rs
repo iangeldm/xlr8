@@ -13,6 +13,7 @@ use crate::bindings::Action;
 use crate::browser::view::{self, BrowserEvent};
 use crate::browser::{PageKey, PageMessage, UrlField, ZOOM_STEP, resolve_input};
 use crate::clipboard::{ClipboardKind, PasteTarget};
+use crate::extensions::{ExtensionId, threads};
 use crate::input::Mods;
 use crate::input::reach::Reach;
 use crate::ports::PortState;
@@ -482,11 +483,14 @@ impl App {
             }
             BrowserEvent::External(url) => {
                 log::info!("browser: handing {url} to the system");
-                std::thread::spawn(move || {
+                let spawned = threads::spawn(ExtensionId::Browser, "browser-external", move || {
                     if let Err(err) = open::that_detached(&url) {
                         log::warn!("browser: cannot open {url}: {err}");
                     }
                 });
+                if let Err(err) = spawned {
+                    log::warn!("browser: cannot start the thread that opens a link: {err}");
+                }
             }
         }
         self.schedule_redraw();

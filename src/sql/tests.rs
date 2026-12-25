@@ -22,7 +22,7 @@ fn next(rx: &Receiver<SqlEvent>) -> SqlEvent {
 
 fn wait_for_no_threads() {
     let started = Instant::now();
-    while live_threads() > 0 {
+    while threads::live(ExtensionId::Sql) > 0 {
         assert!(started.elapsed() < Duration::from_secs(10), "threads left");
         std::thread::sleep(Duration::from_millis(5));
     }

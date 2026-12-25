@@ -287,7 +287,8 @@ impl App {
                 let sample = bench::sample_process_metrics();
                 report.sql_rss_after_close_bytes =
                     sample.rss_bytes as i64 - report.idle_rss_bytes as i64;
-                report.sql_threads_after_close = crate::sql::live_threads();
+                report.sql_threads_after_close =
+                    crate::extensions::threads::live(crate::extensions::ExtensionId::Sql);
                 self.open_tools(ToolsTab::Sql);
                 next = Phase::Cycle(1, false);
                 wait = PAUSE;

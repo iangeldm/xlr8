@@ -877,14 +877,16 @@ impl App {
         event: impl FnOnce(PathBuf) -> SqlEvent + Send + 'static,
     ) {
         let proxy = self.proxy.clone();
-        let spawned = std::thread::Builder::new()
-            .name("sql-dialog".to_owned())
-            .spawn(move || {
+        let spawned = crate::extensions::threads::spawn(
+            crate::extensions::ExtensionId::Sql,
+            "sql-dialog",
+            move || {
                 if let Some(file) = pollster::block_on(future) {
                     let event = event(file.path().to_path_buf());
                     let _ = proxy.send_event(UserEvent::Sql(Box::new(event)));
                 }
-            });
+            },
+        );
         if let Err(err) = spawned {
             log::warn!("sql: cannot open the file dialog: {err}");
         }

@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use std::thread;
 
 use winit::event_loop::EventLoopProxy;
 
@@ -15,6 +14,7 @@ use super::models::{self, ModelInfo};
 use super::openrouter;
 use super::secret::{self, ApiKey, KeyStatus, KeyringStore, SecretStore};
 use crate::event::UserEvent;
+use crate::extensions::{ExtensionId, threads};
 
 /// What `ai-worker` is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,92 +74,89 @@ impl AiWorker {
         E: FnMut(AiReply) + Send + 'static,
     {
         let (tx, rx) = mpsc::channel::<(AiJob, Arc<AtomicBool>)>();
-        let spawned = thread::Builder::new()
-            .name("ai-worker".into())
-            .spawn(move || {
-                while let Ok((job, cancel)) = rx.recv() {
-                    if cancel.load(Ordering::Acquire) {
-                        continue;
+        let spawned = threads::spawn(ExtensionId::AiCommit, "ai-worker", move || {
+            while let Ok((job, cancel)) = rx.recv() {
+                if cancel.load(Ordering::Acquire) {
+                    continue;
+                }
+                match job {
+                    AiJob::KeyStatus => {
+                        let env = secret::env_key();
+                        emit(AiReply::KeyStatus(
+                            secret::status(&KeyringStore, env.as_deref()),
+                            None,
+                        ));
                     }
-                    match job {
-                        AiJob::KeyStatus => {
-                            let env = secret::env_key();
-                            emit(AiReply::KeyStatus(
-                                secret::status(&KeyringStore, env.as_deref()),
-                                None,
-                            ));
-                        }
-                        AiJob::SaveKey(key) => {
-                            let error = KeyringStore.set(&key).err();
-                            let env = secret::env_key();
-                            emit(AiReply::KeyStatus(
-                                secret::status(&KeyringStore, env.as_deref()),
-                                error,
-                            ));
-                        }
-                        AiJob::DeleteKey => {
-                            let error = KeyringStore.delete().err();
-                            let env = secret::env_key();
-                            emit(AiReply::KeyStatus(
-                                secret::status(&KeyringStore, env.as_deref()),
-                                error,
-                            ));
-                        }
-                        AiJob::Test { model } => {
-                            let env = secret::env_key();
-                            let result = match secret::resolve(&KeyringStore, env.as_deref()) {
-                                None => Err(AiError::NoKey),
-                                Some((key, _)) => openrouter::test(&key, &model),
-                            };
-                            emit(AiReply::Test(result));
-                        }
-                        AiJob::Generate {
-                            repo,
-                            model,
-                            max_diff_kb,
-                            recent_commits,
-                            system_prompt,
-                        } => {
-                            let env = secret::env_key();
-                            let Some((key, _)) = secret::resolve(&KeyringStore, env.as_deref())
-                            else {
-                                emit(AiReply::Generated(Err(AiError::NoKey)));
-                                continue;
-                            };
-                            let input = generate::collect_input(&repo, recent_commits, max_diff_kb);
-                            let (system, user) =
-                                generate::build_messages(&input, system_prompt.as_deref());
-                            let body = generate::request_body(&model, &system, &user);
-                            let mut text = String::new();
-                            let result = generate::stream(&key, &body, &cancel, |delta| {
-                                text.push_str(&delta);
-                                emit(AiReply::Delta(delta));
-                            });
-                            let result = match result {
-                                Ok(()) if cancel.load(Ordering::Acquire) => Err(AiError::Cancelled),
-                                Ok(()) => Ok(generate::tidy_message(&text)),
-                                Err(err) => Err(err),
-                            };
-                            emit(AiReply::Generated(result));
-                        }
-                        AiJob::Models { force } => {
-                            let now = std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map_or(0, |d| d.as_secs() as i64);
-                            let result = match &data_dir {
-                                Some(dir) => models::load_models(
-                                    &dir.join(models::CACHE_FILE),
-                                    now,
-                                    force,
-                                    models::fetch_models,
-                                ),
-                                None => models::fetch_models().map(|m| (m, false)),
-                            };
-                            emit(AiReply::Models(result));
-                        }
+                    AiJob::SaveKey(key) => {
+                        let error = KeyringStore.set(&key).err();
+                        let env = secret::env_key();
+                        emit(AiReply::KeyStatus(
+                            secret::status(&KeyringStore, env.as_deref()),
+                            error,
+                        ));
+                    }
+                    AiJob::DeleteKey => {
+                        let error = KeyringStore.delete().err();
+                        let env = secret::env_key();
+                        emit(AiReply::KeyStatus(
+                            secret::status(&KeyringStore, env.as_deref()),
+                            error,
+                        ));
+                    }
+                    AiJob::Test { model } => {
+                        let env = secret::env_key();
+                        let result = match secret::resolve(&KeyringStore, env.as_deref()) {
+                            None => Err(AiError::NoKey),
+                            Some((key, _)) => openrouter::test(&key, &model),
+                        };
+                        emit(AiReply::Test(result));
+                    }
+                    AiJob::Generate {
+                        repo,
+                        model,
+                        max_diff_kb,
+                        recent_commits,
+                        system_prompt,
+                    } => {
+                        let env = secret::env_key();
+                        let Some((key, _)) = secret::resolve(&KeyringStore, env.as_deref()) else {
+                            emit(AiReply::Generated(Err(AiError::NoKey)));
+                            continue;
+                        };
+                        let input = generate::collect_input(&repo, recent_commits, max_diff_kb);
+                        let (system, user) =
+                            generate::build_messages(&input, system_prompt.as_deref());
+                        let body = generate::request_body(&model, &system, &user);
+                        let mut text = String::new();
+                        let result = generate::stream(&key, &body, &cancel, |delta| {
+                            text.push_str(&delta);
+                            emit(AiReply::Delta(delta));
+                        });
+                        let result = match result {
+                            Ok(()) if cancel.load(Ordering::Acquire) => Err(AiError::Cancelled),
+                            Ok(()) => Ok(generate::tidy_message(&text)),
+                            Err(err) => Err(err),
+                        };
+                        emit(AiReply::Generated(result));
+                    }
+                    AiJob::Models { force } => {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| d.as_secs() as i64);
+                        let result = match &data_dir {
+                            Some(dir) => models::load_models(
+                                &dir.join(models::CACHE_FILE),
+                                now,
+                                force,
+                                models::fetch_models,
+                            ),
+                            None => models::fetch_models().map(|m| (m, false)),
+                        };
+                        emit(AiReply::Models(result));
                     }
                 }
-            });
+            }
+        });
         if let Err(err) = spawned {
             log::warn!("ai-worker thread failed to start: {err}");
         }

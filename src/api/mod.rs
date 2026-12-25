@@ -22,36 +22,14 @@ pub mod vars;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use self::io::IoHandle;
 use self::model::{ApiIndex, HistoryEntry, ProjectLocalState};
 use self::run::{Job, Outcome};
 use self::store::{Loaded, Location, ProjectMeta, Store};
-
-/// `api-*` threads alive now: 0 once the client has nothing to do.
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-
-pub fn live_threads() -> usize {
-    LIVE.load(Ordering::SeqCst)
-}
-
-/// Counts a thread while it lives.
-pub(crate) struct Alive;
-
-impl Alive {
-    pub(crate) fn new() -> Self {
-        LIVE.fetch_add(1, Ordering::SeqCst);
-        Self
-    }
-}
-
-impl Drop for Alive {
-    fn drop(&mut self) {
-        LIVE.fetch_sub(1, Ordering::SeqCst);
-    }
-}
+use crate::extensions::{ExtensionId, threads};
 
 /// Requests running at once; more wait in a queue.
 pub const MAX_RUNNING: usize = 4;
@@ -399,13 +377,10 @@ impl ApiState {
     fn start(&mut self, job: Job) {
         let id = job.id;
         let sink = Arc::clone(&self.sink);
-        let spawned = std::thread::Builder::new()
-            .name(format!("api-req-{id}"))
-            .spawn(move || {
-                let _alive = Alive::new();
-                let result = run::run(&job, &sink).map(Box::new);
-                sink(ApiEvent::Done { id, result });
-            });
+        let spawned = threads::spawn(ExtensionId::Api, format!("api-req-{id}"), move || {
+            let result = run::run(&job, &sink).map(Box::new);
+            sink(ApiEvent::Done { id, result });
+        });
         match spawned {
             Ok(_) => {
                 if let Some(f) = self.in_flight.get_mut(&id) {
@@ -508,7 +483,7 @@ mod tests {
 
     #[test]
     fn four_requests_run_and_the_fifth_waits() {
-        let gate = Arc::new(AtomicUsize::new(0));
+        let gate = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let hold = Arc::clone(&gate);
         let base = http::test_server(move |_, _, stream| {
             use std::io::Write;

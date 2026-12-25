@@ -1,7 +1,7 @@
 ---
 id: 42
 title: "Extensiones"
-status: approved
+status: in-progress
 type: feature
 size: large
 currentVersion: 1.15.3
@@ -299,7 +299,7 @@ Tras actualizar, un único aviso: «Choose what xlr8 loads in Extensions», con 
 
 Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` y `cargo test`.
 
-- [ ] **Paso 1: Catálogo y contador de hilos**
+- [x] **Paso 1: Catálogo y contador de hilos**
   - Archivos: `src/extensions/mod.rs` (nuevo), `src/extensions/threads.rs` (nuevo), `src/main.rs`, `src/api/`, `src/sql/`, `src/remote/`, `src/ssh/`, `src/lsp/`, `src/lint/worker.rs`, `src/ai/worker.rs`, `src/ports.rs`
   - Hacer: `ExtensionId`, `ExtensionSpec`, `ExtensionSet` y los textos de las nueve. Crear los hilos propios con `extensions::threads::spawn`. Quitar los dos `live_threads` y adaptar sus usos en tests y benches.
   - Comprobar: `cargo test extensions`

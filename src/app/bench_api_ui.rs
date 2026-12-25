@@ -219,7 +219,8 @@ impl App {
                 report.closed_rss_delta_bytes =
                     sample.rss_bytes as i64 - report.idle_rss_bytes as i64;
                 report.closed_threads = sample.threads;
-                report.closed_api_threads = crate::api::live_threads();
+                report.closed_api_threads =
+                    crate::extensions::threads::live(crate::extensions::ExtensionId::Api);
                 if self.api.is_some() {
                     log::error!("bench api: the client was not freed");
                 }

@@ -5,12 +5,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
-use std::thread;
 
 use super::files::{self, Refused};
 use super::protocol::{FRAME_FILE, ServerMsg, output_frame};
 use super::tap::Outbox;
 use super::{project, repo, web, ws};
+use crate::extensions::{ExtensionId, threads};
 
 /// Requests waiting: a client asks for one thing at a time.
 const WAITING: usize = 16;
@@ -61,9 +61,7 @@ impl Jobs {
     pub fn send(&mut self, job: Job) -> bool {
         if self.queue.is_none() {
             let (queue, jobs) = sync_channel(WAITING);
-            let spawned = thread::Builder::new()
-                .name("remote-files".into())
-                .spawn(move || work(&jobs));
+            let spawned = threads::spawn(ExtensionId::Remote, "remote-files", move || work(&jobs));
             match spawned {
                 Ok(_) => self.queue = Some(queue),
                 Err(err) => log::warn!("remote: cannot start the files thread: {err}"),

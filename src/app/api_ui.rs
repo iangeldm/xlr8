@@ -1239,15 +1239,17 @@ impl App {
         future: impl std::future::Future<Output = Option<rfd::FileHandle>> + Send + 'static,
     ) {
         let proxy = self.proxy.clone();
-        let spawned = std::thread::Builder::new()
-            .name("api-dialog".to_owned())
-            .spawn(move || {
+        let spawned = crate::extensions::threads::spawn(
+            crate::extensions::ExtensionId::Api,
+            "api-dialog",
+            move || {
                 if let Some(file) = pollster::block_on(future) {
                     let path = file.path().to_path_buf();
                     let event = ApiEvent::Picked { purpose, path };
                     let _ = proxy.send_event(UserEvent::Api(Box::new(event)));
                 }
-            });
+            },
+        );
         if let Err(err) = spawned {
             log::warn!("api: cannot open the file dialog: {err}");
         }

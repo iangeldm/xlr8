@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use winit::event_loop::EventLoopProxy;
 
 use crate::event::UserEvent;
+use crate::extensions::{ExtensionId, threads};
 use crate::lint::cli::{detect_linter, parse_output};
 use crate::lint::format::{detect_formatter, suggested_formatter_hint};
 use crate::lint::local::validate_local;
@@ -253,22 +254,20 @@ fn worker_loop(
                 let cancel = register_cancel_flag(&active_cli, doc);
                 let map = Arc::clone(&active_cli);
                 let emit = Arc::clone(&emit);
-                let _ = thread::Builder::new()
-                    .name("lint-cli".to_string())
-                    .spawn(move || {
-                        run_cli_job(
-                            request,
-                            doc,
-                            &path,
-                            project_root.as_deref(),
-                            &overrides,
-                            suppress_tsc,
-                            suppress_cargo,
-                            &cancel,
-                            &emit,
-                        );
-                        clear_if_same(&map, doc, &cancel);
-                    });
+                let _ = threads::spawn(ExtensionId::Linters, "lint-cli", move || {
+                    run_cli_job(
+                        request,
+                        doc,
+                        &path,
+                        project_root.as_deref(),
+                        &overrides,
+                        suppress_tsc,
+                        suppress_cargo,
+                        &cancel,
+                        &emit,
+                    );
+                    clear_if_same(&map, doc, &cancel);
+                });
             }
             LintRequest::Format {
                 request,
@@ -282,22 +281,20 @@ fn worker_loop(
                 let cancel = register_cancel_flag(&active_format, doc);
                 let map = Arc::clone(&active_format);
                 let emit = Arc::clone(&emit);
-                let _ = thread::Builder::new()
-                    .name("lint-fmt".to_string())
-                    .spawn(move || {
-                        run_format_job(
-                            request,
-                            doc,
-                            version,
-                            &path,
-                            project_root.as_deref(),
-                            text,
-                            &overrides,
-                            &cancel,
-                            &emit,
-                        );
-                        clear_if_same(&map, doc, &cancel);
-                    });
+                let _ = threads::spawn(ExtensionId::Linters, "lint-fmt", move || {
+                    run_format_job(
+                        request,
+                        doc,
+                        version,
+                        &path,
+                        project_root.as_deref(),
+                        text,
+                        &overrides,
+                        &cancel,
+                        &emit,
+                    );
+                    clear_if_same(&map, doc, &cancel);
+                });
             }
             LintRequest::CancelDoc { doc } => {
                 cancel_entry(&active_cli, doc);
@@ -518,15 +515,36 @@ fn run_subprocess(
     // Drain stdout and stderr concurrently so the child can never deadlock on a full pipe.
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
-    let stdout_handle = thread::spawn(move || read_capped(stdout_pipe));
-    let stderr_handle = thread::spawn(move || read_capped(stderr_pipe));
+    let pipes = threads::spawn(ExtensionId::Linters, "lint-out", move || {
+        read_capped(stdout_pipe)
+    })
+    .and_then(|stdout| {
+        let stderr = threads::spawn(ExtensionId::Linters, "lint-err", move || {
+            read_capped(stderr_pipe)
+        })?;
+        Ok((stdout, stderr))
+    });
+    let (stdout_handle, stderr_handle) = match pipes {
+        Ok(handles) => handles,
+        Err(err) => {
+            kill_process_tree(&mut child);
+            return Err(RunError::Spawn(err.to_string()));
+        }
+    };
 
     // Write stdin on a dedicated thread and close it immediately so formatters see EOF.
     let stdin_handle = if let (Some(bytes), Some(mut pipe)) = (stdin_bytes, child.stdin.take()) {
-        Some(thread::spawn(move || {
+        let writer = threads::spawn(ExtensionId::Linters, "lint-in", move || {
             let _ = pipe.write_all(&bytes);
             drop(pipe);
-        }))
+        });
+        match writer {
+            Ok(handle) => Some(handle),
+            Err(err) => {
+                kill_process_tree(&mut child);
+                return Err(RunError::Spawn(err.to_string()));
+            }
+        }
     } else {
         None
     };

@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use crate::extensions::{ExtensionId, threads};
+
 /// Maximum number of asset subdirectories tracked for `DirWatcher`.
 const MAX_WATCHED_SUBDIRS: usize = 32;
 
@@ -98,10 +100,10 @@ impl LivePreviewServer {
         let t_subdirs = Arc::clone(&watched_subdirs);
         let t_stop = Arc::clone(&stop);
 
-        let handle = thread::Builder::new()
-            .name("html-preview".to_owned())
-            .spawn(move || serve_loop(listener, t_target, t_seq, t_subdirs, t_stop))
-            .map_err(|e| format!("Cannot spawn html-preview thread: {e}"))?;
+        let handle = threads::spawn(ExtensionId::Browser, "html-preview", move || {
+            serve_loop(listener, t_target, t_seq, t_subdirs, t_stop)
+        })
+        .map_err(|e| format!("Cannot spawn html-preview thread: {e}"))?;
 
         Ok(Self {
             port,
@@ -203,11 +205,9 @@ fn serve_loop(
                 let reload_seq = Arc::clone(&reload_seq);
                 let watched_subdirs = Arc::clone(&watched_subdirs);
                 let stop = Arc::clone(&stop);
-                let _ = thread::Builder::new()
-                    .name("html-preview-req".to_owned())
-                    .spawn(move || {
-                        handle_connection(stream, &target, &reload_seq, &watched_subdirs, &stop);
-                    });
+                let _ = threads::spawn(ExtensionId::Browser, "html-preview-req", move || {
+                    handle_connection(stream, &target, &reload_seq, &watched_subdirs, &stop);
+                });
             }
             Err(ref err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                 thread::sleep(Duration::from_millis(25));

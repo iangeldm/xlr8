@@ -31,6 +31,7 @@ mod config;
 mod editor;
 mod encoding;
 mod event;
+mod extensions;
 mod files;
 mod git;
 mod history;

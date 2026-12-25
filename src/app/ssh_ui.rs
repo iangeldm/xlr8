@@ -7,6 +7,7 @@ use super::*;
 use crate::config::IntegrationMode;
 use crate::config::patch::ConfigPatch;
 use crate::config::ssh::ForwardKind;
+use crate::extensions::{ExtensionId, threads};
 use crate::ports::Probe;
 use crate::ssh::SshTarget;
 use crate::ssh::config_file;
@@ -142,6 +143,13 @@ fn secret_status(profile: String) -> SecretStatus {
     status
 }
 
+/// Runs `work` on a short-lived thread of the SSH extension.
+fn spawn_ssh(name: &str, work: impl FnOnce() + Send + 'static) {
+    if let Err(err) = threads::spawn(ExtensionId::Ssh, name, work) {
+        log::warn!("{name} thread failed to start: {err}");
+    }
+}
+
 impl App {
     /// Runs what the SSH page asks for, always off the UI thread.
     pub(super) fn ssh_command(&mut self, command: SshCommand) {
@@ -150,7 +158,7 @@ impl App {
         let home = self.home_dir.clone();
         match command {
             SshCommand::Test { profile, config } => {
-                run_in_background("ssh-test", move || {
+                spawn_ssh("ssh-test", move || {
                     let target = SshTarget::from_config(&config, home.as_deref());
                     let program =
                         config_file::find_program(global.command.as_deref(), home.as_deref());
@@ -159,7 +167,7 @@ impl App {
                 });
             }
             SshCommand::CheckSecrets(profile) => {
-                run_in_background("ssh-keyring", move || {
+                spawn_ssh("ssh-keyring", move || {
                     let _ = proxy.send_event(UserEvent::SshSecretsChecked(secret_status(profile)));
                 });
             }
@@ -168,7 +176,7 @@ impl App {
                 kind,
                 secret,
             } => {
-                run_in_background("ssh-keyring", move || {
+                spawn_ssh("ssh-keyring", move || {
                     let stored = secret::store(&profile, kind, &secret);
                     let mut status = secret_status(profile);
                     status.error = stored.err().or(status.error);
@@ -176,14 +184,14 @@ impl App {
                 });
             }
             SshCommand::DeleteSecrets(profile) => {
-                run_in_background("ssh-keyring", move || {
+                spawn_ssh("ssh-keyring", move || {
                     if let Err(err) = secret::delete_all(&profile) {
                         log::warn!("ssh: the keyring entries were not removed: {err}");
                     }
                 });
             }
             SshCommand::RenameSecrets { from, to } => {
-                run_in_background("ssh-keyring", move || {
+                spawn_ssh("ssh-keyring", move || {
                     if let Err(err) = secret::rename(&from, &to) {
                         log::warn!("ssh: the keyring entries were not moved: {err}");
                     }
@@ -195,7 +203,7 @@ impl App {
                     .set_directory(home.unwrap_or_default().join(".ssh"));
                 // Created here, waited for on its own thread.
                 let picked = dialog.pick_file();
-                run_in_background("ssh-dialog", move || {
+                spawn_ssh("ssh-dialog", move || {
                     if let Some(file) = pollster::block_on(picked) {
                         let _ = proxy.send_event(UserEvent::SshKeyPicked {
                             profile,

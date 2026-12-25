@@ -453,50 +453,48 @@ impl PortProber {
         on_result: impl Fn(TabId, u16, bool) + Send + 'static,
     ) -> std::io::Result<Self> {
         let (tx, rx) = mpsc::channel::<Probe>();
-        std::thread::Builder::new()
-            .name("port-probe".into())
-            .spawn(move || {
-                let mut waiting: Vec<(Instant, Probe)> = Vec::new();
-                loop {
-                    let next = waiting.iter().map(|(at, _)| *at).min();
-                    let received = match next {
-                        Some(at) => {
-                            match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
-                                Ok(probe) => Some(probe),
-                                Err(RecvTimeoutError::Timeout) => None,
-                                Err(RecvTimeoutError::Disconnected) => return,
-                            }
-                        }
-                        None => match rx.recv() {
+        crate::extensions::threads::spawn_shared("port-probe", move || {
+            let mut waiting: Vec<(Instant, Probe)> = Vec::new();
+            loop {
+                let next = waiting.iter().map(|(at, _)| *at).min();
+                let received = match next {
+                    Some(at) => {
+                        match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
                             Ok(probe) => Some(probe),
-                            Err(_) => return,
-                        },
-                    };
-                    let now = Instant::now();
-                    let mut due: Vec<Probe> = received.into_iter().collect();
-                    waiting.retain(|(at, probe)| {
-                        if *at <= now {
-                            due.push(*probe);
-                            false
-                        } else {
-                            true
-                        }
-                    });
-                    for probe in due {
-                        if check(probe.port, probe.ipv6) {
-                            on_result(probe.tab, probe.port, true);
-                        } else if probe.retries > 0 {
-                            let retry = Probe {
-                                retries: probe.retries - 1,
-                                ..probe
-                            };
-                            waiting.push((Instant::now() + retry_every, retry));
-                        } else {
-                            on_result(probe.tab, probe.port, false);
+                            Err(RecvTimeoutError::Timeout) => None,
+                            Err(RecvTimeoutError::Disconnected) => return,
                         }
                     }
+                    None => match rx.recv() {
+                        Ok(probe) => Some(probe),
+                        Err(_) => return,
+                    },
+                };
+                let now = Instant::now();
+                let mut due: Vec<Probe> = received.into_iter().collect();
+                waiting.retain(|(at, probe)| {
+                    if *at <= now {
+                        due.push(*probe);
+                        false
+                    } else {
+                        true
+                    }
+                });
+                for probe in due {
+                    if check(probe.port, probe.ipv6) {
+                        on_result(probe.tab, probe.port, true);
+                    } else if probe.retries > 0 {
+                        let retry = Probe {
+                            retries: probe.retries - 1,
+                            ..probe
+                        };
+                        waiting.push((Instant::now() + retry_every, retry));
+                    } else {
+                        on_result(probe.tab, probe.port, false);
+                    }
                 }
-            })?;
+            }
+        })?;
         Ok(Self { tx })
     }
 

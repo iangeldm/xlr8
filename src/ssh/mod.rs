@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::ssh::{ForwardConfig, SshConfig, SshGlobal};
 use crate::event::UserEvent;
+use crate::extensions::{ExtensionId, threads};
 use crate::shell::SessionNotifier;
 
 /// Start of the name of a profile imported from `~/.ssh/config`.
@@ -32,19 +33,17 @@ pub const GUIDE_URL: &str = "https://github.com/iangeldm/xlr8/blob/main/docs/ssh
 /// Runs [`config_file::scan`] on the `ssh-config` thread, which answers with
 /// [`UserEvent::SshConfigLoaded`] and ends.
 pub fn spawn_scan<N: SessionNotifier>(global: SshGlobal, home: Option<PathBuf>, notifier: N) {
-    let spawned = std::thread::Builder::new()
-        .name("ssh-config".into())
-        .spawn(move || {
-            let started = std::time::Instant::now();
-            let scan = config_file::scan(&global, home.as_deref());
-            log::debug!(
-                "ssh-config: {} hosts, ssh {:?}, in {:?}",
-                scan.hosts.len(),
-                scan.program,
-                started.elapsed()
-            );
-            notifier.notify(UserEvent::SshConfigLoaded(scan));
-        });
+    let spawned = threads::spawn(ExtensionId::Ssh, "ssh-config", move || {
+        let started = std::time::Instant::now();
+        let scan = config_file::scan(&global, home.as_deref());
+        log::debug!(
+            "ssh-config: {} hosts, ssh {:?}, in {:?}",
+            scan.hosts.len(),
+            scan.program,
+            started.elapsed()
+        );
+        notifier.notify(UserEvent::SshConfigLoaded(scan));
+    });
     if let Err(err) = spawned {
         log::warn!("ssh-config thread failed to start: {err}");
     }

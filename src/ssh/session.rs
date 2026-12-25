@@ -8,6 +8,7 @@ use super::SshTarget;
 use super::auth::{self, Answer, Auth};
 use super::forward::{self, Failure, ForwardState, ForwardStatus};
 use super::secret::{self, SecretKind};
+use crate::extensions::{ExtensionId, threads};
 use crate::ports::PlainLineFilter;
 use crate::session::SharedWriter;
 
@@ -293,18 +294,18 @@ impl SshReader {
         let profile = self.profile.clone();
         let writer = Arc::clone(&self.writer);
         let shared = Arc::clone(&self.shared);
-        let spawned = std::thread::Builder::new()
-            .name("ssh-keyring".into())
-            .spawn(move || match secret::load(&profile, kind) {
-                Ok(Some(secret)) if !shared.typed.load(Ordering::Acquire) => {
-                    let mut bytes = secret.expose().to_vec();
-                    bytes.push(b'\r');
-                    writer.write(&bytes);
-                    secret::SecretBytes::new(bytes).wipe();
-                }
-                Ok(_) => {}
-                Err(err) => log::warn!("ssh: the keyring cannot be read: {err}"),
-            });
+        let spawned = threads::spawn(ExtensionId::Ssh, "ssh-keyring", move || match secret::load(
+            &profile, kind,
+        ) {
+            Ok(Some(secret)) if !shared.typed.load(Ordering::Acquire) => {
+                let mut bytes = secret.expose().to_vec();
+                bytes.push(b'\r');
+                writer.write(&bytes);
+                secret::SecretBytes::new(bytes).wipe();
+            }
+            Ok(_) => {}
+            Err(err) => log::warn!("ssh: the keyring cannot be read: {err}"),
+        });
         if let Err(err) = spawned {
             log::warn!("ssh-keyring thread failed to start: {err}");
         }

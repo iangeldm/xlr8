@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -18,6 +18,7 @@ use winit::event_loop::EventLoopProxy;
 
 use crate::config::LspConfig;
 use crate::event::UserEvent;
+use crate::extensions::{ExtensionId, threads};
 
 use super::protocol::{
     CodeActionItem, CompletionEntry, FileChangeType, FileEvent, HoverInfo, IncomingMessage,
@@ -227,15 +228,13 @@ impl LspManager {
     pub fn spawn(config: LspConfig, proxy: EventLoopProxy<UserEvent>) -> Self {
         let (tx, rx) = mpsc::channel::<ManagerMsg>();
         let self_tx = tx.clone();
-        let thread = thread::Builder::new()
-            .name("lsp-manager".to_owned())
-            .spawn(move || {
-                let mut core = ManagerCore::new(config, self_tx, move |ev| {
-                    let _ = proxy.send_event(UserEvent::Lsp(Box::new(ev)));
-                });
-                core.run(rx);
-            })
-            .ok();
+        let thread = threads::spawn(ExtensionId::LanguageServers, "lsp-manager", move || {
+            let mut core = ManagerCore::new(config, self_tx, move |ev| {
+                let _ = proxy.send_event(UserEvent::Lsp(Box::new(ev)));
+            });
+            core.run(rx);
+        })
+        .ok();
         Self { tx, thread }
     }
 
@@ -1740,6 +1739,8 @@ mod server_tests;
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
     use crate::lsp::protocol::LspLanguage;
 

@@ -22,6 +22,7 @@ use super::devices::{Device, DeviceBook, LockCredential, Permission, clean_name}
 use super::protocol::{ClientMsg, MIN_PROTOCOL, PROTOCOL, ServerMsg};
 use super::tap::{Next, Outbox};
 use super::ws::{self, Message, Reader, WsError};
+use crate::extensions::{ExtensionId, threads};
 
 /// Time to finish the handshake and authenticate.
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -141,9 +142,9 @@ impl ServerHandle {
             stop: AtomicBool::new(false),
         });
         let accepting = Arc::clone(&shared);
-        let accept = thread::Builder::new()
-            .name("remote-accept".into())
-            .spawn(move || accept_loop(&listener, &accepting))?;
+        let accept = threads::spawn(ExtensionId::Remote, "remote-accept", move || {
+            accept_loop(&listener, &accepting)
+        })?;
         Ok(Self {
             shared,
             port,
@@ -248,9 +249,9 @@ fn accept_loop(listener: &TcpListener, shared: &Arc<Shared>) {
         }
         shared.unauthenticated.fetch_add(1, Ordering::AcqRel);
         let connection = Arc::clone(shared);
-        let spawned = thread::Builder::new()
-            .name("remote-read".into())
-            .spawn(move || serve(&connection, stream));
+        let spawned = threads::spawn(ExtensionId::Remote, "remote-read", move || {
+            serve(&connection, stream)
+        });
         if let Err(err) = spawned {
             shared.unauthenticated.fetch_sub(1, Ordering::AcqRel);
             log::warn!("remote: cannot start a connection thread: {err}");
@@ -407,10 +408,10 @@ fn session(
     }
     let sending = Arc::clone(outbox);
     *writer = Some(
-        thread::Builder::new()
-            .name("remote-write".into())
-            .spawn(move || write_loop(out, &sending))
-            .map_err(|_| "cannot start the writer")?,
+        threads::spawn(ExtensionId::Remote, "remote-write", move || {
+            write_loop(out, &sending)
+        })
+        .map_err(|_| "cannot start the writer")?,
     );
 
     let nonce = STANDARD.encode(auth::random::<{ auth::NONCE_BYTES }>().ok_or("no randomness")?);

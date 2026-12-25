@@ -5,11 +5,12 @@ use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 
 use serde_json::{Value, json};
 
 use super::protocol::{IncomingMessage, JsonRpcNotification, JsonRpcRequest};
+use crate::extensions::{ExtensionId, threads};
 
 /// Shrink the reusable reader buffer back down after a single unusually large
 /// message so memory does not remain fragmented.
@@ -271,9 +272,10 @@ impl LspTransport {
 
         let (tx, rx): (Sender<OutboundFrame>, Receiver<OutboundFrame>) = mpsc::channel();
 
-        let writer_thread = thread::Builder::new()
-            .name(format!("lsp-w-{label}"))
-            .spawn(move || {
+        let writer_thread = threads::spawn(
+            ExtensionId::LanguageServers,
+            format!("lsp-w-{label}"),
+            move || {
                 let mut writer = BufWriter::new(stdin);
                 while let Ok(frame) = rx.recv() {
                     match frame {
@@ -285,11 +287,13 @@ impl LspTransport {
                         OutboundFrame::Shutdown => break,
                     }
                 }
-            })?;
+            },
+        )?;
 
-        let reader_thread = thread::Builder::new()
-            .name(format!("lsp-r-{label}"))
-            .spawn(move || {
+        let reader_thread = threads::spawn(
+            ExtensionId::LanguageServers,
+            format!("lsp-r-{label}"),
+            move || {
                 let mut reader = BufReader::with_capacity(64 * 1024, stdout);
                 let mut buf = Vec::with_capacity(16 * 1024);
                 loop {
@@ -312,7 +316,8 @@ impl LspTransport {
                         }
                     }
                 }
-            })?;
+            },
+        )?;
 
         Ok(Self {
             tx,

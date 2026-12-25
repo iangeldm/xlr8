@@ -7,6 +7,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use crate::extensions::{ExtensionId, threads};
+
+const API_IO: &str = "api-io";
 /// How long `api-io` waits for more work.
 pub const IDLE: Duration = Duration::from_secs(5);
 
@@ -36,7 +39,7 @@ impl Default for IoHandle {
 
 impl IoHandle {
     pub fn new(idle: Duration) -> Self {
-        Self::named("api-io", idle)
+        Self::named(API_IO, idle)
     }
 
     /// The same kind of worker under another thread name (SPEC 32).
@@ -73,19 +76,21 @@ impl IoHandle {
             return;
         }
         let name = self.name;
-        match thread::Builder::new()
-            .name(name.to_owned())
-            .spawn(move || run(name, &rx, &shared, idle))
-        {
+        let work = move || run(&rx, &shared, idle);
+        // The project's own workers share the type, not the extension.
+        let spawned = if name == API_IO {
+            threads::spawn(ExtensionId::Api, name, work)
+        } else {
+            thread::Builder::new().name(name.to_owned()).spawn(work)
+        };
+        match spawned {
             Ok(_) => *slot = Some(tx),
             Err(err) => log::warn!("cannot start {name}: {err}"),
         }
     }
 }
 
-fn run(name: &str, rx: &Receiver<Job>, slot: &Mutex<Option<Sender<Job>>>, idle: Duration) {
-    // Only the API client's own thread counts for its bench.
-    let _alive = (name == "api-io").then(super::Alive::new);
+fn run(rx: &Receiver<Job>, slot: &Mutex<Option<Sender<Job>>>, idle: Duration) {
     loop {
         match rx.recv_timeout(idle) {
             Ok(job) => job(),

@@ -14,7 +14,7 @@ pub mod store;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -23,6 +23,8 @@ use engine::{Canceller, Engine, SchemaItem, SchemaPath};
 use result::{Collect, DbError, ResultSet};
 use secret::SecretBytes;
 use store::{HistoryEntry, SqlConnection, SqlTarget};
+
+use crate::extensions::{ExtensionId, threads};
 
 /// An idle schema thread ends after this.
 const SCHEMA_IDLE: Duration = Duration::from_secs(60);
@@ -89,32 +91,8 @@ pub enum SqlEvent {
 
 pub type Sink = Arc<dyn Fn(SqlEvent) + Send + Sync>;
 
-/// `sql-*` threads alive, for the tests and `--bench sql`.
-static LIVE: AtomicUsize = AtomicUsize::new(0);
-
-pub fn live_threads() -> usize {
-    LIVE.load(Ordering::SeqCst)
-}
-
-struct Alive;
-
-impl Drop for Alive {
-    fn drop(&mut self) {
-        LIVE.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 fn spawn(name: &str, body: impl FnOnce() + Send + 'static) {
-    LIVE.fetch_add(1, Ordering::SeqCst);
-    let alive = Alive;
-    let spawned = std::thread::Builder::new()
-        .name(name.to_owned())
-        .spawn(move || {
-            let _alive = alive;
-            body();
-        });
-    if let Err(err) = spawned {
-        // The closure is dropped, and `alive` with it.
+    if let Err(err) = threads::spawn(ExtensionId::Sql, name, body) {
         log::error!("sql: cannot start {name}: {err}");
     }
 }
