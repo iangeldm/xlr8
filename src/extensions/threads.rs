@@ -83,6 +83,21 @@ pub fn spawn_shared<T: Send + 'static>(
     spawn_in(SHARED, name.into(), work)
 }
 
+/// Starts a thread of no extension. Those that it starts for one are counted
+/// with the ones of its own thread.
+pub fn spawn_plain<T: Send + 'static>(
+    name: impl Into<String>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> io::Result<JoinHandle<T>> {
+    #[cfg(test)]
+    let counters = counters();
+    Builder::new().name(name.into()).spawn(move || {
+        #[cfg(test)]
+        LIVE.set(counters);
+        work()
+    })
+}
+
 /// Threads of `id` alive now.
 pub fn live(id: ExtensionId) -> usize {
     counters()[id as usize].load(Ordering::SeqCst)

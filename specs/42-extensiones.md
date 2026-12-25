@@ -334,7 +334,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-9, AC-10, AC-11
   - Commit: `feat(extensions): warn before turning off one with work open`
 
-- [ ] **Paso 6: Linters & Formatters**
+- [x] **Paso 6: Linters & Formatters**
   - Archivos: `src/lint/worker.rs`, `src/app/viewer_ui.rs`, `src/app/extensions_ui.rs`
   - Hacer: no enviar `RunCli` ni `Format` desactivada, cancelar los que haya, limpiar `cli_diagnostics` y completar `format_then_save` sin formatear.
   - Comprobar: `cargo test linters_off`

@@ -88,7 +88,8 @@ pub enum LintRequest {
 /// Handle of the `lint-worker` thread. Dropping it closes the channel and
 /// cancels any in-flight subprocesses.
 pub struct LintWorker {
-    tx: mpsc::Sender<LintRequest>,
+    /// Each request with what cancels it.
+    tx: mpsc::Sender<(LintRequest, Arc<AtomicBool>)>,
     active_cli: Arc<Mutex<HashMap<DocId, Arc<AtomicBool>>>>,
     active_format: Arc<Mutex<HashMap<DocId, Arc<AtomicBool>>>>,
 }
@@ -106,7 +107,7 @@ impl LintWorker {
     where
         F: Fn(UserEvent) + Send + Sync + 'static,
     {
-        let (tx, rx) = mpsc::channel::<LintRequest>();
+        let (tx, rx) = mpsc::channel();
         let active_cli: Arc<Mutex<HashMap<DocId, Arc<AtomicBool>>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let active_format: Arc<Mutex<HashMap<DocId, Arc<AtomicBool>>>> =
@@ -116,9 +117,10 @@ impl LintWorker {
         let fmt_map = Arc::clone(&active_format);
         let emit = Arc::new(emit);
 
-        let _ = thread::Builder::new()
-            .name("lint-worker".to_string())
-            .spawn(move || worker_loop(rx, cli_map, fmt_map, emit));
+        // It also checks the syntax and the folds, with the extension off.
+        let _ = threads::spawn_plain("lint-worker", move || {
+            worker_loop(rx, cli_map, fmt_map, emit);
+        });
 
         Self {
             tx,
@@ -130,27 +132,23 @@ impl LintWorker {
     /// Enqueues a request without blocking. Immediately flags any superseded
     /// in-flight CLI linter or formatter for cancellation.
     pub fn send(&self, req: LintRequest) {
-        match &req {
-            LintRequest::RunCli { doc, .. } => {
-                cancel_entry(&self.active_cli, *doc);
-            }
-            LintRequest::Format { doc, .. } => {
-                cancel_entry(&self.active_format, *doc);
-            }
+        let cancel = match &req {
+            LintRequest::RunCli { doc, .. } => register_cancel_flag(&self.active_cli, *doc),
+            LintRequest::Format { doc, .. } => register_cancel_flag(&self.active_format, *doc),
             LintRequest::CancelDoc { doc } => {
                 cancel_entry(&self.active_cli, *doc);
                 cancel_entry(&self.active_format, *doc);
+                Arc::default()
             }
             LintRequest::ValidateLocal { .. }
             | LintRequest::Folds { .. }
-            | LintRequest::CssVariables { .. } => {}
-        }
-        let _ = self.tx.send(req);
+            | LintRequest::CssVariables { .. } => Arc::default(),
+        };
+        let _ = self.tx.send((req, cancel));
     }
-}
 
-impl Drop for LintWorker {
-    fn drop(&mut self) {
+    /// Cancels every linter and formatter, also the ones that wait.
+    pub fn cancel_all(&self) {
         if let Ok(mut map) = self.active_cli.lock() {
             for flag in map.values() {
                 flag.store(true, Ordering::Relaxed);
@@ -163,6 +161,12 @@ impl Drop for LintWorker {
             }
             map.clear();
         }
+    }
+}
+
+impl Drop for LintWorker {
+    fn drop(&mut self) {
+        self.cancel_all();
     }
 }
 
@@ -200,12 +204,12 @@ fn clear_if_same(
 }
 
 fn worker_loop(
-    rx: mpsc::Receiver<LintRequest>,
+    rx: mpsc::Receiver<(LintRequest, Arc<AtomicBool>)>,
     active_cli: Arc<Mutex<HashMap<DocId, Arc<AtomicBool>>>>,
     active_format: Arc<Mutex<HashMap<DocId, Arc<AtomicBool>>>>,
     emit: Arc<dyn Fn(UserEvent) + Send + Sync>,
 ) {
-    while let Ok(req) = rx.recv() {
+    while let Ok((req, cancel)) = rx.recv() {
         match req {
             LintRequest::Folds {
                 doc,
@@ -251,7 +255,6 @@ fn worker_loop(
                 suppress_tsc,
                 suppress_cargo,
             } => {
-                let cancel = register_cancel_flag(&active_cli, doc);
                 let map = Arc::clone(&active_cli);
                 let emit = Arc::clone(&emit);
                 let _ = threads::spawn(ExtensionId::Linters, "lint-cli", move || {
@@ -278,7 +281,6 @@ fn worker_loop(
                 text,
                 overrides,
             } => {
-                let cancel = register_cancel_flag(&active_format, doc);
                 let map = Arc::clone(&active_format);
                 let emit = Arc::clone(&emit);
                 let _ = threads::spawn(ExtensionId::Linters, "lint-fmt", move || {
@@ -296,10 +298,8 @@ fn worker_loop(
                     clear_if_same(&map, doc, &cancel);
                 });
             }
-            LintRequest::CancelDoc { doc } => {
-                cancel_entry(&active_cli, doc);
-                cancel_entry(&active_format, doc);
-            }
+            // Done when it was sent.
+            LintRequest::CancelDoc { .. } => {}
         }
     }
 }

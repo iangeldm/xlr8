@@ -390,8 +390,10 @@ impl App {
     /// Closes everything of `id` and frees it. `Err`: something of it could
     /// not be saved, so nothing was closed.
     fn extension_release(&mut self, id: ExtensionId) -> Result<(), String> {
-        if id == ExtensionId::AiCommit {
-            self.ai_release();
+        match id {
+            ExtensionId::Linters => self.linters_release(),
+            ExtensionId::AiCommit => self.ai_release(),
+            _ => {}
         }
         Ok(())
     }
@@ -641,6 +643,71 @@ mod tests {
         test.until("ai-worker to end", |_| {
             threads::live(ExtensionId::AiCommit) == 0
         });
+    }
+
+    fn first_file(app: &mut App) -> Option<&mut crate::ui::viewer::FileView> {
+        let mut tabs = app.tabs.tabs_mut().iter_mut();
+        tabs.find_map(|t| t.view.file_views_mut().first_mut())
+    }
+
+    #[test]
+    fn linters_off_while_a_file_waits_for_its_format() {
+        // A formatter that takes longer than the test.
+        let (command, args) = if cfg!(windows) {
+            ("ping", json!(["-n", "30", "127.0.0.1"]))
+        } else {
+            ("sleep", json!(["30"]))
+        };
+        let config = json!({"code_editor": {
+            "format_on_save": true,
+            "formatters": {"txt": {"command": command, "args": args}},
+        }});
+        let Some(test) = TestApp::start(&[ExtensionId::Linters], config) else {
+            return;
+        };
+        let file = test.dir.join("home").join("note.txt");
+        std::fs::write(&file, "old").expect("file");
+        let view = first_file;
+        let path = file.clone();
+        test.run(move |app, _| app.open_file(path));
+        test.until("the file", move |app| {
+            view(app).is_some_and(|v| v.is_editable() && v.doc_id.is_some())
+        });
+        test.run(move |app, _| {
+            let buffer = view(app).and_then(|v| v.buffer.as_mut()).expect("a buffer");
+            buffer.insert_text("new ");
+            app.editor_save_active();
+            assert!(view(app).expect("a file").format_then_save);
+        });
+        test.until("the formatter", |_| {
+            threads::live(ExtensionId::Linters) >= 2
+        });
+        test.run(move |app, _| {
+            view(app).expect("a file").cli_diagnostics_stale = true;
+            app.ask_extension_off(ExtensionId::Linters);
+            assert!(!app.extension_on(ExtensionId::Linters));
+            let view = view(app).expect("a file");
+            assert!(!view.formatting && !view.format_then_save);
+            assert!(view.cli_diagnostics.is_empty() && !view.cli_diagnostics_stale);
+        });
+        let saved = file.clone();
+        test.until("the save", move |_| {
+            std::fs::read_to_string(&saved).is_ok_and(|t| t.trim_end() == "new old")
+        });
+        test.until("its threads", |_| threads::live(ExtensionId::Linters) == 0);
+        // Off, a save does not format nor lint.
+        test.run(move |app, _| {
+            let buffer = view(app).and_then(|v| v.buffer.as_mut()).expect("a buffer");
+            buffer.insert_text("very ");
+            app.editor_save_active();
+            assert!(!view(app).expect("a file").formatting);
+            app.editor_run_linter();
+            assert!(!view(app).expect("a file").cli_linting);
+        });
+        test.until("the second save", move |_| {
+            std::fs::read_to_string(&file).is_ok_and(|t| t.trim_end() == "new very old")
+        });
+        assert_eq!(test.run(|_, _| threads::live(ExtensionId::Linters)), 0);
     }
 
     #[test]

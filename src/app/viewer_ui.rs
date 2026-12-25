@@ -4131,6 +4131,9 @@ impl App {
 
     /// Launches a CLI linter job on `lint-worker` for all open editor views of `path`.
     fn trigger_cli_lint_for_path(&mut self, path: &std::path::Path) {
+        if !self.extension_on(ExtensionId::Linters) {
+            return;
+        }
         let project_root = self.sidebar.files.tree.as_ref().map(|t| t.root.clone());
         let overrides = self.settings.config.code_editor.linters.clone();
         let suppress = self
@@ -4192,6 +4195,9 @@ impl App {
     /// Dispatches a `LintRequest::Format` for `(pane_id, index)`.
     /// Returns `true` if a format job was started.
     fn start_format_tab(&mut self, pane_id: TabId, index: usize, then_save: bool) -> bool {
+        if !self.extension_on(ExtensionId::Linters) {
+            return false;
+        }
         let project_root = self.sidebar.files.tree.as_ref().map(|t| t.root.clone());
         let overrides = self.settings.config.code_editor.formatters.clone();
         self.viewer_request += 1;
@@ -4239,6 +4245,34 @@ impl App {
             });
         self.schedule_redraw();
         true
+    }
+
+    /// Linters & Formatters turned off: their processes end and what they
+    /// found goes away. A file that waited for its format is saved as it is.
+    pub(super) fn linters_release(&mut self) {
+        if let Some(worker) = &self.lint_worker {
+            worker.cancel_all();
+        }
+        let mut saves = Vec::new();
+        for tab in self.tabs.tabs_mut() {
+            let pane_id = tab.id;
+            for (index, view) in tab.view.file_views_mut().iter_mut().enumerate() {
+                view.cli_diagnostics.clear();
+                view.cli_diagnostics_stale = false;
+                view.cli_linting = false;
+                view.formatting = false;
+                // An answer on its way is nobody's.
+                view.cli_lint_request = 0;
+                view.format_request = 0;
+                if std::mem::take(&mut view.format_then_save) {
+                    saves.push((pane_id, index));
+                }
+            }
+        }
+        for (pane_id, index) in saves {
+            self.save_editor_tab(pane_id, index);
+        }
+        self.project_refresh_rows();
     }
 
     /// `UserEvent::LocalDiagnosticsReady`: applies local syntax diagnostics if
