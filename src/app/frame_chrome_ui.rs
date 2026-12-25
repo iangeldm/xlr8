@@ -742,7 +742,8 @@ impl App {
                 let Some(ssh) = tab.session.ssh().filter(|_| tab.view.is_terminal()) else {
                     continue;
                 };
-                let Some(bar) = ssh_ui::bar_for(ssh.state(), &ssh.target.host) else {
+                let on = self.extensions.contains(ExtensionId::Ssh);
+                let Some(bar) = ssh_ui::bar_for(ssh.state(), &ssh.target.host, on) else {
                     continue;
                 };
                 let low = {

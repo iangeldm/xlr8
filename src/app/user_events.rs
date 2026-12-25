@@ -872,6 +872,8 @@ impl App {
         }
         let size = self.current_term_size();
         session.resize(size);
+        // SSH turned off while it was starting.
+        self.ssh_stop_late(&mut session);
         let mut tab = Tab::new(id, *session, profile, initial_cwd);
         // Asked from the phone: no change of focus or view (SPEC 29).
         if self.take_remote_spawn(id) {

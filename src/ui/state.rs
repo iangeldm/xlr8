@@ -29,6 +29,8 @@ pub enum SshButton {
     Reconnect,
     WithoutIntegration,
     AlwaysClassic,
+    /// Turns the SSH extension on (SPEC 42).
+    TurnOn,
 }
 
 /// Stable identifier of an interactive UI region.

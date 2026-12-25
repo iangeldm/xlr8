@@ -148,7 +148,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     // restored at startup and saved every second; never the user's.
     let bench_session = (bench_kind == Some(BenchKind::Session)).then(|| {
         let profile =
-            shell::profiles::resolve_startup(None, &settings.config, &mut Vec::new()).name;
+            shell::profiles::resolve_startup(None, &settings.config, true, &mut Vec::new()).name;
         match bench_session::prepare(&profile) {
             Ok(session) => session,
             Err(err) => {
@@ -533,7 +533,13 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
 fn list_profiles(requested: Option<&str>) {
     let (_, settings) = load_settings();
     let mut warnings = Vec::new();
-    let launched = shell::profiles::resolve_startup(requested, &settings.config, &mut warnings);
+    let ssh_on = settings
+        .config
+        .extensions
+        .on()
+        .contains(extensions::ExtensionId::Ssh);
+    let config = &settings.config;
+    let launched = shell::profiles::resolve_startup(requested, config, ssh_on, &mut warnings);
     for warning in &warnings {
         eprintln!("warning: {warning}");
     }

@@ -21,7 +21,7 @@ use crate::bindings::{self, Action, Platform};
 use crate::blocks::{BlockId, InputMode, compute_input_mode};
 use crate::clipboard::{ClipboardKind, ClipboardWorker, PasteTarget};
 use crate::config::theme;
-use crate::config::{LayoutMode, Settings};
+use crate::config::{ConfigWarning, LayoutMode, Settings};
 use crate::editor::highlight::CommandIndex;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
@@ -540,6 +540,8 @@ pub struct App {
     ports_enabled: Arc<std::sync::atomic::AtomicBool>,
     /// Sessions of tabs closed while busy, being stopped (SPEC 14).
     background_close: crate::shutdown::BackgroundClose<TermSession>,
+    /// SSH tabs being stopped because SSH turns off (SPEC 42).
+    ssh_stopping: crate::shutdown::BackgroundClose<TabId>,
     /// Saved order of the restored tabs (to insert the late ones).
     restore_order: std::collections::HashMap<TabId, usize>,
     /// The `session-store` thread (SPEC 14); `None` when another instance
@@ -1053,6 +1055,7 @@ impl App {
             shutdown: crate::shutdown::ShutdownState::Running,
             closing_records: std::collections::HashSet::new(),
             background_close: crate::shutdown::BackgroundClose::default(),
+            ssh_stopping: crate::shutdown::BackgroundClose::default(),
             port_prober: None,
             browser,
             web: None,
@@ -1240,7 +1243,8 @@ impl App {
                     program: self.settings.config.ssh.command.clone(),
                 })
             }),
-            disconnected: false,
+            // Its bar says why, and offers to turn SSH on.
+            disconnected: profile.ssh.is_some() && !self.ssh_usable(),
         }
     }
 
@@ -1270,7 +1274,24 @@ impl App {
 
     /// Resolves the default profile from `config.json`.
     fn default_profile(&self) -> Profile {
-        resolve_startup(None, &self.settings.config, &mut Vec::new())
+        self.startup_profile(None, &mut Vec::new())
+    }
+
+    fn startup_profile(&self, name: Option<&str>, warnings: &mut Vec<ConfigWarning>) -> Profile {
+        let ssh_on = self.extension_on(ExtensionId::Ssh);
+        resolve_startup(name, &self.settings.config, ssh_on, warnings)
+    }
+
+    /// The default profile for a tab that the user opens; says so when it
+    /// is not the one they chose because SSH is off (SPEC 42).
+    fn profile_for_new_tab(&mut self) -> Profile {
+        let mut warnings = Vec::new();
+        let profile = self.startup_profile(None, &mut warnings);
+        // The others were said when xlr8 started.
+        if let Some(notice) = warnings.iter().find(|w| w.path.is_empty()) {
+            self.push_toast(ToastKind::Warning, notice.to_string());
+        }
+        profile
     }
 
     /// Detected profiles merged with the `profiles` of the current config
@@ -1283,12 +1304,16 @@ impl App {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let detected = guard.as_ref()?.clone();
         drop(guard);
-        Some(merge(
+        let mut profiles = merge(
             detected,
             &self.settings.config.profiles,
             self.home_dir.as_deref(),
             &mut Vec::new(),
-        ))
+        );
+        if !self.extension_on(ExtensionId::Ssh) {
+            profiles.retain(|p| p.ssh.is_none());
+        }
+        Some(profiles)
     }
 
     /// Visible shell profiles (detected + custom, excluding `hidden: true`).
@@ -1321,6 +1346,9 @@ impl App {
     /// Reads `~/.ssh/config` and finds `ssh` for a list that just opened
     /// (SPEC 36); the answer lives with the list.
     fn scan_ssh(&self) {
+        if !self.extension_on(ExtensionId::Ssh) {
+            return;
+        }
         crate::ssh::spawn_scan(
             self.settings.config.ssh.clone(),
             self.home_dir.clone(),
@@ -1329,6 +1357,9 @@ impl App {
     }
 
     fn on_ssh_config(&mut self, scan: crate::ssh::config_file::SshScan) {
+        if !self.extension_on(ExtensionId::Ssh) {
+            return;
+        }
         let imported =
             crate::shell::profiles::imported(&scan.hosts, &self.settings.config.profiles);
         if let Some(state) = self.settings_ui.as_mut()
@@ -1482,11 +1513,7 @@ impl App {
     /// resolved profile for the chrome bars.
     fn startup_launch(&self) -> (Launch, Option<String>, Profile) {
         let mut warnings = Vec::new();
-        let profile = resolve_startup(
-            self.requested_profile.as_deref(),
-            &self.settings.config,
-            &mut warnings,
-        );
+        let profile = self.startup_profile(self.requested_profile.as_deref(), &mut warnings);
         for warning in &warnings {
             log::warn!("profile: {warning}");
         }
@@ -2284,6 +2311,7 @@ impl ApplicationHandler<UserEvent> for App {
         let session_at = self.flush_session_meta(now);
         let shutdown_at = self.shutdown_tick(now, event_loop);
         let background_at = self.background_close_tick(now);
+        let ssh_stop_at = self.ssh_stop_tick(now);
         let scrollbar_at = self.scrollbars.next_hide(now);
         self.run_pending_detach(event_loop);
         let detached_at = self.detached_tick(now);
@@ -2347,6 +2375,7 @@ impl ApplicationHandler<UserEvent> for App {
             sql_at,
             files_drag_at,
             background_at,
+            ssh_stop_at,
             shutdown_at,
         ]
         .into_iter()

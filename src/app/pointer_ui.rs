@@ -2011,7 +2011,7 @@ impl App {
             WidgetId::Project(hit) => self.project_click(hit),
             WidgetId::SessionGroup(group) => self.focus_group(group),
             WidgetId::SessionGroupAdd(group) => {
-                let profile = self.default_profile();
+                let profile = self.profile_for_new_tab();
                 self.spawn_in_group(profile, group);
             }
             WidgetId::NewGroup => self.open_new_group(),

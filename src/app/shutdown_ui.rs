@@ -419,6 +419,21 @@ impl App {
     }
 }
 
+/// Whether nothing runs in the shell of `session`.
+pub(super) fn is_idle(session: &TermSession) -> bool {
+    shutdown::busy(&probe_session(session)) == Busy::No
+}
+
+/// Whether something is known to run in it.
+pub(super) fn runs_something(session: &TermSession) -> bool {
+    shutdown::busy(&probe_session(session)) == Busy::Yes
+}
+
+/// Whether what ran in it ended, after one or two Ctrl+C.
+pub(super) fn has_stopped(session: &TermSession, second_ctrl_c_sent: bool) -> bool {
+    shutdown::stopped(&probe_session(session), second_ctrl_c_sent)
+}
+
 /// What closing needs to know about a session.
 fn probe_session(session: &TermSession) -> TabProbe {
     let mode = *session.term().lock().mode();

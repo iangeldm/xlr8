@@ -1730,6 +1730,7 @@ mod tests {
                 crate::shell::profiles::resolve_startup(
                     None,
                     &settings::Config::default(),
+                    true,
                     &mut Vec::new(),
                 )
                 .command_builder(None),

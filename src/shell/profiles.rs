@@ -228,12 +228,16 @@ pub fn imported(hosts: &[config_file::SshHost], user: &[ProfileConfig]) -> Vec<P
         .collect()
 }
 
+/// The host of `~/.ssh/config` that the imported profile `name` is for.
+pub fn imported_alias(name: &str) -> Option<&str> {
+    let (head, alias) = name.split_at_checked(ssh::IMPORTED_PREFIX.len())?;
+    (head.eq_ignore_ascii_case(ssh::IMPORTED_PREFIX) && !alias.is_empty()).then_some(alias)
+}
+
 /// The imported profile called `name`. Reads `~/.ssh/config`: only for a
 /// name the user asked for.
 fn ssh_by_name(name: &str, config: &Config, home: Option<&Path>) -> Option<Profile> {
-    let prefix = ssh::IMPORTED_PREFIX;
-    name.get(..prefix.len())
-        .filter(|head| head.eq_ignore_ascii_case(prefix))?;
+    imported_alias(name)?;
     if !config.ssh.read_ssh_config {
         return None;
     }
@@ -308,15 +312,17 @@ pub fn list_all(config: &Config) -> Vec<Profile> {
 pub fn resolve_startup(
     requested: Option<&str>,
     config: &Config,
+    ssh_on: bool,
     warnings: &mut Vec<ConfigWarning>,
 ) -> Profile {
-    resolve_with(&RealSystem, requested, config, warnings)
+    resolve_with(&RealSystem, requested, config, ssh_on, warnings)
 }
 
 pub(crate) fn resolve_with(
     sys: &dyn System,
     requested: Option<&str>,
     config: &Config,
+    ssh_on: bool,
     warnings: &mut Vec<ConfigWarning>,
 ) -> Profile {
     let home = sys.home();
@@ -345,8 +351,18 @@ pub(crate) fn resolve_with(
             .iter()
             .find(|p| p.name.eq_ignore_ascii_case(name))
             .map(|p| (*p).clone())
-            .or_else(|| wsl_by_name(sys, name))
-            .or_else(|| ssh_by_name(name, config, home.as_deref()));
+            .or_else(|| wsl_by_name(sys, name));
+        // With SSH off `~/.ssh/config` is not read (SPEC 42).
+        let is_ssh = found
+            .as_ref()
+            .map_or_else(|| imported_alias(name).is_some(), |p| p.ssh.is_some());
+        if is_ssh && !ssh_on {
+            let fallback = platform_default(sys, &local);
+            let message = format!("SSH is off: opened {}", fallback.name);
+            warnings.push(ConfigWarning::new("", message));
+            return fallback;
+        }
+        let found = found.or_else(|| ssh_by_name(name, config, home.as_deref()));
         let missing = if found.is_some() {
             ssh::NO_PROGRAM
         } else {
@@ -367,14 +383,15 @@ pub(crate) fn resolve_with(
 
 /// The profiles of the saved tabs (SPEC 14), with one detection for all of
 /// them: `None` where the saved name is no longer a visible profile.
-pub fn resolve_saved(names: &[&str], config: &Config) -> Vec<Option<Profile>> {
-    resolve_saved_with(&RealSystem, names, config)
+pub fn resolve_saved(names: &[&str], config: &Config, ssh_on: bool) -> Vec<Option<Profile>> {
+    resolve_saved_with(&RealSystem, names, config, ssh_on)
 }
 
 pub(crate) fn resolve_saved_with(
     sys: &dyn System,
     names: &[&str],
     config: &Config,
+    ssh_on: bool,
 ) -> Vec<Option<Profile>> {
     let home = sys.home();
     let profiles = merge(
@@ -392,7 +409,10 @@ pub(crate) fn resolve_saved_with(
                 .find(|p| p.name.eq_ignore_ascii_case(name))
                 .cloned()
                 .or_else(|| wsl_by_name(sys, name))
-                .or_else(|| ssh_by_name(name, config, home.as_deref()))
+                .or_else(|| match ssh_on {
+                    true => ssh_by_name(name, config, home.as_deref()),
+                    false => None,
+                })
         })
         .collect()
 }
@@ -649,7 +669,7 @@ mod tests {
             config: &Config,
         ) -> (String, Vec<ConfigWarning>) {
             let mut warnings = Vec::new();
-            let p = resolve_with(sys, requested, config, &mut warnings);
+            let p = resolve_with(sys, requested, config, true, &mut warnings);
             (p.name, warnings)
         }
 
@@ -664,7 +684,7 @@ mod tests {
             assert_eq!(resolve(&no_pwsh, None, &config).0, "Windows PowerShell");
             let bare = FakeSystem::default();
             let mut warnings = Vec::new();
-            let p = resolve_with(&bare, None, &config, &mut warnings);
+            let p = resolve_with(&bare, None, &config, true, &mut warnings);
             assert_eq!(p.command, PathBuf::from("cmd.exe"));
         }
 
@@ -702,6 +722,7 @@ mod tests {
                 &sys().file(r"C:\Windows\System32\wsl.exe"),
                 &["powershell", "Git Bash", "WSL: Debian", "Gone"],
                 &config,
+                true,
             );
             let names: Vec<Option<&str>> = got
                 .iter()
@@ -726,7 +747,7 @@ mod tests {
                 ..Config::default()
             };
             let mut warnings = Vec::new();
-            let p = resolve_with(&with_wsl, None, &config, &mut warnings);
+            let p = resolve_with(&with_wsl, None, &config, true, &mut warnings);
             assert!(warnings.is_empty());
             assert_eq!(p.name, "WSL: Ubuntu");
             assert_eq!(p.command, PathBuf::from(r"C:\Windows\System32\wsl.exe"));
@@ -761,7 +782,7 @@ mod tests {
                 ..Config::default()
             };
             let mut warnings = Vec::new();
-            let p = resolve_with(&sys(), None, &config, &mut warnings);
+            let p = resolve_with(&sys(), None, &config, true, &mut warnings);
             assert!(!p.detected);
             assert_eq!(p.cwd, Some(PathBuf::from(r"C:\Users\me\dev")));
         }
@@ -783,14 +804,14 @@ mod tests {
         #[test]
         fn platform_rule_uses_shell() {
             let mut warnings = Vec::new();
-            let p = resolve_with(&sys(), None, &Config::default(), &mut warnings);
+            let p = resolve_with(&sys(), None, &Config::default(), true, &mut warnings);
             assert_eq!(p.name, "zsh");
             let bare = FakeSystem::default();
-            let p = resolve_with(&bare, None, &Config::default(), &mut warnings);
+            let p = resolve_with(&bare, None, &Config::default(), true, &mut warnings);
             assert_eq!(p.command, PathBuf::from("/bin/sh"));
             // $SHELL pointing at a file that is gone still launches it.
             let gone = FakeSystem::default().var("SHELL", "/opt/ksh");
-            let p = resolve_with(&gone, None, &Config::default(), &mut warnings);
+            let p = resolve_with(&gone, None, &Config::default(), true, &mut warnings);
             assert_eq!(p.command, PathBuf::from("/opt/ksh"));
             assert!(warnings.is_empty());
         }
@@ -802,9 +823,9 @@ mod tests {
                 ..Config::default()
             };
             let mut warnings = Vec::new();
-            let p = resolve_with(&sys(), None, &config, &mut warnings);
+            let p = resolve_with(&sys(), None, &config, true, &mut warnings);
             assert_eq!(p.name, "bash");
-            let p = resolve_with(&sys(), Some("No existe"), &config, &mut warnings);
+            let p = resolve_with(&sys(), Some("No existe"), &config, true, &mut warnings);
             assert_eq!(p.name, "zsh");
             assert_eq!(warnings.len(), 1);
             assert_eq!(warnings[0].path, "--profile");

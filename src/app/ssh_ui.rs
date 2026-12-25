@@ -3,6 +3,7 @@
 
 use winit::event_loop::ActiveEventLoop;
 
+use super::extensions_ui::Release;
 use super::*;
 use crate::config::IntegrationMode;
 use crate::config::patch::ConfigPatch;
@@ -30,6 +31,7 @@ pub(super) struct SshBar {
 }
 
 const NONE: &[(SshButton, &str)] = &[];
+const TURN_ON: &[(SshButton, &str)] = &[(SshButton::TurnOn, "Turn on")];
 const RECONNECT: &[(SshButton, &str)] = &[(SshButton::Reconnect, "Reconnect")];
 const BOOT_FAILED: &[(SshButton, &str)] = &[
     (
@@ -42,10 +44,12 @@ const BOOT_FAILED: &[(SshButton, &str)] = &[
     ),
 ];
 
-/// The bar for a tab in `state` connected (or not) to `host`.
-pub(super) fn bar_for(state: SshState, host: &str) -> Option<SshBar> {
+/// The bar for a tab in `state` connected (or not) to `host`, with the SSH
+/// extension `on` or off.
+pub(super) fn bar_for(state: SshState, host: &str, on: bool) -> Option<SshBar> {
     let (text, buttons) = match state {
         SshState::Connecting | SshState::Open => return None,
+        _ if !on => ("SSH is off".to_owned(), TURN_ON),
         SshState::BootFailed => ("Shell integration did not start".to_owned(), BOOT_FAILED),
         SshState::Closed { code } => (
             format!("Connection to {host} closed (code {code})"),
@@ -56,6 +60,10 @@ pub(super) fn bar_for(state: SshState, host: &str) -> Option<SshBar> {
         SshState::Restored => (format!("Disconnected from {host}"), RECONNECT),
     };
     Some(SshBar { text, buttons })
+}
+
+fn is_running(tab: &crate::tabs::Tab) -> bool {
+    tab.session.ssh().is_some() && !is_down(&tab.session)
 }
 
 /// Whether nothing runs behind the tab: the keyboard belongs to the bar.
@@ -323,7 +331,8 @@ impl App {
         else {
             return;
         };
-        if state == (SshState::Closed { code: 0 }) {
+        // The tabs that SSH ended by turning off keep their output.
+        if state == (SshState::Closed { code: 0 }) && self.ssh_usable() {
             self.close_tab(id, event_loop);
         } else {
             self.mark_session_dirty();
@@ -331,8 +340,115 @@ impl App {
         }
     }
 
+    /// Whether tabs may connect: on, and not turning off.
+    pub(super) fn ssh_usable(&self) -> bool {
+        let ssh = ExtensionId::Ssh;
+        self.extension_on(ssh) && !self.extensions_stopping.contains(ssh)
+    }
+
+    /// What turning SSH off closes.
+    pub(super) fn ssh_work(&self) -> Vec<String> {
+        const SHOWN: usize = 5;
+        let running = self.tabs.tabs().iter().filter(|t| is_running(t));
+        let mut work: Vec<String> = running
+            .map(|tab| {
+                let host = tab.session.ssh().map_or("", |s| s.target.host.as_str());
+                if super::shutdown_ui::runs_something(&tab.session) {
+                    format!("Connection to {host}, running a command")
+                } else {
+                    format!("Connection to {host}")
+                }
+            })
+            .collect();
+        if work.len() > SHOWN + 1 {
+            let more = work.len() - SHOWN;
+            work.truncate(SHOWN);
+            work.push(format!("{more} more connections"));
+        }
+        work
+    }
+
+    /// Turns SSH off: its tabs stop as when xlr8 closes, and stay with
+    /// their output. [`Self::ssh_stop_tick`] says when they are down.
+    pub(super) fn ssh_off(&mut self) -> Release {
+        if matches!(self.prompt, Prompt::Forwards(_)) {
+            self.prompt = Prompt::None;
+        }
+        let running = self.tabs.tabs().iter().filter(|t| is_running(t));
+        let running: Vec<TabId> = running.map(|t| t.id).collect();
+        if running.is_empty() {
+            return Release::Done;
+        }
+        let now = Instant::now();
+        for id in running {
+            let Some(tab) = self.tabs.get_mut(id) else {
+                continue;
+            };
+            if super::shutdown_ui::is_idle(&tab.session) {
+                tab.session.close_pty();
+            } else {
+                tab.session.interrupt();
+                self.ssh_stopping.push(id, now);
+            }
+        }
+        Release::Later
+    }
+
+    /// Advances the stop of the SSH tabs; returns when to come back.
+    pub(super) fn ssh_stop_tick(&mut self, now: Instant) -> Option<Instant> {
+        if !self.extensions_stopping.contains(ExtensionId::Ssh) {
+            // Turned on again meanwhile.
+            if self.ssh_stopping.len() > 0 {
+                self.ssh_stopping = Default::default();
+            }
+            return None;
+        }
+        let timeout = self.settings.config.session.close_timeout_ms;
+        let tabs = std::cell::RefCell::new(&mut self.tabs);
+        let next = self.ssh_stopping.tick(
+            now,
+            Duration::from_millis(timeout.into()),
+            |&id, second| {
+                let mut tabs = tabs.borrow_mut();
+                let Some(tab) = tabs.get_mut(id) else {
+                    return true;
+                };
+                let stopped = super::shutdown_ui::has_stopped(&tab.session, second);
+                if stopped {
+                    // Its command ended: the connection goes too.
+                    tab.session.close_pty();
+                }
+                stopped
+            },
+            |&id| {
+                if let Some(tab) = tabs.borrow().get(id) {
+                    tab.session.interrupt();
+                }
+            },
+            |&mut id| {
+                if let Some(tab) = tabs.borrow_mut().get_mut(id) {
+                    tab.session.close_pty();
+                }
+            },
+        );
+        // The end of each process wakes the loop.
+        if !self.tabs.tabs().iter().any(is_running) {
+            self.extension_released(ExtensionId::Ssh, Ok(()));
+            self.mark_session_dirty();
+        }
+        next
+    }
+
+    /// A connection that was on its way when SSH turned off ends at once.
+    pub(super) fn ssh_stop_late(&self, session: &mut TermSession) {
+        if session.ssh().is_some() && !is_down(session) && !self.ssh_usable() {
+            session.close_pty();
+        }
+    }
+
     pub(super) fn ssh_button(&mut self, id: TabId, button: SshButton) {
         match button {
+            SshButton::TurnOn => self.set_extension(ExtensionId::Ssh, true),
             SshButton::Reconnect => self.ssh_reconnect(id, false),
             SshButton::WithoutIntegration => self.ssh_reconnect(id, true),
             SshButton::AlwaysClassic => {
@@ -344,6 +460,9 @@ impl App {
 
     /// Connects tab `id` again in its last cwd on the host.
     pub(super) fn ssh_reconnect(&mut self, id: TabId, classic: bool) {
+        if !self.ssh_usable() {
+            return;
+        }
         let Some(tab) = self.tabs.get(id) else {
             return;
         };
@@ -385,6 +504,7 @@ impl App {
     ) {
         match session {
             Ok(mut session) => {
+                self.ssh_stop_late(&mut session);
                 let size = self.tabs.get(id).map(|tab| tab.session.size());
                 if let (Some(size), Some(tab)) = (size, self.tabs.get_mut(id)) {
                     session.resize(size);
@@ -455,18 +575,21 @@ mod tests {
 
     #[test]
     fn bars() {
-        assert_eq!(bar_for(SshState::Open, "api"), None);
-        assert_eq!(bar_for(SshState::Connecting, "api"), None);
-        let closed = bar_for(SshState::Closed { code: 255 }, "api").expect("bar");
+        assert_eq!(bar_for(SshState::Open, "api", true), None);
+        assert_eq!(bar_for(SshState::Connecting, "api", true), None);
+        let closed = bar_for(SshState::Closed { code: 255 }, "api", true).expect("bar");
         assert_eq!(closed.text, "Connection to api closed (code 255)");
         assert_eq!(closed.buttons, RECONNECT);
-        let gone = bar_for(SshState::Restored, "").expect("bar");
+        let gone = bar_for(SshState::Restored, "", true).expect("bar");
         assert_eq!(
             (gone.text.as_str(), gone.buttons),
             ("Profile not found", NONE)
         );
-        let failed = bar_for(SshState::BootFailed, "api").expect("bar");
+        let failed = bar_for(SshState::BootFailed, "api", true).expect("bar");
         assert_eq!(failed.buttons.len(), 2);
+        let off = bar_for(SshState::Closed { code: 0 }, "api", false).expect("bar");
+        assert_eq!((off.text.as_str(), off.buttons), ("SSH is off", TURN_ON));
+        assert_eq!(bar_for(SshState::Open, "api", false), None);
     }
 
     #[test]

@@ -485,6 +485,7 @@ impl App {
             ExtensionId::Sql => self.sql_work(),
             ExtensionId::Browser => self.browser_work(),
             ExtensionId::Remote => self.remote_work(),
+            ExtensionId::Ssh => self.ssh_work(),
             _ => Vec::new(),
         }
     }
@@ -497,6 +498,7 @@ impl App {
             ExtensionId::Sql => self.sql_off(),
             ExtensionId::Browser => self.browser_release(),
             ExtensionId::Remote => self.remote_off(),
+            ExtensionId::Ssh => return self.ssh_off(),
             ExtensionId::LanguageServers => self.lsp_release(),
             ExtensionId::Linters => self.linters_release(),
             ExtensionId::AiCommit => self.ai_release(),
@@ -1148,6 +1150,120 @@ mod tests {
             assert!(app.remote.is_none() && !app.settings.config.remote.enabled);
         });
         assert_eq!(std::fs::read_to_string(&file).expect("devices"), before);
+    }
+
+    /// A profile whose `ssh` greets and stays, whatever its arguments are.
+    fn fake_host(test_dir: &std::path::Path) -> serde_json::Value {
+        let file = test_dir.join(if cfg!(windows) { "ssh.cmd" } else { "ssh.sh" });
+        let text = if cfg!(windows) {
+            "@echo hello from the host\r\n@ping -n 60 127.0.0.1 >nul\r\n"
+        } else {
+            "#!/bin/sh\necho hello from the host\nexec sleep 60\n"
+        };
+        std::fs::write(&file, text).expect("a fake ssh");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(&file, mode).expect("executable");
+        }
+        json!({
+            "ssh": {"command": file.display().to_string()},
+            "default_profile": "web",
+            "session": {"close_timeout_ms": 1000},
+            "profiles": [
+                {"name": "web", "integration": "off", "ssh": {"host": "web.invalid"}},
+            ],
+        })
+    }
+
+    fn ssh_tab(app: &App) -> Option<&crate::tabs::Tab> {
+        let mut tabs = app.tabs.tabs().iter();
+        tabs.find(|t| t.session.ssh().is_some())
+    }
+
+    fn said_hello(app: &App) -> bool {
+        ssh_tab(app).is_some_and(|tab| {
+            let term = tab.session.term().lock();
+            crate::restore::snapshot::term_text(&term, 100).contains("hello from the host")
+        })
+    }
+
+    fn ssh_bar(app: &App) -> Option<String> {
+        let ssh = ssh_tab(app)?.session.ssh()?;
+        let on = app.extension_on(ExtensionId::Ssh);
+        Some(super::super::ssh_ui::bar_for(ssh.state(), &ssh.target.host, on)?.text)
+    }
+
+    #[test]
+    fn ssh_off_ends_its_tabs_and_keeps_their_output() {
+        use crate::ui::state::SshButton;
+        let Some(test) = TestApp::start(&[ExtensionId::Ssh], json!({})) else {
+            return;
+        };
+        test.reload(fake_host(&test.dir), &[ExtensionId::Ssh]);
+        test.run(|app, _| {
+            *app.profiles.lock().expect("profiles") = Some(Vec::new());
+            let mut profiles = app.visible_profiles().into_iter();
+            let web = profiles.find(|p| p.name == "web").expect("the profile");
+            app.spawn_tab(web);
+        });
+        test.until("the connection", |app| said_hello(app));
+        test.run(|app, _| {
+            assert!(app.ssh_work()[0].starts_with("Connection to web.invalid"));
+            app.toggle_extensions_view();
+            app.ask_extension_off(ExtensionId::Ssh);
+            assert!(matches!(app.prompt, Prompt::ExtensionConfirm(_)));
+            app.extension_confirm_button(TURN_OFF);
+            // It waits for `ssh`, and its switch with it.
+            assert!(app.extension_states().stopping.contains(ExtensionId::Ssh));
+            app.press_extension_switch(ExtensionId::Ssh);
+            assert!(app.extension_states().stopping.contains(ExtensionId::Ssh));
+        });
+        test.until("SSH off", |app| !app.extension_on(ExtensionId::Ssh));
+        let id = test.run(|app, _| {
+            let tab = ssh_tab(app).expect("its tab stays");
+            let id = tab.id;
+            assert!(tab.session.has_exited() && said_hello(app));
+            assert_eq!(ssh_bar(app).as_deref(), Some("SSH is off"));
+            assert_eq!(app.ssh_stop_tick(Instant::now()), None);
+            assert!(app.visible_profiles().iter().all(|p| p.ssh.is_none()));
+            app.ssh_reconnect(id, false);
+            app.ssh_button(id, SshButton::TurnOn);
+            assert!(app.extension_on(ExtensionId::Ssh));
+            let bar = ssh_bar(app).expect("not connected by itself");
+            assert!(bar.starts_with("Connection to web.invalid closed"), "{bar}");
+            id
+        });
+        assert_eq!(threads::live(ExtensionId::Ssh), 0);
+        test.run(move |app, _| app.ssh_button(id, SshButton::Reconnect));
+        test.until("the connection again", |app| {
+            ssh_bar(app).is_none() && ssh_tab(app).is_some_and(|t| !t.session.has_exited())
+        });
+    }
+
+    #[test]
+    fn ssh_off_opens_the_platform_profile_instead() {
+        let Some(test) = TestApp::start(&[], json!({})) else {
+            return;
+        };
+        test.reload(fake_host(&test.dir), &[]);
+        // It would be found if somebody looked.
+        let ssh = test.dir.join("home").join(".ssh");
+        std::fs::create_dir_all(&ssh).expect("folder");
+        std::fs::write(ssh.join("config"), "Host box\n").expect("config");
+        test.run(|app, _| {
+            let (launch, notice, profile) = app.startup_launch();
+            assert!(launch.ssh.is_none() && profile.ssh.is_none());
+            let expected = format!("SSH is off: opened {}", profile.name);
+            assert_eq!(notice.as_deref(), Some(expected.as_str()));
+            app.requested_profile = Some("SSH: box".to_owned());
+            let (_, notice, _) = app.startup_launch();
+            assert_eq!(notice.as_deref(), Some(expected.as_str()));
+            // Nor by the lists that show the hosts.
+            app.open_profile_menu(None);
+            assert_eq!(threads::live(ExtensionId::Ssh), 0);
+        });
     }
 
     #[test]

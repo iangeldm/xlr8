@@ -334,7 +334,7 @@ impl App {
                 true
             }
             Action::NewTab => {
-                let profile = self.default_profile();
+                let profile = self.profile_for_new_tab();
                 self.spawn_tab(profile);
                 true
             }

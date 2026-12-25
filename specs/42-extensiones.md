@@ -376,7 +376,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-11, AC-20
   - Commit: `feat(extensions): make Remote optional`
 
-- [ ] **Paso 12: SSH**
+- [x] **Paso 12: SSH**
   - Archivos: `src/app/ssh_ui.rs`, `src/ssh/session.rs`, `src/app.rs`, `src/shell/profiles.rs`, `src/app/session_ui.rs`, `src/app/palette_ui.rs`, `src/app/extensions_ui.rs`
   - Hacer: todo lo de «SSH desactivada» y la parada de pestañas con los plazos de `src/shutdown.rs`.
   - Comprobar: `cargo test ssh_off`

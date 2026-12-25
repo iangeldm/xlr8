@@ -11,6 +11,7 @@ use winit::window::{Fullscreen, WindowAttributes};
 
 use super::App;
 use crate::event::TabId;
+use crate::extensions::ExtensionId;
 use crate::restore::model::{
     self, ExpandedDirs, LayoutSnapshot, MAX_EXPANDED_PER_ROOT, MAX_EXPANDED_ROOTS, SessionFile,
     ViewSnapshot, WindowSnapshot,
@@ -20,7 +21,7 @@ use crate::restore::store::{BlockMeta, SessionMeta, StoreLimits, StoreRequest, T
 use crate::restore::window::{MonitorInfo, place};
 use crate::session::{Launch, TermSession};
 use crate::shell::detect::RealSystem;
-use crate::shell::profiles::{Profile, resolve_saved};
+use crate::shell::profiles::{Profile, imported_alias, resolve_saved};
 use crate::shell::record::{AbsLine, CommandRecord};
 use crate::tabs::Tab;
 use crate::ui::viewer::{DiffView, EditorWindow, FileView, TabView};
@@ -164,7 +165,8 @@ impl App {
             None => self.data_dir.as_ref().map(|d| d.join("session")),
         };
         let names: Vec<&str> = file.tabs.iter().map(|t| t.profile.as_str()).collect();
-        let profiles = resolve_saved(&names, &self.settings.config);
+        let ssh_on = self.extension_on(ExtensionId::Ssh);
+        let profiles = resolve_saved(&names, &self.settings.config, ssh_on);
         let mut missing = Vec::new();
         let plan = file
             .tabs
@@ -176,7 +178,9 @@ impl App {
                 let ssh = saved.remote_cwd.is_some();
                 let mut profile = profile.unwrap_or_else(|| {
                     if ssh {
-                        return missing_host(&saved.profile);
+                        // Off, `~/.ssh/config` was not read.
+                        let alias = imported_alias(&saved.profile).filter(|_| !ssh_on);
+                        return missing_host(&saved.profile, alias.unwrap_or_default());
                     }
                     if !missing.contains(&saved.profile) {
                         missing.push(saved.profile.clone());
@@ -736,11 +740,14 @@ fn tab_meta(
     }
 }
 
-/// The profile of a restored SSH tab whose profile is gone: no host, so
-/// its bar says so and offers nothing.
-fn missing_host(name: &str) -> Profile {
+/// The profile of a restored SSH tab whose profile was not found: without a
+/// `host`, its bar says so and offers nothing.
+fn missing_host(name: &str, host: &str) -> Profile {
     Profile {
-        ssh: Some(Box::default()),
+        ssh: Some(Box::new(crate::ssh::SshTarget {
+            host: host.to_owned(),
+            ..Default::default()
+        })),
         detected: false,
         ..Profile::detected(name, std::path::PathBuf::from("ssh"))
     }
