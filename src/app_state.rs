@@ -1,6 +1,5 @@
 //! `data_dir/state.json` (SPEC 12): local state of this machine, not
-//! preferences (so it is never exported): today only whether the welcome
-//! screen was seen. SPEC 14 can add to it.
+//! preferences (so it is never exported): what was seen or done once.
 //!
 //! Read once at startup; a missing or invalid file is the default (the
 //! invalid one with a warning), it never blocks startup. Written atomically
@@ -22,6 +21,12 @@ pub struct AppState {
     pub version: u32,
     /// The welcome screen was dismissed once.
     pub welcome_seen: bool,
+    /// The extensions in use were kept when updating to v1.16.0 (SPEC 42).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub extensions_migrated: bool,
+    /// The offer of Language Servers over the code was dismissed.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lsp_hint_dismissed: bool,
 }
 
 impl Default for AppState {
@@ -29,6 +34,8 @@ impl Default for AppState {
         Self {
             version: STATE_VERSION,
             welcome_seen: false,
+            extensions_migrated: false,
+            lsp_hint_dismissed: false,
         }
     }
 }

@@ -249,12 +249,18 @@ fn validate(paths: &Paths, src: &Path) -> Result<Validated, TransferError> {
     let mut config = bundle.config.clone();
     if let Some(object) = config.as_object_mut() {
         object.shift_remove("remote");
-        let local = std::fs::read_to_string(paths.config_file())
+        let mut local = std::fs::read_to_string(paths.config_file())
             .ok()
             .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-            .and_then(|mut value| value.get_mut("remote").map(Value::take));
-        if let Some(remote) = local {
-            object.insert("remote".to_owned(), remote);
+            .unwrap_or_default();
+        // The extensions stay too when the bundle does not have them, as the
+        // ones made before v1.16.0.
+        for key in ["remote", "extensions"] {
+            if !object.contains_key(key)
+                && let Some(value) = local.get_mut(key).map(Value::take)
+            {
+                object.insert(key.to_owned(), value);
+            }
         }
     }
     let config_text = pretty(&config)?;
@@ -964,6 +970,36 @@ mod tests {
         assert_eq!(read_json(&to.stats_file())["totals"]["succeeded"], 9);
         assert!(!to.data_dir.join("stats.json.bak").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn migrate_import_without_extensions_keeps_the_local_ones() {
+        let dir = temp_dir("extensions");
+        let paths = paths_in(&dir);
+        let local = r#"{"version":1,"extensions":{"api":true}}"#;
+        write(&paths.config_file(), local);
+        let out = dir.join("bundle.json");
+        export(&paths, &out, ExportOptions::default()).unwrap();
+        let mut bundle = read_json(&out);
+        assert_eq!(bundle["config"]["extensions"], json!({"api": true}));
+
+        // With its own section, the bundle wins.
+        bundle["config"]["extensions"] = json!({"ssh": true});
+        write(&out, &bundle.to_string());
+        import(&paths, &out).unwrap();
+        let config = read_json(&paths.config_file());
+        assert_eq!(config["extensions"], json!({"ssh": true}));
+
+        write(&paths.config_file(), local);
+        bundle["config"]
+            .as_object_mut()
+            .unwrap()
+            .remove("extensions");
+        write(&out, &bundle.to_string());
+        import(&paths, &out).unwrap();
+        let config = read_json(&paths.config_file());
+        assert_eq!(config["extensions"], json!({"api": true}));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

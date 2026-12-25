@@ -33,6 +33,7 @@ use self::paths::Paths;
 use self::ssh::{SshConfig, SshGlobal};
 use self::theme::{Theme, Variant};
 use crate::bindings::{Keymap, Platform};
+use crate::extensions::{ExtensionId, ExtensionSet};
 use crate::lint::{CustomFormatterConfig, CustomLinterConfig, LinterOutputFormat};
 
 /// Current `config.json` format version.
@@ -78,6 +79,7 @@ const CONFIG_KEYS: &[&str] = &[
     "remote",
     "updates",
     "ssh",
+    "extensions",
     "keybindings",
 ];
 
@@ -190,6 +192,8 @@ pub struct Config {
     pub remote: RemoteConfig,
     /// SSH connections (SPEC 36).
     pub ssh: SshGlobal,
+    /// Optional features (SPEC 42): `true` turns one on.
+    pub extensions: ExtensionsConfig,
     /// Shortcut overrides: action → combination (`"ctrl+shift+c"`), `null`
     /// disables it. `windows`, `linux` and `macos` override the general map on
     /// their OS.
@@ -234,8 +238,60 @@ impl Default for Config {
             api: ApiConfig::default(),
             sql: SqlConfig::default(),
             remote: RemoteConfig::default(),
+            extensions: ExtensionsConfig::default(),
             keybindings: KeybindingsConfig::default(),
         }
+    }
+}
+
+/// Which optional features are on (SPEC 42).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(JsonSchema))]
+#[serde(default)]
+#[cfg_attr(test, schemars(deny_unknown_fields))]
+pub struct ExtensionsConfig {
+    /// API client.
+    pub api: bool,
+    /// SQL client.
+    pub sql: bool,
+    /// Built-in browser and Live Preview.
+    pub browser: bool,
+    /// Terminals from the phone. Turning it on does not open the access: that is `remote.enabled`.
+    pub remote: bool,
+    /// SSH profiles, hosts and port forwarding.
+    pub ssh: bool,
+    /// Language servers of the code editor.
+    pub language_servers: bool,
+    /// Command-line linters and formatters.
+    pub linters: bool,
+    /// AI commit messages.
+    pub ai_commit: bool,
+    /// Text utilities of the command palette.
+    pub utilities: bool,
+}
+
+impl ExtensionsConfig {
+    pub fn slot(&mut self, id: ExtensionId) -> &mut bool {
+        match id {
+            ExtensionId::Api => &mut self.api,
+            ExtensionId::Sql => &mut self.sql,
+            ExtensionId::Browser => &mut self.browser,
+            ExtensionId::Remote => &mut self.remote,
+            ExtensionId::Ssh => &mut self.ssh,
+            ExtensionId::LanguageServers => &mut self.language_servers,
+            ExtensionId::Linters => &mut self.linters,
+            ExtensionId::AiCommit => &mut self.ai_commit,
+            ExtensionId::Utilities => &mut self.utilities,
+        }
+    }
+
+    /// The ones that are on and this build has.
+    pub fn on(mut self) -> ExtensionSet {
+        ExtensionId::ALL
+            .iter()
+            .copied()
+            .filter(|&id| *self.slot(id))
+            .collect()
     }
 }
 
@@ -2283,6 +2339,21 @@ pub fn parse_config(
         None => d.ssh.clone(),
     };
 
+    let extensions = match r.section(root, "extensions", "") {
+        Some(obj) => {
+            let p = "extensions";
+            // The ones that this build leaves out are accepted too.
+            let specs = crate::extensions::specs();
+            r.unknown_keys(obj, p, &specs.iter().map(|s| s.key).collect::<Vec<_>>());
+            let mut on = d.extensions;
+            for spec in specs {
+                *on.slot(spec.id) = r.boolean(obj, spec.key, p, false);
+            }
+            on
+        }
+        None => d.extensions,
+    };
+
     let keybindings = match r.section(root, "keybindings", "") {
         Some(obj) => r.keybindings(obj),
         None => d.keybindings.clone(),
@@ -2328,6 +2399,7 @@ pub fn parse_config(
         project,
         gpu,
         ssh,
+        extensions,
         keybindings,
     })
 }

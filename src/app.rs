@@ -25,6 +25,7 @@ use crate::config::{LayoutMode, Settings};
 use crate::editor::highlight::CommandIndex;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
+use crate::extensions::{ExtensionSet, migrate};
 use crate::git::GitWorker;
 use crate::history::stats::{ActiveTimer, Stats};
 use crate::history::store::{HistoryStore, StoreEvent};
@@ -94,6 +95,8 @@ mod bench_workspace_ui;
 mod browser_ui;
 mod detach_ui;
 mod diff_ui;
+mod extensions_ui;
+pub use extensions_ui::ExtensionsEvent;
 mod files_ui;
 mod float_ui;
 mod lsp_ui;
@@ -143,6 +146,12 @@ const DEFAULT_SIZE: LogicalSize<u32> = LogicalSize::new(1024, 640);
 const DEFAULT_REFRESH_MILLIHERTZ: u32 = 60_000;
 
 pub struct App {
+    /// The optional features that are on (SPEC 42).
+    extensions: ExtensionSet,
+    /// What is left to do about them after an update.
+    extensions_step: migrate::Step,
+    /// Where `config.json` is; `None` without a config directory.
+    paths: Option<crate::config::paths::Paths>,
     /// The API client (SPEC 28): `None` until its tab or a window opens.
     api: Option<Box<crate::api::ApiState>>,
     /// The SQL client (SPEC 37): nothing until something of it opens.
@@ -778,6 +787,8 @@ impl App {
             Option<Box<crate::restore::model::SessionFile>>,
             Option<String>,
         ),
+        extensions: migrate::Startup,
+        paths: Option<crate::config::paths::Paths>,
     ) -> Self {
         let (restored_session, restore_notice) = startup_session;
         apply_ui_globals(&settings.config);
@@ -815,6 +826,9 @@ impl App {
             &settings.config.code_editor.snippets.by_language,
         );
         Self {
+            extensions: extensions.on,
+            extensions_step: extensions.step,
+            paths,
             window: None,
             renderer: None,
             tabs: TabManager::new(),

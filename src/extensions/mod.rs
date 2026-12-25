@@ -5,6 +5,7 @@
 // The view that shows all of it comes with its own step.
 #![allow(dead_code)]
 
+pub mod migrate;
 pub mod threads;
 
 use crate::ui::icons::Icon;
@@ -218,6 +219,11 @@ impl ExtensionId {
     }
 }
 
+/// All nine, the ones that this build leaves out too.
+pub fn specs() -> &'static [ExtensionSpec] {
+    &SPECS
+}
+
 /// A set of extensions: one bit each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ExtensionSet(u16);
@@ -230,6 +236,11 @@ impl ExtensionSet {
 
     pub const fn contains(self, id: ExtensionId) -> bool {
         self.0 & (1 << id as u16) != 0
+    }
+
+    /// The ones of both.
+    pub const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 
     pub fn set(&mut self, id: ExtensionId, on: bool) {

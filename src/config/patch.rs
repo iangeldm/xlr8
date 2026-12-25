@@ -26,6 +26,8 @@ pub enum ConfigPatch {
     /// Replaces the whole `profiles` array (profile form, add/delete/duplicate).
     SetProfiles(Vec<Value>),
     /// "Reset all settings": writes `{ "version": 1 }` after `config.json.bak`.
+    /// `extensions` stays: they are not preferences, and turning them off
+    /// would close open work.
     ResetAll,
 }
 
@@ -121,7 +123,13 @@ pub fn apply(root: &mut Value, patches: &[ConfigPatch]) -> Result<(), PatchError
                     set(root, &path, Value::Array(profiles.clone()));
                 }
             }
-            ConfigPatch::ResetAll => *root = empty_document(),
+            ConfigPatch::ResetAll => {
+                let kept = root.get("extensions").cloned();
+                *root = empty_document();
+                if let Some(extensions) = kept {
+                    root["extensions"] = extensions;
+                }
+            }
         }
     }
     Ok(())
@@ -345,6 +353,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(root, json!({ "font": { "size": 14 } }));
+    }
+
+    #[test]
+    fn migrate_reset_all_keeps_the_extensions() {
+        let mut root = json!({ "theme": "Nord", "extensions": { "api": true } });
+        apply(&mut root, &[ConfigPatch::ResetAll]).unwrap();
+        assert_eq!(root, json!({ "version": 1, "extensions": { "api": true } }));
     }
 
     #[test]

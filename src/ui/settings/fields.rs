@@ -1148,13 +1148,79 @@ pub static FIELDS: &[FieldDesc] = &[
         help: "Format version of this file.",
         kind: ReadOnly,
     },
+    // The Extensions view changes them (SPEC 42): no control here.
+    FieldDesc {
+        path: "extensions.api",
+        page: Advanced,
+        label: "API Client",
+        help: "API client.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "extensions.sql",
+        page: Advanced,
+        label: "SQL Client",
+        help: "SQL client.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "extensions.browser",
+        page: Advanced,
+        label: "Browser",
+        help: "Built-in browser and Live Preview.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "extensions.remote",
+        page: Advanced,
+        label: "Remote",
+        help: "Terminals from the phone. Turning it on does not open the access: that is `remote.enabled`.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "extensions.ssh",
+        page: Advanced,
+        label: "SSH",
+        help: "SSH profiles, hosts and port forwarding.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "extensions.language_servers",
+        page: Advanced,
+        label: "Language Servers",
+        help: "Language servers of the code editor.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "extensions.linters",
+        page: Advanced,
+        label: "Linters & Formatters",
+        help: "Command-line linters and formatters.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "extensions.ai_commit",
+        page: Advanced,
+        label: "AI Commit Messages",
+        help: "AI commit messages.",
+        kind: Composite,
+    },
+    FieldDesc {
+        path: "extensions.utilities",
+        page: Advanced,
+        label: "Text Utilities",
+        help: "Text utilities of the command palette.",
+        kind: Composite,
+    },
 ];
 
 impl FieldDesc {
     /// Whether the field applies on this OS: `window.decorations` is
     /// ignored on macOS, so its row is hidden there.
     pub fn shown(&self) -> bool {
+        // The extensions have their own view (SPEC 42).
         !(cfg!(target_os = "macos") && self.path == "window.decorations")
+            && !self.path.starts_with("extensions.")
     }
 }
 

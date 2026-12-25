@@ -208,6 +208,7 @@ impl App {
             // first frame so they never delay startup (SPEC 20).
             self.command_index.start_indexing();
             self.start_update_check();
+            self.finish_extensions_update();
             // Only a chosen code theme costs a read at startup (SPEC 22).
             if !self
                 .settings

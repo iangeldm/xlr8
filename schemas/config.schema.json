@@ -460,6 +460,25 @@
         }
       ]
     },
+    "extensions": {
+      "default": {
+        "api": false,
+        "sql": false,
+        "browser": false,
+        "remote": false,
+        "ssh": false,
+        "language_servers": false,
+        "linters": false,
+        "ai_commit": false,
+        "utilities": false
+      },
+      "description": "Optional features (SPEC 42): `true` turns one on.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/ExtensionsConfig"
+        }
+      ]
+    },
     "keybindings": {
       "default": {},
       "description": "Shortcut overrides: action → combination (`\"ctrl+shift+c\"`), `null` disables it. `windows`, `linux` and `macos` override the general map on their OS.",
@@ -2364,6 +2383,58 @@
         }
       },
       "description": "The root `ssh` section: settings of every SSH connection."
+    },
+    "ExtensionsConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "api": {
+          "type": "boolean",
+          "description": "API client.",
+          "default": false
+        },
+        "sql": {
+          "type": "boolean",
+          "description": "SQL client.",
+          "default": false
+        },
+        "browser": {
+          "type": "boolean",
+          "description": "Built-in browser and Live Preview.",
+          "default": false
+        },
+        "remote": {
+          "type": "boolean",
+          "description": "Terminals from the phone. Turning it on does not open the access: that is `remote.enabled`.",
+          "default": false
+        },
+        "ssh": {
+          "type": "boolean",
+          "description": "SSH profiles, hosts and port forwarding.",
+          "default": false
+        },
+        "language_servers": {
+          "type": "boolean",
+          "description": "Language servers of the code editor.",
+          "default": false
+        },
+        "linters": {
+          "type": "boolean",
+          "description": "Command-line linters and formatters.",
+          "default": false
+        },
+        "ai_commit": {
+          "type": "boolean",
+          "description": "AI commit messages.",
+          "default": false
+        },
+        "utilities": {
+          "type": "boolean",
+          "description": "Text utilities of the command palette.",
+          "default": false
+        }
+      },
+      "description": "Which optional features are on (SPEC 42)."
     },
     "KeybindingsConfig": {
       "type": "object",

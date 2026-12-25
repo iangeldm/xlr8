@@ -320,6 +320,22 @@ fn dir_has_marker(dir: &Path, marker: &str) -> bool {
     dir.join(marker).exists()
 }
 
+/// Whether xlr8 or the user installed any of the built-in servers. Reads
+/// every folder of `PATH`: not for the UI thread.
+pub fn any_server_installed() -> bool {
+    let mut dirs = super::extensions::managed_bin_dirs();
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    BUILTIN_PROFILES
+        .iter()
+        .flat_map(|profile| profile.candidates)
+        .any(|(name, _)| {
+            dirs.iter()
+                .any(|dir| check_executable_in_dir(dir, name).is_some())
+        })
+}
+
 /// Searches for an executable `name` first inside project-local tool directories
 /// (`node_modules/.bin`, `.venv`, `venv`) and then in `PATH`.
 pub fn resolve_binary(name: &str, root: &Path) -> Option<PathBuf> {

@@ -306,7 +306,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-1
   - Commit: `feat(extensions): add the catalog and count the threads of each one`
 
-- [ ] **Paso 2: Configuración y migración**
+- [x] **Paso 2: Configuración y migración**
   - Archivos: `src/config/mod.rs`, `src/config/patch.rs`, `src/config/transfer.rs`, `schemas/config.schema.json`, `src/ui/settings/fields.rs`, `src/app_state.rs`, `src/extensions/migrate.rs` (nuevo), `src/main.rs`, `src/app.rs`
   - Hacer: sección `extensions`, claves de `state.json`, detección de instalación nueva, rastros, hilo `ext-migrate`, y el trato en restablecer, exportar e importar. Las nueve claves van en `FIELDS` como `Composite` para cumplir el test del esquema, sin control en Settings. `App.extensions` se rellena, pero aún no filtra nada.
   - Comprobar: `cargo test migrate` y `cargo test schemas_up_to_date`

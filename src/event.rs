@@ -109,6 +109,8 @@ pub enum UserEvent {
         warnings: Vec<ConfigWarning>,
         changed_at: Instant,
     },
+    /// Which extensions are on after an update (SPEC 42).
+    Extensions(crate::app::ExtensionsEvent),
     /// config.json could not be read (syntax or I/O): the last valid
     /// settings stay.
     SettingsError(String),

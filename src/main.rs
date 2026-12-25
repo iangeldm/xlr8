@@ -160,6 +160,33 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     if bench_session.is_some() {
         settings.config.session.max_save_delay_secs = 1;
     }
+    // Local state (SPEC 12): tiny, read once; not used by `--bench`.
+    let state_file = paths
+        .as_ref()
+        .filter(|_| bench.is_none())
+        .map(|paths| paths.state_file());
+    let mut app_state = state_file
+        .as_deref()
+        .map(app_state::AppState::load)
+        .unwrap_or_default();
+    // The extensions that are on (SPEC 42): decided before `config-init`
+    // writes a config.json, which tells a new installation from an update.
+    // The benches use them all and write nothing.
+    let extensions = match &paths {
+        Some(paths) if bench.is_none() => {
+            let home = std::env::var_os("USERPROFILE")
+                .or_else(|| std::env::var_os("HOME"))
+                .map(PathBuf::from);
+            extensions::migrate::begin(paths, app_state.extensions_migrated, home.as_deref())
+        }
+        _ => extensions::migrate::Startup::settled(extensions::ExtensionSet::all()),
+    };
+    if extensions.step == extensions::migrate::Step::Mark {
+        app_state.extensions_migrated = true;
+        if let Some(path) = &state_file {
+            app_state.save_in_background(path.clone());
+        }
+    }
     // First run (directories, schemas, minimal config.json) off the startup path.
     if let Some(paths) = &paths {
         config::init::spawn(paths.clone());
@@ -214,15 +241,6 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         .or(workspace_bench.as_ref())
         .map(|b| b.data_dir.clone())
         .or(data_dir);
-    // Local state (SPEC 12): tiny, read once; not used by `--bench`.
-    let state_file = paths
-        .as_ref()
-        .filter(|_| bench.is_none())
-        .map(|paths| paths.state_file());
-    let app_state = state_file
-        .as_deref()
-        .map(app_state::AppState::load)
-        .unwrap_or_default();
     let themes_dir = paths.as_ref().map(|paths| paths.themes_dir());
     let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
     // Cmd+Q and the system's quit requests close like the window's button.
@@ -298,8 +316,8 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         Some(data) => bench.map(|run| run.with_sql(data)),
         None => bench,
     };
-    if let Some(paths) = paths {
-        config::watcher::spawn(paths, loaded_at, event_loop.create_proxy());
+    if let Some(paths) = &paths {
+        config::watcher::spawn(paths.clone(), loaded_at, event_loop.create_proxy());
     }
     event_loop.set_control_flow(ControlFlow::Wait);
     let mut app = App::new(
@@ -315,6 +333,8 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         state_file,
         session_store,
         startup_session,
+        extensions,
+        paths,
     );
     let result = event_loop.run_app(&mut app);
     drop(session_lock);

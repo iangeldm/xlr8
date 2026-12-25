@@ -512,7 +512,7 @@ fn flush(
 /// Applies `patches` to `config.json` (created when missing). A leading
 /// `ResetAll` first keeps the current file as `config.json.bak` and ignores
 /// its contents, so a reset works even when the file does not parse.
-fn write_patches(paths: &Paths, patches: &[ConfigPatch]) -> Result<(), String> {
+pub fn write_patches(paths: &Paths, patches: &[ConfigPatch]) -> Result<(), String> {
     // The import of snippets writes from its own thread: one at a time, or a
     // change made in between would be lost.
     static WRITING: Mutex<()> = Mutex::new(());
@@ -521,7 +521,11 @@ fn write_patches(paths: &Paths, patches: &[ConfigPatch]) -> Result<(), String> {
     let reset = patches.first() == Some(&ConfigPatch::ResetAll);
     let current = if reset {
         backup(&file).map_err(|err| format!("Cannot back up config.json: {err}"))?;
-        None
+        // A reset works on a broken file too; on a good one, it keeps the
+        // extensions.
+        read_optional(&file).ok().flatten().filter(|text| {
+            serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.is_object())
+        })
     } else {
         read_optional(&file).map_err(|err| format!("Cannot read config.json: {err}"))?
     };
@@ -864,6 +868,25 @@ mod tests {
         assert_eq!(text, "{\n  \"version\": 1\n}\n");
         let bak = std::fs::read_to_string(paths.config_dir.join("config.json.bak")).unwrap();
         assert_eq!(bak, "{ \"theme\": ,}");
+        let _ = std::fs::remove_dir_all(paths.config_dir.parent().unwrap());
+    }
+
+    #[test]
+    fn migrate_resetting_the_file_keeps_the_extensions() {
+        let paths = temp_paths("reset-extensions");
+        let on = ["extensions", "api"].map(str::to_owned).to_vec();
+        let patch = ConfigPatch::Set {
+            path: on,
+            value: json!(true),
+        };
+        write_patches(&paths, &[set("padding", json!(8)), patch]).unwrap();
+        write_patches(&paths, &[ConfigPatch::ResetAll]).unwrap();
+        let text = std::fs::read_to_string(paths.config_file()).unwrap();
+        let config: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            config,
+            json!({ "version": 1, "extensions": { "api": true } })
+        );
         let _ = std::fs::remove_dir_all(paths.config_dir.parent().unwrap());
     }
 

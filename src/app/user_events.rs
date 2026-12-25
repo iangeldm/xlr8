@@ -141,6 +141,7 @@ impl App {
                 warnings,
                 changed_at,
             } => self.on_settings_reloaded(settings, warnings, changed_at),
+            UserEvent::Extensions(event) => self.on_extensions_event(event),
             UserEvent::HistoryLoaded {
                 history,
                 stats,
@@ -725,6 +726,7 @@ impl App {
         {
             worker.send(SettingsJob::LoadCodeThemes);
         }
+        self.reload_extensions(&settings);
         if self.apply_settings(*settings, changed_at)
             && let Some(text) = notice_text(&warnings)
         {
