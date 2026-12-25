@@ -312,8 +312,7 @@ pub enum UserEvent {
     ExtensionsUpdated {
         statuses: Vec<crate::lsp::extensions::ExtensionStatus>,
         toast: Option<(String, bool)>,
-        /// The extension an install ended for, and the tool it lacks.
-        installed: Option<(&'static str, Option<&'static str>)>,
+        ended: Option<crate::lsp::extensions::EndedJob>,
     },
     /// `editor-detect` found these external editors (SPEC 13).
     EditorsDetected(Vec<crate::files::editors::DetectedEditor>),

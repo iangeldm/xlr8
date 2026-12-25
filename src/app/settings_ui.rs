@@ -151,9 +151,8 @@ impl App {
             _ => page,
         };
         let now = Instant::now();
-        // The Files page lists the detected editors; Extensions lists LSP/linter status.
+        // The Files page lists the detected editors.
         self.detect_editors(false);
-        self.refresh_extensions_status();
         if matches!(self.prompt, Prompt::Search | Prompt::PasteConfirm(_)) {
             self.show_bar(None);
         }
@@ -591,16 +590,7 @@ impl App {
                         "Restored default snippets (built-in HTML5 ! active).".to_owned(),
                     );
                 }
-                SettingsAction::InstallExtension(id) => {
-                    self.run_extension_job(id, true);
-                }
-                SettingsAction::UninstallExtension(id) => {
-                    self.run_extension_job(id, false);
-                }
                 SettingsAction::Remote(command) => self.remote_command(command),
-                SettingsAction::RefreshExtensions => {
-                    self.refresh_extensions_status();
-                }
                 SettingsAction::ImportBundle(path) => {
                     self.send_settings_job(SettingsJob::ImportBundle(path))
                 }

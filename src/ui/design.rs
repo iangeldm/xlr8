@@ -402,6 +402,8 @@ pub const THEME_PREVIEW_H: f32 = 112.0;
 pub const EXTENSIONS_LIST_W: f32 = 340.0;
 pub const EXTENSIONS_ROW_H: f32 = 64.0;
 pub const EXTENSIONS_DETAIL_MAX_W: f32 = 640.0;
+/// The button of a tool in that detail.
+pub const TOOL_BUTTON_W: f32 = 84.0;
 /// The window's width from which the top bar has the Extensions button.
 pub const EXTENSIONS_BUTTON_MIN_W: f32 = 600.0;
 /// Stats view: navigation column, widest page, chart height.

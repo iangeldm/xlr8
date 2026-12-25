@@ -341,7 +341,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-11, AC-12
   - Commit: `feat(extensions): make linters and formatters optional`
 
-- [ ] **Paso 7: Language Servers e instaladores**
+- [x] **Paso 7: Language Servers e instaladores**
   - Archivos: `src/app/lsp_ui.rs`, `src/lsp/strip.rs`, `src/lsp/extensions.rs`, `src/ui/extensions/tools.rs` (nuevo), `src/ui/settings/` (`fields.rs`, `pages.rs`, `mod.rs`, `interact.rs`), `src/app/settings_ui.rs`, `src/app/user_events.rs`
   - Hacer: `LspManager` solo activada, liberación y reapertura de documentos, franja con **Turn on**, y mover los instaladores al detalle. Borrar `SettingsPage::Extensions`; `StripAction::Settings` abre la vista en Language Servers.
   - Comprobar: `cargo test lsp`

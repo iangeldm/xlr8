@@ -473,6 +473,7 @@ impl App {
         } else if is_shared {
             self.lsp_label_view_of(&path);
         }
+        self.lsp_offer_to_turn_on();
         if is_open {
             self.apply_pending_jump(&path);
         }
@@ -3012,7 +3013,7 @@ impl App {
         let ce = &self.settings.config.code_editor;
         ce.word_completions
             || ce.snippets.enabled
-            || ce.lsp.enabled
+            || self.lsp_enabled()
             || self
                 .active_file_view()
                 .is_some_and(|v| crate::files::markup::Dialect::for_path(&v.path).is_some())

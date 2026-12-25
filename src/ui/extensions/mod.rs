@@ -2,7 +2,11 @@
 //! between the side panels. The list with its search and switches on the
 //! left; on the right, what the selected one is and does.
 
+mod tools;
+
 use winit::window::CursorIcon;
+
+pub use tools::{Tools, tools_of};
 
 use super::design::*;
 use super::icons::Icon;
@@ -21,6 +25,10 @@ pub enum Focus {
     Switch,
     OffNow,
     Settings,
+    /// Checks again which tools are installed.
+    Refresh,
+    /// The button of a tool, by its index.
+    Tool(u8),
 }
 
 /// Interactive state of the open view.
@@ -41,6 +49,8 @@ pub struct ExtensionsPanelState {
     pub detail_max_scroll: f32,
     /// The selected row goes on screen in the next frame.
     reveal: bool,
+    /// Where the buttons of the tools were in the last frame.
+    stops: Vec<(Focus, Rect)>,
 }
 
 /// Which ones are on, and which of them are waiting to turn off.
@@ -48,6 +58,8 @@ pub struct ExtensionsPanelState {
 pub struct States {
     pub on: ExtensionSet,
     pub turning_off: ExtensionSet,
+    /// Their tools are being installed or removed: they cannot change.
+    pub installing: ExtensionSet,
 }
 
 impl States {
@@ -92,11 +104,21 @@ impl Default for ExtensionsPanelState {
             detail_scroll: 0.0,
             detail_max_scroll: 0.0,
             reveal: false,
+            stops: Vec::new(),
         }
     }
 }
 
 impl ExtensionsPanelState {
+    /// The view on `id`.
+    pub fn on(id: ExtensionId) -> Self {
+        Self {
+            selected: id,
+            reveal: true,
+            ..Self::default()
+        }
+    }
+
     /// The extensions that match the search, in their order.
     pub fn listed(&self) -> Vec<ExtensionId> {
         let query = self.search.text.trim().to_lowercase();
@@ -141,7 +163,7 @@ impl ExtensionsPanelState {
     }
 
     /// `Tab`: the next control, around the ends.
-    pub fn step_focus(&mut self, delta: isize, states: States) {
+    pub fn step_focus(&mut self, delta: isize, states: States, tools: &Tools) {
         let mut stops = vec![Focus::Search];
         if let Some(id) = self.shown() {
             stops.push(Focus::Switch);
@@ -151,11 +173,26 @@ impl ExtensionsPanelState {
             if states.on.contains(id) && settings_page(id).is_some() {
                 stops.push(Focus::Settings);
             }
+            if states.on.contains(id) && tools_of(id).next().is_some() {
+                stops.push(Focus::Refresh);
+                let tools = tools_of(id).filter(|(at, _)| tools.button(*at).is_some());
+                stops.extend(tools.map(|(at, _)| Focus::Tool(at as u8)));
+            }
         }
         let at = stops.iter().position(|&f| f == self.focus).unwrap_or(0);
         let next = (at as isize + delta).rem_euclid(stops.len() as isize);
         self.focus = stops[next as usize];
         self.focus_visible = true;
+        // Its button goes on screen.
+        if let Some((_, button)) = self.stops.iter().find(|(at, _)| *at == self.focus) {
+            let view = self.detail_rect;
+            let below = (button.bottom() + button.h - view.bottom()).max(0.0);
+            let above = (view.y + button.h - button.y).max(0.0);
+            let scroll = self.detail_scroll + below - above;
+            self.detail_scroll = scroll.clamp(0.0, self.detail_max_scroll);
+        } else {
+            self.detail_scroll = 0.0;
+        }
     }
 
     /// The search changed: what it lists starts from its top.
@@ -197,6 +234,7 @@ pub fn render(
     hits: &mut Vec<HitRegion>,
     state: &mut ExtensionsPanelState,
     states: States,
+    tools: &Tools,
     area: Rect,
 ) {
     if area.w <= 0.0 || area.h <= 0.0 {
@@ -223,7 +261,7 @@ pub fn render(
     let edge = Rect::new(column.right() - line, column.y, line, column.h);
     p.rect(edge, border, None, 0.0, area);
     let detail = Rect::new(column.right(), area.y, (area.w - column_w).max(0.0), area.h);
-    render_detail(p, ui, hits, state, states, detail);
+    render_detail(p, ui, hits, state, states, tools, detail);
 
     let size = p.s(metric_control_h());
     let close = Rect::new(
@@ -380,15 +418,30 @@ fn render_row(
     }
     let slot = Rect::new(row.right() - pad - switch_w, row.y, switch_w, row.h);
     let on = state == ExtensionState::On;
-    widgets::switch(
-        p,
-        ui,
-        hits,
-        slot,
-        on,
-        WidgetId::ExtensionSwitch(spec.id),
-        clip,
-    );
+    let id = WidgetId::ExtensionSwitch(spec.id);
+    render_switch(p, ui, hits, spec.id, states, slot, on, id, clip);
+}
+
+/// The switch of `ext`, that does nothing while its tools change.
+#[allow(clippy::too_many_arguments)]
+fn render_switch(
+    p: &mut Painter,
+    ui: &UiState,
+    hits: &mut Vec<HitRegion>,
+    ext: ExtensionId,
+    states: States,
+    slot: Rect,
+    on: bool,
+    id: WidgetId,
+    clip: Rect,
+) {
+    if states.installing.contains(ext) {
+        widgets::switch(p, ui, &mut Vec::new(), slot, on, id, clip);
+        let veil = rgba(p.theme.background, 0.55);
+        p.rect(slot, veil, None, 0.0, clip);
+    } else {
+        widgets::switch(p, ui, hits, slot, on, id, clip);
+    }
 }
 
 fn render_detail(
@@ -397,6 +450,7 @@ fn render_detail(
     hits: &mut Vec<HitRegion>,
     state: &mut ExtensionsPanelState,
     states: States,
+    tools: &Tools,
     area: Rect,
 ) {
     state.detail_rect = area;
@@ -424,21 +478,15 @@ fn render_detail(
     // The switch and what it says now.
     let now = states.of(spec.id);
     let (label, tone) = match now {
+        _ if states.installing.contains(spec.id) => ("Installing\u{2026}", Tone::Neutral),
         ExtensionState::On => ("On", Tone::Success),
         ExtensionState::Off => ("Off", Tone::Neutral),
         ExtensionState::TurningOff => ("Turning off", Tone::Warning),
     };
     let switch = Rect::new(x, y, p.s(SWITCH_W), p.s(metric_control_h()));
     let on = now == ExtensionState::On;
-    widgets::switch(
-        p,
-        ui,
-        hits,
-        switch,
-        on,
-        WidgetId::ExtensionDetailSwitch,
-        area,
-    );
+    let id = WidgetId::ExtensionDetailSwitch;
+    render_switch(p, ui, hits, spec.id, states, switch, on, id, area);
     if state.focus == Focus::Switch && state.focus_visible {
         // Apart from the track: both have the accent's color.
         let gap = p.s(SPACE[1]);
@@ -506,6 +554,11 @@ fn render_detail(
             }
         }
     }
+    state.stops.clear();
+    let focus = state.focus_visible.then_some(state.focus);
+    let stops = &mut state.stops;
+    let on = now != ExtensionState::Off;
+    y = tools::render(p, ui, hits, spec.id, tools, on, focus, stops, x, y, w, area);
     let height = y - top + pad * 2.0;
     state.detail_max_scroll = (height - area.h).max(0.0);
     state.detail_scroll = state.detail_scroll.min(state.detail_max_scroll);
@@ -586,16 +639,32 @@ mod tests {
         // Off: there are no settings to open.
         let mut state = ExtensionsPanelState::default();
         let off = States::default();
-        state.step_focus(1, off);
+        let tools = Tools::default();
+        state.step_focus(1, off, &tools);
         assert_eq!(state.focus, Focus::Switch);
-        state.step_focus(1, off);
+        state.step_focus(1, off, &tools);
         assert_eq!(state.focus, Focus::Search);
         let on = States {
             on: ExtensionSet::all(),
             ..States::default()
         };
-        state.step_focus(-1, on);
+        state.step_focus(-1, on, &tools);
         assert_eq!(state.focus, Focus::Settings);
+
+        // The tools that can be installed or removed.
+        use crate::lsp::extensions::{EXTENSIONS, ExtensionStatus};
+        let mut installed = vec![ExtensionStatus::InstalledExternal; EXTENSIONS.len()];
+        let biome = EXTENSIONS.iter().position(|t| t.id == "biome").unwrap();
+        installed[biome] = ExtensionStatus::NotInstalled;
+        let tools = Tools {
+            statuses: installed,
+            ..Tools::default()
+        };
+        let mut linters = ExtensionsPanelState::on(ExtensionId::Linters);
+        linters.step_focus(-1, on, &tools);
+        assert_eq!(linters.focus, Focus::Tool(biome as u8));
+        linters.step_focus(-1, on, &tools);
+        assert_eq!(linters.focus, Focus::Refresh);
 
         // The search moves the detail to what it lists, and keeps the
         // selection for when it is cleared.

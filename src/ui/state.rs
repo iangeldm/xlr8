@@ -161,6 +161,9 @@ pub enum WidgetId {
     ExtensionDetailSwitch,
     ExtensionSettings,
     ExtensionOffNow,
+    /// Installs, repairs or removes a tool, by its index.
+    ExtensionTool(u8),
+    ExtensionToolsRefresh,
     ExtensionsClose,
     /// Its button in the top bar.
     ExtensionsButton,

@@ -1,15 +1,20 @@
 //! The strip over the editor that offers a missing language server (SPEC 40).
 
+use std::path::Path;
+
 use super::extensions::{EXTENSIONS, ExtensionSpec};
 use super::protocol::{LspLanguage, ServerState};
+use super::registry::BUILTIN_PROFILES;
 
 /// The button of a [`LspStrip`], besides **Dismiss**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StripAction {
     Install,
     Repair,
-    /// Opens Settings › Extensions.
+    /// Opens the tools of Language Servers.
     Settings,
+    /// Turns Language Servers on (SPEC 42).
+    TurnOn,
 }
 
 impl StripAction {
@@ -17,7 +22,8 @@ impl StripAction {
         match self {
             Self::Install => "Install",
             Self::Repair => "Repair",
-            Self::Settings => "Open Settings",
+            Self::Settings => "Open Extensions",
+            Self::TurnOn => "Turn on",
         }
     }
 }
@@ -37,7 +43,7 @@ pub enum InstallState {
     NoTool(&'static str),
 }
 
-/// The entry of Settings › Extensions that serves `language`.
+/// The tool that serves `language`.
 pub fn extension_for(language: LspLanguage) -> Option<&'static ExtensionSpec> {
     let id = match language {
         LspLanguage::TypeScript => "typescript-lsp",
@@ -63,6 +69,28 @@ fn language_name(language: LspLanguage) -> &'static str {
         LspLanguage::Go => "Go",
         LspLanguage::Custom(_) => "custom",
     }
+}
+
+fn what_it_gives(language: LspLanguage) -> &'static str {
+    match language {
+        LspLanguage::Html | LspLanguage::Css | LspLanguage::Json => "Completions and errors",
+        _ => "Types and imports",
+    }
+}
+
+/// The strip for `path` while Language Servers is off (SPEC 42); only for
+/// what has a server.
+pub fn turn_on_strip(path: &Path) -> Option<LspStrip> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    let profile = BUILTIN_PROFILES
+        .iter()
+        .find(|p| p.extensions.contains(&ext.as_str()))?;
+    let what = what_it_gives(profile.language);
+    Some(LspStrip {
+        language: profile.language,
+        message: format!("{what} for .{ext} need Language Servers."),
+        action: Some(StripAction::TurnOn),
+    })
 }
 
 /// The strip for a file of extension `ext` whose server is in `state`.
@@ -101,12 +129,7 @@ pub fn strip_for(
             Some(StripAction::Repair),
         ),
         (None, _) => {
-            let what = match language {
-                LspLanguage::Html | LspLanguage::Css | LspLanguage::Json => {
-                    "Completions and errors"
-                }
-                _ => "Types and imports",
-            };
+            let what = what_it_gives(language);
             (
                 format!("{what} for .{ext} need the {name} language server."),
                 Some(StripAction::Install),
@@ -140,6 +163,19 @@ mod tests {
         );
         assert_eq!(shown.action, Some(StripAction::Install));
         assert_eq!(strip(true), None);
+    }
+
+    #[test]
+    fn lsp_off_is_offered_only_for_what_has_a_server() {
+        let strip = turn_on_strip(Path::new("src/Main.TS")).expect("a strip");
+        assert_eq!(
+            strip.message,
+            "Types and imports for .ts need Language Servers."
+        );
+        assert_eq!(strip.action, Some(StripAction::TurnOn));
+        for path in ["notes.txt", "Makefile", "a.toml"] {
+            assert_eq!(turn_on_strip(Path::new(path)), None, "{path}");
+        }
     }
 
     #[test]

@@ -5,22 +5,65 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::extensions::ExtensionId;
 use crate::lsp::actions::AskKind;
+use crate::lsp::extensions::EndedJob;
 use crate::lsp::manager::{LspCommand, LspEvent, LspManager};
 use crate::lsp::protocol::{LspLanguage, ServerKey, ServerState};
 use crate::lsp::registry::BUILTIN_PROFILES;
+use crate::lsp::strip::{LspStrip, StripAction, extension_for, turn_on_strip};
 use crate::ui::toast::ToastKind;
 
 use super::App;
 
 impl App {
+    /// Whether files are opened in language servers.
+    pub(super) fn lsp_enabled(&self) -> bool {
+        self.extension_on(ExtensionId::LanguageServers)
+            && self.settings.config.code_editor.lsp.enabled
+    }
+
+    /// Language Servers turned off: the servers end, and nothing they said
+    /// stays.
+    pub(super) fn lsp_release(&mut self) {
+        // It waits for its thread.
+        if let Some(manager) = self.lsp_manager.take() {
+            super::run_in_background("lsp-end", move || drop(manager));
+        }
+        self.lsp_statuses.clear();
+        self.lsp_hover_due = None;
+        for tab in self.tabs.tabs_mut() {
+            for view in tab.view.text_views_mut() {
+                view.forget_server();
+            }
+        }
+        self.project_refresh_rows();
+    }
+
+    /// The files whose language has a server offer Language Servers while it
+    /// is off, until that is dismissed.
+    pub(super) fn lsp_offer_to_turn_on(&mut self) {
+        let off = !self.extension_on(ExtensionId::LanguageServers);
+        let offer = off && !self.app_state.lsp_hint_dismissed;
+        for tab in self.tabs.tabs_mut() {
+            for view in tab.view.file_views_mut() {
+                let offered = |s: &LspStrip| s.action == Some(StripAction::TurnOn);
+                if offer && view.is_editable() {
+                    view.lsp_strip = turn_on_strip(&view.path);
+                } else if view.lsp_strip.as_ref().is_some_and(offered) {
+                    view.lsp_strip = None;
+                }
+            }
+        }
+    }
+
     /// Fast extension-only check (zero disk I/O) for whether `path` could be
     /// served by any enabled built-in or user-configured LSP server.
     pub(super) fn lsp_is_file_supported(&self, path: &Path) -> bool {
-        let cfg = &self.settings.config.code_editor.lsp;
-        if !cfg.enabled {
+        if !self.lsp_enabled() {
             return false;
         }
+        let cfg = &self.settings.config.code_editor.lsp;
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
             return false;
         };
@@ -41,7 +84,7 @@ impl App {
 
     /// Lazily starts `lsp-manager` if LSP is enabled; returns `None` when disabled.
     pub(super) fn lsp_ensure_manager(&mut self) -> Option<&LspManager> {
-        if !self.settings.config.code_editor.lsp.enabled {
+        if !self.lsp_enabled() {
             return None;
         }
         if self.lsp_manager.is_none() {
@@ -164,7 +207,7 @@ impl App {
     /// is installed or LSP is re-enabled so servers start immediately without
     /// reopening files.
     pub(super) fn lsp_reopen_open_tabs(&mut self) {
-        if !self.settings.config.code_editor.lsp.enabled {
+        if !self.lsp_enabled() {
             return;
         }
         let mut to_open: Vec<(PathBuf, u64, String, usize)> = Vec::new();
@@ -246,10 +289,7 @@ impl App {
         self.lsp_statuses.clear();
         for tab in self.tabs.tabs_mut() {
             for view in tab.view.file_views_mut() {
-                view.lsp_status = None;
-                view.lsp_starting = false;
-                view.lsp_strip = None;
-                view.lsp_diagnostics.clear();
+                view.forget_server();
             }
         }
         self.push_toast(ToastKind::Info, "Stopped all language servers.".to_owned());
@@ -654,7 +694,7 @@ impl App {
             let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
                 statuses,
                 toast: None,
-                installed: None,
+                ended: None,
             });
         });
     }
@@ -662,6 +702,10 @@ impl App {
     /// Installs (`install == true`) or uninstalls (`install == false`) an optional
     /// LSP server or linter off the UI thread, then refreshes all statuses.
     pub(super) fn run_extension_job(&mut self, id: &'static str, install: bool) {
+        // Its extension waits for it.
+        if !self.tools.running.insert(id) {
+            return;
+        }
         if install {
             self.lsp_installs
                 .insert(id, crate::lsp::strip::InstallState::Running);
@@ -692,12 +736,20 @@ impl App {
             let _ = proxy.send_event(crate::event::UserEvent::ExtensionsUpdated {
                 statuses,
                 toast,
-                installed: install.then_some((id, missing)),
+                ended: Some(EndedJob {
+                    id,
+                    install,
+                    missing,
+                }),
             });
         });
-        if !started && install {
-            self.lsp_install_ended(id, None);
+        if !started {
+            self.tools.running.remove(id);
+            if install {
+                self.lsp_install_ended(id, None);
+            }
         }
+        self.schedule_redraw();
     }
 
     /// An install ended: well, badly, or not started for lack of a tool.
@@ -716,7 +768,6 @@ impl App {
 
     /// The button of the strip of the active file (SPEC 40).
     pub(super) fn lsp_press_strip(&mut self) {
-        use crate::lsp::strip::{StripAction, extension_for};
         let Some((language, action)) = self
             .active_file_view()
             .and_then(|v| v.lsp_strip.as_ref())
@@ -731,13 +782,23 @@ impl App {
                 }
             }
             StripAction::Settings => {
-                self.open_settings(crate::ui::settings::fields::SettingsPage::Extensions);
+                self.open_extensions_view(ExtensionId::LanguageServers);
             }
+            StripAction::TurnOn => self.set_extension(ExtensionId::LanguageServers, true),
         }
     }
 
-    /// **Dismiss**: not again in this run for that language.
+    /// **Dismiss**: not again in this run for that language. The offer of
+    /// Language Servers, never again.
     pub(super) fn lsp_dismiss_strip(&mut self) {
+        if !self.extension_on(ExtensionId::LanguageServers) {
+            self.app_state.lsp_hint_dismissed = true;
+            if let Some(path) = &self.state_file {
+                self.app_state.save_in_background(path.clone());
+            }
+            self.lsp_offer_to_turn_on();
+            return self.schedule_redraw();
+        }
         let language = self
             .active_file_view()
             .and_then(|v| v.lsp_strip.as_ref())
@@ -758,6 +819,10 @@ impl App {
 
     /// Handles an incoming [`LspEvent`] from `lsp-manager` on the UI thread.
     pub(super) fn on_lsp_event(&mut self, event: LspEvent) {
+        // Said before it was turned off.
+        if !self.extension_on(ExtensionId::LanguageServers) {
+            return;
+        }
         match event {
             LspEvent::ServerStatus {
                 key,
@@ -1042,8 +1107,7 @@ impl App {
         };
         let install = crate::lsp::strip::extension_for(key.language)
             .and_then(|ext| self.lsp_installs.get(ext.id).copied());
-        let dismissed = self.lsp_dismissed.contains(&key.language)
-            || !self.settings.config.code_editor.lsp.enabled;
+        let dismissed = self.lsp_dismissed.contains(&key.language) || !self.lsp_enabled();
         for tab in self.tabs.tabs_mut() {
             for view in tab.view.file_views_mut() {
                 if crate::lsp::utf16::path_starts_with_root(&view.path, &key.root)

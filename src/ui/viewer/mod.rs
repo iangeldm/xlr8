@@ -1266,6 +1266,22 @@ impl FileView {
         self.buffer.as_ref().is_some_and(CodeBuffer::is_dirty)
     }
 
+    /// Nothing of a language server stays: it is not there any more.
+    pub fn forget_server(&mut self) {
+        self.lsp_status = None;
+        self.lsp_starting = false;
+        self.lsp_strip = None;
+        self.lsp_diagnostics.clear();
+        self.lsp_asks = Default::default();
+        if self.lsp_completion.take().is_some() {
+            self.completion = None;
+        }
+        self.lsp_hover = None;
+        self.lsp_signature = None;
+        self.lsp_code_actions = None;
+        self.set_server_colors(&[]);
+    }
+
     /// Whether this tab has loaded content (either in `buffer` or `doc`).
     pub fn is_loaded(&self) -> bool {
         self.buffer.is_some() || self.doc.is_some()

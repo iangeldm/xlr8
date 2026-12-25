@@ -632,25 +632,6 @@ impl SettingsState {
             SettingsButton::OpenSnippetsJson => {
                 self.select_page(SettingsPage::ConfigJson);
             }
-            SettingsButton::InstallExtension(idx) => {
-                if let Some(ext) = crate::lsp::extensions::EXTENSIONS.get(usize::from(idx)) {
-                    if let Some(slot) = self.extension_statuses.get_mut(usize::from(idx)) {
-                        *slot = crate::lsp::extensions::ExtensionStatus::Busy;
-                    }
-                    out.actions.push(SettingsAction::InstallExtension(ext.id));
-                }
-            }
-            SettingsButton::UninstallExtension(idx) => {
-                if let Some(ext) = crate::lsp::extensions::EXTENSIONS.get(usize::from(idx)) {
-                    if let Some(slot) = self.extension_statuses.get_mut(usize::from(idx)) {
-                        *slot = crate::lsp::extensions::ExtensionStatus::Busy;
-                    }
-                    out.actions.push(SettingsAction::UninstallExtension(ext.id));
-                }
-            }
-            SettingsButton::RefreshExtensions => {
-                out.actions.push(SettingsAction::RefreshExtensions);
-            }
             // Handled by `remote::press_button`.
             SettingsButton::Remote(_) | SettingsButton::Ssh(_) => {}
             #[cfg(feature = "sql")]

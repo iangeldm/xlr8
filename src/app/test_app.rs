@@ -194,7 +194,7 @@ impl TestApp {
                 AppState {
                     welcome_seen: true,
                     extensions_migrated: true,
-                    ..AppState::default()
+                    ..AppState::load(&paths.state_file())
                 },
                 Some(paths.state_file()),
                 None,
@@ -210,6 +210,12 @@ impl TestApp {
             host.app = Some(app);
         });
         self.until("the terminal", |app| !app.tabs.is_empty());
+    }
+
+    /// Closes the app and starts it again on the same folders.
+    pub fn restart(&self, on: &[ExtensionId]) {
+        self.close();
+        self.open(on);
     }
 
     /// Closes the app.

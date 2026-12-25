@@ -13,7 +13,7 @@ use crate::git::GitStatus;
 use crate::history::stats::Stats;
 use crate::history::store::StoreEvent;
 use crate::history::{FinishedCommand, History, collect_finished};
-use crate::lsp::extensions::ExtensionStatus;
+use crate::lsp::extensions::{EndedJob, ExtensionStatus};
 use crate::renderer::has_damage;
 use crate::session::TermSession;
 use crate::shell::profiles::Profile;
@@ -229,8 +229,8 @@ impl App {
             UserEvent::ExtensionsUpdated {
                 statuses,
                 toast,
-                installed,
-            } => self.on_extensions(statuses, toast, installed),
+                ended,
+            } => self.on_extensions(statuses, toast, ended),
             UserEvent::CliDiagnosticsReady {
                 request,
                 doc,
@@ -830,14 +830,15 @@ impl App {
         &mut self,
         statuses: Vec<ExtensionStatus>,
         toast: Option<(String, bool)>,
-        installed: Option<(&'static str, Option<&'static str>)>,
+        ended: Option<EndedJob>,
     ) {
-        if let Some((id, missing)) = installed {
-            self.lsp_install_ended(id, missing);
+        if let Some(job) = ended {
+            self.tools.running.remove(job.id);
+            if job.install {
+                self.lsp_install_ended(job.id, job.missing);
+            }
         }
-        if let Some(state) = &mut self.settings_ui {
-            state.extension_statuses = statuses;
-        }
+        self.tools.statuses = statuses;
         if let Some(ref mgr) = self.lsp_manager {
             mgr.send(crate::lsp::manager::LspCommand::ClearCache);
         }

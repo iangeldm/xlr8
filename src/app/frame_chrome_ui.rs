@@ -950,6 +950,7 @@ impl App {
             let states = crate::ui::extensions::States {
                 on: self.extensions,
                 turning_off: self.extensions_ending,
+                installing: super::extensions_ui::installing(&self.tools),
             };
             let area = Rect::new(
                 work_insets.left,
@@ -964,7 +965,8 @@ impl App {
                 &self.settings.theme,
                 ui_scale,
             );
-            crate::ui::extensions::render(&mut p, &self.ui_state, hits, state, states, area);
+            let (ui, tools) = (&self.ui_state, &self.tools);
+            crate::ui::extensions::render(&mut p, ui, hits, state, states, tools, area);
             let metrics = ScrollMetrics {
                 content: state.detail_rect.h + state.detail_max_scroll,
                 view: state.detail_rect.h,

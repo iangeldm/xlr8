@@ -10,13 +10,15 @@ use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 use super::{App, NavTooltips, Prompt, run_in_background};
 use crate::bindings::{Action, Keymap, Platform};
 use crate::clipboard::{ClipboardKind, PasteTarget};
+use crate::config::patch::ConfigPatch;
 use crate::config::{Config, Settings};
 use crate::event::UserEvent;
 use crate::extensions::migrate::{self, Startup, Step};
 use crate::extensions::{ExtensionId, ExtensionSet};
 use crate::input::Mods;
+use crate::lsp::extensions::EXTENSIONS;
 use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
-use crate::ui::extensions::{ExtensionsPanelState, Focus, States, settings_page};
+use crate::ui::extensions::{ExtensionsPanelState, Focus, States, Tools, settings_page};
 use crate::ui::settings::controls::EditOutcome;
 use crate::ui::settings::worker::{SettingsJob, write_patches};
 use crate::ui::sidebar::{SidebarSection, ToolsTab};
@@ -174,11 +176,32 @@ impl App {
         if matches!(self.prompt, Prompt::Extensions(_)) {
             self.prompt = Prompt::None;
         } else if self.close_settings() {
-            // Both take the terminals' place: one at a time.
-            self.completion = None;
-            self.prompt = Prompt::Extensions(Box::default());
+            self.show_extensions_view(ExtensionsPanelState::default());
         }
         self.schedule_redraw();
+    }
+
+    /// Opens the view on `id`.
+    pub(super) fn open_extensions_view(&mut self, id: ExtensionId) {
+        if self.close_settings() {
+            self.show_extensions_view(ExtensionsPanelState::on(id));
+        }
+        self.schedule_redraw();
+    }
+
+    fn show_extensions_view(&mut self, state: ExtensionsPanelState) {
+        // It takes the terminals' place.
+        self.completion = None;
+        self.prompt = Prompt::Extensions(Box::new(state));
+        self.refresh_extensions_status();
+    }
+
+    /// Installs, repairs or removes the tool at `index`, as its button says.
+    fn press_extension_tool(&mut self, index: u8) {
+        let index = usize::from(index);
+        if let (Some(tool), Some((_, kind))) = (EXTENSIONS.get(index), self.tools.button(index)) {
+            self.run_extension_job(tool.id, kind != ButtonKind::Danger);
+        }
     }
 
     pub(super) fn extensions_key(&mut self, event: &KeyEvent) {
@@ -213,7 +236,7 @@ impl App {
                 state.wheel(x, y, line - state.detail_rect.h);
             }
             Key::Named(NamedKey::Tab) => {
-                state.step_focus(if mods.shift() { -1 } else { 1 }, states);
+                state.step_focus(if mods.shift() { -1 } else { 1 }, states, &self.tools);
             }
             Key::Named(NamedKey::Enter | NamedKey::Space) if !searching => {
                 let (focus, shown) = (state.focus, state.shown());
@@ -221,6 +244,8 @@ impl App {
                     (Focus::Switch, Some(id)) => self.press_extension_switch(id),
                     (Focus::OffNow, Some(id)) => self.ask_extension_off(id),
                     (Focus::Settings, Some(id)) => self.open_extension_settings(id),
+                    (Focus::Refresh, _) => self.refresh_extensions_status(),
+                    (Focus::Tool(index), _) => self.press_extension_tool(index),
                     _ => {}
                 }
             }
@@ -271,6 +296,8 @@ impl App {
                     self.ask_extension_off(id);
                 }
             }
+            Some(WidgetId::ExtensionTool(index)) => self.press_extension_tool(index),
+            Some(WidgetId::ExtensionToolsRefresh) => self.refresh_extensions_status(),
             Some(WidgetId::ExtensionsClose) => self.prompt = Prompt::None,
             _ => {}
         }
@@ -282,10 +309,14 @@ impl App {
         States {
             on: self.extensions,
             turning_off: self.extensions_ending,
+            installing: installing(&self.tools),
         }
     }
 
     fn press_extension_switch(&mut self, id: ExtensionId) {
+        if self.tools.busy(id) {
+            return;
+        }
         // One that is turning off stays.
         if self.extension_on(id) && !self.extensions_ending.contains(id) {
             self.ask_extension_off(id);
@@ -391,6 +422,7 @@ impl App {
     /// not be saved, so nothing was closed.
     fn extension_release(&mut self, id: ExtensionId) -> Result<(), String> {
         match id {
+            ExtensionId::LanguageServers => self.lsp_release(),
             ExtensionId::Linters => self.linters_release(),
             ExtensionId::AiCommit => self.ai_release(),
             _ => {}
@@ -452,6 +484,16 @@ impl App {
         set.set(id, on);
         self.extensions_ending.set(id, false);
         self.extensions_set_at = Some(Instant::now());
+        if id == ExtensionId::LanguageServers && on && !self.settings.config.code_editor.lsp.enabled
+        {
+            // Turning it on would do nothing.
+            self.settings.config.code_editor.lsp.enabled = true;
+            let path = ["code_editor", "lsp", "enabled"]
+                .map(str::to_owned)
+                .to_vec();
+            let patch = ConfigPatch::for_value(path, true.into());
+            self.send_settings_job(SettingsJob::Patch(patch));
+        }
         self.apply_extensions(set);
         // An update that was not written yet: the whole section, as a part
         // of it would turn the others off.
@@ -470,7 +512,7 @@ impl App {
         if self.extensions == on {
             return;
         }
-        self.extensions = on;
+        let before = std::mem::replace(&mut self.extensions, on);
         self.settings.keymap = keymap_of(&self.settings.config, on);
         self.nav_tooltips = NavTooltips::build(&self.settings.keymap);
         if self
@@ -487,6 +529,11 @@ impl App {
             // Its page shows where the key comes from.
             self.ai_ask_key_status();
         }
+        self.lsp_offer_to_turn_on();
+        let servers = ExtensionId::LanguageServers;
+        if on.contains(servers) && !before.contains(servers) {
+            self.lsp_reopen_open_tabs();
+        }
         // They list what was on when they opened.
         self.app_menu = None;
         if matches!(self.prompt, Prompt::Palette(_) | Prompt::ContextMenu(_)) {
@@ -494,6 +541,12 @@ impl App {
         }
         self.schedule_redraw();
     }
+}
+
+/// The ones whose tools are being installed or removed.
+pub(super) fn installing(tools: &Tools) -> ExtensionSet {
+    let ids = ExtensionId::ALL.iter().copied();
+    ids.filter(|&id| tools.busy(id)).collect()
 }
 
 /// What the user can do to let `id` turn off.
@@ -526,6 +579,7 @@ mod tests {
     use super::*;
     use crate::bindings::parse_combo;
     use crate::extensions::threads;
+    use crate::lsp::strip::StripAction;
     use crate::ui::palette::PaletteKind;
 
     fn all_but(id: ExtensionId) -> ExtensionSet {
@@ -708,6 +762,90 @@ mod tests {
             std::fs::read_to_string(&file).is_ok_and(|t| t.trim_end() == "new very old")
         });
         assert_eq!(test.run(|_, _| threads::live(ExtensionId::Linters)), 0);
+    }
+
+    fn strip_action(app: &mut App) -> Option<StripAction> {
+        first_file(app)?.lsp_strip.as_ref()?.action
+    }
+
+    fn open_code(test: &TestApp) {
+        let file = test.dir.join("home").join("main.ts");
+        std::fs::write(&file, "let a = 1;\n").expect("file");
+        test.run(move |app, _| app.open_file(file));
+        test.until("the file", |app| {
+            first_file(app).is_some_and(|v| v.is_editable())
+        });
+    }
+
+    #[test]
+    fn lsp_off_offers_it_until_it_is_dismissed() {
+        let Some(test) = TestApp::start(&[], json!({})) else {
+            return;
+        };
+        open_code(&test);
+        test.run(|app, _| {
+            assert_eq!(strip_action(app), Some(StripAction::TurnOn));
+            assert!(app.lsp_manager.is_none());
+            app.lsp_dismiss_strip();
+            assert_eq!(strip_action(app), None);
+        });
+        let state = test.paths().state_file();
+        test.until("state.json", move |_| {
+            crate::app_state::AppState::load(&state).lsp_hint_dismissed
+        });
+        test.restart(&[]);
+        open_code(&test);
+        test.run(|app, _| assert_eq!(strip_action(app), None));
+    }
+
+    #[test]
+    fn lsp_turns_on_from_the_strip_and_ends_its_servers() {
+        // A server that runs and says nothing.
+        let (command, args) = if cfg!(windows) {
+            ("ping", json!(["-n", "30", "127.0.0.1"]))
+        } else {
+            ("sleep", json!(["30"]))
+        };
+        let config = json!({"code_editor": {"lsp": {
+            "enabled": false,
+            "servers": {"typescript": {"command": command, "args": args}},
+        }}});
+        let Some(test) = TestApp::start(&[], config) else {
+            return;
+        };
+        open_code(&test);
+        test.run(|app, _| {
+            app.lsp_press_strip();
+            assert!(app.extension_on(ExtensionId::LanguageServers));
+            assert!(app.lsp_enabled());
+            assert_eq!(strip_action(app), None);
+            assert!(app.lsp_manager.is_some(), "the open file is in a server");
+        });
+        // The manager, and the two threads of the server.
+        let live = || threads::live(ExtensionId::LanguageServers);
+        test.until("the server", move |_| live() >= 3);
+        let paths = test.paths();
+        test.until("config.json", move |_| {
+            crate::config::load(&paths).is_ok_and(|(s, _)| {
+                let servers = s.config.extensions.on();
+                s.config.code_editor.lsp.enabled && servers.contains(ExtensionId::LanguageServers)
+            })
+        });
+        test.run(|app, _| {
+            // Not while something of it is being installed.
+            app.tools.running.insert(EXTENSIONS[0].id);
+            app.press_extension_switch(ExtensionId::LanguageServers);
+            assert!(app.extension_on(ExtensionId::LanguageServers));
+            app.tools.running.clear();
+            app.press_extension_switch(ExtensionId::LanguageServers);
+            assert!(!app.extension_on(ExtensionId::LanguageServers));
+            assert!(app.lsp_manager.is_none() && app.lsp_statuses.is_empty());
+            let view = first_file(app).expect("a file");
+            assert!(view.lsp_status.is_none() && !view.lsp_starting);
+            assert_eq!(strip_action(app), Some(StripAction::TurnOn));
+        });
+        // Its reader ends with the output of the process.
+        test.until("its threads", move |_| live() == 0);
     }
 
     #[test]

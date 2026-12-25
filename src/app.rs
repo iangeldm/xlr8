@@ -337,6 +337,8 @@ pub struct App {
     >,
     /// Installs running or without their tool, by extension id (SPEC 40).
     lsp_installs: std::collections::HashMap<&'static str, crate::lsp::strip::InstallState>,
+    /// The tools of the Extensions view (SPEC 42).
+    tools: crate::ui::extensions::Tools,
     /// Languages whose missing server strip was dismissed (SPEC 40).
     lsp_dismissed: std::collections::HashSet<crate::lsp::protocol::LspLanguage>,
     /// Monotonic counter for LSP interactive requests (completion, hover, def, sig, codeAction).
@@ -949,6 +951,7 @@ impl App {
             lsp_manager: None,
             lsp_statuses: std::collections::HashMap::new(),
             lsp_installs: std::collections::HashMap::new(),
+            tools: Default::default(),
             lsp_dismissed: std::collections::HashSet::new(),
             lsp_next_request_id: 1,
             lsp_nav_stack: crate::lsp::nav::NavStack::default(),

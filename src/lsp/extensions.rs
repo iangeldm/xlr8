@@ -1,5 +1,5 @@
 //! Optional, user-managed Language Servers & Linters installed on demand into
-//! `<data_dir>/extensions/` from **Settings › Extensions** (SPEC 26).
+//! `<data_dir>/extensions/` from the Extensions view (SPEC 26, 42).
 //!
 //! Keeps xlr8's binary small and idle overhead at zero while letting users
 //! install or uninstall TypeScript, Astro, HTML/CSS/JSON, Rust, Python, Go, and
@@ -8,7 +8,9 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Category badge shown in Settings › Extensions.
+use crate::extensions::ExtensionId;
+
+/// What a tool is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtensionKind {
     Lsp,
@@ -16,10 +18,11 @@ pub enum ExtensionKind {
 }
 
 impl ExtensionKind {
-    pub fn label(self) -> &'static str {
+    /// The extension of xlr8 that uses it, and shows it (SPEC 42).
+    pub fn owner(self) -> ExtensionId {
         match self {
-            Self::Lsp => "LSP",
-            Self::LinterFormatter => "Linter & Formatter",
+            Self::Lsp => ExtensionId::LanguageServers,
+            Self::LinterFormatter => ExtensionId::Linters,
         }
     }
 }
@@ -48,7 +51,7 @@ pub struct ExtensionSpec {
     pub method: InstallMethod,
 }
 
-/// Built-in catalog of optional extensions shown in **Settings › Extensions**.
+/// Built-in catalog of the tools shown in the Extensions view.
 pub const EXTENSIONS: &[ExtensionSpec] = &[
     ExtensionSpec {
         id: "typescript-lsp",
@@ -127,6 +130,15 @@ pub enum ExtensionStatus {
     NeedsRepair,
     /// Install or uninstall command is currently running in the background.
     Busy,
+}
+
+/// An install (or an uninstall) that ended.
+#[derive(Debug, Clone, Copy)]
+pub struct EndedJob {
+    pub id: &'static str,
+    pub install: bool,
+    /// The tool it needs and did not find.
+    pub missing: Option<&'static str>,
 }
 
 /// Base directory for xlr8-managed extensions: `<data_dir>/extensions`.

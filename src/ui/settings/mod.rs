@@ -136,12 +136,6 @@ pub enum SettingsButton {
     RestoreDefaultSnippets,
     /// Files › Snippets (SPEC 26): open config.json editor to edit snippets.
     OpenSnippetsJson,
-    /// Extensions page (SPEC 26): install extension at index.
-    InstallExtension(u16),
-    /// Extensions page (SPEC 26): uninstall managed extension at index.
-    UninstallExtension(u16),
-    /// Extensions page (SPEC 26): re-scan installed extensions.
-    RefreshExtensions,
     /// A button of the Remote page (SPEC 29).
     Remote(remote::RemoteButton),
 }
@@ -241,12 +235,6 @@ pub enum SettingsAction {
     },
     /// Restore built-in snippets by clearing user overrides (SPEC 26).
     RestoreDefaultSnippets,
-    /// Install an optional LSP server or linter into `<data_dir>/extensions/` (SPEC 26).
-    InstallExtension(&'static str),
-    /// Uninstall a managed LSP server or linter from `<data_dir>/extensions/` (SPEC 26).
-    UninstallExtension(&'static str),
-    /// Re-scan installed extensions in the background (SPEC 26).
-    RefreshExtensions,
     /// The Remote page (SPEC 29).
     Remote(remote::RemoteCommand),
     /// Import the inspected bundle.
@@ -406,8 +394,6 @@ pub struct SettingsState {
     pub ai: ai_page::AiSettings,
     /// Selected language filter index in Settings › Files › Snippets (SPEC 26).
     pub snippet_lang_idx: usize,
-    /// Detected install state per entry in `crate::lsp::extensions::EXTENSIONS` (SPEC 26).
-    pub extension_statuses: Vec<crate::lsp::extensions::ExtensionStatus>,
 }
 
 impl SettingsState {
@@ -457,10 +443,6 @@ impl SettingsState {
             json: None,
             ai: ai_page::AiSettings::default(),
             snippet_lang_idx: 0,
-            extension_statuses: vec![
-                crate::lsp::extensions::ExtensionStatus::NotInstalled;
-                crate::lsp::extensions::EXTENSIONS.len()
-            ],
         }
     }
 
