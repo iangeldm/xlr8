@@ -562,6 +562,8 @@ fn read_body(
             return Err(Error::Cancelled);
         }
         let n = match reader.read(&mut block) {
+            // Outside Windows a connection closed by `cancel` looks like the end.
+            Ok(0) if cancel.cancelled() => return Err(Error::Cancelled),
             Ok(0) => break,
             Ok(n) => n,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
