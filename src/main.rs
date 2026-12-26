@@ -16,6 +16,7 @@ mod app;
 mod app_state;
 mod bench;
 mod bench_api;
+mod bench_extensions;
 mod bench_project;
 mod bench_remote;
 mod bench_session;
@@ -85,6 +86,7 @@ use crate::bench::BenchKind;
 use crate::config::Settings;
 use crate::config::paths::Paths;
 use crate::event::UserEvent;
+use crate::extensions::ExtensionSet;
 use crate::ui::settings::worker::SettingsWorker;
 
 /// A panic ends the process, except on `media-worker`: there it is a file a
@@ -104,8 +106,12 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,xlr8=info"))
         .init();
     abort_on_panic_outside_media();
-    let (bench, profile) = match parse_args(std::env::args().skip(1)) {
-        Ok(Command::Run { bench, profile }) => (bench, profile),
+    let (bench, bench_extensions, profile) = match parse_args(std::env::args().skip(1)) {
+        Ok(Command::Run {
+            bench,
+            extensions,
+            profile,
+        }) => (bench, extensions, profile),
         Ok(Command::ListProfiles { profile }) => {
             attach_parent_console();
             list_profiles(profile.as_deref());
@@ -171,7 +177,7 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         .unwrap_or_default();
     // The extensions that are on (SPEC 42): decided before `config-init`
     // writes a config.json, which tells a new installation from an update.
-    // The benches use them all and write nothing.
+    // The benches use the ones of `--extensions` and write nothing.
     let extensions = match &paths {
         Some(paths) if bench.is_none() => {
             let home = std::env::var_os("USERPROFILE")
@@ -179,7 +185,11 @@ fn main() -> Result<(), winit::error::EventLoopError> {
                 .map(PathBuf::from);
             extensions::migrate::begin(paths, app_state.extensions_migrated, home.as_deref())
         }
-        _ => extensions::migrate::Startup::settled(extensions::ExtensionSet::all()),
+        // It measures those one by one, from none.
+        _ if bench_kind == Some(BenchKind::Extensions) => {
+            extensions::migrate::Startup::settled(ExtensionSet::default())
+        }
+        _ => extensions::migrate::Startup::settled(bench_extensions),
     };
     if extensions.step == extensions::migrate::Step::Mark {
         app_state.extensions_migrated = true;
@@ -225,6 +235,23 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             std::process::exit(1);
         })
     });
+    // `--bench extensions` (SPEC 42): data for each one, and none on yet. The
+    // options of the user that change what they do are left out.
+    let extensions_bench = (bench_kind == Some(BenchKind::Extensions)).then(|| {
+        settings.config.ui.show_app_usage = false;
+        settings.config.remote = Default::default();
+        settings.config.browser.embedded = true;
+        settings.config.code_editor.lsp = Default::default();
+        settings.config.code_editor.linters = Default::default();
+        bench_extensions::prepare().unwrap_or_else(|err| {
+            log::error!("bench: cannot prepare the extensions bench: {err}");
+            std::process::exit(1);
+        })
+    });
+    let data_dir = extensions_bench
+        .as_ref()
+        .map(|b| b.api.data_dir.clone())
+        .or(data_dir);
     // `--bench sql` (SPEC 37): a generated database and its own connections.
     #[cfg(feature = "sql")]
     let sql_bench = (bench_kind == Some(BenchKind::Sql)).then(|| {
@@ -301,6 +328,10 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     };
     let bench = match api_bench {
         Some(api) => bench.map(|run| run.with_api(api)),
+        None => bench,
+    };
+    let bench = match extensions_bench {
+        Some(data) => bench.map(|run| run.with_extensions(data, bench_extensions)),
         None => bench,
     };
     let bench = match project_bench {
@@ -427,6 +458,8 @@ enum Command {
     /// launch that profile).
     Run {
         bench: Option<BenchKind>,
+        /// The ones a bench runs with (`--extensions`).
+        extensions: ExtensionSet,
         profile: Option<String>,
     },
     /// `--list-profiles`: print the profiles, no window. `--profile` marks
@@ -441,12 +474,14 @@ enum Command {
 /// Parses the arguments (without the program name). `--export-settings`,
 /// `--import-settings`, `--list-profiles` and `--bench` exclude each other;
 /// `--profile <name>` goes with a normal run, `--bench` or
-/// `--list-profiles`. `--bench drawing` and `--bench typing` pick the
+/// `--list-profiles`, and `--extensions all|none|<key,…>` only with
+/// `--bench`. `--bench drawing` and `--bench typing` pick the
 /// drawing and typing benches. Other
 /// unknown arguments are logged and ignored.
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let mut bench: Option<BenchKind> = None;
     let mut list = false;
+    let mut extensions: Option<ExtensionSet> = None;
     let mut profile: Option<String> = None;
     let mut transfer: Option<Command> = None;
     let mut args = args.peekable();
@@ -465,6 +500,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     Some("ssh") => Some(BenchKind::Ssh),
                     Some("api") => Some(BenchKind::Api),
                     Some("remote") => Some(BenchKind::Remote),
+                    Some("extensions") => Some(BenchKind::Extensions),
                     _ => None,
                 };
                 if named.is_some() {
@@ -475,6 +511,13 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             }
             "--list-profiles" => {
                 list = true;
+                continue;
+            }
+            "--extensions" => {
+                let Some(keys) = args.next().filter(|k| !k.starts_with("--")) else {
+                    return Err("--extensions needs all, none or their keys".to_owned());
+                };
+                extensions = Some(ExtensionSet::parse(&keys)?);
                 continue;
             }
             "--profile" => {
@@ -507,6 +550,11 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             Command::Import(path)
         });
     }
+    // Outside a bench, `config.json` says which ones are on.
+    if extensions.is_some() && bench.is_none() {
+        return Err("--extensions only goes with --bench".to_owned());
+    }
+    let extensions = extensions.unwrap_or_else(ExtensionSet::all);
     match transfer {
         Some(_) if bench.is_some() => {
             Err("--bench cannot be combined with --export-settings or --import-settings".to_owned())
@@ -523,7 +571,11 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
             Err("--list-profiles cannot be combined with --bench".to_owned())
         }
         None if list => Ok(Command::ListProfiles { profile }),
-        None => Ok(Command::Run { bench, profile }),
+        None => Ok(Command::Run {
+            bench,
+            extensions,
+            profile,
+        }),
     }
 }
 
@@ -656,6 +708,7 @@ mod tests {
         let run = |bench| {
             Ok(Command::Run {
                 bench,
+                extensions: ExtensionSet::all(),
                 profile: None,
             })
         };
@@ -693,6 +746,34 @@ mod tests {
     }
 
     #[test]
+    fn extensions_flag_goes_with_a_bench() {
+        use crate::extensions::ExtensionId;
+        let set = |list: &[&str]| match parse_args(args(list)) {
+            Ok(Command::Run { extensions, .. }) => Ok(extensions),
+            other => Err(format!("{other:?}")),
+        };
+        let two = [ExtensionId::Api, ExtensionId::Ssh].into_iter().collect();
+        assert_eq!(
+            set(&["--bench", "perf", "--extensions", "api,ssh"]),
+            Ok(two)
+        );
+        assert_eq!(
+            set(&["--extensions", "none", "--bench"]),
+            Ok(ExtensionSet::default())
+        );
+        let all = set(&["--bench", "typing", "--extensions", "all"]);
+        assert_eq!(all, Ok(ExtensionSet::all()));
+        for wrong in [
+            &["--extensions", "all"][..],
+            &["--bench", "--extensions"],
+            &["--bench", "--extensions", "api,nothing"],
+            &["--bench", "--extensions", ""],
+        ] {
+            assert!(set(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
     fn transfer_flags_take_a_path() {
         assert_eq!(
             parse_args(args(&["--export-settings", r"C:\tmp\s.json"])),
@@ -711,6 +792,7 @@ mod tests {
         let run = |bench, name: &str| {
             Ok(Command::Run {
                 bench,
+                extensions: ExtensionSet::all(),
                 profile: Some(name.to_owned()),
             })
         };

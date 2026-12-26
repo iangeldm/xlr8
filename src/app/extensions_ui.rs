@@ -8,6 +8,7 @@ use winit::keyboard::{Key, NamedKey};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
 
 use super::{App, NavTooltips, Prompt, run_in_background};
+use crate::bench::BenchKind;
 use crate::bindings::{Action, Keymap, Platform};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::config::patch::ConfigPatch;
@@ -15,7 +16,7 @@ use crate::config::{Config, Settings};
 use crate::event::{TabId, UserEvent};
 use crate::extensions::migrate::{self, Startup, Step};
 use crate::extensions::usage::{self, Known, Usage};
-use crate::extensions::{ExtensionId, ExtensionSet, threads};
+use crate::extensions::{ExtensionId, ExtensionSet, memory, threads};
 use crate::input::Mods;
 use crate::lsp::extensions::EXTENSIONS;
 use crate::ui::confirm_dialog::{ConfirmDialog, DialogButton};
@@ -97,6 +98,13 @@ impl App {
     /// Whether `id` is on: the only question the rest of the app asks.
     pub(super) fn extension_on(&self, id: ExtensionId) -> bool {
         self.extensions.contains(id)
+    }
+
+    /// Whether a bench that is not about the extensions runs: they start no
+    /// process and ask nothing then.
+    pub(super) fn bench_without_extensions(&self) -> bool {
+        let bench = self.bench.as_ref();
+        bench.is_some_and(|run| run.kind != BenchKind::Extensions)
     }
 
     /// After the first frame of an update: what is slow to ask.
@@ -201,7 +209,7 @@ impl App {
     }
 
     /// The part of the usage that is in the windows and the panels.
-    fn extensions_known(&self) -> Known {
+    pub(super) fn extensions_known(&self) -> Known {
         let mut known = Known {
             page_open: self.browser.open,
             ..Known::default()
@@ -560,6 +568,7 @@ impl App {
                     on.set(id, false);
                     self.apply_extensions(on);
                 }
+                memory::give_back_after(id);
             }
             Release::Later => self.extensions_stopping.set(id, true),
         }
@@ -722,6 +731,9 @@ impl App {
             self.send_settings_job(SettingsJob::Patch(patch));
         }
         self.apply_extensions(set);
+        if self.bench.is_some() {
+            return;
+        }
         // An update that was not written yet: the whole section, as a part
         // of it would turn the others off.
         let patches = match self.extensions_step {

@@ -68,6 +68,7 @@ mod ai_ui;
 mod api_ui;
 mod app_menu;
 mod bench_api_ui;
+mod bench_extensions_ui;
 mod bench_remote_ui;
 mod bench_run;
 mod bench_ssh_ui;
@@ -2189,6 +2190,12 @@ impl ApplicationHandler<UserEvent> for App {
         #[cfg(feature = "sql")]
         self.bench_sql_tick(now, event_loop);
         self.bench_ssh_tick(now, event_loop);
+        self.bench_extensions_tick(now, event_loop);
+        let bench_extensions_at = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.extensions.as_ref())
+            .and_then(|r| r.deadline);
         let bench_ssh_at = self
             .bench
             .as_ref()
@@ -2384,6 +2391,7 @@ impl ApplicationHandler<UserEvent> for App {
             bench_workspace_at,
             bench_sql_at,
             bench_ssh_at,
+            bench_extensions_at,
             gutter_resize_at,
             remote_at,
             bench_remote_at,

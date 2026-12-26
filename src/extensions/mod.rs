@@ -3,6 +3,7 @@
 //! no threads, processes, timers or state.
 
 pub mod hangup;
+pub mod memory;
 pub mod migrate;
 pub mod threads;
 pub mod usage;
@@ -231,6 +232,22 @@ impl ExtensionSet {
     /// Every extension of this build.
     pub fn all() -> Self {
         ExtensionId::ALL.iter().copied().collect()
+    }
+
+    /// `all`, `none`, or keys with commas between them.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        match text {
+            "all" => return Ok(Self::all()),
+            "none" => return Ok(Self::default()),
+            _ => {}
+        }
+        text.split(',')
+            .map(|key| {
+                let mut ids = ExtensionId::ALL.iter().copied();
+                ids.find(|id| id.spec().key == key)
+                    .ok_or_else(|| format!("there is no extension {key:?}"))
+            })
+            .collect()
     }
 
     pub const fn contains(self, id: ExtensionId) -> bool {

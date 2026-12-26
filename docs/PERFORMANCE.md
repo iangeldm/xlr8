@@ -1503,3 +1503,126 @@ A file full of emoji, in color since `v1.15.1`: with one draw per emoji its
 scroll went from `2.11` to `2.39` ms (+13 %, six pairs). With one draw per text
 (`208a3c0`), three pairs gave `2.81` (2.05–7.30) → `2.35` (2.04–2.54) ms. Three
 pairs this spread out show no loss, not a gain.
+
+## SPEC 42 — Extensions (`v1.15.3` baseline → `v1.16.0`)
+
+Windows reference machine (RTX 4050 Laptop, Vulkan), release builds, an empty
+profile. The benches ignore the `extensions` section of `config.json` and turn
+every extension on unless `--extensions` says otherwise.
+
+### Every extension on, against `v1.15.3`
+
+Six runs of each build, alternated (`files`: two batches of six); medians, with
+the range in brackets where it matters.
+
+| Metric | `v1.15.3` | `v1.16.0` | |
+| ------ | --------- | --------- | - |
+| binary size | `45,521,920` B | `46,599,168` B | +2.4 % |
+| `first_frame_ms` (`perf`) | `1,497` | `1,503` | +0.4 % |
+| `idle_rss_bytes` | `251.4` MB | `251.8` MB | +0.2 % |
+| `idle_private_bytes` | `243.4` MB | `244.1` MB | +0.3 % |
+| 10 tabs, RSS / private | `256.2` / `267.1` MB | `256.4` / `267.1` MB | +0.1 % / 0 % |
+| `idle_threads` / `idle_redraws` | `28` / `0` | `28` / `0` | |
+| `idle_cpu_pct` | `2.81` | `2.97` | **+5.6 %**, half a tick |
+| `context_menu_open_ms` | `4.70` | `4.61` | −2 % |
+| `tab_uncached_ms` | `2.14` | `1.54` | −28 % |
+| input editor `key_to_present` mean / p99 | `1.47` / `2.58` ms | `1.46` / `2.56` ms | −0.5 % / −0.8 % |
+| classic mean / p99 | `6.12` / `16.98` ms | `6.16` / `17.00` ms | +0.6 % / +0.1 % |
+| code editor mean / p99 | `2.02` / `3.65` ms | `2.03` / `3.86` ms | +0.6 % / **+5.7 %** |
+| editable diff mean / p99 | `2.12` / `3.72` ms | `2.13` / `3.79` ms | +0.8 % / +1.9 % |
+| code editor, idle CPU | `0.70` % | `0.78` % | **+11 %**, half a tick |
+| `first_frame_ms` (`typing`) | `1,265` (1,245–1,344) | `1,475` (1,250–2,782) | **+16.6 %** |
+| `open_10k_lines_ms` | `71.6` (70.0–107.2) | `72.7` (68.9–104.4) | +1.5 % |
+| `scroll_frame_p99_ms` | `2.16` | `2.17` | +0.5 % |
+| `diff_large_ms` | `131.5` | `133.5` | +1.6 % |
+| `index_50k_ms` | `1,543` | `1,567` | +1.6 % |
+| `tree_first_rows_ms` | `33.6` (27.0–54.6) | `37.2` (26.5–43.3) | **+10.5 %** |
+| `ui_frame_p99_during_index_ms` | `4.91` | `4.55` | −7.4 % |
+
+What is over 5 %:
+
+- **The first frame of `typing`.** The start is the same code in every bench
+  and `perf` shows no difference, so it was timed again from the launch to the
+  input editor, 15 alternated pairs: `2,535` (2,175–2,597) → `2,548`
+  (2,130–3,015) ms, +0.5 %. The rise did not repeat.
+- **The CPU at rest** moves in steps of the clock's tick; both differences are
+  half a step.
+- **The p99 of the code editor** is 0.2 ms higher with ranges that overlap
+  (3.57–3.97 against 3.66–4.14 ms); the mean does not move.
+- **The first rows of the tree:** batch by batch there is no rise (−2.7 % and
+  −0.2 %), and `v1.16.0` is slower in 5 of the 12 pairs.
+
+In the first batch of `files` alone, `open_10k_lines_ms` was +13 %; in the second,
++0.8 %. The table has the twelve runs of both.
+
+`first_frame_ms` of `--bench files` is left out: it counts the four minutes
+spent writing and committing 50,000 files before the window opens.
+
+### At rest, each one alone (`scripts/bench-extensions.ps1`)
+
+Medians of five alternated rounds of `--bench perf`.
+
+| `--extensions` | First frame | RSS | Threads | CPU | Redraws |
+| -------------- | ----------- | --- | ------- | --- | ------- |
+| `none` | `1,553` ms | `250.5` MB | `28` | `2.19` % | `0` |
+| `all` | `1,540` ms | `250.6` MB | `28` | `1.87` % | `0` |
+| `api` | `1,561` ms | `250.5` MB | `28` | `1.56` % | `0` |
+| `sql` | `1,579` ms | `250.6` MB | `28` | `1.87` % | `0` |
+| `browser` | `1,493` ms | `250.0` MB | `28` | `1.56` % | `0` |
+| `remote` | `1,485` ms | `250.5` MB | `28` | `1.56` % | `0` |
+| `ssh` | `1,482` ms | `250.8` MB | `28` | `1.56` % | `0` |
+| `language_servers` | `1,514` ms | `250.7` MB | `28` | `1.56` % | `0` |
+| `linters` | `1,515` ms | `250.3` MB | `28` | `1.56` % | `0` |
+| `ai_commit` | `1,506` ms | `250.7` MB | `28` | `1.56` % | `0` |
+| `utilities` | `1,544` ms | `250.5` MB | `28` | `1.56` % | `0` |
+
+An extension that is on and not used costs nothing that can be measured: the
+differences are noise and go both ways. What turning one off saves is what it
+takes once used.
+
+### In use and off again (`--bench extensions`)
+
+One run, in this order, in the same process: each row starts from the memory
+the one before left. RSS of xlr8; threads and processes are the ones of the
+extension.
+
+| Extension | Off | On, unused | In use | Off again | In use: threads / processes (their RSS) |
+| --------- | --- | ---------- | ------ | --------- | --------------------------------------- |
+| API Client | `260.1` MB | `259.6` MB | `325.0` MB | `266.5` MB (+6.4) | 0 / 0 |
+| SQL Client | `269.3` MB | `269.3` MB | `281.8` MB | `276.1` MB (+6.8) | 2 / 0 |
+| Browser | `277.0` MB | `277.0` MB | `282.0` MB | `282.0` MB (+5.0) | 0 / 6 (`340` MB) |
+| Remote | `282.5` MB | `282.5` MB | `283.3` MB | `283.1` MB (+0.6) | 3 / 0 |
+| SSH | `283.2` MB | `283.2` MB | `286.0` MB | `283.4` MB (+0.1) | 0 / 2 (`28` MB) |
+| Language Servers | `283.8` MB | `283.8` MB | `292.7` MB | `291.6` MB (+7.8) | 3 / 4 (`84` MB) |
+| Linters | `291.9` MB | `291.9` MB | `295.8` MB | `294.5` MB (+2.6) | 0 / 0 |
+| AI commit messages | `294.5` MB | `294.5` MB | `294.7` MB | `294.6` MB (+0.1) | 1 / 0 |
+| Text Utilities | `294.6` MB | `294.6` MB | `295.1` MB | `294.9` MB (+0.3) | 0 / 0 |
+
+Off, unused and off again, every one has 0 threads and 0 processes of its own,
+and nothing was redrawn, except 15 frames counted in the SSH row before it was
+turned on. The total of threads stays between 25 and 33 and the CPU between
+3.6 and 7.8 % of one core in every state, without a pattern. Linters run a
+process per check, which had ended when it was counted.
+
+Growth of RSS between the second and the tenth cycle of turning it on, using
+it and turning it off (limit 1 MB):
+
+| Extension | Growth |
+| --------- | ------ |
+| API Client | `0.42` MB, median of four runs (`2.21`, `0.41`, `0.39`, `0.42`) |
+| SQL Client | `0.70` MB, median of four runs (`0.76`, `2.38`, `0.55`, `0.63`) |
+| Browser / Remote / SSH | `0.40` / `0.10` / `0.46` MB |
+| Language Servers / Linters | `0.32` / `0.04` MB |
+| AI commit messages / Text Utilities | `0.00` / `0.00` MB |
+
+- **Two of those eight runs are over the limit.** In about half of the runs the
+  RSS goes up 1.8 to 2.1 MB once, in one cycle and in a different extension each
+  time, and stays there. It does not add up from cycle to cycle.
+- **SQL Client used first is over 10 MB.** Measured alone, with nothing used
+  before, it leaves `+10.7` to `+11.5` MB (three runs; growth 0.62 to 0.83 MB).
+  After API Client it leaves +6.1 to +6.9. The likely reason is the code
+  highlighting that both share with the files, about 5 MB that load once; it was
+  not proven.
+- When an extension that was used ends, xlr8 gives the free pages of its heap
+  back to Windows, off the UI thread and in 0.2 to 1.5 ms. Without it the growth
+  was 1.6 to 1.8 MB for API Client and up to 1.9 for SQL Client.

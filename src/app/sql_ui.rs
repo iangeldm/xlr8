@@ -2376,10 +2376,13 @@ impl App {
         false
     }
 
-    /// `--bench sql` overrides the config folder.
+    /// `--bench sql` and `--bench extensions` override the config folder.
     fn bench_sql_config_dir(&self) -> Option<PathBuf> {
-        let run = self.bench.as_ref()?.sql.as_ref()?;
-        Some(run.data.config_dir())
+        let bench = self.bench.as_ref()?;
+        match &bench.sql {
+            Some(run) => Some(run.data.config_dir()),
+            None => bench.sql_config.clone(),
+        }
     }
 }
 

@@ -397,7 +397,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-24
   - Commit: `feat(extensions): point to Extensions from the welcome screen`
 
-- [ ] **Paso 15: Bench y mediciones**
+- [x] **Paso 15: Bench y mediciones**
   - Archivos: `src/bench.rs`, `src/bench_extensions.rs` (nuevo), `src/app/bench_extensions_ui.rs` (nuevo), `src/main.rs`, `scripts/bench-extensions.ps1` (nuevo), `docs/PERFORMANCE.md`
   - Hacer:
     - Opción `--extensions all|none|<key,…>`, válida solo con `--bench`. Los benches ignoran la sección `extensions`, no migran ni la escriben, y usan `all` si no se indica.

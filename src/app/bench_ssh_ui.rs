@@ -73,7 +73,7 @@ impl SshRun {
 
 /// A home with 200 hosts in `~/.ssh/config` and three `Include`s, and the
 /// fake `ssh`.
-fn prepare(dir: &Path) -> std::io::Result<()> {
+pub(super) fn prepare(dir: &Path) -> std::io::Result<()> {
     let ssh = dir.join(".ssh");
     std::fs::create_dir_all(&ssh)?;
     let mut main = "Include one two three\n".to_owned();
@@ -99,7 +99,7 @@ fn prepare(dir: &Path) -> std::io::Result<()> {
 }
 
 /// `sh` and the POSIX path of `bash`: Git Bash's on Windows.
-fn shells() -> Option<(PathBuf, String)> {
+pub(super) fn shells() -> Option<(PathBuf, String)> {
     #[cfg(windows)]
     {
         let found = crate::shell::detect::detect(&crate::shell::detect::RealSystem)
@@ -123,7 +123,7 @@ fn posix(path: &Path) -> String {
 
 /// A tab whose «host» is this machine; `integrate` with the bootstrap, else
 /// the bare shell to compare with.
-fn launch(dir: &Path, sh: &Path, bash: &str, integrate: bool) -> (Profile, Launch) {
+pub(super) fn launch(dir: &Path, sh: &Path, bash: &str, integrate: bool) -> (Profile, Launch) {
     let target = SshTarget {
         host: "bench".to_owned(),
         ..SshTarget::default()
@@ -163,7 +163,7 @@ fn launch(dir: &Path, sh: &Path, bash: &str, integrate: bool) -> (Profile, Launc
 }
 
 impl App {
-    fn ssh_bench_spawn(&mut self, profile: Profile, launch: Launch) -> TabId {
+    pub(super) fn ssh_bench_spawn(&mut self, profile: Profile, launch: Launch) -> TabId {
         let slot = SpawnSlot {
             index: self.tabs.tabs().len(),
             custom_title: None,
@@ -172,7 +172,7 @@ impl App {
     }
 
     /// Whether the tab is up and its shell reported a prompt.
-    fn ssh_bench_ready(&self, id: TabId) -> bool {
+    pub(super) fn ssh_bench_ready(&self, id: TabId) -> bool {
         self.tabs.get(id).is_some_and(|tab| {
             tab.session
                 .command_log()

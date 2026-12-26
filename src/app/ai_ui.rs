@@ -29,7 +29,7 @@ pub(super) struct Generating {
 impl App {
     /// Sends `job` to `ai-worker`, starting it the first time.
     pub(super) fn ai_send(&mut self, job: AiJob) {
-        if self.bench.is_some() {
+        if self.bench_without_extensions() {
             return;
         }
         let proxy = self.proxy.clone();

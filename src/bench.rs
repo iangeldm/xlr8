@@ -54,6 +54,8 @@ pub enum BenchKind {
     Ssh,
     /// `--bench sql` (SPEC 37): the SQL client's cost in use and after.
     Sql,
+    /// `--bench extensions` (SPEC 42): each one off, on, in use and off.
+    Extensions,
 }
 
 impl BenchKind {
@@ -71,7 +73,8 @@ impl BenchKind {
             | Self::Project
             | Self::Workspace
             | Self::Ssh
-            | Self::Sql => None,
+            | Self::Sql
+            | Self::Extensions => None,
         }
     }
 }
@@ -266,6 +269,9 @@ pub struct BenchReport {
     /// `--bench ssh` only (SPEC 36).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ssh: Option<SshBenchReport>,
+    /// `--bench extensions` only (SPEC 42).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extensions: Option<crate::bench_extensions::ExtensionsBenchReport>,
     /// `--bench remote` (SPEC 29).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<crate::bench_remote::RemoteBenchReport>,
@@ -769,6 +775,7 @@ pub fn prepare_file(kind: BenchKind) -> io::Result<Option<PathBuf>> {
                 | BenchKind::Project
                 | BenchKind::Workspace
                 | BenchKind::Ssh
+                | BenchKind::Extensions
                 | BenchKind::Sql => {
                     return Ok(None);
                 }

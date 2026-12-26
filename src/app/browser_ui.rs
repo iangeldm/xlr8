@@ -27,12 +27,12 @@ pub(super) const PUMP_EVERY: Duration = Duration::from_millis(16);
 
 impl App {
     /// Pages open in the panel (the extension on, `browser.embedded`, a
-    /// webview available, not in `--bench`).
+    /// webview available, in no `--bench` but the one of the extensions).
     pub(super) fn browser_embedded(&self) -> bool {
         self.extension_on(ExtensionId::Browser)
             && self.settings.config.browser.embedded
             && self.browser.unavailable.is_none()
-            && self.bench.is_none()
+            && !self.bench_without_extensions()
     }
 
     /// The docked width the terminal leaves to the panel (logical; 0 when
