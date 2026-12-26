@@ -26,7 +26,7 @@ use crate::editor::highlight::CommandIndex;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
 use crate::extensions::{ExtensionId, ExtensionSet, migrate};
-use crate::git::GitWorker;
+use crate::git::{ActionRefresh, GitWorker, RefreshScope};
 use crate::history::stats::{ActiveTimer, Stats};
 use crate::history::store::{HistoryStore, StoreEvent};
 use crate::history::{FinishedCommand, History, unix_secs};
@@ -1693,6 +1693,29 @@ impl App {
         self.request_changes();
         let cwds = self.tabs.tabs().iter().filter_map(|t| t.cwd.clone());
         self.git_worker.request_many(cwds);
+    }
+
+    /// What an action of the panel on `repo` changed, read again at once.
+    fn refresh_after_action(&self, repo: &Path, scope: RefreshScope) {
+        if self.bench_without_git() {
+            return;
+        }
+        let tree = self.sidebar.files.tree.as_ref();
+        let mut cwds: Vec<PathBuf> = Vec::new();
+        for cwd in self.tabs.tabs().iter().filter_map(|t| t.cwd.as_ref()) {
+            if !cwds.contains(cwd) {
+                cwds.push(cwd.clone());
+            }
+        }
+        self.git_worker.refresh_after_action(ActionRefresh {
+            panel: tree
+                .filter(|_| self.explorer_visible())
+                .map(|tree| tree.root.clone()),
+            cwds,
+            // It may have made a repository, or touched others.
+            repo: (scope != RefreshScope::All).then(|| repo.to_path_buf()),
+            scope,
+        });
     }
 
     /// Recomputes the code theme's colors, after the app theme, the chosen

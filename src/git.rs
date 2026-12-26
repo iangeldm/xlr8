@@ -2,16 +2,18 @@
 //! --porcelain=v2 --branch` + `git diff --numstat HEAD`), with per-`cwd`
 //! caching, deduplication, 150 ms debounce, and a 2 s per-command timeout.
 //! The same thread also lists branches for completion (SPEC 09:
-//! `git for-each-ref`) per repo root, and the per-file changes of a repo
-//! for the file explorer (SPEC 13: `git status --porcelain=v2 -z` and
-//! `git diff --numstat -z`, 5 s timeout). Every command goes through the
-//! common runner of SPEC 17 (`scm::exec`) and is logged in Git Output.
+//! `git for-each-ref`) per repo root, and reads the repository of the panel
+//! (SPEC 13 and 17: changes, branch, refs, remotes and stashes, 5 s timeout).
+//! That read is one per repository, whatever the folders that ask for it, and
+//! brings only what its [`RefreshScope`] says (SPEC 43). Every command goes
+//! through the common runner of SPEC 17 (`scm::exec`) and is logged in Git
+//! Output.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,6 +32,9 @@ const CMD_TIMEOUT: Duration = Duration::from_secs(2);
 /// Timeout of each command of [`query_changes`]: `--untracked-files=all`
 /// is slow in huge repos (SPEC 13).
 const CHANGES_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Reads of one repository that run at once.
+const PARALLEL: usize = 4;
 
 /// Untracked files up to this size have their lines counted (`+N`).
 const UNTRACKED_COUNT_MAX: u64 = 5 * 1024 * 1024;
@@ -65,10 +70,59 @@ pub enum StatusOutcome {
     Failed,
 }
 
+/// What a refresh reads again (SPEC 43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefreshScope {
+    /// Stage, unstage, discard, hunks, `.gitignore`.
+    Files,
+    /// Commit, amend, undo.
+    FilesAndHistory,
+    /// Push, fetch, tags, remotes, branch rename or delete.
+    Refs,
+    /// Everything else, the Refresh button, focus and the end of a command.
+    All,
+}
+
+impl RefreshScope {
+    /// What brings both up to date.
+    fn with(self, other: Self) -> Self {
+        match (self, other) {
+            (a, b) if a == b => a,
+            (Self::Files, Self::FilesAndHistory) | (Self::FilesAndHistory, Self::Files) => {
+                Self::FilesAndHistory
+            }
+            _ => Self::All,
+        }
+    }
+
+    fn lines(self) -> bool {
+        self != Self::Refs
+    }
+
+    fn refs(self) -> bool {
+        self != Self::Files
+    }
+
+    fn remotes(self) -> bool {
+        matches!(self, Self::Refs | Self::All)
+    }
+}
+
 struct GitRequest {
     generation: u64,
     cwd: PathBuf,
     force_refresh: bool,
+}
+
+/// What to read after an action of the panel.
+pub struct ActionRefresh {
+    /// The folder of the panel, when it shows.
+    pub panel: Option<PathBuf>,
+    pub cwds: Vec<PathBuf>,
+    /// The top level of the repository it changed: folders of others are left
+    /// out. `None`: every one.
+    pub repo: Option<PathBuf>,
+    pub scope: RefreshScope,
 }
 
 /// Message to the `git-worker` thread.
@@ -80,6 +134,11 @@ enum Msg {
     Changes {
         generation: u64,
         root: PathBuf,
+    },
+    /// After an action of the panel: nothing to wait for.
+    Action {
+        generation: u64,
+        refresh: ActionRefresh,
     },
 }
 
@@ -138,34 +197,14 @@ pub struct GitWorker {
 impl GitWorker {
     /// Spawns the `git-worker` thread that delivers results via `proxy`.
     pub fn spawn(proxy: EventLoopProxy<UserEvent>) -> Self {
-        Self::spawn_with_refs(DEBOUNCE, query_status, query_git_refs, move |ev| {
+        Self::spawn_with_reader(DEBOUNCE, RepoReader::default(), move |ev| {
             let _ = proxy.send_event(ev);
         })
     }
 
-    #[cfg(test)]
-    fn spawn_with<Q, E>(debounce: Duration, query: Q, emit: E) -> Self
+    fn spawn_with_reader<R, E>(debounce: Duration, reader: R, emit: E) -> Self
     where
-        Q: FnMut(&Path) -> StatusOutcome + Send + 'static,
-        E: FnMut(UserEvent) + Send + 'static,
-    {
-        Self::spawn_with_refs(debounce, query, |_: &Path| None, emit)
-    }
-
-    fn spawn_with_refs<Q, R, E>(debounce: Duration, query: Q, refs: R, emit: E) -> Self
-    where
-        Q: FnMut(&Path) -> StatusOutcome + Send + 'static,
-        R: FnMut(&Path) -> Option<Vec<String>> + Send + 'static,
-        E: FnMut(UserEvent) + Send + 'static,
-    {
-        Self::spawn_full(debounce, query, refs, query_changes, emit)
-    }
-
-    fn spawn_full<Q, R, C, E>(debounce: Duration, query: Q, refs: R, changes: C, emit: E) -> Self
-    where
-        Q: FnMut(&Path) -> StatusOutcome + Send + 'static,
-        R: FnMut(&Path) -> Option<Vec<String>> + Send + 'static,
-        C: FnMut(&Path) -> ChangesOutcome + Send + 'static,
+        R: Reader + Send + 'static,
         E: FnMut(UserEvent) + Send + 'static,
     {
         let (tx, rx) = mpsc::channel::<Msg>();
@@ -173,7 +212,7 @@ impl GitWorker {
 
         let spawned = thread::Builder::new()
             .name("git-worker".into())
-            .spawn(move || worker_loop(rx, debounce, query, refs, changes, emit));
+            .spawn(move || worker_loop(&rx, debounce, reader, emit));
         if let Err(err) = spawned {
             log::warn!("git-worker thread failed to start: {err}");
         }
@@ -212,6 +251,17 @@ impl GitWorker {
         generation
     }
 
+    /// Reads again what an action of the panel changed, without the wait of
+    /// the others. Returns its generation.
+    pub fn refresh_after_action(&self, refresh: ActionRefresh) -> u64 {
+        let generation = self.latest_gen.fetch_add(1, Ordering::AcqRel) + 1;
+        let _ = self.tx.send(Msg::Action {
+            generation,
+            refresh,
+        });
+        generation
+    }
+
     /// Schedules a forced refresh for each unique `cwd` in `cwds`.
     pub fn request_many(&self, cwds: impl IntoIterator<Item = PathBuf>) {
         let mut seen = Vec::<PathBuf>::new();
@@ -227,6 +277,15 @@ impl GitWorker {
 struct PendingEntry {
     generation: u64,
     force_refresh: bool,
+    scope: RefreshScope,
+    /// Only if it belongs to this repository.
+    only: Option<PathBuf>,
+}
+
+struct PendingChanges {
+    root: PathBuf,
+    generation: u64,
+    scope: RefreshScope,
 }
 
 /// Requests waiting to run: statuses deduplicated per `cwd` (in arrival
@@ -236,161 +295,291 @@ struct Queue {
     pending: HashMap<PathBuf, PendingEntry>,
     order: VecDeque<PathBuf>,
     refs: Vec<PathBuf>,
-    /// Changes requests: root and newest generation.
-    changes: Vec<(PathBuf, u64)>,
+    changes: Vec<PendingChanges>,
+    /// An action of the panel is among them.
+    at_once: bool,
 }
 
 impl Queue {
     fn push(&mut self, msg: Msg) {
         match msg {
-            Msg::Status(req) => match self.pending.get_mut(&req.cwd) {
-                Some(entry) => {
-                    entry.generation = entry.generation.max(req.generation);
-                    entry.force_refresh |= req.force_refresh;
-                }
-                None => {
-                    self.order.push_back(req.cwd.clone());
-                    self.pending.insert(
-                        req.cwd,
-                        PendingEntry {
-                            generation: req.generation,
-                            force_refresh: req.force_refresh,
-                        },
-                    );
-                }
-            },
+            Msg::Status(req) => self.push_status(
+                req.cwd,
+                PendingEntry {
+                    generation: req.generation,
+                    force_refresh: req.force_refresh,
+                    scope: RefreshScope::All,
+                    only: None,
+                },
+            ),
             Msg::Refs(root) => {
                 if !self.refs.contains(&root) {
                     self.refs.push(root);
                 }
             }
             Msg::Changes { generation, root } => {
-                match self.changes.iter_mut().find(|(r, _)| *r == root) {
-                    Some((_, g)) => *g = (*g).max(generation),
-                    None => self.changes.push((root, generation)),
+                self.push_changes(root, generation, RefreshScope::All);
+            }
+            Msg::Action {
+                generation,
+                refresh,
+            } => {
+                self.at_once = true;
+                if let Some(root) = refresh.panel {
+                    self.push_changes(root, generation, refresh.scope);
+                }
+                for cwd in refresh.cwds {
+                    self.push_status(
+                        cwd,
+                        PendingEntry {
+                            generation,
+                            force_refresh: true,
+                            scope: refresh.scope,
+                            only: refresh.repo.clone(),
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    fn push_status(&mut self, cwd: PathBuf, new: PendingEntry) {
+        match self.pending.get_mut(&cwd) {
+            Some(entry) => {
+                entry.generation = entry.generation.max(new.generation);
+                // One that the cache answers asks for nothing to be read.
+                if entry.force_refresh && new.force_refresh {
+                    entry.scope = entry.scope.with(new.scope);
+                } else if new.force_refresh {
+                    entry.scope = new.scope;
+                }
+                entry.force_refresh |= new.force_refresh;
+                if entry.only != new.only {
+                    entry.only = None;
+                }
+            }
+            None => {
+                self.order.push_back(cwd.clone());
+                self.pending.insert(cwd, new);
+            }
+        }
+    }
+
+    fn push_changes(&mut self, root: PathBuf, generation: u64, scope: RefreshScope) {
+        match self.changes.iter_mut().find(|c| c.root == root) {
+            Some(entry) => {
+                entry.generation = entry.generation.max(generation);
+                entry.scope = entry.scope.with(scope);
+            }
+            None => self.changes.push(PendingChanges {
+                root,
+                generation,
+                scope,
+            }),
+        }
+    }
+
+    /// Takes the forced statuses of the folders of the repository at `top`.
+    fn take_of(
+        &mut self,
+        top: &Path,
+        mut top_of: impl FnMut(&Path) -> Option<PathBuf>,
+    ) -> Vec<(PathBuf, PendingEntry)> {
+        let mut taken = Vec::new();
+        for cwd in std::mem::take(&mut self.order) {
+            let forced = self.pending.get(&cwd).is_some_and(|e| e.force_refresh);
+            if forced && top_of(&cwd).as_deref() == Some(top) {
+                taken.extend(self.pending.remove(&cwd).map(|entry| (cwd, entry)));
+            } else {
+                self.order.push_back(cwd);
+            }
+        }
+        taken
+    }
+
+    fn is_empty(&self) -> bool {
+        self.order.is_empty() && self.refs.is_empty() && self.changes.is_empty()
+    }
+}
+
+/// What the worker asks git (tests answer by themselves).
+trait Reader {
+    /// The top level of the repository `cwd` is in, if it is known to be in
+    /// one.
+    fn top_of(&mut self, cwd: &Path) -> Option<PathBuf>;
+    /// The status of `cwd`, and the names of its branches when `scope` reads
+    /// them.
+    fn status(&mut self, cwd: &Path, scope: RefreshScope) -> (StatusOutcome, Option<Vec<String>>);
+    fn refs(&mut self, root: &Path) -> Option<Vec<String>>;
+    fn repo(&mut self, root: &Path, scope: RefreshScope) -> RepoRead;
+}
+
+/// Result of [`Reader::repo`].
+enum RepoRead {
+    NotRepo,
+    Failed,
+    Repo(Box<RepoState>),
+}
+
+/// Everything one read of a repository says.
+struct RepoState {
+    info: RepoInfo,
+    changes: RepoChanges,
+    /// Of any folder of it.
+    status: StatusOutcome,
+    /// The branches for completion, if read.
+    refs: Option<Vec<String>>,
+}
+
+fn worker_loop<R, E>(rx: &mpsc::Receiver<Msg>, debounce: Duration, mut reader: R, mut emit: E)
+where
+    R: Reader,
+    E: FnMut(UserEvent),
+{
+    let mut cache = StatusCache::default();
+    let mut queue = Queue::default();
+
+    while let Ok(mut msg) = rx.recv() {
+        if let Msg::Status(first) = &mut msg
+            // Fast path: non-forced request that already hits the cache
+            // emits immediately without waiting for the debounce window.
+            && !first.force_refresh
+            && let Some(cached) = cache.entries.get(&first.cwd)
+        {
+            emit(UserEvent::GitStatusUpdated {
+                generation: first.generation,
+                cwd: first.cwd.clone(),
+                status: cached.clone(),
+                refs: None,
+            });
+            if !cache.stale.contains(&first.cwd) {
+                continue;
+            }
+            // The last query failed: check again after the cached one.
+            first.force_refresh = true;
+        }
+        // Debounce: coalesce rapid triggers across tabs and deduplicate by
+        // folder. Branch listings and what follows an action of the panel run
+        // right away.
+        let debounced = !matches!(msg, Msg::Refs(_));
+        queue.push(msg);
+        let deadline = Instant::now() + debounce;
+        while debounced && !queue.at_once {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            match rx.recv_timeout(remaining) {
+                Ok(msg) => queue.push(msg),
+                Err(RecvTimeoutError::Timeout) => break,
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+        }
+
+        // The panel first: it is in sight, and its read also answers the tabs
+        // of its repository. Repeat while messages keep arriving.
+        loop {
+            while let Ok(msg) = rx.try_recv() {
+                queue.push(msg);
+            }
+            if queue.is_empty() {
+                break;
+            }
+            run_changes(&mut queue, &mut cache, &mut reader, &mut emit);
+            run_statuses(rx, &mut queue, &mut cache, &mut reader, &mut emit);
+            for root in std::mem::take(&mut queue.refs) {
+                let refs = reader.refs(&root).unwrap_or_default();
+                emit(UserEvent::GitRefsUpdated { root, refs });
+            }
+        }
+        queue.at_once = false;
+    }
+}
+
+/// Reads the repositories asked for with their changes, and answers the
+/// folders of each one that wait for their status.
+fn run_changes<R, E>(queue: &mut Queue, cache: &mut StatusCache, reader: &mut R, emit: &mut E)
+where
+    R: Reader,
+    E: FnMut(UserEvent),
+{
+    for request in std::mem::take(&mut queue.changes) {
+        let PendingChanges {
+            root,
+            generation,
+            scope,
+        } = request;
+        // They may need more than the panel does.
+        let waiting = match reader.top_of(&root) {
+            Some(top) => queue.take_of(&top, |cwd| reader.top_of(cwd)),
+            None => Vec::new(),
+        };
+        let scope = waiting.iter().fold(scope, |s, (_, e)| s.with(e.scope));
+        match reader.repo(&root, scope) {
+            RepoRead::Failed => {
+                log::debug!(
+                    "git changes of {} failed; keeping the last state",
+                    root.display()
+                );
+                for (cwd, _) in waiting {
+                    cache.update(&cwd, StatusOutcome::Failed);
+                }
+            }
+            RepoRead::NotRepo => {
+                emit(UserEvent::RepoInfoUpdated {
+                    generation,
+                    root: root.clone(),
+                    info: None,
+                });
+                emit(UserEvent::ChangesUpdated {
+                    generation,
+                    root,
+                    changes: None,
+                });
+                for (cwd, entry) in waiting {
+                    report(cache, emit, cwd, &entry, StatusOutcome::NotRepo, None);
+                }
+            }
+            RepoRead::Repo(state) => {
+                let RepoState {
+                    info,
+                    changes,
+                    status,
+                    refs,
+                } = *state;
+                emit(UserEvent::RepoInfoUpdated {
+                    generation,
+                    root: root.clone(),
+                    info: Some(info),
+                });
+                emit(UserEvent::ChangesUpdated {
+                    generation,
+                    root,
+                    changes: Some(changes),
+                });
+                for (cwd, entry) in waiting {
+                    report(cache, emit, cwd, &entry, status.clone(), refs.clone());
                 }
             }
         }
     }
 }
 
-fn worker_loop<Q, R, C, E>(
-    rx: mpsc::Receiver<Msg>,
-    debounce: Duration,
-    mut query: Q,
-    mut query_refs: R,
-    mut query_changes: C,
-    mut emit: E,
-) where
-    Q: FnMut(&Path) -> StatusOutcome,
-    R: FnMut(&Path) -> Option<Vec<String>>,
-    C: FnMut(&Path) -> ChangesOutcome,
-    E: FnMut(UserEvent),
-{
-    let mut cache = StatusCache::default();
-    let mut queue = Queue::default();
-
-    while let Ok(msg) = rx.recv() {
-        match msg {
-            Msg::Status(mut first) => {
-                // Fast path: non-forced request that already hits the cache
-                // emits immediately without waiting for the debounce window.
-                if !first.force_refresh
-                    && let Some(cached) = cache.entries.get(&first.cwd)
-                {
-                    emit(UserEvent::GitStatusUpdated {
-                        generation: first.generation,
-                        cwd: first.cwd.clone(),
-                        status: cached.clone(),
-                    });
-                    if !cache.stale.contains(&first.cwd) {
-                        continue;
-                    }
-                    // The last query failed: check again after the cached one.
-                    first.force_refresh = true;
-                }
-                queue.push(Msg::Status(first));
-
-                // Debounce: coalesce rapid triggers across tabs and
-                // deduplicate by cwd.
-                let deadline = Instant::now() + debounce;
-                while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-                    match rx.recv_timeout(remaining) {
-                        Ok(msg) => queue.push(msg),
-                        Err(RecvTimeoutError::Timeout) => break,
-                        Err(RecvTimeoutError::Disconnected) => return,
-                    }
-                }
-            }
-            // Branch listings run right away (no debounce).
-            refs @ Msg::Refs(_) => queue.push(refs),
-            // Changes are debounced like statuses: one listing per burst.
-            changes @ Msg::Changes { .. } => {
-                queue.push(changes);
-                let deadline = Instant::now() + debounce;
-                while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
-                    match rx.recv_timeout(remaining) {
-                        Ok(msg) => queue.push(msg),
-                        Err(RecvTimeoutError::Timeout) => break,
-                        Err(RecvTimeoutError::Disconnected) => return,
-                    }
-                }
-            }
-        }
-
-        // Statuses first (they drive the status bar), then branch listings;
-        // repeat while messages keep arriving.
-        loop {
-            run_statuses(&rx, &mut queue, &mut cache, &mut query, &mut emit);
-            for (root, generation) in std::mem::take(&mut queue.changes) {
-                match query_changes(&root) {
-                    ChangesOutcome::Failed => {
-                        log::debug!(
-                            "git changes of {} failed; keeping the last state",
-                            root.display()
-                        );
-                    }
-                    ChangesOutcome::NotRepo => {
-                        emit(UserEvent::RepoInfoUpdated {
-                            generation,
-                            root: root.clone(),
-                            info: None,
-                        });
-                        emit(UserEvent::ChangesUpdated {
-                            generation,
-                            root,
-                            changes: None,
-                        });
-                    }
-                    ChangesOutcome::Changes(changes) => {
-                        // The rest of the repo's state, with the same
-                        // triggers (SPEC 17).
-                        if let Some(info) = query_repo_info(&changes.repo_root) {
-                            emit(UserEvent::RepoInfoUpdated {
-                                generation,
-                                root: root.clone(),
-                                info: Some(info),
-                            });
-                        }
-                        emit(UserEvent::ChangesUpdated {
-                            generation,
-                            root,
-                            changes: Some(changes),
-                        });
-                    }
-                }
-            }
-            for root in std::mem::take(&mut queue.refs) {
-                let refs = query_refs(&root).unwrap_or_default();
-                emit(UserEvent::GitRefsUpdated { root, refs });
-            }
-            while let Ok(msg) = rx.try_recv() {
-                queue.push(msg);
-            }
-            if queue.order.is_empty() && queue.refs.is_empty() && queue.changes.is_empty() {
-                break;
-            }
-        }
+/// Tells what a query of `cwd` found, if it says something new.
+fn report<E: FnMut(UserEvent)>(
+    cache: &mut StatusCache,
+    emit: &mut E,
+    cwd: PathBuf,
+    entry: &PendingEntry,
+    outcome: StatusOutcome,
+    refs: Option<Vec<String>>,
+) {
+    if let Some(status) = cache.update(&cwd, outcome) {
+        emit(UserEvent::GitStatusUpdated {
+            generation: entry.generation,
+            cwd,
+            status,
+            refs,
+        });
     }
 }
 
@@ -431,15 +620,16 @@ impl StatusCache {
     }
 }
 
-/// Runs every queued status request (from the cache unless forced).
-fn run_statuses<Q, E>(
+/// Runs every queued status request (from the cache unless forced), one
+/// query per repository.
+fn run_statuses<R, E>(
     rx: &mpsc::Receiver<Msg>,
     queue: &mut Queue,
     cache: &mut StatusCache,
-    query: &mut Q,
+    reader: &mut R,
     emit: &mut E,
 ) where
-    Q: FnMut(&Path) -> StatusOutcome,
+    R: Reader,
     E: FnMut(UserEvent),
 {
     while let Some(cwd) = queue.order.pop_front() {
@@ -454,19 +644,375 @@ fn run_statuses<Q, E>(
         let cached = (!entry.force_refresh && !cache.stale.contains(&cwd))
             .then(|| cache.entries.get(&cwd).cloned())
             .flatten();
-        let status = match cached {
-            Some(status) => status,
-            None => match cache.update(&cwd, query(&cwd)) {
-                Some(status) => status,
-                None => continue,
-            },
+        if let Some(status) = cached {
+            emit(UserEvent::GitStatusUpdated {
+                generation: entry.generation,
+                cwd,
+                status,
+                refs: None,
+            });
+            continue;
+        }
+        let top = reader.top_of(&cwd);
+        if entry.only.is_some() && entry.only != top {
+            continue;
+        }
+        let others = match &top {
+            Some(top) => queue.take_of(top, |cwd| reader.top_of(cwd)),
+            None => Vec::new(),
         };
-        emit(UserEvent::GitStatusUpdated {
-            generation: entry.generation,
-            cwd,
-            status,
-        });
+        let scope = others.iter().fold(entry.scope, |s, (_, e)| s.with(e.scope));
+        let (outcome, refs) = reader.status(&cwd, scope);
+        for (cwd, entry) in others {
+            report(cache, emit, cwd, &entry, outcome.clone(), refs.clone());
+        }
+        report(cache, emit, cwd, &entry, outcome, refs);
     }
+}
+
+/// Where a repository is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RepoRoot {
+    top: PathBuf,
+    git_dir: PathBuf,
+}
+
+/// The closest `.git` to a folder and, when it is a file (a worktree or a
+/// submodule), what it says.
+type NearestGit = (PathBuf, Option<Vec<u8>>);
+
+fn nearest_git(folder: &Path) -> Option<NearestGit> {
+    folder.ancestors().find_map(|dir| {
+        let git = dir.join(".git");
+        let meta = std::fs::metadata(&git).ok()?;
+        let text = meta.is_file().then(|| std::fs::read(&git).ok()).flatten();
+        Some((git, text))
+    })
+}
+
+/// Outputs of the last read, for what the next one leaves out.
+struct Known {
+    info: RepoInfo,
+    files: Vec<FileChange>,
+    /// Lines of the working tree and the index against `HEAD`.
+    total: Option<(u32, u32)>,
+}
+
+/// Reads repositories with git, and remembers where each folder's is and
+/// what was read of it.
+#[derive(Default)]
+struct RepoReader {
+    /// Per folder, while its closest `.git` is the same.
+    roots: HashMap<PathBuf, (Option<NearestGit>, Option<RepoRoot>)>,
+    known: HashMap<PathBuf, Known>,
+}
+
+/// The commands of [`RepoReader`].
+mod reads {
+    pub const STATUS: &[&str] = &[
+        "status",
+        "--porcelain=v2",
+        "--branch",
+        "-z",
+        "--untracked-files=all",
+    ];
+    pub const STAGED: &[&str] = &["diff", "--numstat", "-z", "--cached"];
+    pub const UNSTAGED: &[&str] = &["diff", "--numstat", "-z"];
+    pub const TOTAL: &[&str] = &["diff", "--numstat", "HEAD"];
+    pub const REFS: &[&str] = &[
+        "for-each-ref",
+        "--sort=-creatordate",
+        "--format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:unix)",
+        "refs/heads",
+        "refs/remotes",
+        "refs/tags",
+    ];
+    pub const REMOTES: &[&str] = &["config", "--get-regexp", r"^remote\..*\.url$"];
+    pub const STASHES: &[&str] = &["stash", "list", "--format=%gd%x00%ct%x00%gs"];
+}
+
+/// What several commands answered, by command.
+struct Answers(Vec<(&'static [&'static str], GitRun)>);
+
+impl Answers {
+    /// Runs `reads` in `top`, at most [`PARALLEL`] at once.
+    fn of(top: &Path, reads: &[&'static [&'static str]], timeout: Duration) -> Self {
+        let next = AtomicUsize::new(0);
+        let slots: Vec<OnceLock<GitRun>> = reads.iter().map(|_| OnceLock::new()).collect();
+        let work = || {
+            while let Some((args, slot)) = {
+                let i = next.fetch_add(1, Ordering::Relaxed);
+                reads.get(i).zip(slots.get(i))
+            } {
+                let _ = slot.set(run_git_outcome(top, args, timeout));
+            }
+        };
+        thread::scope(|scope| {
+            for _ in 1..reads.len().min(PARALLEL) {
+                let spawned = thread::Builder::new()
+                    .name("git-read".into())
+                    .spawn_scoped(scope, work);
+                if let Err(err) = spawned {
+                    // This thread does them all.
+                    log::warn!("git-read thread failed to start: {err}");
+                    break;
+                }
+            }
+            work();
+        });
+        let answers = slots
+            .into_iter()
+            .map(|slot| slot.into_inner().unwrap_or(GitRun::Failed));
+        Self(reads.iter().copied().zip(answers).collect())
+    }
+
+    fn add(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+
+    /// `None`: it failed, or was not run.
+    fn get(&self, read: &[&str]) -> Option<&[u8]> {
+        self.0.iter().find_map(|(args, run)| match run {
+            GitRun::Ok(out) if *args == read => Some(out.as_slice()),
+            _ => None,
+        })
+    }
+
+    fn text(&self, read: &[&str]) -> Option<String> {
+        Some(String::from_utf8_lossy(self.get(read)?).into_owned())
+    }
+}
+
+impl RepoReader {
+    /// The repository `folder` is in, asking git only the first time and when
+    /// its closest `.git` changes. `Err`: git could not answer.
+    fn root_of(&mut self, folder: &Path) -> Result<Option<RepoRoot>, ()> {
+        let nearest = nearest_git(folder);
+        if let Some((seen, root)) = self.roots.get(folder)
+            && *seen == nearest
+        {
+            return Ok(root.clone());
+        }
+        let args = ["rev-parse", "--show-toplevel", "--absolute-git-dir"];
+        let root = match run_git_outcome(folder, &args, CHANGES_TIMEOUT) {
+            GitRun::Ok(out) => {
+                let out = String::from_utf8_lossy(&out).into_owned();
+                let mut lines = out.lines().map(str::trim).filter(|l| !l.is_empty());
+                // A bare repository or `.git` itself has no top level.
+                lines.next().zip(lines.next()).map(|(top, dir)| RepoRoot {
+                    top: PathBuf::from(top),
+                    git_dir: PathBuf::from(dir),
+                })
+            }
+            GitRun::Exited => None,
+            // A folder that is gone cannot hold a repository.
+            GitRun::Failed if !folder.is_dir() => None,
+            GitRun::Failed => return Err(()),
+        };
+        // A `.git` that git does not take yet (one being created) is asked
+        // about again.
+        if root.is_some() || nearest.is_none() {
+            self.roots
+                .insert(folder.to_path_buf(), (nearest, root.clone()));
+        } else {
+            self.roots.remove(folder);
+        }
+        Ok(root)
+    }
+
+    fn read(&mut self, at: &RepoRoot, scope: RefreshScope) -> Option<RepoState> {
+        let known = self.known.get(&at.top);
+        // Nothing to complete a partial read with.
+        let scope = known.map_or(RefreshScope::All, |_| scope);
+        let run = |reads: &[&'static [&'static str]]| Answers::of(&at.top, reads, CHANGES_TIMEOUT);
+
+        let mut wanted = vec![reads::STATUS];
+        if scope.lines() {
+            wanted.extend([reads::STAGED, reads::UNSTAGED]);
+            // Without commits there is no `HEAD` to compare with.
+            if known.is_some_and(|k| !matches!(k.info.head, HeadState::Unborn(_))) {
+                wanted.push(reads::TOTAL);
+            }
+        }
+        if scope.refs() {
+            wanted.push(reads::REFS);
+        }
+        if scope.remotes() {
+            wanted.push(reads::REMOTES);
+        }
+        if scope == RefreshScope::All {
+            wanted.push(reads::STASHES);
+        }
+        let mut answers = run(&wanted);
+        let status = answers.get(reads::STATUS)?;
+        let mut info = parse_branch_header(&status_headers(status))?;
+        let mut files = parse_status_z(status);
+
+        // What this read left out, and turns out to have changed.
+        let same_files =
+            known.is_some_and(|k| k.files.iter().map(row_of).eq(files.iter().map(row_of)));
+        let same_head = known.is_some_and(|k| {
+            let of = |i: &RepoInfo| (i.head.clone(), i.commit.clone(), i.upstream.clone());
+            of(&k.info) == of(&info) && (k.info.ahead, k.info.behind) == (info.ahead, info.behind)
+        });
+        let unborn = matches!(info.head, HeadState::Unborn(_));
+        let lines = scope.lines() || !same_files;
+        let mut missing = Vec::new();
+        if lines && !scope.lines() {
+            missing.extend([reads::STAGED, reads::UNSTAGED]);
+        }
+        if lines && !unborn && !wanted.contains(&reads::TOTAL) {
+            missing.push(reads::TOTAL);
+        }
+        if !scope.refs() && !same_head {
+            missing.push(reads::REFS);
+        }
+        if !missing.is_empty() {
+            answers.add(run(&missing));
+        }
+
+        let total = if lines {
+            let staged = answers.get(reads::STAGED)?;
+            let unstaged = answers.get(reads::UNSTAGED)?;
+            let staged = parse_numstat_z(staged);
+            set_lines(&at.top, &mut files, &staged, &parse_numstat_z(unstaged));
+            if unborn {
+                Some(staged.values().flatten().fold((0, 0), |(a, d), stat| {
+                    (stat.0.saturating_add(a), stat.1.saturating_add(d))
+                }))
+            } else {
+                let read = answers.text(reads::TOTAL).map(|out| parse_numstat(&out));
+                read.or(known.and_then(|k| k.total))
+            }
+        } else {
+            files = known.map(|k| k.files.clone()).unwrap_or_default();
+            known.and_then(|k| k.total)
+        };
+
+        info.operation = repo_operation(&at.git_dir);
+        let mut names = None;
+        match answers.text(reads::REFS) {
+            Some(out) => {
+                info.branches = parse_branch_refs(&out);
+                info.tags = parse_tags(&out);
+                names = Some(branch_names(&out));
+            }
+            None => {
+                if let Some(known) = known {
+                    info.branches.clone_from(&known.info.branches);
+                    info.tags.clone_from(&known.info.tags);
+                }
+            }
+        }
+        // Without remotes `git config` fails: that is an answer.
+        info.remotes = if wanted.contains(&reads::REMOTES) {
+            parse_remotes(&answers.text(reads::REMOTES).unwrap_or_default())
+        } else {
+            known.map(|k| k.info.remotes.clone()).unwrap_or_default()
+        };
+        info.stashes = match answers.text(reads::STASHES) {
+            Some(out) => parse_stashes(&out),
+            None => known.map(|k| k.info.stashes.clone()).unwrap_or_default(),
+        };
+
+        let status = status_of(&info, !files.is_empty(), total);
+        self.known.insert(
+            at.top.clone(),
+            Known {
+                info: info.clone(),
+                files: files.clone(),
+                total,
+            },
+        );
+        Some(RepoState {
+            info,
+            changes: RepoChanges {
+                repo_root: at.top.clone(),
+                files,
+            },
+            status,
+            refs: names,
+        })
+    }
+}
+
+impl Reader for RepoReader {
+    fn top_of(&mut self, cwd: &Path) -> Option<PathBuf> {
+        self.root_of(cwd).ok().flatten().map(|root| root.top)
+    }
+
+    fn status(&mut self, cwd: &Path, scope: RefreshScope) -> (StatusOutcome, Option<Vec<String>>) {
+        match self.root_of(cwd) {
+            Ok(Some(_)) => {}
+            Ok(None) => return (StatusOutcome::NotRepo, None),
+            Err(()) => return (StatusOutcome::Failed, None),
+        }
+        let outcome = query_status(cwd);
+        let in_repo = matches!(outcome, StatusOutcome::Status { .. });
+        let refs = (in_repo && scope.refs())
+            .then(|| query_git_refs(cwd))
+            .flatten();
+        (outcome, refs)
+    }
+
+    fn refs(&mut self, root: &Path) -> Option<Vec<String>> {
+        query_git_refs(root)
+    }
+
+    fn repo(&mut self, root: &Path, scope: RefreshScope) -> RepoRead {
+        match self.root_of(root) {
+            Ok(Some(at)) => self
+                .read(&at, scope)
+                .map_or(RepoRead::Failed, |state| RepoRead::Repo(Box::new(state))),
+            Ok(None) => RepoRead::NotRepo,
+            Err(()) => RepoRead::Failed,
+        }
+    }
+}
+
+/// The tab's status from what the panel's read says.
+fn status_of(info: &RepoInfo, dirty: bool, total: Option<(u32, u32)>) -> StatusOutcome {
+    let (branch, detached) = match &info.head {
+        HeadState::Branch(name) | HeadState::Unborn(name) => (name.clone(), false),
+        HeadState::Detached(short) => (format!("@{short}"), true),
+    };
+    let (added, deleted) = total.unwrap_or_default();
+    StatusOutcome::Status {
+        status: GitStatus {
+            branch,
+            detached,
+            ahead: info.ahead,
+            behind: info.behind,
+            dirty,
+            added,
+            deleted,
+        },
+        diff: total,
+    }
+}
+
+/// What tells a row of the list apart, besides its line counts.
+fn row_of(file: &FileChange) -> (&str, Option<&str>, Option<ChangeKind>, Option<ChangeKind>) {
+    (
+        &file.path,
+        file.old_path.as_deref(),
+        file.staged,
+        file.unstaged,
+    )
+}
+
+/// The `# branch.*` headers of `git status --porcelain=v2 --branch -z`, one
+/// per line.
+fn status_headers(out: &[u8]) -> String {
+    let headers = out
+        .split(|&b| b == 0)
+        .take_while(|entry| entry.starts_with(b"# "));
+    let mut text = String::new();
+    for header in headers {
+        text.push_str(&String::from_utf8_lossy(header));
+        text.push('\n');
+    }
+    text
 }
 
 /// Local and remote branch names of the repo at `root`
@@ -653,6 +1199,8 @@ pub struct StashInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoInfo {
     pub head: HeadState,
+    /// The hash of `HEAD`; empty without commits.
+    pub commit: String,
     /// `origin/main`.
     pub upstream: Option<String>,
     pub ahead: u32,
@@ -662,46 +1210,6 @@ pub struct RepoInfo {
     pub tags: Vec<String>,
     pub remotes: Vec<RemoteInfo>,
     pub stashes: Vec<StashInfo>,
-}
-
-/// The [`RepoInfo`] of the repository at `root` (its top level). `None`
-/// when git fails or times out.
-pub fn query_repo_info(root: &Path) -> Option<RepoInfo> {
-    let run = |args: &[&str]| run_git(root, args, CHANGES_TIMEOUT);
-    let status = run(&[
-        "status",
-        "--porcelain=v2",
-        "--branch",
-        "--untracked-files=no",
-    ])?;
-    let mut info = parse_branch_header(&status)?;
-    if let Some(git_dir) = run(&["rev-parse", "--absolute-git-dir"]) {
-        info.operation = repo_operation(Path::new(git_dir.trim()));
-    }
-    let refs = run(&[
-        "for-each-ref",
-        "--format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:unix)",
-        "refs/heads",
-        "refs/remotes",
-    ])
-    .unwrap_or_default();
-    info.branches = parse_branch_refs(&refs);
-    info.tags = run(&[
-        "for-each-ref",
-        "--sort=-creatordate",
-        "--format=%(refname:short)",
-        "refs/tags",
-    ])
-    .unwrap_or_default()
-    .lines()
-    .filter(|l| !l.is_empty())
-    .map(str::to_owned)
-    .collect();
-    info.remotes =
-        parse_remotes(&run(&["config", "--get-regexp", r"^remote\..*\.url$"]).unwrap_or_default());
-    info.stashes =
-        parse_stashes(&run(&["stash", "list", "--format=%gd%x00%ct%x00%gs"]).unwrap_or_default());
-    Some(info)
 }
 
 /// Head, upstream and ahead/behind from the `# branch.*` lines of
@@ -727,6 +1235,11 @@ fn parse_branch_header(out: &str) -> Option<RepoInfo> {
         }
     }
     let (oid, head) = (oid?, head?);
+    let commit = if oid == "(initial)" {
+        String::new()
+    } else {
+        oid.clone()
+    };
     let head = if head == "(detached)" {
         HeadState::Detached(oid.chars().take(7).collect())
     } else if oid == "(initial)" {
@@ -736,6 +1249,7 @@ fn parse_branch_header(out: &str) -> Option<RepoInfo> {
     };
     Some(RepoInfo {
         head,
+        commit,
         upstream,
         ahead,
         behind,
@@ -817,7 +1331,34 @@ fn parse_branch_refs(out: &str) -> Vec<BranchInfo> {
             last_commit_time: time.trim().parse().unwrap_or(0),
         });
     }
+    // Whatever the order of the lines: as git sorts them by name.
+    branches.sort_by(|a, b| (a.remote, &a.name).cmp(&(b.remote, &b.name)));
     branches
+}
+
+/// The tags among the lines of [`parse_branch_refs`], in their order.
+fn parse_tags(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|line| line.split('\0').next()?.strip_prefix("refs/tags/"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The names [`query_git_refs`] would give, from the same lines.
+fn branch_names(out: &str) -> Vec<String> {
+    let mut refs: Vec<&str> = out
+        .lines()
+        .filter_map(|line| line.split('\0').next())
+        .filter(|name| !name.starts_with("refs/tags/"))
+        .collect();
+    refs.sort_unstable();
+    let short = |name: &str| {
+        let name = name
+            .strip_prefix("refs/heads/")
+            .or_else(|| name.strip_prefix("refs/remotes/"))?;
+        Some(name.strip_suffix("/HEAD").unwrap_or(name).to_owned())
+    };
+    refs.into_iter().filter_map(short).collect()
 }
 
 /// `remote.<name>.url <url>` lines; URLs redacted.
@@ -885,36 +1426,42 @@ fn query_changes_within(root: &Path, timeout: Duration) -> ChangesOutcome {
         // A bare repository or `.git` itself: nothing to show.
         return ChangesOutcome::NotRepo;
     }
-    let run = |args: &[&str]| match run_git_outcome(&toplevel, args, timeout) {
-        GitRun::Ok(out) => Some(out),
-        GitRun::Exited | GitRun::Failed => None,
-    };
-    let Some(status) = run(&["status", "--porcelain=v2", "-z", "--untracked-files=all"]) else {
+    let answers = Answers::of(
+        &toplevel,
+        &[reads::STATUS, reads::STAGED, reads::UNSTAGED],
+        timeout,
+    );
+    let (Some(status), Some(staged), Some(unstaged)) = (
+        answers.get(reads::STATUS),
+        answers.get(reads::STAGED),
+        answers.get(reads::UNSTAGED),
+    ) else {
         return ChangesOutcome::Failed;
     };
-    let Some(staged) = run(&["diff", "--numstat", "-z", "--cached"]) else {
-        return ChangesOutcome::Failed;
-    };
-    let Some(unstaged) = run(&["diff", "--numstat", "-z"]) else {
-        return ChangesOutcome::Failed;
-    };
-    let mut files = parse_status_z(&status);
-    let staged = parse_numstat_z(&staged);
-    let unstaged = parse_numstat_z(&unstaged);
-    for f in &mut files {
+    let mut files = parse_status_z(status);
+    let (staged, unstaged) = (parse_numstat_z(staged), parse_numstat_z(unstaged));
+    set_lines(&toplevel, &mut files, &staged, &unstaged);
+    ChangesOutcome::Changes(RepoChanges {
+        repo_root: toplevel,
+        files,
+    })
+}
+
+/// Lines added and deleted per path; `None` for a binary file.
+type Numstat = HashMap<String, Option<(u32, u32)>>;
+
+/// Fills in the `+N −M` of each file.
+fn set_lines(top: &Path, files: &mut [FileChange], staged: &Numstat, unstaged: &Numstat) {
+    for f in files {
         if f.staged.is_some() {
             f.staged_stat = staged.get(&f.path).copied().unwrap_or(Some((0, 0)));
         }
         f.unstaged_stat = match f.unstaged {
             None => None,
-            Some(ChangeKind::Untracked) => count_untracked(&toplevel.join(&f.path)),
+            Some(ChangeKind::Untracked) => count_untracked(&top.join(&f.path)),
             Some(_) => unstaged.get(&f.path).copied().unwrap_or(Some((0, 0))),
         };
     }
-    ChangesOutcome::Changes(RepoChanges {
-        repo_root: toplevel,
-        files,
-    })
 }
 
 /// `+N` of an untracked file: its lines when it is text (no NUL in the
@@ -1014,7 +1561,7 @@ fn parse_status_z(out: &[u8]) -> Vec<FileChange> {
 
 /// Parses `git diff --numstat -z`: path → `(+, −)`, `None` for binary
 /// files. A rename is keyed by its new path.
-fn parse_numstat_z(out: &[u8]) -> HashMap<String, Option<(u32, u32)>> {
+fn parse_numstat_z(out: &[u8]) -> Numstat {
     let mut map = HashMap::new();
     let mut fields = out.split(|&b| b == 0);
     while let Some(entry) = fields.next() {
@@ -1124,6 +1671,61 @@ mod tests {
     use super::*;
     use std::process::{Command, Stdio};
     use std::sync::atomic::AtomicUsize;
+
+    /// Answers by itself, for folders of no known repository.
+    struct Fake<Q, R> {
+        query: Q,
+        refs: R,
+    }
+
+    impl<Q, R> Reader for Fake<Q, R>
+    where
+        Q: FnMut(&Path) -> StatusOutcome,
+        R: FnMut(&Path) -> Option<Vec<String>>,
+    {
+        fn top_of(&mut self, _: &Path) -> Option<PathBuf> {
+            None
+        }
+
+        fn status(&mut self, cwd: &Path, _: RefreshScope) -> (StatusOutcome, Option<Vec<String>>) {
+            ((self.query)(cwd), None)
+        }
+
+        fn refs(&mut self, root: &Path) -> Option<Vec<String>> {
+            (self.refs)(root)
+        }
+
+        fn repo(&mut self, _: &Path, _: RefreshScope) -> RepoRead {
+            RepoRead::Failed
+        }
+    }
+
+    impl GitWorker {
+        fn spawn_with<Q, E>(debounce: Duration, query: Q, emit: E) -> Self
+        where
+            Q: FnMut(&Path) -> StatusOutcome + Send + 'static,
+            E: FnMut(UserEvent) + Send + 'static,
+        {
+            Self::spawn_with_refs(debounce, query, |_: &Path| None, emit)
+        }
+
+        fn spawn_with_refs<Q, R, E>(debounce: Duration, query: Q, refs: R, emit: E) -> Self
+        where
+            Q: FnMut(&Path) -> StatusOutcome + Send + 'static,
+            R: FnMut(&Path) -> Option<Vec<String>> + Send + 'static,
+            E: FnMut(UserEvent) + Send + 'static,
+        {
+            Self::spawn_with_reader(debounce, Fake { query, refs }, emit)
+        }
+    }
+
+    /// The [`RepoInfo`] of the repository at `root`, read for the first time.
+    fn query_repo_info(root: &Path) -> Option<RepoInfo> {
+        match RepoReader::default().repo(root, RefreshScope::All) {
+            RepoRead::Repo(state) => Some(state.info),
+            RepoRead::NotRepo | RepoRead::Failed => None,
+        }
+    }
 
     fn found(branch: &str, dirty: bool, diff: Option<(u32, u32)>) -> StatusOutcome {
         let (added, deleted) = diff.unwrap_or_default();
@@ -1470,6 +2072,227 @@ mod tests {
             parse_refs(out),
             ["main", "feature/x", "origin", "origin/main"]
         );
+    }
+
+    /// The git commands run in folders of `repo` after `since`.
+    fn commands_in(repo: &TempRepo, since: u64) -> Vec<String> {
+        let name = repo.path().file_name().expect("name").to_owned();
+        crate::scm::output::entries()
+            .into_iter()
+            .filter(|e| e.seq > since && e.dir.components().any(|c| c.as_os_str() == name))
+            .map(|e| e.command)
+            .collect()
+    }
+
+    fn read(reader: &mut RepoReader, root: &Path, scope: RefreshScope) -> RepoState {
+        match reader.repo(root, scope) {
+            RepoRead::Repo(state) => *state,
+            RepoRead::NotRepo => panic!("not a repository"),
+            RepoRead::Failed => panic!("the read failed"),
+        }
+    }
+
+    #[test]
+    fn one_read_answers_the_panel_and_every_tab_of_its_repository() {
+        let Some(repo) = TempRepo::new("one-read") else {
+            return;
+        };
+        let Some(other) = TempRepo::new("one-read-other") else {
+            return;
+        };
+        repo.write("a/one.txt", "1\n");
+        repo.write("b/two.txt", "2\n");
+        repo.commit_all("first");
+        repo.write("a/one.txt", "1\n1\n");
+        let (ev_tx, ev_rx) = mpsc::channel();
+        // Nothing here may wait for the debounce.
+        let worker = GitWorker::spawn_with_reader(
+            Duration::from_secs(600),
+            RepoReader::default(),
+            move |ev| {
+                let _ = ev_tx.send(ev);
+            },
+        );
+        let folders = [
+            repo.path().to_path_buf(),
+            repo.path().join("a"),
+            repo.path().join("b"),
+        ];
+        let refresh = |scope| {
+            let mut cwds = folders.to_vec();
+            cwds.push(other.path().to_path_buf());
+            let since = crate::scm::output::last_seq();
+            let generation = worker.refresh_after_action(ActionRefresh {
+                panel: Some(repo.path().to_path_buf()),
+                cwds,
+                repo: RepoReader::default().top_of(repo.path()),
+                scope,
+            });
+            worker.request_refs(PathBuf::from("/end"));
+            let (mut info, mut changes, mut statuses) = (None, None, Vec::new());
+            loop {
+                match ev_rx.recv_timeout(Duration::from_secs(30)).expect("event") {
+                    UserEvent::RepoInfoUpdated { info: i, .. } => info = i,
+                    UserEvent::ChangesUpdated {
+                        generation: g,
+                        changes: c,
+                        ..
+                    } => {
+                        assert_eq!(g, generation);
+                        changes = c;
+                    }
+                    UserEvent::GitStatusUpdated {
+                        cwd, status, refs, ..
+                    } => {
+                        assert_eq!(refs.is_some(), scope != RefreshScope::Files);
+                        statuses.push((cwd, status.expect("status")));
+                    }
+                    UserEvent::GitRefsUpdated { .. } => break,
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            let roots = ["rev-parse", "for-each-ref --format=%(refname:short)"];
+            let mut commands = commands_in(&repo, since);
+            commands.retain(|c| !roots.iter().any(|r| c.contains(r)));
+            assert_eq!(info.expect("info").head, HeadState::Branch("main".into()));
+            let mut answered: Vec<&PathBuf> = statuses.iter().map(|(cwd, _)| cwd).collect();
+            answered.sort();
+            // The other repository did not change: nobody looked at it.
+            assert_eq!(answered, folders.iter().collect::<Vec<_>>());
+            (changes.expect("changes"), statuses, commands)
+        };
+
+        let (changes, statuses, commands) = refresh(RefreshScope::All);
+        assert_eq!(changes.files.len(), 1);
+        for (_, status) in &statuses {
+            assert_eq!((status.added, status.deleted, status.dirty), (1, 0, true));
+        }
+        assert_eq!(commands.len(), 7, "{commands:#?}");
+
+        repo.git(&["add", "-A"]);
+        let (changes, _, commands) = refresh(RefreshScope::Files);
+        assert_eq!(changes.files[0].staged, Some(ChangeKind::Modified));
+        assert_eq!(commands.len(), 4, "{commands:#?}");
+        let count = |what: &str| commands.iter().filter(|c| c.contains(what)).count();
+        assert_eq!((count("git status"), count("git diff")), (1, 3));
+
+        repo.git(&["commit", "-q", "-m", "second"]);
+        let (changes, statuses, commands) = refresh(RefreshScope::FilesAndHistory);
+        assert!(changes.files.is_empty() && !statuses[0].1.dirty);
+        assert_eq!(commands.len(), 5, "{commands:#?}");
+        let (.., commands) = refresh(RefreshScope::Refs);
+        assert_eq!(commands.len(), 3, "{commands:#?}");
+    }
+
+    #[test]
+    fn a_partial_read_completes_what_changed_outside() {
+        let Some(repo) = TempRepo::new("partial") else {
+            return;
+        };
+        repo.write("a.txt", "1\n");
+        repo.commit_all("first");
+        repo.git(&["tag", "v1"]);
+        let mut reader = RepoReader::default();
+        let root = repo.path();
+        let first = read(&mut reader, root, RefreshScope::Files);
+        assert_eq!(first.info.tags, ["v1"], "the first one reads it all");
+        assert_eq!(first.info.commit, repo.git(&["rev-parse", "HEAD"]).trim());
+
+        // A commit and a branch made in a terminal, then a stage here.
+        repo.git(&["branch", "topic"]);
+        repo.write("a.txt", "2\n");
+        repo.commit_all("outside");
+        let state = read(&mut reader, root, RefreshScope::Files);
+        assert_ne!(state.info.commit, first.info.commit);
+        assert_eq!(state.info.branches.len(), 2);
+        assert_eq!(state.info.tags, ["v1"]);
+
+        // A file changed meanwhile: a push also brings its lines.
+        repo.write("a.txt", "2\n3\n");
+        let state = read(&mut reader, root, RefreshScope::Refs);
+        assert_eq!(state.changes.files[0].unstaged_stat, Some((1, 0)));
+        let StatusOutcome::Status { diff, .. } = state.status else {
+            panic!("a status");
+        };
+        assert_eq!(diff, Some((1, 0)));
+    }
+
+    #[test]
+    fn the_read_of_the_panel_says_what_the_status_of_a_folder_does() {
+        let Some(repo) = TempRepo::new("same-status") else {
+            return;
+        };
+        let mut reader = RepoReader::default();
+        let mut same = |what: &str| {
+            let state = read(&mut reader, repo.path(), RefreshScope::All);
+            let limit = Duration::from_secs(30);
+            assert_eq!(
+                state.status,
+                query_status_within(repo.path(), limit),
+                "{what}"
+            );
+            let ChangesOutcome::Changes(changes) = query_changes(repo.path()) else {
+                panic!("{what}");
+            };
+            assert_eq!(state.changes, changes, "{what}");
+            assert_eq!(state.refs, query_git_refs(repo.path()), "{what}");
+        };
+        same("empty");
+        repo.write("a.txt", "1\n2\n");
+        repo.git(&["add", "-A"]);
+        same("no commits yet");
+        repo.git(&["commit", "-q", "-m", "first"]);
+        same("the first commit");
+        repo.write("a.txt", "1\n");
+        repo.write("new.txt", "x\n");
+        same("changes");
+        repo.git(&["branch", "zeta"]);
+        repo.git(&["branch", "alpha/one"]);
+        repo.git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+        repo.git(&[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ]);
+        repo.git(&["branch", "-q", "--set-upstream-to=main", "zeta"]);
+        same("branches");
+        repo.git(&["checkout", "-q", "--detach"]);
+        same("detached");
+    }
+
+    #[test]
+    fn where_a_repository_is_is_asked_once_per_folder() {
+        let Some(repo) = TempRepo::new("roots") else {
+            return;
+        };
+        let inner = repo.path().join("inner");
+        std::fs::create_dir_all(&inner).expect("folder");
+        let mut reader = RepoReader::default();
+        let since = crate::scm::output::last_seq();
+        let outer = reader.top_of(&inner).expect("top");
+        assert_eq!(reader.top_of(&inner), Some(outer.clone()));
+        assert_eq!(commands_in(&repo, since).len(), 1);
+        // Another repository closer to it.
+        repo.git(&["init", "-q", "inner"]);
+        let top = reader.top_of(&inner).expect("top");
+        assert_ne!(top, outer);
+        std::fs::remove_dir_all(inner.join(".git")).expect("remove");
+        assert_eq!(reader.top_of(&inner), Some(outer));
+        std::fs::remove_dir_all(&inner).expect("remove");
+        assert!(matches!(
+            reader.repo(&inner.join("gone"), RefreshScope::All),
+            RepoRead::NotRepo
+        ));
+    }
+
+    #[test]
+    fn scopes_add_up() {
+        use RefreshScope::{All, Files, FilesAndHistory, Refs};
+        assert_eq!(Files.with(Files), Files);
+        assert_eq!(Files.with(FilesAndHistory), FilesAndHistory);
+        assert_eq!(Files.with(Refs), All);
+        assert_eq!(Refs.with(FilesAndHistory), All);
+        assert_eq!(All.with(Files), All);
     }
 
     #[test]

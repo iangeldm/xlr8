@@ -320,6 +320,7 @@ impl BranchPicker {
     pub fn stash_message(include_untracked: bool) -> Self {
         let info = RepoInfo {
             head: crate::git::HeadState::Detached(String::new()),
+            commit: String::new(),
             upstream: None,
             ahead: 0,
             behind: 0,
@@ -887,6 +888,7 @@ mod tests {
         };
         RepoInfo {
             head: HeadState::Branch("main".to_owned()),
+            commit: String::new(),
             upstream: Some("origin/main".to_owned()),
             ahead: 1,
             behind: 0,

@@ -163,7 +163,8 @@ impl App {
                 generation,
                 cwd,
                 status,
-            } => self.on_git_status(generation, cwd, status),
+                refs,
+            } => self.on_git_status(generation, cwd, status, refs),
             UserEvent::ProjectRootResolved { cwd, root } => self.on_project_root(cwd, root),
             UserEvent::GitRefsUpdated { root, refs } => self.suggest.set_git_refs(root, refs),
             event @ (UserEvent::BundleInspected { .. }
@@ -794,21 +795,25 @@ impl App {
     }
 
     /// The git status of `cwd` arrived.
-    fn on_git_status(&mut self, generation: u64, cwd: PathBuf, status: Option<GitStatus>) {
+    fn on_git_status(
+        &mut self,
+        generation: u64,
+        cwd: PathBuf,
+        status: Option<GitStatus>,
+        refs: Option<Vec<String>>,
+    ) {
         self.bench_scm_answer(super::bench_scm::GitAnswer::Status);
         if generation >= self.git_generation {
             self.git_generation = generation;
         }
-        // Branches for completion follow every status refresh.
-        let in_repo = status.is_some();
         if self.tabs.update_git_status_for_cwd(&cwd, status) {
             self.schedule_redraw();
         }
-        if in_repo
-            && self.bench.is_none()
+        if let Some(refs) = refs
             && let Some(Some(root)) = self.suggest.project_root_of(&cwd)
         {
-            self.git_worker.request_refs(root.to_path_buf());
+            let root = root.to_path_buf();
+            self.suggest.set_git_refs(root, refs);
         }
     }
 

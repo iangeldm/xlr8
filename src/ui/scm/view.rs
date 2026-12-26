@@ -1320,6 +1320,7 @@ mod tests {
     fn info(upstream: bool, ahead: u32, behind: u32, remotes: usize) -> RepoInfo {
         RepoInfo {
             head: HeadState::Branch("main".to_owned()),
+            commit: String::new(),
             upstream: upstream.then(|| "origin/main".to_owned()),
             ahead,
             behind,

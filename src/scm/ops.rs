@@ -13,6 +13,7 @@ use super::output::RunEnd;
 use super::patch::{HunkAction, HunkRange, apply_hunk};
 use super::remote;
 use crate::files::ops::write_file_atomic;
+use crate::git::RefreshScope;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -209,6 +210,39 @@ pub enum ScmOp {
     UndoLastCommit {
         confirmed: bool,
     },
+}
+
+impl ScmOp {
+    /// What to read again when it ends (SPEC 43).
+    pub fn refresh_scope(&self) -> RefreshScope {
+        match self {
+            Self::Stage(_)
+            | Self::Unstage(_)
+            | Self::Hunk { .. }
+            | Self::Discard(_)
+            | Self::StageAll
+            | Self::UnstageAll
+            | Self::DiscardAll
+            | Self::Ignore(_) => RefreshScope::Files,
+            Self::Commit {
+                then: CommitFollowUp::None,
+                ..
+            }
+            | Self::UndoLastCommit { .. } => RefreshScope::FilesAndHistory,
+            Self::Push { .. }
+            | Self::Fetch { .. }
+            | Self::PublishBranch { .. }
+            | Self::PushTags
+            | Self::CreateTag { .. }
+            | Self::DeleteTag { .. }
+            | Self::AddRemote { .. }
+            | Self::RemoveRemote { .. }
+            | Self::RenameRemote { .. }
+            | Self::RenameBranch { .. }
+            | Self::DeleteBranch { .. } => RefreshScope::Refs,
+            _ => RefreshScope::All,
+        }
+    }
 }
 
 /// A side of a conflict.

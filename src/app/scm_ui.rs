@@ -21,7 +21,7 @@ use crate::config::SmartCommit;
 use crate::event::TabId;
 use crate::files::diff::DiffMode;
 use crate::files::document;
-use crate::git::ChangeKind;
+use crate::git::{ChangeKind, RefreshScope};
 use crate::input::Mods;
 use crate::input::reach::Reach;
 use crate::scm::autofetch::FetchConditions;
@@ -72,6 +72,8 @@ pub(super) struct PendingScm {
     /// (`on_changes_updated`) so the button transitions directly to the
     /// fresh state without flickering back to stale counts.
     pub(super) awaiting_refresh: bool,
+    /// What to read again when it ends.
+    scope: RefreshScope,
 }
 
 /// A network operation that needs a remote when the branch has no
@@ -379,6 +381,7 @@ impl App {
             follow,
         } = request;
         let network = network_command(&op);
+        let scope = op.refresh_scope();
         let id = self.scm_worker.submit(repo, op);
         self.scm_pending.push(PendingScm {
             id,
@@ -389,6 +392,7 @@ impl App {
             network,
             quiet: false,
             awaiting_refresh: false,
+            scope,
         });
         self.schedule_redraw();
     }
@@ -407,6 +411,7 @@ impl App {
                 network: None,
                 quiet: true,
                 awaiting_refresh: false,
+                scope: RefreshScope::Refs,
             });
         }
         self.schedule_redraw();
@@ -2120,8 +2125,8 @@ impl App {
     }
 
     /// `UserEvent::ScmDone`: the spinner stops, a failure shows a toast
-    /// with «Show Output», and every status and the changes list refresh
-    /// now (forced, skipping the cache).
+    /// with «Show Output», and what the operation changed is read again now,
+    /// in every tab of its repository.
     pub(super) fn on_scm_done(&mut self, id: u64, repo: &Path, result: Result<ScmReply, ScmError>) {
         let pending = self
             .scm_pending
@@ -2131,9 +2136,10 @@ impl App {
         if pending.is_some() {
             self.bench_scm_done(result.is_ok());
         }
+        let scope = pending.as_ref().map_or(RefreshScope::All, |p| p.scope);
         if let (Err(err), true) = (&result, pending.as_ref().is_some_and(|p| p.quiet)) {
             log::info!("automatic fetch in {} failed: {err:?}", repo.display());
-            self.refresh_all_git_statuses();
+            self.refresh_after_action(repo, scope);
             self.schedule_redraw();
             return;
         }
@@ -2239,7 +2245,7 @@ impl App {
                     target: target.clone(),
                 },
             }));
-            self.refresh_all_git_statuses();
+            self.refresh_after_action(repo, scope);
             self.schedule_redraw();
             return;
         }
@@ -2311,7 +2317,7 @@ impl App {
             // The diff was out of date: compute it again.
             self.push_toast(ToastKind::Info, "Hunk changed, refreshing".to_owned());
             self.refresh_diffs();
-            self.refresh_all_git_statuses();
+            self.refresh_after_action(repo, scope);
             self.schedule_redraw();
             return;
         }
@@ -2336,7 +2342,7 @@ impl App {
                 }),
                 Instant::now(),
             );
-            self.refresh_all_git_statuses();
+            self.refresh_after_action(repo, scope);
             self.schedule_redraw();
             return;
         }
@@ -2347,7 +2353,7 @@ impl App {
                 ToastKind::Warning,
                 format!("{verb} stopped on conflicts: resolve them in Merge Changes"),
             );
-            self.refresh_all_git_statuses();
+            self.refresh_after_action(repo, scope);
             self.schedule_redraw();
             return;
         }
@@ -2370,7 +2376,7 @@ impl App {
             p.network = None;
             self.scm_pending.push(p);
         }
-        self.refresh_all_git_statuses();
+        self.refresh_after_action(repo, scope);
         self.schedule_redraw();
     }
 

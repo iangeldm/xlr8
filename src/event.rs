@@ -127,6 +127,8 @@ pub enum UserEvent {
         generation: u64,
         cwd: PathBuf,
         status: Option<GitStatus>,
+        /// Its branches for completion, when they were read too.
+        refs: Option<Vec<String>>,
     },
     /// A new tab's PTY and shell started in the background `tab-spawn` thread.
     TabSpawned {

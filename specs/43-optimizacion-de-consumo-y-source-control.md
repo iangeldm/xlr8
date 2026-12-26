@@ -350,7 +350,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-4
   - Commit: `perf(scm): run git without its launcher and without polling`
 
-- [ ] **Paso 4: Una sola lectura del repositorio**
+- [x] **Paso 4: Una sola lectura del repositorio**
   - Archivos: `src/git.rs`, `src/event.rs`, `src/app.rs`, `src/app/files_ui.rs`, `src/app/scm_ui.rs`, `src/app/user_events.rs`.
   - Hacer: `RefreshScope`, lecturas en paralelo, raíz guardada, panel visible primero y sin espera tras una acción propia. `query_changes` y `query_status` conservan su firma.
   - Comprobar: `cargo test git::`.
@@ -573,3 +573,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: paso 1. El tiempo de CPU se lee con el contador de ciclos en Windows, porque su reloj de procesos avanza de 15,6 en 15,6 ms. El tiempo de la GPU va en `src/renderer/gpu_time.rs`. Stats lee registros de IA generados, no los del usuario.
 - 2026-12-26: paso 2. La línea base se mide con el código de v1.16.0 más los benches; `binary_bytes` conserva el del binario publicado. Cada acción local de `scm` se repite 20 veces y las de red, 5. El descarte de un archivo se mide desde el clic que lo confirma. El script admite también `-Extensions` y espera hasta 30 minutos, porque `scm` tarda 20.
 - 2026-12-26: paso 3. Sin el lanzador también se fijan `MSYSTEM` y `~/bin` en el `PATH`, como hace él: sin ellos, el orden de búsqueda cambiaba.
+- 2026-12-26: paso 4. El hash de `HEAD` entra ya aquí: si cambia fuera de xlr8, una lectura parcial también lee las ramas. Las ramas del autocompletado salen de la misma lectura, sin un `for-each-ref` por pestaña. Sin commits no se lanza `diff HEAD`.
