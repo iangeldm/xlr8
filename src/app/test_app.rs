@@ -232,6 +232,10 @@ impl TestApp {
         let closed = catch_unwind(AssertUnwindSafe(|| {
             self.job(|host, event_loop| {
                 if let Some(mut app) = host.app.take() {
+                    // The end of this process would leave them running.
+                    for tab in app.tabs.tabs_mut() {
+                        tab.session.kill();
+                    }
                     app.exiting(event_loop);
                 }
             });

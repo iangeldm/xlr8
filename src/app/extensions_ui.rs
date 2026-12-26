@@ -945,11 +945,15 @@ mod tests {
         test.reload(json!({}), &[]);
         test.run(|app, _| {
             assert!(app.extension_on(ExtensionId::Utilities));
-            app.set_extension(ExtensionId::Utilities, false);
+            // As if it was being saved: two writers would race for the file.
+            app.extensions_set_at[ExtensionId::Utilities as usize] = Some(Instant::now());
         });
-        // Another one, while that is being saved.
+        // Another one changes meanwhile.
         test.reload(json!({}), &[ExtensionId::Linters]);
-        test.run(|app, _| assert!(app.extension_on(ExtensionId::Linters)));
+        test.run(|app, _| {
+            assert!(app.extension_on(ExtensionId::Linters));
+            assert!(app.extension_on(ExtensionId::Utilities));
+        });
     }
 
     #[test]
