@@ -22,6 +22,7 @@ use crate::config::patch::ConfigPatch;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
 use crate::extensions::ExtensionId;
+use crate::extensions::migrate::Step;
 use crate::history::History;
 use crate::input::mouse::{MouseAction, MouseButton, MouseReport, encode_mouse};
 use crate::input::{KeyInput, KeyState, KeyboardMode, Mods, encode_key};
@@ -444,7 +445,9 @@ impl App {
             return;
         }
         let mut wanted = self.settings.config.remote;
-        wanted.enabled &= self.extension_on(ExtensionId::Remote);
+        // While `config.json` does not parse, nobody said that it is on.
+        wanted.enabled &=
+            self.extension_on(ExtensionId::Remote) && self.extensions_step != Step::Broken;
         let running = self.remote.as_ref().map(|r| r.config);
         match (wanted.enabled, running) {
             (false, None) => {}
@@ -567,6 +570,7 @@ impl App {
     /// Writes `remote.enabled` and applies it at once.
     pub(super) fn set_remote_enabled(&mut self, enabled: bool) {
         self.settings.config.remote.enabled = enabled;
+        self.remote_kept_closed = false;
         let patch = ConfigPatch::for_value(
             vec!["remote".to_owned(), "enabled".to_owned()],
             serde_json::Value::Bool(enabled),
@@ -598,7 +602,15 @@ impl App {
     pub(super) fn remote_keep_closed(&mut self) {
         if self.settings.config.remote.enabled {
             self.set_remote_enabled(false);
+            self.remote_kept_closed = true;
         }
+    }
+
+    /// Whether the `remote.enabled` just read is the one from before
+    /// [`Self::remote_keep_closed`], which the file still has.
+    pub(super) fn remote_held(&mut self, enabled: bool) -> bool {
+        self.remote_kept_closed &= enabled;
+        self.remote_kept_closed
     }
 
     /// Settings' retry after a failed start.

@@ -1501,7 +1501,7 @@ impl App {
         self.api_sync_windows();
     }
 
-    fn api_delete_project(&mut self) {
+    pub(super) fn api_delete_project(&mut self) {
         let Some(state) = &mut self.api else { return };
         let Some(id) = state.current.take() else {
             return;
@@ -1512,6 +1512,7 @@ impl App {
         let found = accounts(&loaded.project);
         let (store, sink, path) = (state.store.clone(), Arc::clone(&state.sink), loaded.path);
         state.projects.retain(|p| p.id != id);
+        state.forget(&id);
         let project = id.clone();
         state.io.submit(move || {
             if let Err(err) = store.delete(&path, &project) {

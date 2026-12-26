@@ -124,7 +124,9 @@ impl App {
     /// What turning it off closes.
     pub(super) fn browser_work(&self) -> Vec<String> {
         let mut work = Vec::new();
-        if !self.browser.page.url.is_empty() {
+        // The address of the last session alone is not a page.
+        let shown = self.web.is_some() || self.browser.open;
+        if shown && !self.browser.page.url.is_empty() {
             work.push("The page that is open".to_owned());
         }
         if self.live_preview.is_some() {

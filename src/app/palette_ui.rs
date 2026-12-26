@@ -275,7 +275,7 @@ impl App {
         false
     }
 
-    fn action_entries(&self) -> Vec<PaletteEntry> {
+    pub(super) fn action_entries(&self) -> Vec<PaletteEntry> {
         let platform = Platform::current();
         let mut entries = Vec::new();
 

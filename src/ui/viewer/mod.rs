@@ -433,7 +433,7 @@ pub enum ViewerAction {
     /// Turns the SQL client on and opens the file there (SPEC 42).
     #[cfg(feature = "sql")]
     TurnOnSql,
-    /// Install, Repair or Open Settings of the language server strip (SPEC 40).
+    /// Turn on, Install, Repair or Open Extensions of the language server strip (SPEC 40).
     LspStrip,
     /// «Dismiss» of the language server strip (SPEC 40).
     LspStripDismiss,

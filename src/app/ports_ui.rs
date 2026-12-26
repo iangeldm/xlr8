@@ -110,6 +110,8 @@ impl App {
             self.schedule_redraw();
             return;
         }
+        // Its tab may have closed meanwhile.
+        self.drop_idle_prober();
         let changed = self
             .tabs
             .get_mut(tab)

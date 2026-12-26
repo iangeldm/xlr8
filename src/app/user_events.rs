@@ -356,6 +356,7 @@ impl App {
                 self.pending_tasks.remove(&id);
                 self.restored_tab_failed(id);
                 self.take_remote_spawn(id);
+                self.replacement_failed(id, &profile_name);
                 log::error!("failed to spawn tab ({profile_name}): {error}");
                 self.push_toast(
                     ToastKind::Error,
@@ -731,7 +732,8 @@ impl App {
         {
             worker.send(SettingsJob::LoadCodeThemes);
         }
-        self.reload_extensions(&settings, changed_at);
+        self.reload_extensions(&mut settings, changed_at);
+        settings.config.remote.enabled &= !self.remote_held(settings.config.remote.enabled);
         // What is on may differ from the file.
         settings.keymap = super::extensions_ui::keymap_of(&settings.config, self.extensions);
         if self.apply_settings(*settings, changed_at)

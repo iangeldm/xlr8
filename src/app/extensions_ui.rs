@@ -12,7 +12,7 @@ use crate::bindings::{Action, Keymap, Platform};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::config::patch::ConfigPatch;
 use crate::config::{Config, Settings};
-use crate::event::UserEvent;
+use crate::event::{TabId, UserEvent};
 use crate::extensions::migrate::{self, Startup, Step};
 use crate::extensions::usage::{self, Known, Usage};
 use crate::extensions::{ExtensionId, ExtensionSet, threads};
@@ -136,8 +136,9 @@ impl App {
                 format!("The extensions in use were not saved: {err}"),
             ),
             ExtensionsEvent::Decided(start) => {
-                self.apply_extensions(start.on);
                 self.extensions_step = start.step;
+                // All were on until now, so any may have work open.
+                self.follow_extensions(start.on, ExtensionSet::all());
                 match &self.extensions_step {
                     Step::Mark => self.mark_extensions_migrated(),
                     Step::Upgrade(_) => self.finish_extensions_update(),
@@ -262,18 +263,33 @@ impl App {
     }
 
     /// `config.json` was read again.
-    pub(super) fn reload_extensions(&mut self, settings: &Settings, changed_at: Instant) {
+    pub(super) fn reload_extensions(&mut self, settings: &mut Settings, changed_at: Instant) {
         // A bench keeps the ones it started with.
         if self.bench.is_some() {
             return;
         }
+        let wanted = settings.config.extensions.on();
+        let before = std::mem::replace(&mut self.extensions_in_file, wanted);
         match self.extensions_step {
             Step::Settled | Step::Mark => {
-                let saving = self
-                    .extensions_set_at
-                    .is_some_and(|at| changed_at < at + SAVED_WITHIN);
-                if !saving {
-                    self.follow_extensions(settings.config.extensions.on());
+                // Only what changed there: the file may not have what the view
+                // turned on, if it could not be written.
+                let ids = ExtensionId::ALL.iter().copied();
+                let changed = ids.filter(|&id| {
+                    let set_at = self.extensions_set_at[id as usize];
+                    let saving = set_at.is_some_and(|at| changed_at < at + SAVED_WITHIN);
+                    wanted.contains(id) != before.contains(id) && !saving
+                });
+                let changed = changed.collect();
+                let remote = self.extension_on(ExtensionId::Remote);
+                self.follow_extensions(wanted, changed);
+                // These settings are applied next, access included.
+                if !remote
+                    && self.extension_on(ExtensionId::Remote)
+                    && settings.config.remote.enabled
+                {
+                    self.settings.config.remote.enabled = true;
+                    self.remote_keep_closed();
                 }
             }
             // The file does not have the section yet.
@@ -526,7 +542,7 @@ impl App {
 
     /// Closes what `id` has open and turns it off; if it cannot, it stays on
     /// and says why.
-    fn turn_extension_off(&mut self, id: ExtensionId) {
+    pub(super) fn turn_extension_off(&mut self, id: ExtensionId) {
         self.extensions_unsaved.set(id, true);
         self.end_extension(id);
     }
@@ -593,6 +609,19 @@ impl App {
         }
     }
 
+    /// The terminal `id` that was to take the place of some windows did not
+    /// start: the system's own shell instead, once.
+    pub(super) fn replacement_failed(&mut self, id: TabId, profile: &str) {
+        let Some((_, windows)) = self.closes_after_spawn.take_if(|(tab, _)| *tab == id) else {
+            return;
+        };
+        let shell = crate::shell::profiles::system_shell();
+        if shell.name != profile {
+            let terminal = self.spawn_tab(shell);
+            self.closes_after_spawn = Some((terminal, windows));
+        }
+    }
+
     /// What turning `id` off closes, one line each.
     fn extension_work(&self, id: ExtensionId) -> Vec<String> {
         match id {
@@ -623,15 +652,21 @@ impl App {
         Release::Done
     }
 
-    /// `config.json` changed outside the view and says `wanted`: with work
-    /// open, an extension waits for it to end.
-    fn follow_extensions(&mut self, wanted: ExtensionSet) {
+    /// `config.json` changed those of `changed` outside the view and says
+    /// `wanted`: with work open, an extension waits for it to end.
+    fn follow_extensions(&mut self, wanted: ExtensionSet, changed: ExtensionSet) {
+        let ids = ExtensionId::ALL.iter().copied();
+        let changed: Vec<_> = ids.filter(|&id| changed.contains(id)).collect();
+        let mut on = self.extensions;
+        for &id in changed.iter().filter(|&&id| wanted.contains(id)) {
+            on.set(id, true);
+        }
         let remote = ExtensionId::Remote;
-        if wanted.contains(remote) && !self.extension_on(remote) {
+        if on.contains(remote) && !self.extension_on(remote) {
             self.remote_keep_closed();
         }
-        self.apply_extensions(self.extensions.with(wanted));
-        for &id in ExtensionId::ALL {
+        self.apply_extensions(on);
+        for id in changed {
             if wanted.contains(id) || !self.extension_on(id) {
                 self.keep_extension(id);
             } else if self.extension_states().turning_off.contains(id) {
@@ -675,7 +710,7 @@ impl App {
         let mut set = self.extensions;
         set.set(id, on);
         self.keep_extension(id);
-        self.extensions_set_at = Some(Instant::now());
+        self.extensions_set_at[id as usize] = Some(Instant::now());
         if id == ExtensionId::LanguageServers && on && !self.settings.config.code_editor.lsp.enabled
         {
             // Turning it on would do nothing.
@@ -719,6 +754,10 @@ impl App {
         if let Some(state) = &mut self.settings_ui {
             state.set_extensions(on);
             // Its page shows where the key comes from.
+            self.ai_ask_key_status();
+        }
+        if on.contains(ExtensionId::AiCommit) && self.section_on_screen(SidebarSection::Changes) {
+            // Its button too.
             self.ai_ask_key_status();
         }
         self.sync_port_detection();
@@ -840,8 +879,10 @@ mod tests {
         test.run(|app, _| {
             assert!(!app.extension_on(ExtensionId::Ssh));
             assert!(app.extension_on(ExtensionId::Utilities));
-            // One that waits for its work, and is wanted again.
+            // One that the file turned off, waits for its work and is wanted
+            // again.
             app.extensions_ending.set(ExtensionId::Api, true);
+            app.extensions_in_file.set(ExtensionId::Api, false);
         });
         test.reload(json!({}), &[ExtensionId::Api]);
         test.run(|app, _| {
@@ -856,6 +897,102 @@ mod tests {
         });
         test.reload(json!({}), &[]);
         test.run(|app, _| assert!(app.extension_on(ExtensionId::Api)));
+    }
+
+    #[test]
+    fn turning_off_from_outside_waits_for_its_windows() {
+        let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
+            return;
+        };
+        open_endpoint(&test, "http://127.0.0.1:1");
+        test.reload(json!({}), &[]);
+        test.run(|app, _| {
+            assert!(app.extension_on(ExtensionId::Api) && app.api.is_some());
+            assert!(app.extensions_ending.contains(ExtensionId::Api));
+        });
+        // Wanted again, and not.
+        test.reload(json!({}), &[ExtensionId::Api]);
+        test.run(|app, _| {
+            assert!(app.extension_on(ExtensionId::Api));
+            assert_eq!(app.extensions_ending, ExtensionSet::default());
+        });
+        test.reload(json!({}), &[]);
+        // Read again for something else.
+        test.reload(json!({"padding": 5}), &[]);
+        test.run(|app, event_loop| {
+            assert!(app.extensions_ending.contains(ExtensionId::Api));
+            let mut tabs = app.tabs.tabs().iter();
+            let window = tabs.find(|t| !t.view.is_terminal()).expect("a window").id;
+            app.close_tab(window, event_loop);
+        });
+        test.until("API Client off", |app| {
+            !app.extension_on(ExtensionId::Api) && app.api.is_none()
+        });
+        test.until("its threads", |_| threads::live(ExtensionId::Api) == 0);
+    }
+
+    #[test]
+    fn a_change_that_could_not_be_saved_lasts() {
+        let Some(test) = TestApp::start(&[], json!({})) else {
+            return;
+        };
+        test.run(|app, _| {
+            let mut on = app.extensions;
+            on.set(ExtensionId::Utilities, true);
+            app.apply_extensions(on);
+        });
+        // A theme changed: the file is read again and says what it said.
+        test.reload(json!({}), &[]);
+        test.run(|app, _| {
+            assert!(app.extension_on(ExtensionId::Utilities));
+            app.set_extension(ExtensionId::Utilities, false);
+        });
+        // Another one, while that is being saved.
+        test.reload(json!({}), &[ExtensionId::Linters]);
+        test.run(|app, _| assert!(app.extension_on(ExtensionId::Linters)));
+    }
+
+    #[test]
+    fn a_repaired_file_closes_what_it_turns_off() {
+        let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
+            return;
+        };
+        open_endpoint(&test, "http://127.0.0.1:1");
+        test.run(|app, _| {
+            app.extensions_step = Step::Broken;
+            app.apply_extensions(ExtensionSet::all());
+        });
+        test.reload(json!({}), &[ExtensionId::Linters]);
+        test.until("the decision", |app| app.extensions_step != Step::Broken);
+        test.run(|app, _| {
+            assert!(app.extension_on(ExtensionId::Linters));
+            assert!(!app.extension_on(ExtensionId::Ssh), "nothing open");
+            assert!(app.extension_on(ExtensionId::Api) && app.api.is_some());
+            assert!(app.extensions_ending.contains(ExtensionId::Api));
+        });
+    }
+
+    #[test]
+    fn a_shell_that_does_not_start_does_not_keep_the_windows() {
+        let config = json!({
+            "default_profile": "broken",
+            "profiles": [{"name": "broken", "command": "xlr8-no-such-shell"}],
+        });
+        let Some(test) = TestApp::start(&[ExtensionId::Api], config) else {
+            return;
+        };
+        open_endpoint(&test, "http://127.0.0.1:1");
+        test.run(|app, event_loop| {
+            let mut tabs = app.tabs.tabs().iter();
+            let terminal = tabs.find(|t| t.view.is_terminal()).expect("a terminal").id;
+            app.close_tab(terminal, event_loop);
+            assert_eq!(app.default_profile().name, "broken");
+            app.turn_extension_off(ExtensionId::Api);
+        });
+        test.until("the terminal alone", |app| {
+            let tabs = app.tabs.tabs();
+            tabs.len() == 1 && tabs[0].view.is_terminal()
+        });
     }
 
     #[test]
@@ -1001,6 +1138,31 @@ mod tests {
     }
 
     #[test]
+    fn api_off_forgets_what_failed_in_a_deleted_project() {
+        let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
+            return;
+        };
+        let file = open_endpoint(&test, "http://127.0.0.1:1");
+        std::fs::remove_file(&file).expect("remove");
+        std::fs::create_dir_all(file.join("in the way")).expect("folder");
+        test.run(|app, _| {
+            rename_project(app, "Renamed");
+            app.turn_extension_off(ExtensionId::Api);
+        });
+        test.until("the failure", |app| {
+            app.extensions_stopping == ExtensionSet::default()
+        });
+        test.run(|app, _| {
+            assert!(app.extension_on(ExtensionId::Api));
+            app.api_delete_project();
+            // As a change of another project would.
+            app.api.as_mut().expect("the client").ask_again();
+            app.turn_extension_off(ExtensionId::Api);
+        });
+        test.until("API Client off", |app| !app.extension_on(ExtensionId::Api));
+    }
+
+    #[test]
     fn api_off_with_nothing_else_open_leaves_a_terminal() {
         let Some(test) = TestApp::start(&[ExtensionId::Api], json!({})) else {
             return;
@@ -1020,7 +1182,7 @@ mod tests {
     }
 
     #[cfg(feature = "sql")]
-    fn sql_windows(app: &App) -> Vec<(crate::event::TabId, &crate::ui::sql::window::SqlWindow)> {
+    fn sql_windows(app: &App) -> Vec<(TabId, &crate::ui::sql::window::SqlWindow)> {
         let tabs = app.tabs.tabs().iter();
         tabs.filter_map(|t| match &t.view {
             TabView::Sql(w) => Some((t.id, &**w)),
@@ -1146,6 +1308,9 @@ mod tests {
         let page = test.dir.join("home").join("page.html");
         std::fs::write(&page, "<p>hi</p>").expect("page");
         test.run(move |app, _| {
+            // What the last session had, with its panel closed.
+            app.browser.page.url = "http://localhost:3000/".to_owned();
+            assert!(app.browser_work().is_empty());
             app.open_html_live_preview(&page);
             assert!(app.opened_outside.is_empty() && app.live_preview.is_some());
             let work = ["The page that is open", "Live Preview"];
@@ -1265,6 +1430,28 @@ mod tests {
             assert!(app.remote.is_none() && !app.settings.config.remote.enabled);
         });
         assert_eq!(std::fs::read_to_string(&file).expect("devices"), before);
+    }
+
+    #[test]
+    fn remote_on_from_outside_stays_closed() {
+        let access = |enabled: bool| json!({"remote": {"enabled": enabled}});
+        // The access was on in the file, or both change at once.
+        for before in [true, false] {
+            let Some(test) = TestApp::start(&[], access(before)) else {
+                return;
+            };
+            test.reload(access(true), &[ExtensionId::Remote]);
+            test.run(|app, _| {
+                assert!(app.extension_on(ExtensionId::Remote));
+                assert!(!app.settings.config.remote.enabled && app.remote.is_none());
+            });
+            // The same file, read again before that is saved.
+            test.reload(access(true), &[ExtensionId::Remote]);
+            test.run(|app, _| {
+                app.remote_sync();
+                assert!(!app.settings.config.remote.enabled && app.remote.is_none());
+            });
+        }
     }
 
     /// A profile whose `ssh` greets and stays, whatever its arguments are.
@@ -1641,6 +1828,13 @@ mod tests {
         // The manager, and the two threads of the server.
         let live = || threads::live(ExtensionId::LanguageServers);
         test.until("the server", move |_| live() >= 3);
+        let running = || {
+            let processes = threads::processes().into_iter();
+            processes
+                .filter(|(id, _)| *id == ExtensionId::LanguageServers)
+                .count()
+        };
+        test.until("its process", move |_| running() == 1);
         let paths = test.paths();
         test.until("config.json", move |_| {
             crate::config::load(&paths).is_ok_and(|(s, _)| {
@@ -1663,6 +1857,7 @@ mod tests {
         });
         // Its reader ends with the output of the process.
         test.until("its threads", move |_| live() == 0);
+        test.until("the end of its process", move |_| running() == 0);
     }
 
     #[test]
@@ -1706,6 +1901,36 @@ mod tests {
         );
         let off = keymap_of(&config, all_but(ExtensionId::Api));
         assert_eq!(off.action_for(combo), Some(Action::NewTab));
+    }
+
+    #[test]
+    fn hidden_when_off_the_palette_does_not_list_it() {
+        let on = [ExtensionId::Api, ExtensionId::Sql];
+        let Some(test) = TestApp::start(&on, json!({})) else {
+            return;
+        };
+        let listed = |test: &TestApp, whose: &'static str| {
+            test.run(move |app, _| {
+                let entries = app.action_entries();
+                let rows = entries.iter();
+                rows.filter(|e| e.category == whose || e.title.starts_with(whose))
+                    .count()
+            })
+        };
+        let commands: &[&'static str] = if cfg!(feature = "sql") {
+            &["API:", "SQL:"]
+        } else {
+            &["API:"]
+        };
+        for whose in commands {
+            assert!(listed(&test, whose) > 0, "{whose}");
+        }
+        assert_eq!(listed(&test, "Utility"), 0);
+        test.reload(json!({}), &[ExtensionId::Utilities]);
+        for whose in commands {
+            assert_eq!(listed(&test, whose), 0, "{whose}");
+        }
+        assert!(listed(&test, "Utility") > 0);
     }
 
     #[test]

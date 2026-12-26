@@ -435,6 +435,11 @@ fn wsl_by_name(_sys: &dyn System, _name: &str) -> Option<Profile> {
     None
 }
 
+/// The shell that every system has, whatever the profiles say.
+pub fn system_shell() -> Profile {
+    platform_default(&super::detect::RealSystem, &[])
+}
+
 /// Windows: `PowerShell` → `Windows PowerShell` → `Command Prompt`
 /// (`cmd.exe` if none is listed).
 #[cfg(windows)]

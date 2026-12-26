@@ -162,9 +162,11 @@ pub struct App {
     extensions_usage: extensions_ui::UsageWatch,
     /// Windows to close once the terminal that takes their place is there.
     closes_after_spawn: Option<(TabId, Vec<TabId>)>,
-    /// The last time the view turned one on or off: `config.json` may still
-    /// have what was there before.
-    extensions_set_at: Option<Instant>,
+    /// The last time the view turned each one on or off: `config.json` may
+    /// still have what was there before.
+    extensions_set_at: [Option<Instant>; ExtensionId::COUNT],
+    /// What `config.json` said the last time it was read.
+    extensions_in_file: ExtensionSet,
     /// Where `config.json` is; `None` without a config directory.
     paths: Option<crate::config::paths::Paths>,
     /// The API client (SPEC 28): `None` until its tab or a window opens.
@@ -214,6 +216,9 @@ pub struct App {
     api_keyring_hinted: Option<Instant>,
     /// Remote (SPEC 29): `None` while it is off.
     remote: Option<Box<remote_ui::RemoteState>>,
+    /// The access was closed because its extension was just turned on, and
+    /// `config.json` may still say that it is open.
+    remote_kept_closed: bool,
     /// The newer release, if the check found one (v1.7.1).
     update: update_ui::UpdateState,
     /// Numbers each start, to drop the events of an older one.
@@ -861,6 +866,7 @@ impl App {
             &settings.config.code_editor.snippets.by_language,
         );
         Self {
+            extensions_in_file: settings.config.extensions.on(),
             extensions: extensions.on,
             extensions_step: extensions.step,
             extensions_ending: ExtensionSet::default(),
@@ -868,7 +874,7 @@ impl App {
             extensions_unsaved: ExtensionSet::default(),
             extensions_usage: Default::default(),
             closes_after_spawn: None,
-            extensions_set_at: None,
+            extensions_set_at: [None; ExtensionId::COUNT],
             paths,
             window: None,
             renderer: None,
@@ -1076,6 +1082,7 @@ impl App {
             float_front: crate::ui::float::PanelKind::Browser,
             detached: Vec::new(),
             remote: None,
+            remote_kept_closed: false,
             update: update_ui::UpdateState::default(),
             remote_generation: 0,
             solo: None,

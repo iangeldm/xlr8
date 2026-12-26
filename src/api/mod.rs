@@ -390,6 +390,20 @@ impl ApiState {
         (saved, next)
     }
 
+    /// A project that was deleted has nothing left to write.
+    pub fn forget(&mut self, id: &str) {
+        let (failed, id) = (Arc::clone(&self.failed), id.to_owned());
+        // After the writes that were queued.
+        self.io
+            .submit(move || failures(&failed).retain(|(project, _), _| *project != id));
+    }
+
+    /// The next [`Self::write_all`] asks how the writes went.
+    #[cfg(test)]
+    pub fn ask_again(&mut self) {
+        self.unchecked = true;
+    }
+
     /// Writes everything pending. `true`: it is on disk already; `false`:
     /// [`ApiEvent::Written`] will say how it went.
     pub fn write_all(&mut self) -> bool {
