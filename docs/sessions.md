@@ -145,6 +145,9 @@ Light theme: [closing strip](images/spec-14/closing-strip-light.png).
 
 Light theme: [docked browser](images/spec-14/browser-docked-light.png).
 
+> **Browser** is an [extension](extensions.md): with it off, links open in the
+> system browser and Live Preview leaves the menus.
+
 xlr8 has its own browser panel, a tab of the tools panel (the terminal gets
 narrower; since v0.17.0 it no longer floats). The page is the system's web
 engine (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux);
@@ -222,7 +225,7 @@ uses the system browser. On Windows it needs the WebView2 runtime (part of
 Windows 11 and current Windows 10).
 
 `browser.detect_ports: false` turns the server detection off (typing a port
-still works).
+still works). It is also off while neither Browser nor API Client is on.
 
 ## Sessions panel and top tabs
 

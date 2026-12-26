@@ -409,7 +409,7 @@ Todos los pasos se comprueban además con `cargo fmt --all`, `cargo clippy --all
   - Cubre: AC-25, AC-26, AC-27, AC-28, AC-29
   - Commit: `perf(extensions): measure each one on and off`
 
-- [ ] **Paso 16: Documentación**
+- [x] **Paso 16: Documentación**
   - Archivos: `docs/extensions.md` (nuevo), `docs/configuration.md`, `docs/shortcuts.md`, `docs/editor.md`, `docs/api-client.md`, `docs/sql-client.md`, `docs/ssh.md`, `docs/remote.md`, `docs/utilities.md`, `docs/sessions.md`, `docs/manual-tests.md`, `website/src/content/docs/docs/daily-use/explorer-viewer-and-diff.mdx` y su versión en `es/`
   - Hacer: guía de la vista con las tablas de esta spec y las cifras medidas. Cambiar cada mención de Settings › Extensions, salvo en las notas de versiones pasadas. Pruebas manuales para Linux y macOS.
   - Comprobar: `grep -rn "Settings › Extensions" docs website/src/content/docs` no da resultados

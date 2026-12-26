@@ -5,7 +5,8 @@ runs on your machine: nothing is sent anywhere, saved or written to the log.
 
 Open the palette (`Ctrl+Shift+P`, `Cmd+Shift+P` on macOS) and pick one under
 **Utility**. The input is the selection of the focused window, or else the
-clipboard, and you can edit it.
+clipboard, and you can edit it. They need the **Text Utilities**
+[extension](extensions.md).
 
 | Utility | Result |
 | ------- | ------ |

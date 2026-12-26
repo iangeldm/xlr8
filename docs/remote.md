@@ -21,6 +21,9 @@ logs. Give the computer a neutral name.
 
 ## Turn it on
 
+0. Turn on the **Remote** [extension](extensions.md). It opens nothing by itself;
+   turning it off later cuts the phone and removes the route, and keeps the
+   approved devices.
 1. Settings → **Remote** → **Turn on Remote…**.
 2. xlr8 shows the command it will run and runs it when you confirm:
 

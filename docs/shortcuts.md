@@ -70,6 +70,15 @@ They work in the input, the code editor and xlr8's text fields. In a terminal th
 line keys send what the program understands: `^U` and `^K`, or `Ctrl+Home` and
 `Ctrl+End` in PowerShell and `cmd.exe` on Windows.
 
+### Extensions
+
+| Action (`config.json`) | Windows / Linux | macOS | Description |
+| --- | --- | --- | --- |
+| `open_extensions` | *(none)* | *(none)* | Open or close the [Extensions](extensions.md) view (also in the palette and the menu of `xlr8`) |
+
+The shortcuts of an extension that is off do nothing: the key goes to the
+terminal, and you can give it to another action.
+
 ### History & statistics
 
 | Action (`config.json`) | Windows / Linux | macOS | Description |

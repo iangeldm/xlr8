@@ -4,6 +4,12 @@ Save the hosts you connect to as profiles and open them like any other shell. xl
 the system's `ssh`, so `~/.ssh/config`, `known_hosts` and your agent apply as always, and
 adds blocks, the remote folder and command status without touching the host's dotfiles.
 
+> **SSH** is an [extension](extensions.md): turn it on in **Extensions** first.
+
+With it off, its profiles leave the menus and nothing reads `~/.ssh/config`. The SSH
+tabs that were open keep their output, and offer **Turn on**. Your own `ssh` in a terminal
+always works.
+
 ## Requirements
 
 - An OpenSSH client. xlr8 takes `ssh` from `PATH`, and on Windows falls back to

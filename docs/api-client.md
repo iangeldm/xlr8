@@ -5,6 +5,8 @@ a project, send them to any URL and read the answers next to the terminal
 that runs the server. Until it is opened it costs nothing: no state, no
 threads and no redraws.
 
+> **API Client** is an [extension](extensions.md): turn it on in **Extensions** first.
+
 ## Opening it
 
 - The **API** tab of the tools panel.

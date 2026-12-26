@@ -5,6 +5,8 @@ connections, a schema tree, an editor with SQL highlighting and a results
 table. Until it is opened it costs nothing: no connections are read, no
 database is opened, no thread is started and nothing redraws.
 
+> **SQL Client** is an [extension](extensions.md): turn it on in **Extensions** first.
+
 ## Opening it
 
 - The **SQL** tab of the tools panel.
@@ -12,7 +14,8 @@ database is opened, no thread is started and nothing redraws.
   `SQL: New Connection`, `SQL: Run`, `SQL: Run All` and `SQL: Cancel`.
 - **Open in SQL** on a `.db`, `.sqlite` or `.sqlite3` file in Files (or a
   double click): a window on that file, without saving a connection. **Save
-  connection** in the window keeps it.
+  connection** in the window keeps it. With the extension off, the file offers
+  **Turn on** and opens in the client once it is on.
 - `toggle_sql_panel` (no default shortcut; set one in Settings › Keybindings).
 
 ## Connections

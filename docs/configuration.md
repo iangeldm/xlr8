@@ -54,10 +54,13 @@ its default removes the key) and applies at once through hot reload. If
 On macOS the configuration lives in `~/.config/xlr8` (like Alacritty, WezTerm and
 Ghostty) so it fits in your dotfiles; machine data follows Apple's convention.
 
-`state.json` holds local state of this machine, not preferences: today only
-`"welcome_seen"`, set when you dismiss the welcome screen of the first run (the palette's
-`Show welcome` shows it again). It is never exported. A missing or invalid file is read as
-the defaults.
+`state.json` holds local state of this machine, not preferences. It is never exported. A
+missing or invalid file is read as the defaults.
+
+- `"welcome_seen"`: you dismissed the welcome screen of the first run (the palette's
+  `Show welcome` shows it again).
+- `"extensions_migrated"`: xlr8 already chose the [extensions](extensions.md) to start with.
+- `"lsp_hint_dismissed"`: you dismissed the offer of Language Servers in the editor.
 
 On first start xlr8 creates the configuration directory, `themes/`,
 `code-themes/`, `config.schema.json`, `theme.schema.json`, `code-theme.schema.json` and
@@ -186,7 +189,7 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `session.confirm_close` | string | `"never"` | `"never"`, `"running"`, `"always"` | Ask before closing the window or a tab. `"running"` asks only when a command is running; `"always"` asks every time. Running commands are stopped with `Ctrl+C` either way. |
 | `session.close_timeout_ms` | integer | `1500` | 500–10000 | On close, a running command gets `Ctrl+C`, a second one after 300 ms, and is killed after this many milliseconds. |
 | `browser.embedded` | boolean | `true` | | Open pages in xlr8's browser panel, in the tools panel ([built-in browser](sessions.md#built-in-browser)). `false` uses the system browser (the Browser button then opens the detected server or a menu with `Open port…`). |
-| `browser.detect_ports` | boolean | `true` | | Detect local server URLs (`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`, `[::]`) in the output: the Browser button's badge, the panel's server chips and start page. |
+| `browser.detect_ports` | boolean | `true` | | Detect local server URLs (`localhost`, `127.0.0.1`, `0.0.0.0`, `[::1]`, `[::]`) in the output: the Browser button's badge, the panel's server chips and start page. Only while the Browser or the API Client [extension](extensions.md) is on. |
 | `browser.open_on_detect` | boolean | `false` | | Open the browser panel by itself when a server of the active tab starts listening and the panel shows nothing. |
 | `browser.reload_on_restart` | boolean | `true` | | Reload the page when its local server prints its URL again and answers (a restart under `nodemon`, `cargo watch`, `--watch`). |
 | `browser.capture_console` | boolean | `true` | | Count the page's console errors and warnings (and uncaught errors) in the browser toolbar. |
@@ -198,7 +201,7 @@ Every key is optional. Numbers outside their range are clamped to it.
 | `source_control.confirm_discard` | boolean | `true` | | Ask before discarding changes (files, selections, hunks, Discard All). The dialog's "Don't ask again" sets it to `false`. |
 | `source_control.smart_commit` | string | `"ask"` | `"ask"`, `"always"`, `"never"` | Commit with nothing staged: ask to stage everything first, always stage everything, or show an error. |
 | `source_control.graph_page_size` | integer | `200` | 50–2000 | Commits loaded per page in the Graph section. |
-| `source_control.ai.model` | string | `""` | | OpenRouter model id for AI commit messages (for example `"openai/gpt-4o-mini"`). Empty disables the AI button. The API key is not stored here: it lives in the OS keyring (Settings › Source Control) or in `OPENROUTER_API_KEY`. |
+| `source_control.ai.model` | string | `""` | | OpenRouter model id for AI commit messages (for example `"openai/gpt-4o-mini"`). Empty disables the AI button, which also needs the AI Commit Messages [extension](extensions.md). The API key is not stored here: it lives in the OS keyring (Settings › Source Control) or in `OPENROUTER_API_KEY`. |
 | `source_control.ai.max_diff_kb` | integer | `60` | 4–512 | Largest diff sent to the model, in KB. A longer diff is cut and the full list of changed files with their `+N −M` is added. |
 | `source_control.ai.recent_commits` | integer | `10` | 0–50 | Subjects of recent commits sent as a style guide. |
 | `source_control.ai.system_prompt` | string or `null` | `null` | | Replaces the bundled system prompt. `null` uses the bundled one (Conventional Commits in English). |
@@ -386,6 +389,33 @@ release builds, pipe through `Out-Default` as shown in
 Editing `profiles` or `default_profile` in `config.json` does not restart the
 running shell and triggers no redraw; changes take effect in new sessions.
 
+## Extensions
+
+Which of the optional features are on ([Extensions](extensions.md)). A missing
+key is off, and a new installation starts with the nine off.
+
+```json
+{
+  "extensions": {
+    "api": true,
+    "sql": false,
+    "browser": true,
+    "remote": false,
+    "ssh": false,
+    "language_servers": true,
+    "linters": true,
+    "ai_commit": false,
+    "utilities": true
+  }
+}
+```
+
+A change applies without restarting. An extension that you turn off here with
+something open stays on until you close it, or press **Turn off now** in the
+Extensions view. The options of one that is off stay in the file and leave
+Settings. **Reset all settings** and importing a file without this section keep
+the ones you have on.
+
 ## API client
 
 Limits of the [API client](api-client.md) (Settings › **API**). Each endpoint
@@ -439,7 +469,8 @@ not here: they live in `sql/connections.json`.
 ## Remote
 
 Access from the phone ([Remote](remote.md), Settings › **Remote**). Left out of
-settings export and import.
+settings export and import. It also needs the Remote [extension](extensions.md);
+turning that on never opens the access.
 
 ```json
 {

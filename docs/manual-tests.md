@@ -196,3 +196,35 @@ Linux and macOS, except where it says otherwise.
    - **Expected:** they show in color with the system's font.
 7. Any system, with a phone paired: open the diff of a changed `.env` in Remote.
    - **Expected:** its keys, with the values covered.
+
+## Extensions (v1.16.0)
+
+Linux and macOS, except where it says otherwise. Start with an empty profile
+(`XDG_CONFIG_HOME` and `XDG_DATA_HOME` pointing to empty folders; on macOS the
+data stays in `~/Library/Application Support/xlr8`: move it away first).
+
+1. Open xlr8 for the first time, any system.
+   - **Expected:** the welcome points to Extensions, and the nine are off.
+2. Open the view with the blocks icon, the menu of `xlr8` and the palette. Search
+   `sql`, choose it and turn it on using only the keyboard.
+   - **Expected:** the SQL tab shows up at once; turning it off takes it away.
+3. Turn on Browser, open a page, and turn it off. Wait 5 s and run
+   `pgrep -fl WebKit`.
+   - **Expected:** no process of xlr8's page is left.
+4. Turn on SSH, connect to a host and turn it off.
+   - **Expected:** it asks first. The tab keeps its output with **Turn on** and
+     **Reconnect**, and no `ssh` of xlr8 is running.
+5. Turn on Language Servers, open a file whose server is installed, and turn it off.
+   - **Expected:** the server ends within 5 s and the text you typed stays.
+6. With Remote and a paired phone connected, turn the extension off, then on.
+   - **Expected:** the phone disconnects and `tailscale serve status` has no route.
+     On again, the access stays closed and the device is still approved.
+7. Make a request in API Client, a query in SQL Client, and look at **Right now**.
+   - **Expected:** its threads, connections and memory are there, and go to zero
+     after turning it off.
+8. Copy a profile of `v1.15.3` with an API project and open it, twice.
+   - **Expected:** API Client is on. The notice shows the first time only.
+
+| System | Version | Date | Steps 1–8 | Notes |
+| --- | --- | --- | --- | --- |
+|  |  |  |  |  |
