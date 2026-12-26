@@ -300,7 +300,14 @@ pub const FILES_BIG_LINES: usize = 10_000;
 /// Lines changed in the diffed file.
 pub const FILES_DIFF_CHANGES: usize = 1_000;
 
-/// The synthetic repository of `--bench files`, removed on drop.
+/// Folder that `--bench files` fills once and leaves for the next runs;
+/// writing and committing its 50 000 files takes minutes.
+const FILES_REPO_VAR: &str = "XLR8_BENCH_FILES_REPO";
+/// Written in `.git` once the repo is whole.
+const FILES_REPO_DONE: &str = "xlr8-bench-done";
+
+/// The synthetic repository of `--bench files`, removed on drop unless it is
+/// kept for other runs.
 #[derive(Debug)]
 pub struct FilesRepo {
     pub root: PathBuf,
@@ -308,10 +315,14 @@ pub struct FilesRepo {
     pub big_file: PathBuf,
     /// Relative path of the file with 1 000 changed lines.
     pub diff_file: &'static str,
+    keep: bool,
 }
 
 impl Drop for FilesRepo {
     fn drop(&mut self) {
+        if self.keep {
+            return;
+        }
         if let Err(err) = std::fs::remove_dir_all(&self.root) {
             log::warn!("bench: cannot remove {}: {err}", self.root.display());
         }
@@ -345,22 +356,48 @@ pub fn bench_source(lines: usize, salt: Option<u32>) -> String {
 /// then edited on 1 000 lines. Without `git` the repo is a plain folder
 /// (the diff is then measured against nothing).
 pub fn prepare_files_repo() -> io::Result<FilesRepo> {
-    let root = std::env::temp_dir().join(format!("xlr8-bench-files-{}", std::process::id()));
-    if root.exists() {
-        std::fs::remove_dir_all(&root)?;
-    }
-    std::fs::create_dir_all(&root)?;
+    let kept = std::env::var_os(FILES_REPO_VAR).filter(|dir| !dir.is_empty());
+    files_repo(kept.map(PathBuf::from), FILES_DIRS)
+}
+
+/// The repo with `dirs` folders, in `kept` or in a folder of its own.
+fn files_repo(kept: Option<PathBuf>, dirs: usize) -> io::Result<FilesRepo> {
+    let keep = kept.is_some();
+    let root = kept.unwrap_or_else(|| {
+        std::env::temp_dir().join(format!("xlr8-bench-files-{}", std::process::id()))
+    });
     let repo = FilesRepo {
         big_file: root.join("big.rs"),
         diff_file: "diff.rs",
+        keep,
         root,
     };
+    let done = repo.root.join(".git").join(FILES_REPO_DONE);
+    if keep && done.is_file() {
+        log::info!("bench: reusing {}", repo.root.display());
+        return Ok(repo);
+    }
+    if keep {
+        // A folder of the user's is never emptied.
+        std::fs::create_dir_all(&repo.root)?;
+        if std::fs::read_dir(&repo.root)?.next().is_some() {
+            return Err(io::Error::other(format!(
+                "{} is neither empty nor a repo of the bench",
+                repo.root.display()
+            )));
+        }
+    } else {
+        if repo.root.exists() {
+            std::fs::remove_dir_all(&repo.root)?;
+        }
+        std::fs::create_dir_all(&repo.root)?;
+    }
     log::info!(
         "bench: generating {} files in {}",
-        FILES_DIRS * FILES_PER_DIR,
+        dirs * FILES_PER_DIR,
         repo.root.display()
     );
-    for d in 0..FILES_DIRS {
+    for d in 0..dirs {
         let dir = repo.root.join(format!("dir{d:04}"));
         std::fs::create_dir(&dir)?;
         for f in 0..FILES_PER_DIR {
@@ -372,11 +409,14 @@ pub fn prepare_files_repo() -> io::Result<FilesRepo> {
         repo.root.join(repo.diff_file),
         bench_source(FILES_BIG_LINES, None),
     )?;
-    bench_commit(&repo.root);
+    let committed = bench_commit(&repo.root);
     std::fs::write(
         repo.root.join(repo.diff_file),
         bench_source(FILES_BIG_LINES, Some(7)),
     )?;
+    if keep && committed {
+        std::fs::write(done, "")?;
+    }
     Ok(repo)
 }
 
@@ -1196,5 +1236,30 @@ mod tests {
             out.push(b',');
         }
         assert_eq!(out, b"0,7,42,100,255,");
+    }
+
+    #[test]
+    fn a_kept_files_repo_is_reused_and_nothing_else_is_touched() {
+        let dir = std::env::temp_dir().join(format!("xlr8-test-files-repo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let repo = files_repo(Some(dir.clone()), 2).expect("written");
+        let committed = dir.join(".git").join(FILES_REPO_DONE).is_file();
+        let first = dir.join("dir0000").join("file00.txt");
+        assert!(first.is_file());
+        drop(repo);
+        assert!(first.is_file(), "kept for the next run");
+
+        if committed {
+            std::fs::write(&first, "same repo").expect("writes");
+            drop(files_repo(Some(dir.clone()), 2).expect("reused"));
+            let text = std::fs::read_to_string(&first).expect("reads");
+            assert_eq!(text, "same repo");
+            std::fs::remove_file(dir.join(".git").join(FILES_REPO_DONE)).expect("removes");
+        }
+        // Not a repo of the bench: it could be anything.
+        assert!(files_repo(Some(dir.clone()), 2).is_err());
+        assert!(first.is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

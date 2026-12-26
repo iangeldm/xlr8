@@ -95,7 +95,8 @@ the temp directory (`xlr8-bench-files-<pid>`): 50,000 small files in 2,000
 folders, a 10,000-line `big.rs`, and a 10,000-line `diff.rs` committed and
 then edited on 1,000 lines (every tenth). Without `git` the folder is not a
 repository and the diff compares with nothing. The repository is removed when
-the bench ends. Then, one step after the other, through the real UI:
+the bench ends; with `XLR8_BENCH_FILES_REPO` set to an empty folder it is
+written there once and reused, which saves several minutes per run. Then, one step after the other, through the real UI:
 
 1. **Tree.** Points the tab at the repository and opens the sidebar on Files;
    stops at the first presented frame with rows.
@@ -196,6 +197,30 @@ regular files) in the temp folder:
 ```
 
 ## How to run it
+
+For a release, with the machine idle (PowerShell 7):
+
+```powershell
+cargo build --release
+.\scripts\bench-release.ps1
+```
+
+It runs `perf` and `files` five times and `typing` three, saves the median and
+the range of each figure to `docs/bench/vX.Y.Z.json` and compares them with the
+file of the previous version, which is not measured again. Over the limit means
+more than 5 % worse and outside the range the previous version had. To settle
+one of those, alternate both builds on that bench alone:
+
+```powershell
+.\scripts\bench-release.ps1 -Kinds typing -BaseExe C:\old\xlr8.exe
+```
+
+The first file is the one of `v1.16.0`, and its figures do not compare with the
+tables below: with the repository written beforehand the disk is idle, so
+`open_10k_lines_ms` is 14 ms instead of 72, and `typing` ran by day, about 20 %
+slower than in the runs of the night before.
+
+One bench by hand:
 
 ```powershell
 cargo build --release

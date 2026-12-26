@@ -17,6 +17,8 @@ use crate::lsp::protocol::ServerState;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(45);
 /// Pause between looks at whether they are ready.
 const OPEN_POLL: Duration = Duration::from_millis(250);
+/// How long without a server starting means that there is none.
+const NO_SERVER: Duration = Duration::from_secs(5);
 /// Pause once ready: the first diagnostics and highlights arrive.
 const OPEN_SETTLE: Duration = Duration::from_secs(4);
 /// Pause after the last key, so its timers fire and the server answers before
@@ -195,6 +197,10 @@ impl App {
             .lsp_statuses
             .values()
             .any(|(_, state)| *state == ServerState::Ready);
+        let starting = self
+            .lsp_statuses
+            .values()
+            .any(|(_, state)| *state == ServerState::Starting);
         let Some(run) = self.typing_run() else {
             return;
         };
@@ -220,12 +226,14 @@ impl App {
                 self.bench_code_newline();
             }
             TypingPhase::CodeOpen => {
-                let late = run
+                let open_for = run
                     .code
                     .opened
-                    .is_some_and(|at| now.saturating_duration_since(at) > OPEN_TIMEOUT);
+                    .map_or(Duration::ZERO, |at| now.saturating_duration_since(at));
+                let late = open_for > OPEN_TIMEOUT;
+                let no_server = !starting && open_for > NO_SERVER;
                 run.code.server_ready = server;
-                run.code.ready = loaded && (server || late);
+                run.code.ready = loaded && (server || late || no_server);
                 run.deadline = Some(
                     now + if run.code.ready {
                         OPEN_SETTLE

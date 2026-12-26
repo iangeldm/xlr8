@@ -22,6 +22,16 @@ Product vision and the planned specs (with their `/spec` prompts) live in `docs/
   5. Spec status `implemented`, with approved deviations recorded in it.
   6. The human tags `vX.Y.Z` and pushes.
 
+### Keep a spec short
+
+One spec is one whole feature, finished in a day: never split a feature into several specs to go faster. The time comes from the process, with the same tests and checks, each one run once and where it counts:
+
+- **Each step:** fmt, clippy and `cargo test`. Nothing else, unless the step touches it.
+- **Once, with every step committed:** `cargo test --no-default-features`, the review, one release build and the measurements. Linux and macOS are checked by CI after the push.
+- **Measurements:** `./scripts/bench-release.ps1` (PowerShell 7, idle machine). It saves `docs/bench/vX.Y.Z.json` and compares with the file of the previous version: never measure the previous version again to get a baseline. A figure is over the limit only if it is more than 5 % worse and outside the range the previous version had; then measure both builds again, only that bench, with `-Kinds` and `-BaseExe`. If it is still over, say so and ask.
+- **Specs** state performance criteria as "nothing over the limit in `bench-release.ps1`", plus the figures of what is new. A spec that does not touch startup, rendering, input or I/O needs no measurements.
+- Before a long run, time one round and check that it leaves its report.
+
 ## Conventions
 
 - Specs in Spanish. Status in the front matter: `pending`, `approved`, `in-progress`, `implemented`, `obsolete`. Specs 01–41 keep their old header (`Implementado`).

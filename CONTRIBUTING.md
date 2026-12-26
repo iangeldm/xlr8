@@ -65,7 +65,9 @@ cargo build --release
 
 Any change that touches rendering, PTY I/O, the input editor, file indexing,
 or session persistence must be verified against the benchmark suite on a
-`release` build (see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)):
+`release` build (see [docs/PERFORMANCE.md](docs/PERFORMANCE.md)).
+`./scripts/bench-release.ps1` runs the ones of a release and compares them with
+the previous version. One by one:
 
 ```bash
 # 100 MB PTY throughput & frame times
