@@ -4,9 +4,14 @@
     and compares them with the saved ones of the previous version.
 
 .DESCRIPTION
-    Runs `--bench perf`, `files` and `typing` in an empty profile and writes the
+    Runs `--bench perf`, `files` and `typing` (and `interact`, `scm` and
+    `throughput` when -Kinds names them) in an empty profile and writes the
     median, minimum and maximum of every figure. The next version compares with
     that file, so the previous one is not measured again.
+
+    -SaveAs names the file, and what it compares with, while Cargo.toml still
+    has the previous version. -Extensions none measures with them off, and its
+    figures are saved apart: `interact_none.…`.
 
     A figure is over the limit when its median is more than -LimitPct worse AND
     outside the range the previous version had. Only then is it worth measuring
@@ -19,6 +24,7 @@
 .EXAMPLE
     .\scripts\bench-release.ps1
     .\scripts\bench-release.ps1 -Kinds typing -BaseExe C:\old\xlr8.exe
+    .\scripts\bench-release.ps1 -Kinds interact -Extensions none -SaveAs 1.16.1
 #>
 #Requires -Version 7
 [CmdletBinding()]
@@ -29,16 +35,23 @@ param(
     # 0: what each bench needs for a steady median.
     [int]$Rounds = 0,
     [double]$LimitPct = 5,
+    # A version, such as 1.16.1. Empty: the one of the build.
+    [ValidatePattern("^(\d+\.\d+\.\d+)?$")]
+    [string]$SaveAs = "",
+    [ValidateSet("all", "none")]
+    [string]$Extensions = "all",
     [string]$Dir = "",
-    [int]$TimeoutSecs = 900
+    [int]$TimeoutSecs = 1800
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$defaultRounds = @{ perf = 5; files = 5; typing = 3 }
+$defaultRounds = @{ perf = 5; files = 5; typing = 3; interact = 3; scm = 1; throughput = 3 }
 # They say how the run went, not how fast it is.
-$ignored = "(^|\.)(bytes|seconds|frames|grid|arrivals|startup_pty_resizes|snippet_eval_us|lsp_local_filter_us|raster_builtin_us|mb_per_s)$"
+$ignored = "(^|\.)(bytes|seconds|frames|grid|arrivals|startup_pty_resizes|snippet_eval_us|lsp_local_filter_us|raster_builtin_us|refresh_hz|runs)$|^scm\.(files|changed|commits)$"
+# More is better, and only `throughput` measures it.
+$speed = "^throughput\w*\.mb_per_s$"
 
 function Get-Median {
     param([double[]]$Values)
@@ -53,14 +66,14 @@ function Get-Figures {
     param($Report, [string]$Prefix)
     $figures = @{}
     foreach ($property in $Report.PSObject.Properties) {
-        # `files.files.x` is `files.x`.
-        $path = if ($property.Name -eq $Prefix) { $Prefix } else { "$Prefix.$($property.Name)" }
+        # `files.files.x` is `files.x`, and `interact_none.interact.x` is `interact_none.x`.
+        $path = if ($property.Name -eq $Prefix.Split("_")[0]) { $Prefix } else { "$Prefix.$($property.Name)" }
         $value = $property.Value
         if ($value -is [System.Management.Automation.PSCustomObject]) {
             $inner = Get-Figures -Report $value -Prefix $path
             foreach ($key in $inner.Keys) { $figures[$key] = $inner[$key] }
         }
-        elseif (($value -is [double] -or $value -is [long] -or $value -is [int]) -and $path -notmatch $ignored) {
+        elseif (($value -is [double] -or $value -is [long] -or $value -is [int]) -and $path -notmatch $ignored -and ($path -match $speed -or $path -notmatch "\.mb_per_s$")) {
             $figures[$path] = [double]$value
         }
     }
@@ -76,7 +89,9 @@ function Invoke-Bench {
         New-Item -ItemType Directory -Force (Join-Path $RunDir $name) | Out-Null
     }
     $info = [Diagnostics.ProcessStartInfo]::new($Exe)
-    $info.Arguments = "--bench $Kind"
+    # The one of the output has no name.
+    $name = if ($Kind -eq "throughput") { "" } else { $Kind }
+    $info.Arguments = "--bench $name --extensions $Extensions"
     $info.WorkingDirectory = $RunDir
     $info.UseShellExecute = $false
     $info.EnvironmentVariables["APPDATA"] = Join-Path $RunDir "roaming"
@@ -118,14 +133,17 @@ function Compare-Summary {
         $before = $Old[$name]
         $after = $New[$name]
         $change = if ($before.median) { 100 * ($after.median / $before.median - 1) } else { 0 }
-        $worse = $change -gt $LimitPct -or ($before.median -eq 0 -and $after.median -gt 0)
+        $faster = $name -match $speed
+        $worse = if ($faster) { $change -lt -$LimitPct }
+        else { $change -gt $LimitPct -or ($before.median -eq 0 -and $after.median -gt 0) }
+        $outside = if ($faster) { $after.median -lt $before.min } else { $after.median -gt $before.max }
         [PSCustomObject]@{
             Figure = $name
             Before = $before.median
             Range  = "$($before.min) - $($before.max)"
             After  = $after.median
             Change = "{0:+0.0;-0.0;0.0} %" -f $change
-            Over   = if ($worse -and $after.median -gt $before.max) { "OVER" } else { "" }
+            Over   = if ($worse -and $outside) { "OVER" } else { "" }
         }
     }
 }
@@ -144,6 +162,7 @@ try {
     foreach ($kind in $Kinds) {
         $count = if ($Rounds) { $Rounds } else { $defaultRounds[$kind] }
         if (-not $count) { $count = 3 }
+        $prefix = if ($Extensions -eq "all") { $kind } else { "${kind}_$Extensions" }
         if ($kind -eq "files") {
             Write-Host "files: writing the repository, not measured"
             Invoke-Bench -Exe $exe -Kind $kind -RunDir (Join-Path $root "files-warm") | Out-Null
@@ -155,7 +174,7 @@ try {
                 Write-Host "${kind}: round $($round + 1) of $count, $build"
                 $report = Invoke-Bench -Exe $builds[$build] -Kind $kind -RunDir (Join-Path $root "$kind-$build-$round")
                 if ($build -eq "new") { $version = $report.version; $adapter = $report.adapter }
-                $runs[$build] += , (Get-Figures -Report $report -Prefix $kind)
+                $runs[$build] += , (Get-Figures -Report $report -Prefix $prefix)
             }
         }
     }
@@ -164,6 +183,7 @@ finally {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }
 
+if ($SaveAs) { $version = $SaveAs }
 $new = Get-Summary $runs.new
 $against = ""
 $old = $null

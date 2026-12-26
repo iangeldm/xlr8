@@ -16,7 +16,7 @@ use crate::ui::settings::worker::SettingsJob;
 use super::bench_sql_ui;
 use super::{
     App, bench_api_ui, bench_extensions_ui, bench_files, bench_interact, bench_perf,
-    bench_project_ui, bench_remote_ui, bench_ssh_ui, bench_typing, bench_workspace_ui,
+    bench_project_ui, bench_remote_ui, bench_scm, bench_ssh_ui, bench_typing, bench_workspace_ui,
 };
 
 /// State of an `xlr8 --bench` run.
@@ -50,6 +50,8 @@ pub struct BenchRun {
     pub(super) sql_config: Option<PathBuf>,
     /// `--bench interact` (SPEC 43).
     pub(super) interact: Option<bench_interact::InteractRun>,
+    /// `--bench scm` (SPEC 43).
+    pub(super) scm: Option<bench_scm::ScmRun>,
     /// `--bench remote` (SPEC 29).
     pub(super) remote: Option<bench_remote_ui::RemoteRun>,
 }
@@ -73,6 +75,7 @@ impl BenchRun {
             ssh: (kind == BenchKind::Ssh).then(bench_ssh_ui::SshRun::new),
             extensions: None,
             interact: None,
+            scm: None,
             #[cfg(feature = "sql")]
             sql_config: None,
         }
@@ -102,6 +105,12 @@ impl BenchRun {
             self.sql_config = Some(data.sql.config_dir());
         }
         self.extensions = Some(bench_extensions_ui::ExtensionsRun::new(data, which));
+        self
+    }
+
+    /// `--bench scm` (SPEC 43): the generated repository.
+    pub fn with_scm(mut self, data: crate::bench_scm::ScmBench) -> Self {
+        self.scm = Some(bench_scm::ScmRun::new(data));
         self
     }
 
@@ -151,7 +160,7 @@ impl BenchRun {
     pub(super) fn forces_classic(&self) -> bool {
         if matches!(
             self.kind,
-            BenchKind::Perf | BenchKind::Extensions | BenchKind::Interact
+            BenchKind::Perf | BenchKind::Extensions | BenchKind::Interact | BenchKind::Scm
         ) {
             return false;
         }
@@ -285,6 +294,7 @@ impl App {
         self.bench_files_frame(frame);
         self.bench_perf_frame(now);
         self.bench_interact_frame();
+        self.bench_scm_frame();
         if let Some(run) = self.bench.as_mut().and_then(|b| b.extensions.as_mut()) {
             run.redraws += 1;
         }
@@ -479,6 +489,7 @@ impl App {
                 .interact
                 .as_ref()
                 .map(bench_interact::InteractRun::finished_report),
+            scm: run.scm.as_ref().map(bench_scm::ScmRun::finished_report),
             remote: run.remote.as_ref().map(|r| r.report.clone()),
         };
         match report.write() {

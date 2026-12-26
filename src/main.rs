@@ -20,6 +20,7 @@ mod bench_extensions;
 mod bench_interact;
 mod bench_project;
 mod bench_remote;
+mod bench_scm;
 mod bench_session;
 #[cfg(feature = "sql")]
 mod bench_sql;
@@ -262,6 +263,16 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             std::process::exit(1);
         })
     });
+    // `--bench scm` (SPEC 43), the same with a repository of its own.
+    let scm_bench = (bench_kind == Some(BenchKind::Scm)).then(|| {
+        settings.config = config::Config::default();
+        settings.config.ui.show_app_usage = false;
+        bench_scm::prepare().unwrap_or_else(|err| {
+            log::error!("bench: cannot prepare the Source Control bench: {err}");
+            std::process::exit(1);
+        })
+    });
+    let data_dir = scm_bench.as_ref().map(|b| b.data_dir.clone()).or(data_dir);
     let data_dir = interact_bench
         .as_ref()
         .map(|b| b.data_dir.clone())
@@ -350,6 +361,10 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     };
     let bench = match extensions_bench {
         Some(data) => bench.map(|run| run.with_extensions(data, bench_extensions)),
+        None => bench,
+    };
+    let bench = match scm_bench {
+        Some(data) => bench.map(|run| run.with_scm(data)),
         None => bench,
     };
     let bench = match interact_bench {
@@ -524,6 +539,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     Some("remote") => Some(BenchKind::Remote),
                     Some("extensions") => Some(BenchKind::Extensions),
                     Some("interact") => Some(BenchKind::Interact),
+                    Some("scm") => Some(BenchKind::Scm),
                     _ => None,
                 };
                 if named.is_some() {
@@ -764,6 +780,10 @@ mod tests {
         assert_eq!(
             parse_args(args(&["--bench", "interact"])),
             run(Some(BenchKind::Interact))
+        );
+        assert_eq!(
+            parse_args(args(&["--bench", "scm"])),
+            run(Some(BenchKind::Scm))
         );
         // Only right after `--bench`.
         assert_eq!(

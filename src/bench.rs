@@ -58,6 +58,8 @@ pub enum BenchKind {
     Extensions,
     /// `--bench interact` (SPEC 43): the GPU and CPU of each interaction.
     Interact,
+    /// `--bench scm` (SPEC 43): what each Source Control action takes.
+    Scm,
 }
 
 impl BenchKind {
@@ -77,7 +79,8 @@ impl BenchKind {
             | Self::Ssh
             | Self::Sql
             | Self::Extensions
-            | Self::Interact => None,
+            | Self::Interact
+            | Self::Scm => None,
         }
     }
 }
@@ -278,6 +281,9 @@ pub struct BenchReport {
     /// `--bench interact` only (SPEC 43).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub interact: Option<crate::bench_interact::InteractBenchReport>,
+    /// `--bench scm` only (SPEC 43).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scm: Option<crate::bench_scm::ScmBenchReport>,
     /// `--bench remote` (SPEC 29).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<crate::bench_remote::RemoteBenchReport>,
@@ -885,6 +891,7 @@ pub fn prepare_file(kind: BenchKind) -> io::Result<Option<PathBuf>> {
                 | BenchKind::Ssh
                 | BenchKind::Extensions
                 | BenchKind::Interact
+                | BenchKind::Scm
                 | BenchKind::Sql => {
                     return Ok(None);
                 }

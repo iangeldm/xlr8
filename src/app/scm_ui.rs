@@ -2128,6 +2128,9 @@ impl App {
             .iter()
             .position(|p| p.id == id)
             .map(|i| self.scm_pending.remove(i));
+        if pending.is_some() {
+            self.bench_scm_done(result.is_ok());
+        }
         if let (Err(err), true) = (&result, pending.as_ref().is_some_and(|p| p.quiet)) {
             log::info!("automatic fetch in {} failed: {err:?}", repo.display());
             self.refresh_all_git_statuses();
@@ -2523,6 +2526,7 @@ impl App {
         {
             return;
         }
+        self.bench_scm_answer(super::bench_scm::GitAnswer::RepoInfo);
         let stashes = |i: &Option<crate::git::RepoInfo>| i.as_ref().map(|i| i.stashes.clone());
         if stashes(&self.repo_info) != stashes(&info) {
             self.scm_stashes_changed();

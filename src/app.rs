@@ -91,6 +91,7 @@ mod bench_files;
 mod bench_interact;
 mod bench_perf;
 mod bench_project_ui;
+mod bench_scm;
 #[cfg(feature = "sql")]
 mod bench_sql_ui;
 mod bench_workspace_ui;
@@ -1663,7 +1664,7 @@ impl App {
 
     /// Requests a background git status lookup/refresh for `cwd` (skipped in `--bench`).
     fn request_git_for(&self, cwd: PathBuf, force_refresh: bool) {
-        if self.bench.is_some() {
+        if self.bench_without_git() {
             return;
         }
         // The same triggers refresh the file tree's badges.
@@ -1684,7 +1685,7 @@ impl App {
 
     /// Forces a deduplicated git status refresh across all open tabs' unique cwds.
     fn refresh_all_git_statuses(&self) {
-        if self.bench.is_some() {
+        if self.bench_without_git() {
             return;
         }
         // Refresh the visible SCM panel first so Commit/Push updates land
@@ -2193,6 +2194,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.bench_files_tick(now, event_loop);
         self.bench_perf_tick(now, event_loop);
         self.bench_interact_tick(now, event_loop);
+        self.bench_scm_tick(now, event_loop);
         self.bench_api_tick(now, event_loop);
         self.bench_project_tick(now, event_loop);
         self.bench_workspace_tick(now, event_loop);
@@ -2238,6 +2240,11 @@ impl ApplicationHandler<UserEvent> for App {
             .as_ref()
             .and_then(|r| r.perf.as_ref())
             .and_then(bench_perf::PerfRun::deadline);
+        let bench_scm_at = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.scm.as_ref())
+            .and_then(bench_scm::ScmRun::deadline);
         let bench_interact_at = self
             .bench
             .as_ref()
@@ -2407,6 +2414,7 @@ impl ApplicationHandler<UserEvent> for App {
             bench_ssh_at,
             bench_extensions_at,
             bench_interact_at,
+            bench_scm_at,
             gutter_resize_at,
             remote_at,
             bench_remote_at,

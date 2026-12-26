@@ -142,7 +142,9 @@ impl App {
 
     /// The real pointer would get in the way of the bench's.
     pub(super) fn bench_ignores_pointer(&self) -> bool {
-        self.bench.as_ref().is_some_and(|r| r.interact.is_some())
+        self.bench
+            .as_ref()
+            .is_some_and(|r| r.interact.is_some() || r.scm.is_some())
     }
 
     /// The generated logs of the AI agents, and where their totals go.

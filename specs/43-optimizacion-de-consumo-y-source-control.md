@@ -336,7 +336,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-1
   - Commit: `feat(bench): measure the GPU and CPU of each interaction`
 
-- [ ] **Paso 2: Bench de Source Control y línea base**
+- [x] **Paso 2: Bench de Source Control y línea base**
   - Archivos: `src/bench_scm.rs` (nuevo), `src/app/bench_scm.rs` (nuevo), `src/bench.rs`, `src/main.rs`, `src/app.rs`, `src/app/files_ui.rs`, `scripts/bench-release.ps1`, `docs/bench/v1.16.0.json`, `docs/PERFORMANCE.md`.
   - Hacer: `--bench scm`, los tipos nuevos y `-SaveAs` en el script. Medir `interact`, `scm` y `perf` con el código sin optimizar y guardarlo en `v1.16.0.json`. `interact`, además, con `--extensions none` y `all`. Escribir la tabla de causas del punto 2.
   - Comprobar: cada acción por encima de su límite tiene causa y prueba.
@@ -571,3 +571,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: creada.
 - 2026-12-26: aprobada.
 - 2026-12-26: paso 1. El tiempo de CPU se lee con el contador de ciclos en Windows, porque su reloj de procesos avanza de 15,6 en 15,6 ms. El tiempo de la GPU va en `src/renderer/gpu_time.rs`. Stats lee registros de IA generados, no los del usuario.
+- 2026-12-26: paso 2. La línea base se mide con el código de v1.16.0 más los benches; `binary_bytes` conserva el del binario publicado. Cada acción local de `scm` se repite 20 veces y las de red, 5. El descarte de un archivo se mide desde el clic que lo confirma. El script admite también `-Extensions` y espera hasta 30 minutos, porque `scm` tarda 20.

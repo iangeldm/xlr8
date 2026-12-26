@@ -221,6 +221,20 @@ about four minutes; `XLR8_BENCH_ACTIONS=palette,settings` measures only those.
 .\target\release\xlr8.exe --bench interact
 ```
 
+### Source Control (`xlr8 --bench scm`)
+
+Added in SPEC 43. Generates a repository in the temporary folder (2,000 files,
+200 changed, 500 commits and a local remote), presses the buttons of the panel
+and removes it at the end. `visible_*_ms` goes from the action to the frame that
+shows it, `settled_*_ms` to the frame with the answer of git, and
+`git_processes` is the most that one run left in Git Output. `failed` must be 0.
+`XLR8_BENCH_ACTIONS` cuts it to some actions and `XLR8_BENCH_REPEATS` to some
+rounds.
+
+```powershell
+.\target\release\xlr8.exe --bench scm
+```
+
 ## How to run it
 
 For a release, with the machine idle (PowerShell 7):
@@ -234,7 +248,9 @@ It runs `perf` and `files` five times and `typing` three, saves the median and
 the range of each figure to `docs/bench/vX.Y.Z.json` and compares them with the
 file of the previous version, which is not measured again. Over the limit means
 more than 5 % worse and outside the range the previous version had. To settle
-one of those, alternate both builds on that bench alone:
+one of those, alternate both builds on that bench alone. `interact`, `scm` and
+`throughput` run when `-Kinds` names them, `-Extensions none` measures without
+extensions, and `-SaveAs X.Y.Z` names the file before the version changes:
 
 ```powershell
 .\scripts\bench-release.ps1 -Kinds typing -BaseExe C:\old\xlr8.exe
@@ -1676,3 +1692,96 @@ it and turning it off (limit 1 MB):
 - When an extension that was used ends, xlr8 gives the free pages of its heap
   back to Windows, off the UI thread and in 0.2 to 1.5 ms. Without it the growth
   was 1.6 to 1.8 MB for API Client and up to 1.9 for SQL Client.
+
+## SPEC 43 — Resource usage and Source Control (`v1.16.0` baseline)
+
+Measured with the code of `v1.16.0` plus the benches of this spec, on the
+reference machine at 165 Hz. The figures and their ranges are in
+`docs/bench/v1.16.0.json`; its `binary_bytes` is the one of the published build.
+
+### `--bench interact` before (median of 3 runs)
+
+Milliseconds in the second after the action. In bold, over the limit.
+
+| Action | Limit (CPU, GPU) | CPU | GPU | CPU, no extensions | GPU, no extensions |
+| --- | --- | --- | --- | --- | --- |
+| Cross 10 rows of Files | 60, 30 | **164** | **140** | **174** | **120** |
+| Select a file | 60, 30 | 30 | **56** | 34 | **33** |
+| Switch tab | 60, 30 | 19 | 27 | 23 | 16 |
+| Fold a section | 60, 30 | 31 | **47** | 36 | **34** |
+| Palette | 150, 60 | 59 | **80** | 66 | 49 |
+| Settings | 150, 60 | 6 | 4 | 5 | 2 |
+| Stats | 150, 60 | 87 | **90** | 91 | **67** |
+| Extensions | 150, 60 | 69 | 11 | 71 | 6 |
+| Context menu | 150, 60 | 31 | 41 | 34 | 27 |
+| Open a diff | 150, 60 | 73 | 23 | 76 | 6 |
+| Open a file | 150, 60 | 14 | 5 | 14 | 4 |
+| Show the sidebar | 150, 60 | 70 | **65** | 82 | 39 |
+| Hide the sidebar | 150, 60 | 58 | **62** | 66 | 35 |
+| Scroll the viewer, per frame | 2, 1 | **2.07** | **1.57** | **2.43** | **1.22** |
+| Scroll the terminal, per frame | 2, 1 | **2.07** | **1.64** | **2.42** | **1.26** |
+| Drag a divider, per frame | 2, 1 | **2.05** | **1.51** | **2.42** | **1.26** |
+| Spinner | 40, 15 | 31 | **56** | 34 | **19** |
+| Idle, 30 s | 0.5 %, 0 | 0.14 % of a core | 0 | 0.17 % of a core | 0 |
+
+The GPU time depends on its clock, which drops when there is little to draw: a
+frame of the context menu took from 0.3 to 3.7 ms. The number of frames and the
+bytes sent do not depend on it, so the difference between the two GPU columns is
+not a cost of the extensions.
+
+### Causes, by GPU time over the limit
+
+| Over the limit | Cause | Proof |
+| --- | --- | --- |
+| Hover, select a file, fold, palette, Stats | A fade draws at the 165 Hz of the monitor | Crossing 10 rows draws 84 frames, opening the palette 25, folding a section 14 |
+| Spinner, hover, the three continuous ones (also in CPU) | The whole window is built again for a small change | 12 frames of the spinner place 41,736 glyphs, some 3,480 each, to turn one icon; a frame of a scroll places 3,815 |
+| The same | Everything is sent to the GPU again | 240 KB per frame of the spinner, 258 KB per frame of a scroll |
+| Hide and show the sidebar | The panel moves, so every frame is needed; each one is the whole window | 25 frames, some 3,700 glyphs and 250 KB each |
+
+No glyph is shaped again in the hover, the scrolls or the spinner, so the text
+cache is not a cause. In all of them the CPU is of the `main` thread, except in
+Stats, where a third is of the thread that reads the AI logs. At rest there is
+one pass of the event loop in 30 s.
+
+### `--bench scm` before (20 runs of each action, 5 of the network ones)
+
+2,000 files, 200 changed, 500 commits and a local remote. Times are the 95th
+percentile.
+
+| Action | Shows | Confirmed by git | Limit | `git` processes | Limit |
+| --- | --- | --- | --- | --- | --- |
+| Stage a file | 2,010 ms | 2,010 ms | ≤ 350 ms | 13 | ≤ 5 |
+| Unstage a file | 2,143 ms | 2,143 ms | ≤ 350 ms | 14 | ≤ 5 |
+| Stage 200 files | 2,055 ms | 2,055 ms | ≤ 500 ms | 13 | ≤ 5 |
+| Unstage 200 files | 2,339 ms | 2,339 ms | ≤ 500 ms | 14 | ≤ 5 |
+| Stage a hunk | 2,536 ms | 2,536 ms | ≤ 450 ms | 17 | ≤ 6 |
+| Unstage a hunk | 2,594 ms | 2,594 ms | ≤ 450 ms | 17 | ≤ 6 |
+| Discard a hunk | 690 ms | 2,492 ms | ≤ 450 ms | 16 | ≤ 6 |
+| Discard a file | 2,576 ms | 2,576 ms | ≤ 450 ms | 16 | ≤ 6 |
+| Commit | 2,250 ms | 2,250 ms | ≤ 700 ms | 14 | ≤ 7 |
+| Amend | 2,233 ms | 2,233 ms | ≤ 700 ms | 14 | ≤ 7 |
+| Refresh | — | 1,984 ms | ≤ 500 ms | 12 | ≤ 8 |
+| First page of the graph | — | 135 ms | ≤ 250 ms | 1 | ≤ 1 |
+| Push | 2 ms | 3,032 ms | — | 15 | — |
+| Pull | 2 ms | 2,821 ms | — | 16 | — |
+| Sync | 2 ms | 4,091 ms | — | 18 | — |
+
+What shows is limited to 16 ms. Of the 13 processes after staging a file, one
+stages it and 12 read the whole repository again, one after another and after a
+fixed wait of 150 ms. The panel shows the change only when they end, which is why
+what shows is also over its limit. Push, pull and sync show that they run at once.
+
+### Memory of the startup (`perf.rss_steps`)
+
+| After | Resident memory |
+| --- | --- |
+| Start | 12.1 MB |
+| Window | 21.6 MB |
+| wgpu instance | 67.3 MB |
+| wgpu device | 106.3 MB |
+| Fonts | 106.8 MB |
+| First frame | 249.6 MB |
+| 30 s at rest | 246.3 MB |
+
+Most of it comes between the fonts and the first frame: surface, pipelines,
+atlas, system fonts and the shell.

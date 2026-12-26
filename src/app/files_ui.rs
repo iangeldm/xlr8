@@ -702,7 +702,8 @@ impl App {
     /// while Files is visible).
     pub(super) fn request_changes(&self) {
         // `--bench perf` measures the Changes menu, so it needs the rows.
-        if self.bench.as_ref().is_some_and(|r| r.perf.is_none()) || !self.explorer_visible() {
+        let perf = self.bench.as_ref().is_some_and(|r| r.perf.is_some());
+        if (self.bench_without_git() && !perf) || !self.explorer_visible() {
             return;
         }
         if let Some(tree) = &self.sidebar.files.tree {
@@ -722,6 +723,7 @@ impl App {
             return;
         }
         self.alerts_changed();
+        self.bench_scm_answer(super::bench_scm::GitAnswer::Changes);
         let panel = &mut self.sidebar.files;
         let Some(tree) = panel.tree.as_ref().filter(|t| t.root == root) else {
             return;

@@ -795,6 +795,7 @@ impl App {
 
     /// The git status of `cwd` arrived.
     fn on_git_status(&mut self, generation: u64, cwd: PathBuf, status: Option<GitStatus>) {
+        self.bench_scm_answer(super::bench_scm::GitAnswer::Status);
         if generation >= self.git_generation {
             self.git_generation = generation;
         }
