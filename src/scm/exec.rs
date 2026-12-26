@@ -8,19 +8,23 @@
 //! graphical dialogs keep working.
 
 use std::ffi::{OsStr, OsString};
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::output::{self, RunEnd};
 
-/// Poll interval while waiting for the process.
+/// How often the cancel flag, the time limit and the end of a process that
+/// left its pipes open are looked at.
 const POLL_STEP: Duration = Duration::from_millis(10);
+
+/// The first wait for a process that closed its pipes: it is about to end.
+const EXIT_STEP: Duration = Duration::from_micros(200);
 
 /// How long the pipes of an ended process may stay silent and open.
 const PIPE_GRACE: Duration = Duration::from_secs(1);
@@ -177,8 +181,24 @@ impl GitCmd {
         result
     }
 
-    fn build(&self) -> Command {
-        let mut cmd = Command::new(&self.program);
+    /// The process, or the usual `git` if the one without launcher fails.
+    fn spawn(&self) -> io::Result<Child> {
+        #[cfg(windows)]
+        if self.program == "git"
+            && let Some(direct) = direct::git()
+        {
+            let mut cmd = self.build(direct.exe.as_os_str());
+            cmd.env("PATH", &direct.path).env("MSYSTEM", direct.system);
+            match cmd.spawn() {
+                Ok(child) => return Ok(child),
+                Err(err) => log::debug!("{}: {err}", direct.exe.display()),
+            }
+        }
+        self.build(&self.program).spawn()
+    }
+
+    fn build(&self, program: &OsStr) -> Command {
+        let mut cmd = Command::new(program);
         cmd.args(&self.args)
             .current_dir(&self.cwd)
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -224,7 +244,7 @@ impl GitCmd {
                 stderr: String::new(),
             };
         }
-        let mut child = match self.build().spawn() {
+        let mut child = match self.spawn() {
             Ok(child) => child,
             Err(err) => {
                 return GitOutput {
@@ -242,8 +262,9 @@ impl GitCmd {
                 let _ = pipe.write_all(&bytes);
             });
         }
-        let stdout = child.stdout.take().map(drain);
-        let stderr = child.stderr.take().map(drain);
+        let mut stdout = Pipe::new(child.stdout.take());
+        let mut stderr = Pipe::new(child.stderr.take());
+        let mut exit_step = EXIT_STEP;
 
         let deadline = Instant::now() + self.timeout;
         let end = loop {
@@ -262,7 +283,16 @@ impl GitCmd {
                         kill_tree(&mut child);
                         break RunEnd::TimedOut;
                     }
-                    thread::sleep(POLL_STEP);
+                    // Its pipes close when it ends, unless a hook left
+                    // something running with them.
+                    if stdout.is_open() {
+                        stdout.wait(POLL_STEP);
+                    } else if stderr.is_open() {
+                        stderr.wait(POLL_STEP);
+                    } else {
+                        thread::sleep(exit_step);
+                        exit_step = (exit_step * 2).min(POLL_STEP);
+                    }
                 }
                 Err(err) => {
                     kill_tree(&mut child);
@@ -271,14 +301,113 @@ impl GitCmd {
             }
         };
 
-        let stdout = stdout.map(|rx| collect(&rx)).unwrap_or_default();
-        let stderr = stderr.map(|rx| collect(&rx)).unwrap_or_default();
+        let stdout = stdout.finish();
+        let stderr = stderr.finish();
         let stderr = output::redact(&String::from_utf8_lossy(&stderr)).into_owned();
         GitOutput {
             end,
             stdout,
             stderr,
         }
+    }
+}
+
+/// What a process writes to one of its pipes.
+struct Pipe {
+    /// `None` once closed.
+    rx: Option<Receiver<Vec<u8>>>,
+    bytes: Vec<u8>,
+}
+
+impl Pipe {
+    fn new(pipe: Option<impl Read + Send + 'static>) -> Self {
+        Self {
+            rx: pipe.map(drain),
+            bytes: Vec::new(),
+        }
+    }
+
+    fn is_open(&self) -> bool {
+        self.rx.is_some()
+    }
+
+    /// Waits until something is written or it closes, at most `limit`.
+    fn wait(&mut self, limit: Duration) {
+        let Some(rx) = &self.rx else {
+            return;
+        };
+        match rx.recv_timeout(limit) {
+            Ok(piece) => self.bytes.extend_from_slice(&piece),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => self.rx = None,
+        }
+    }
+
+    /// All of it, once the process ended.
+    fn finish(mut self) -> Vec<u8> {
+        if let Some(rx) = &self.rx {
+            self.bytes.append(&mut collect(rx));
+        }
+        self.bytes
+    }
+}
+
+/// Git for Windows without its launcher: the `git.exe` of the PATH only
+/// prepares the environment and starts the real one, which doubles the time
+/// of a short command.
+#[cfg(windows)]
+mod direct {
+    use std::env;
+    use std::ffi::{OsStr, OsString};
+    use std::path::PathBuf;
+    use std::sync::OnceLock;
+
+    /// Where the real one is, and the `MSYSTEM` of each.
+    const SYSTEMS: [(&str, &str); 3] = [
+        ("mingw64", "MINGW64"),
+        ("clangarm64", "CLANGARM64"),
+        ("mingw32", "MINGW32"),
+    ];
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct DirectGit {
+        pub exe: PathBuf,
+        /// The PATH the launcher would give it: hooks, filters and ssh are
+        /// found in the same places.
+        pub path: OsString,
+        pub system: &'static str,
+    }
+
+    /// `None` with any other installation. Looked for once.
+    pub(super) fn git() -> Option<&'static DirectGit> {
+        static GIT: OnceLock<Option<DirectGit>> = OnceLock::new();
+        GIT.get_or_init(|| {
+            let home = env::var_os("HOME").or_else(|| env::var_os("USERPROFILE"));
+            find(&env::var_os("PATH")?, home.as_deref())
+        })
+        .as_ref()
+    }
+
+    pub(super) fn find(path: &OsStr, home: Option<&OsStr>) -> Option<DirectGit> {
+        let folder = env::split_paths(path)
+            .find(|folder| folder.is_absolute() && folder.join("git.exe").is_file())?;
+        let name = folder.file_name()?;
+        if !name.eq_ignore_ascii_case("cmd") && !name.eq_ignore_ascii_case("bin") {
+            return None;
+        }
+        let root = folder.parent()?;
+        let (bin, system) = SYSTEMS
+            .iter()
+            .map(|(name, system)| (root.join(name).join("bin"), *system))
+            .find(|(bin, _)| bin.join("git.exe").is_file())?;
+        let own = [bin.clone(), root.join("usr").join("bin")];
+        let home = home.map(|home| PathBuf::from(home).join("bin"));
+        let path = env::join_paths(own.into_iter().chain(home).chain(env::split_paths(path)));
+        Some(DirectGit {
+            exe: bin.join("git.exe"),
+            path: path.ok()?,
+            system,
+        })
     }
 }
 
@@ -356,6 +485,154 @@ mod tests {
             .run();
         assert_eq!(out.stdout_text().trim(), "ready", "{out:?}");
         assert!(started.elapsed() < Duration::from_secs(15));
+    }
+
+    /// A repository with an identity, removed on drop.
+    struct Repo(PathBuf);
+
+    impl Repo {
+        fn new(name: &str) -> Self {
+            let root =
+                std::env::temp_dir().join(format!("xlr8-exec-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).expect("folder");
+            let repo = Self(root);
+            repo.git(&["init", "-q"]);
+            repo.git(&["config", "user.name", "Test"]);
+            repo.git(&["config", "user.email", "test@example.invalid"]);
+            repo.git(&["config", "commit.gpgsign", "false"]);
+            repo.git(&["config", "core.autocrlf", "false"]);
+            repo.git(&["config", "core.hooksPath", ".git/hooks"]);
+            repo
+        }
+
+        fn git(&self, args: &[&str]) -> GitOutput {
+            let out = GitCmd::new(&self.0).args(args).run();
+            assert!(out.success(), "{args:?}: {out:?}");
+            out
+        }
+
+        fn write(&self, name: &str, text: &str) {
+            std::fs::write(self.0.join(name), text).expect("write");
+        }
+
+        fn hook(&self, name: &str, script: &str) {
+            let hooks = self.0.join(".git").join("hooks");
+            std::fs::create_dir_all(&hooks).expect("hooks");
+            let path = hooks.join(name);
+            std::fs::write(&path, script).expect("hook");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(&path, mode).expect("mode");
+            }
+        }
+    }
+
+    impl Drop for Repo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_hook_and_a_filter_find_the_tools_of_git() {
+        if !git_available() {
+            return;
+        }
+        let repo = Repo::new("tools");
+        repo.git(&["config", "filter.up.clean", "tr a-z A-Z"]);
+        repo.write(".gitattributes", "*.txt filter=up\n");
+        repo.write("a.txt", "hello\n");
+        repo.hook(
+            "pre-commit",
+            "#!/bin/sh\necho x | sed s/x/ran/ > hook-ran\n",
+        );
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-q", "-m", "one"]);
+        assert_eq!(repo.git(&["show", "HEAD:a.txt"]).stdout_text(), "HELLO\n");
+        let ran = std::fs::read_to_string(repo.0.join("hook-ran")).expect("the hook ran");
+        assert_eq!(ran, "ran\n");
+    }
+
+    #[test]
+    fn a_hook_that_leaves_a_process_does_not_hold_the_commit() {
+        if !git_available() {
+            return;
+        }
+        let repo = Repo::new("left");
+        repo.write("a", "a\n");
+        repo.hook("post-commit", "#!/bin/sh\nsleep 20 &\n");
+        repo.git(&["add", "-A"]);
+        let started = Instant::now();
+        repo.git(&["commit", "-q", "-m", "one"]);
+        assert!(started.elapsed() < Duration::from_secs(15));
+        repo.git(&["rev-parse", "--verify", "HEAD"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn without_the_launcher_the_environment_is_the_same() {
+        let Some(direct) = direct::git() else {
+            return;
+        };
+        let ask = |mut cmd: Command| {
+            let out = cmd.output().expect("git");
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+            lines.sort();
+            lines
+        };
+        // The variables, where ssh is, and which `sh` runs the hooks.
+        let script = "alias.envx=!env; command -v ssh sh";
+        let cmd = GitCmd::new(Path::new(".")).args(["-c", script, "envx"]);
+        let launcher = ask(cmd.build(OsStr::new("git")));
+        let mut without = cmd.build(direct.exe.as_os_str());
+        without
+            .env("PATH", &direct.path)
+            .env("MSYSTEM", direct.system);
+        assert!(launcher.len() > 5, "{launcher:?}");
+        assert_eq!(ask(without), launcher);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_git_for_windows_goes_without_the_launcher() {
+        let root = std::env::temp_dir().join(format!("xlr8-direct-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = |rel: &str| {
+            let path = root.join(rel);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+            std::fs::write(path, "").expect("write");
+        };
+        let find = |folder: &str| direct::find(root.join(folder).as_os_str(), None);
+        file("full/cmd/git.exe");
+        file("full/bin/git.exe");
+        file("full/mingw64/bin/git.exe");
+        file("arm/cmd/git.exe");
+        file("arm/clangarm64/bin/git.exe");
+        file("bare/cmd/git.exe");
+        file("shims/git.exe");
+        let full = find("full/cmd").expect("the one of mingw64");
+        assert_eq!(full.exe, root.join("full/mingw64/bin/git.exe"));
+        let folders: Vec<PathBuf> = std::env::split_paths(&full.path).collect();
+        assert_eq!(
+            folders,
+            [
+                root.join("full/mingw64/bin"),
+                root.join("full/usr/bin"),
+                root.join("full/cmd")
+            ]
+        );
+        assert_eq!(find("full/bin").map(|git| git.exe), Some(full.exe));
+        assert_eq!(find("arm/cmd").map(|git| git.system), Some("CLANGARM64"));
+        // Without the real one, or in the PATH by itself, the usual `git`.
+        assert_eq!(find("bare/cmd"), None);
+        assert_eq!(find("shims"), None);
+        assert_eq!(find("full/mingw64/bin"), None);
+        assert_eq!(find("nothing"), None);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

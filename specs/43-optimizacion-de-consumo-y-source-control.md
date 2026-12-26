@@ -343,7 +343,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-1, AC-2, AC-3
   - Commit: `feat(bench): measure Source Control and record the baseline`
 
-- [ ] **Paso 3: Ejecutar git sin lanzador ni esperas**
+- [x] **Paso 3: Ejecutar git sin lanzador ni esperas**
   - Archivos: `src/scm/exec.rs`.
   - Hacer: el punto 4, salvo la raíz guardada. Tests con un hook de `pre-commit`, un filtro `clean` y un hook que deja un proceso vivo.
   - Comprobar: `cargo test scm::exec`.
@@ -572,3 +572,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: aprobada.
 - 2026-12-26: paso 1. El tiempo de CPU se lee con el contador de ciclos en Windows, porque su reloj de procesos avanza de 15,6 en 15,6 ms. El tiempo de la GPU va en `src/renderer/gpu_time.rs`. Stats lee registros de IA generados, no los del usuario.
 - 2026-12-26: paso 2. La línea base se mide con el código de v1.16.0 más los benches; `binary_bytes` conserva el del binario publicado. Cada acción local de `scm` se repite 20 veces y las de red, 5. El descarte de un archivo se mide desde el clic que lo confirma. El script admite también `-Extensions` y espera hasta 30 minutos, porque `scm` tarda 20.
+- 2026-12-26: paso 3. Sin el lanzador también se fijan `MSYSTEM` y `~/bin` en el `PATH`, como hace él: sin ellos, el orden de búsqueda cambiaba.
