@@ -1,6 +1,6 @@
 # SPEC 43 — Optimización de consumo y Source Control instantáneo
 
-> **Estado:** Aprobado  
+> **Estado:** En progreso  
 > **Tipo:** Rendimiento  
 > **Tamaño:** Grande  
 > **Versión actual:** v1.16.0  
@@ -329,7 +329,7 @@ Los diálogos de confirmación y el de guardar antes no cambian.
 
 Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fmt --all`, `cargo clippy --all-targets -- -D warnings` y `cargo test`.
 
-- [ ] **Paso 1: Bench de interacciones**
+- [x] **Paso 1: Bench de interacciones**
   - Archivos: `src/bench_interact.rs` (nuevo), `src/app/bench_interact.rs` (nuevo), `src/bench.rs`, `src/main.rs`, `src/app/bench_run.rs`, `src/app/bench_perf.rs`, `src/app.rs`, `src/renderer/mod.rs`, `src/usage.rs`.
   - Hacer: `--bench interact` con las acciones y campos del punto 1. Reposo de 30 s y desglose de RSS en `perf`. Antes de compilar, guardar la build de v1.16.0 fuera de `target/`, para el paso 16.
   - Comprobar: el informe trae todas las acciones, con `gpu_ms` numérico en la máquina de referencia.
@@ -570,3 +570,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 
 - 2026-12-26: creada.
 - 2026-12-26: aprobada.
+- 2026-12-26: paso 1. El tiempo de CPU se lee con el contador de ciclos en Windows, porque su reloj de procesos avanza de 15,6 en 15,6 ms. El tiempo de la GPU va en `src/renderer/gpu_time.rs`. Stats lee registros de IA generados, no los del usuario.

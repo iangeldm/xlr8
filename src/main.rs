@@ -17,6 +17,7 @@ mod app_state;
 mod bench;
 mod bench_api;
 mod bench_extensions;
+mod bench_interact;
 mod bench_project;
 mod bench_remote;
 mod bench_session;
@@ -130,6 +131,9 @@ fn main() -> Result<(), winit::error::EventLoopError> {
         }
     };
     let bench_kind = bench;
+    if bench_kind == Some(BenchKind::Perf) {
+        bench::record_rss_steps();
+    }
     let bench = if let Some(kind) = bench {
         match bench::prepare_file(kind) {
             Ok(file) if kind == BenchKind::Files => match bench::prepare_files_repo() {
@@ -248,6 +252,20 @@ fn main() -> Result<(), winit::error::EventLoopError> {
             std::process::exit(1);
         })
     });
+    // `--bench interact` (SPEC 43): a generated project, and the options as
+    // they come.
+    let interact_bench = (bench_kind == Some(BenchKind::Interact)).then(|| {
+        settings.config = config::Config::default();
+        settings.config.ui.show_app_usage = false;
+        bench_interact::prepare().unwrap_or_else(|err| {
+            log::error!("bench: cannot prepare the interactions bench: {err}");
+            std::process::exit(1);
+        })
+    });
+    let data_dir = interact_bench
+        .as_ref()
+        .map(|b| b.data_dir.clone())
+        .or(data_dir);
     let data_dir = extensions_bench
         .as_ref()
         .map(|b| b.api.data_dir.clone())
@@ -332,6 +350,10 @@ fn main() -> Result<(), winit::error::EventLoopError> {
     };
     let bench = match extensions_bench {
         Some(data) => bench.map(|run| run.with_extensions(data, bench_extensions)),
+        None => bench,
+    };
+    let bench = match interact_bench {
+        Some(data) => bench.map(|run| run.with_interact(data)),
         None => bench,
     };
     let bench = match project_bench {
@@ -501,6 +523,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Command, String> {
                     Some("api") => Some(BenchKind::Api),
                     Some("remote") => Some(BenchKind::Remote),
                     Some("extensions") => Some(BenchKind::Extensions),
+                    Some("interact") => Some(BenchKind::Interact),
                     _ => None,
                 };
                 if named.is_some() {
@@ -737,6 +760,10 @@ mod tests {
         assert_eq!(
             parse_args(args(&["--bench", "perf"])),
             run(Some(BenchKind::Perf))
+        );
+        assert_eq!(
+            parse_args(args(&["--bench", "interact"])),
+            run(Some(BenchKind::Interact))
         );
         // Only right after `--bench`.
         assert_eq!(

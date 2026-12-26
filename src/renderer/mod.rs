@@ -6,6 +6,7 @@ mod cursor;
 mod drawing;
 mod emoji;
 mod fonts;
+mod gpu_time;
 mod grid;
 mod image;
 mod overlay;
@@ -38,7 +39,7 @@ pub use self::image::VRAM_BUDGET;
 use self::overlay::{BarInstances, Overlay, bar_instances};
 pub use self::overlay::{BarStyle, OverlayBar};
 use self::palette::Palette;
-use crate::bench::FrameStats;
+use crate::bench::{FrameStats, RssStep};
 use crate::config::theme::Theme;
 use crate::media::{DecodedImage, ImageId};
 use crate::ui::primitives::{RectInstance, UiDrawList, UiGlyphInstance};
@@ -152,7 +153,19 @@ const RING_SHAPE_BASE: u32 = 0x80000;
 /// Emoji kept in textures before they are all dropped.
 const MAX_EMOJI: usize = 1024;
 
+/// What the frames drawn so far took, for `--bench interact` (SPEC 43).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FrameWork {
+    /// Glyphs placed again: the interface's and the cells' of the grid.
+    pub glyphs: u64,
+    /// Bytes sent to the GPU's buffers.
+    pub uploaded_bytes: u64,
+}
+
 pub struct Renderer {
+    /// `Some` only in `--bench interact`.
+    gpu_timer: Option<gpu_time::GpuTimer>,
+    work: FrameWork,
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -276,10 +289,12 @@ impl Renderer {
         font: &FontParams,
         padding: f32,
         power_preference: crate::config::GpuPowerPreference,
+        time_gpu: bool,
     ) -> Result<Self, Box<dyn Error>> {
         let size = window.inner_size();
         let scale = window.scale_factor() as f32;
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        crate::bench::note_rss(RssStep::GpuInstance);
         let surface = instance.create_surface(window)?;
         let wgpu_pref = match power_preference {
             crate::config::GpuPowerPreference::LowPower => wgpu::PowerPreference::LowPower,
@@ -292,9 +307,16 @@ impl Renderer {
             force_fallback_adapter: false,
             compatible_surface: Some(&surface),
         }))?;
+        // Only `--bench interact` asks for them (SPEC 43).
+        let timestamps = if time_gpu {
+            adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+        } else {
+            wgpu::Features::empty()
+        };
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("xlr8 device"),
+                required_features: timestamps,
                 required_limits: wgpu::Limits {
                     // Large images keep more of their pixels (SPEC 23).
                     max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
@@ -303,6 +325,7 @@ impl Renderer {
                 ..Default::default()
             }))?;
 
+        crate::bench::note_rss(RssStep::GpuDevice);
         let caps = surface.get_capabilities(&adapter);
         let format =
             choose_format(&caps.formats).ok_or("surface reports no supported texture formats")?;
@@ -345,6 +368,7 @@ impl Renderer {
         let mut grid = GridInstances::new();
         grid.set_palette(palette.clone());
         let mut fonts = FontSet::new(scale, font);
+        crate::bench::note_rss(RssStep::Fonts);
         let cell = fonts.cell_metrics();
         log::debug!(
             "cell size: {}x{} px, baseline {}",
@@ -382,6 +406,8 @@ impl Renderer {
         });
 
         Ok(Self {
+            gpu_timer: gpu_time::GpuTimer::new(&device, &queue),
+            work: FrameWork::default(),
             surface,
             device,
             queue,
@@ -898,6 +924,17 @@ impl Renderer {
         self.stats.as_ref()
     }
 
+    pub fn work(&self) -> FrameWork {
+        self.work
+    }
+
+    /// GPU time of the frames since the last call; `None` without
+    /// timestamps. Waits for the GPU.
+    pub fn take_gpu_ms(&mut self) -> Option<f64> {
+        let timer = self.gpu_timer.as_mut()?;
+        Some(timer.take_ms(&self.device))
+    }
+
     /// GPU adapter name and graphics backend.
     pub fn adapter(&self) -> (&str, String) {
         (&self.adapter.name, format!("{:?}", self.adapter.backend))
@@ -1030,6 +1067,7 @@ impl Renderer {
             }
         }
 
+        self.work.glyphs += (self.grid.last_rebuilt_lines() * term.columns()) as u64;
         self.bar = self.overlay.bar().map(|bar| {
             let mut glyphs = AtlasGlyphs {
                 fonts: &mut self.fonts,
@@ -1209,6 +1247,13 @@ impl Renderer {
                 "xlr8 ui backdrops",
             );
         }
+        self.work.glyphs += ui.built_glyphs() as u64;
+        self.work.uploaded_bytes += (self.grid.last_uploaded_bytes()
+            + std::mem::size_of_val(ui.rects.as_slice())
+            + std::mem::size_of_val(ui.glyphs.as_slice())
+            + std::mem::size_of_val(ui.images.as_slice())
+            + std::mem::size_of_val(ui.backdrops.as_slice()))
+            as u64;
         let backdrops = u32::try_from(ui.backdrops.len()).unwrap_or(0);
         self.images.frame(&ui.image_ids);
         // Taken while the layers borrow the list.
@@ -1246,7 +1291,7 @@ impl Renderer {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.gpu_timer.as_ref().map(gpu_time::GpuTimer::writes),
                 occlusion_query_set: None,
             });
             #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1447,7 +1492,13 @@ impl Renderer {
             }
         }
         ui.image_ids = image_ids;
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.resolve(&self.device, &mut encoder);
+        }
         self.queue.submit(std::iter::once(encoder.finish()));
+        if let Some(timer) = &mut self.gpu_timer {
+            timer.submitted();
+        }
         frame.present();
         if self.emoji.known.len() > MAX_EMOJI {
             self.clear_emoji();

@@ -174,6 +174,8 @@ pub struct UiDrawList {
     pub images: Vec<ImageInstance>,
     /// The texture of each of `images`, at the same index.
     pub image_ids: Vec<ImageId>,
+    /// Glyphs placed since the last `clear`, without the copied ones.
+    built_glyphs: usize,
     layers: Vec<UiLayer>,
     layer_rect_start: u32,
     layer_glyph_start: u32,
@@ -188,6 +190,7 @@ impl UiDrawList {
         self.glyphs.clear();
         self.images.clear();
         self.image_ids.clear();
+        self.built_glyphs = 0;
         self.layers.clear();
         self.layer_rect_start = 0;
         self.layer_glyph_start = 0;
@@ -215,7 +218,12 @@ impl UiDrawList {
 
     // Used by UI text and icons.
     pub fn push_glyph(&mut self, glyph: UiGlyphInstance) {
+        self.built_glyphs += 1;
         self.glyphs.push(glyph);
+    }
+
+    pub fn built_glyphs(&self) -> usize {
+        self.built_glyphs
     }
 
     /// Draws the texture `id` at `pos`, over everything pushed before and

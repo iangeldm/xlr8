@@ -15,8 +15,8 @@ use crate::ui::settings::worker::SettingsJob;
 #[cfg(feature = "sql")]
 use super::bench_sql_ui;
 use super::{
-    App, bench_api_ui, bench_extensions_ui, bench_files, bench_perf, bench_project_ui,
-    bench_remote_ui, bench_ssh_ui, bench_typing, bench_workspace_ui,
+    App, bench_api_ui, bench_extensions_ui, bench_files, bench_interact, bench_perf,
+    bench_project_ui, bench_remote_ui, bench_ssh_ui, bench_typing, bench_workspace_ui,
 };
 
 /// State of an `xlr8 --bench` run.
@@ -48,6 +48,8 @@ pub struct BenchRun {
     /// Where its connections are.
     #[cfg(feature = "sql")]
     pub(super) sql_config: Option<PathBuf>,
+    /// `--bench interact` (SPEC 43).
+    pub(super) interact: Option<bench_interact::InteractRun>,
     /// `--bench remote` (SPEC 29).
     pub(super) remote: Option<bench_remote_ui::RemoteRun>,
 }
@@ -70,6 +72,7 @@ impl BenchRun {
             sql: None,
             ssh: (kind == BenchKind::Ssh).then(bench_ssh_ui::SshRun::new),
             extensions: None,
+            interact: None,
             #[cfg(feature = "sql")]
             sql_config: None,
         }
@@ -99,6 +102,12 @@ impl BenchRun {
             self.sql_config = Some(data.sql.config_dir());
         }
         self.extensions = Some(bench_extensions_ui::ExtensionsRun::new(data, which));
+        self
+    }
+
+    /// `--bench interact` (SPEC 43): the generated project.
+    pub fn with_interact(mut self, data: crate::bench_interact::InteractBench) -> Self {
+        self.interact = Some(bench_interact::InteractRun::new(data));
         self
     }
 
@@ -138,9 +147,12 @@ impl BenchRun {
 
     /// Whether the active tab is forced to classic mode: always in the
     /// dump benches, in the classic phase of `--bench typing`, never in
-    /// `--bench perf` or `--bench extensions`.
+    /// `--bench perf`, `--bench extensions` or `--bench interact`.
     pub(super) fn forces_classic(&self) -> bool {
-        if matches!(self.kind, BenchKind::Perf | BenchKind::Extensions) {
+        if matches!(
+            self.kind,
+            BenchKind::Perf | BenchKind::Extensions | BenchKind::Interact
+        ) {
             return false;
         }
         self.typing
@@ -226,6 +238,7 @@ impl App {
             let first = bench::since_process_start();
             log::debug!("first frame after {:.1} ms", bench::ms(first));
             self.first_frame = Some(first);
+            bench::note_rss(bench::RssStep::FirstFrame);
             // Deferred background indexing & suggestions start right after the
             // first frame so they never delay startup (SPEC 20).
             self.command_index.start_indexing();
@@ -245,7 +258,7 @@ impl App {
             if self
                 .bench
                 .as_ref()
-                .is_none_or(|b| b.kind == BenchKind::Perf)
+                .is_none_or(|b| matches!(b.kind, BenchKind::Perf | BenchKind::Interact))
             {
                 let proxy = self.proxy.clone();
                 let worker = SuggestWorker::spawn(move |event| {
@@ -271,6 +284,7 @@ impl App {
         let frame = self.last_frame.map(|t| now.saturating_duration_since(t));
         self.bench_files_frame(frame);
         self.bench_perf_frame(now);
+        self.bench_interact_frame();
         if let Some(run) = self.bench.as_mut().and_then(|b| b.extensions.as_mut()) {
             run.redraws += 1;
         }
@@ -461,6 +475,10 @@ impl App {
             sql: run.sql.as_ref().map(|p| p.report.clone()),
             ssh: run.ssh.as_ref().map(|s| s.report.clone()),
             extensions: run.extensions.as_ref().map(|r| r.finished_report()),
+            interact: run
+                .interact
+                .as_ref()
+                .map(bench_interact::InteractRun::finished_report),
             remote: run.remote.as_ref().map(|r| r.report.clone()),
         };
         match report.write() {

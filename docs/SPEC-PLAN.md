@@ -9,7 +9,7 @@ Prompts listos para pegar en `/spec`, en orden. `/spec` asigna el número según
 | 40 | [Editor inteligente y edición en los diffs](#40--editor-inteligente-y-edición-en-los-diffs) | v1.15.0 | Implementado |
 | 41 | [Revisión de código](#41--revisión-de-código) | v1.15.1 | Implementado |
 | 42 | [Extensiones](#42--extensiones) | v1.16.0 | Implementado |
-| [43](../specs/43-optimizacion-de-consumo-y-source-control.md) | [Optimización de consumo y rendimiento](#43--optimización-de-consumo-y-rendimiento) | v1.16.1 | Aprobado |
+| [43](../specs/43-optimizacion-de-consumo-y-source-control.md) | [Optimización de consumo y rendimiento](#43--optimización-de-consumo-y-rendimiento) | v1.16.1 | En progreso |
 | 44 | [Rediseño web y benchmarks](#44--rediseño-web-y-benchmarks) | Web | Pendiente |
 | 45 | [Auditoría de seguridad](#45--auditoría-de-seguridad) | v1.16.2 | Pendiente |
 

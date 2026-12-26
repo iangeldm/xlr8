@@ -593,6 +593,7 @@ impl App {
             &self.font_params(),
             self.settings.config.padding,
             self.settings.config.gpu.power_preference,
+            false,
         ) {
             Ok(renderer) => renderer,
             Err(err) => {

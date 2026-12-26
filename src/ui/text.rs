@@ -157,6 +157,8 @@ pub struct TextCache {
     entries: HashMap<TextKey, CacheEntry>,
     clock: u64,
     scale_bits: u32,
+    /// Glyphs shaped so far, for `--bench interact` (SPEC 43).
+    shaped_glyphs: u64,
     #[cfg(test)]
     shape_calls: usize,
 }
@@ -182,6 +184,10 @@ impl TextCache {
             self.scale_bits = bits;
             self.entries.clear();
         }
+    }
+
+    pub fn shaped_glyphs(&self) -> u64 {
+        self.shaped_glyphs
     }
 
     /// Drops all cached shaped runs (e.g. when the monospace font changes).
@@ -235,6 +241,7 @@ impl TextCache {
                 self.shape_calls += 1;
             }
             let shaped = shape_line(fonts, text, font, size_px, weight, max_width);
+            self.shaped_glyphs += shaped.glyphs.len() as u64;
             let key = TextKey {
                 text: text.to_owned(),
                 font,

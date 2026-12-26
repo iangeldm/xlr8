@@ -88,6 +88,7 @@ pub use api_ui::PaletteApi;
 #[cfg(feature = "sql")]
 pub use sql_ui::PaletteSql;
 mod bench_files;
+mod bench_interact;
 mod bench_perf;
 mod bench_project_ui;
 #[cfg(feature = "sql")]
@@ -1729,10 +1730,15 @@ impl App {
         }
         self.ai_scanning = true;
         let proxy = self.proxy.clone();
+        let bench = self.bench_ai_logs();
         let spawned = std::thread::Builder::new()
             .name("ai-usage".to_owned())
             .spawn(move || {
-                let stats = crate::history::ai_usage::scan_and_save();
+                use crate::history::ai_usage;
+                let stats = match bench {
+                    Some((home, file)) => ai_usage::scan_and_save_in(Some(home), Some(file)),
+                    None => ai_usage::scan_and_save(),
+                };
                 let _ = proxy.send_event(UserEvent::AiUsageReady(Box::new(stats)));
             });
         if let Err(err) = spawned {
@@ -1982,12 +1988,14 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
         };
+        bench::note_rss(bench::RssStep::Window);
         let mut renderer = match Renderer::new(
             Arc::clone(&window),
             &self.settings.theme,
             &self.font_params(),
             self.settings.config.padding,
             self.settings.config.gpu.power_preference,
+            self.bench.as_ref().is_some_and(|b| b.interact.is_some()),
         ) {
             Ok(renderer) => renderer,
             Err(err) => {
@@ -2184,6 +2192,7 @@ impl ApplicationHandler<UserEvent> for App {
         self.bench_typing_tick(now, event_loop);
         self.bench_files_tick(now, event_loop);
         self.bench_perf_tick(now, event_loop);
+        self.bench_interact_tick(now, event_loop);
         self.bench_api_tick(now, event_loop);
         self.bench_project_tick(now, event_loop);
         self.bench_workspace_tick(now, event_loop);
@@ -2229,6 +2238,11 @@ impl ApplicationHandler<UserEvent> for App {
             .as_ref()
             .and_then(|r| r.perf.as_ref())
             .and_then(bench_perf::PerfRun::deadline);
+        let bench_interact_at = self
+            .bench
+            .as_ref()
+            .and_then(|r| r.interact.as_ref())
+            .and_then(bench_interact::InteractRun::deadline);
         let typing_at = self
             .bench
             .as_ref()
@@ -2392,6 +2406,7 @@ impl ApplicationHandler<UserEvent> for App {
             bench_sql_at,
             bench_ssh_at,
             bench_extensions_at,
+            bench_interact_at,
             gutter_resize_at,
             remote_at,
             bench_remote_at,
@@ -2426,6 +2441,17 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if self.bench_ignores_pointer()
+            && matches!(
+                event,
+                WindowEvent::CursorMoved { .. }
+                    | WindowEvent::CursorLeft { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+            )
+        {
+            return;
+        }
         // A window of its own (v0.19.0) handles its events in its context.
         if self.solo.is_none() && self.window.as_ref().is_some_and(|w| w.id() != id) {
             if let Some(index) = self.detached_index(id) {

@@ -1,5 +1,5 @@
 //! `xlr8 --bench perf` (SPEC 20): measures startup, PTY resizes, idle
-//! RAM/private memory/threads/CPU/redraws over a 5 s window, executable size,
+//! RAM/private memory/threads/CPU/redraws over a 30 s window, executable size,
 //! Tab completion latency (uncached and cached) on a 500-entry directory and
 //! the right-click to menu latency in Files, Changes and the editor (SPEC 22).
 
@@ -20,8 +20,9 @@ use crate::ui::state::WidgetId;
 /// Wait after the first frame so the shell finishes starting up and the 5 s
 /// cursor-blink idle timer expires before the quiet idle window begins.
 const SETTLE: Duration = Duration::from_secs(6);
-/// Length of the quiet idle measurement window.
-const IDLE_WINDOW: Duration = Duration::from_secs(5);
+/// Length of the quiet idle measurement window: in a short one, a tick of
+/// the process clock (15.6 ms on Windows) is already 0.3 points (SPEC 43).
+const IDLE_WINDOW: Duration = Duration::from_secs(30);
 /// Additional tabs opened after the 1-tab idle sample (1 + 9 = 10 tabs total).
 const EXTRA_TABS: usize = 9;
 /// Safety timeout waiting for the 9 additional tabs to finish spawning.
@@ -242,7 +243,10 @@ impl App {
                     run.phase = Phase::Idle;
                     run.deadline = Some(now + IDLE_WINDOW);
                 }
-                log::info!("bench perf: settled ({resizes} PTY resizes), measuring 5 s idle…");
+                log::info!(
+                    "bench perf: settled ({resizes} PTY resizes), measuring {} s idle…",
+                    IDLE_WINDOW.as_secs()
+                );
             }
             Phase::Idle => {
                 let sample = bench::sample_process_metrics();
@@ -271,6 +275,7 @@ impl App {
                     run.report.idle_cpu_ms = cpu_ms;
                     run.report.idle_cpu_pct = cpu_pct;
                     run.report.idle_redraws = run.idle_redraws;
+                    run.report.rss_steps = bench::rss_steps();
                     (cpu_ms, cpu_pct, run.idle_redraws)
                 };
                 log::info!(

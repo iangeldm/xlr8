@@ -393,6 +393,25 @@ impl App {
         self.schedule_redraw();
     }
 
+    /// `--bench interact`: an operation that never ends, or no longer runs.
+    pub(super) fn bench_scm_busy(&mut self, busy: bool) {
+        const BENCH_ID: u64 = u64::MAX;
+        self.scm_pending.retain(|p| p.id != BENCH_ID);
+        if busy {
+            self.scm_pending.push(PendingScm {
+                id: BENCH_ID,
+                label: "Pushing\u{2026}",
+                verb: "Push",
+                target: ScmTarget::Sync,
+                follow: ScmFollow::None,
+                network: None,
+                quiet: true,
+                awaiting_refresh: false,
+            });
+        }
+        self.schedule_redraw();
+    }
+
     /// The message box of the panel's repo.
     pub(super) fn scm_draft_mut(&mut self) -> Option<&mut crate::ui::scm::message::MessageBox> {
         let root = self.changes.as_ref()?.repo_root.clone();

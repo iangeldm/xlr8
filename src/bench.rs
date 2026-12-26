@@ -56,6 +56,8 @@ pub enum BenchKind {
     Sql,
     /// `--bench extensions` (SPEC 42): each one off, on, in use and off.
     Extensions,
+    /// `--bench interact` (SPEC 43): the GPU and CPU of each interaction.
+    Interact,
 }
 
 impl BenchKind {
@@ -74,7 +76,8 @@ impl BenchKind {
             | Self::Workspace
             | Self::Ssh
             | Self::Sql
-            | Self::Extensions => None,
+            | Self::Extensions
+            | Self::Interact => None,
         }
     }
 }
@@ -272,6 +275,9 @@ pub struct BenchReport {
     /// `--bench extensions` only (SPEC 42).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extensions: Option<crate::bench_extensions::ExtensionsBenchReport>,
+    /// `--bench interact` only (SPEC 43).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interact: Option<crate::bench_interact::InteractBenchReport>,
     /// `--bench remote` (SPEC 29).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote: Option<crate::bench_remote::RemoteBenchReport>,
@@ -515,7 +521,7 @@ pub fn prepare_typing_project() -> io::Result<TypingProject> {
 }
 
 /// Makes `root` a repository with everything in it committed.
-fn bench_commit(root: &Path) -> bool {
+pub fn bench_commit(root: &Path) -> bool {
     let git = |args: &[&str]| {
         std::process::Command::new("git")
             .args(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
@@ -571,6 +577,8 @@ pub struct PerfMetrics {
     pub idle_cpu_ms: f64,
     pub idle_cpu_pct: f64,
     pub idle_redraws: u32,
+    /// Resident memory along the startup (SPEC 43).
+    pub rss_steps: RssSteps,
     pub tab_cached_us: f64,
     pub tab_uncached_ms: f64,
     /// Worst right-click to `present` of the menu, over Files, Changes and
@@ -585,6 +593,66 @@ pub struct PerfMetrics {
     pub snippet_eval_us: f64,
     /// Microseconds to filter and rank cached LSP completions locally (SPEC 26; target < 200 µs).
     pub lsp_local_filter_us: f64,
+}
+
+/// A moment of the startup whose memory `--bench perf` reads (SPEC 43).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RssStep {
+    Start,
+    Window,
+    GpuInstance,
+    GpuDevice,
+    Fonts,
+    FirstFrame,
+}
+
+/// Resident memory after each [`RssStep`], in bytes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct RssSteps {
+    pub start_bytes: u64,
+    pub window_bytes: u64,
+    pub gpu_instance_bytes: u64,
+    pub gpu_device_bytes: u64,
+    pub fonts_bytes: u64,
+    pub first_frame_bytes: u64,
+}
+
+/// `Some` only in `--bench perf`.
+static RSS_STEPS: std::sync::Mutex<Option<RssSteps>> = std::sync::Mutex::new(None);
+
+fn rss_steps_lock() -> std::sync::MutexGuard<'static, Option<RssSteps>> {
+    RSS_STEPS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Starts reading the memory of the startup.
+pub fn record_rss_steps() {
+    *rss_steps_lock() = Some(RssSteps::default());
+    note_rss(RssStep::Start);
+}
+
+/// Reads the memory at `step`, the first time it happens.
+pub fn note_rss(step: RssStep) {
+    let mut steps = rss_steps_lock();
+    let Some(steps) = steps.as_mut() else {
+        return;
+    };
+    let slot = match step {
+        RssStep::Start => &mut steps.start_bytes,
+        RssStep::Window => &mut steps.window_bytes,
+        RssStep::GpuInstance => &mut steps.gpu_instance_bytes,
+        RssStep::GpuDevice => &mut steps.gpu_device_bytes,
+        RssStep::Fonts => &mut steps.fonts_bytes,
+        RssStep::FirstFrame => &mut steps.first_frame_bytes,
+    };
+    if *slot == 0 {
+        *slot = crate::usage::memory_of(std::process::id()).unwrap_or(0);
+    }
+}
+
+pub fn rss_steps() -> RssSteps {
+    rss_steps_lock().unwrap_or_default()
 }
 
 /// Performance budgets enforced by SPEC 26 (LSP + Snippets).
@@ -816,6 +884,7 @@ pub fn prepare_file(kind: BenchKind) -> io::Result<Option<PathBuf>> {
                 | BenchKind::Workspace
                 | BenchKind::Ssh
                 | BenchKind::Extensions
+                | BenchKind::Interact
                 | BenchKind::Sql => {
                     return Ok(None);
                 }

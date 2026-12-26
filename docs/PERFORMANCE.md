@@ -168,24 +168,26 @@ the same 5,000 lines each:
 
 Added in SPEC 20 (extended in SPEC 21). Opens a normal single-tab window with
 the default shell profile, waits 6 s for startup and the cursor-blink timer to
-settle, measures a 5 s quiet idle window without injecting input or forcing
+settle, measures a 30 s quiet idle window without injecting input or forcing
 redraws, opens 9 additional tabs of the default profile and waits 2 s to sample
 10-tab idle memory, and then runs an uncached and cached `Tab` completion
 (`cd `) against a synthetic 500-entry directory (250 subdirectories + 250
-regular files) in the temp folder:
+regular files) in the temp folder. Up to v1.16.0 the idle window was 5 s, where
+one tick of the process clock was already 0.3 points:
 
 | Field (`perf` object) | Meaning | Target |
 | --------------------- | ------- | ------ |
 | `binary_bytes` | Size in bytes of the running release executable. | < `v0.20.0` |
 | `first_frame_ms` | Process start to first `present()`. | < `v0.20.0` |
 | `startup_pty_resizes` | Effective PTY resizes during startup. | ≤ 1 |
-| `idle_rss_bytes` | Resident memory (Working Set on Windows) after the 5 s idle window (1 tab). | < `v0.20.0` |
-| `idle_private_bytes` | Private committed/anonymous memory after the 5 s idle window (1 tab). | < `v0.20.0` |
+| `idle_rss_bytes` | Resident memory (Working Set on Windows) after the 30 s idle window (1 tab). | < `v0.20.0` |
+| `idle_private_bytes` | Private committed/anonymous memory after the 30 s idle window (1 tab). | < `v0.20.0` |
 | `idle_10_tabs_rss_bytes` | Resident memory in idle state with 10 open tabs (SPEC 21). | Reported |
 | `idle_10_tabs_private_bytes` | Private memory in idle state with 10 open tabs (SPEC 21). | Reported |
-| `idle_threads` | Active process threads after the 5 s idle window. | < `v0.20.0` |
-| `idle_cpu_ms`, `idle_cpu_pct` | Process CPU time and % of 1 core during the 5 s idle window. | `≤ 0.1 %` |
-| `idle_redraws` | Frames presented during the 5 s idle window. | `0` |
+| `idle_threads` | Active process threads after the 30 s idle window. | < `v0.20.0` |
+| `idle_cpu_ms`, `idle_cpu_pct` | Process CPU time and % of 1 core during the 30 s idle window. | `≤ 0.1 %` |
+| `idle_redraws` | Frames presented during the 30 s idle window. | `0` |
+| `rss_steps` | Resident memory at the start and after the window, the wgpu instance, its device, the fonts and the first frame (SPEC 43). | Reported |
 | `tab_uncached_ms` | First `Tab` on an uncached 500-entry directory until completion resolves. | < 50 ms (1 press) |
 | `tab_cached_us` | Mean cached `Tab` query latency over 20 iterations. | — |
 | `context_menu_open_ms` | Worst right-click to `present()` over Files, Changes and editor (SPEC 22). | — |
@@ -194,6 +196,29 @@ regular files) in the temp folder:
 
 ```powershell
 .\target\release\xlr8.exe --bench perf
+```
+
+### Interactions (`xlr8 --bench interact`)
+
+Added in SPEC 43. Opens a generated repository in a maximized window with two
+sessions, the Files and Changes panels, a file and a diff, and runs each action
+through the handlers of the mouse and the shortcuts. Each one is measured for
+one second, five times, and the report has the median. The first opening of a
+view goes apart, in `first`. The real mouse is ignored while it runs. It takes
+about four minutes; `XLR8_BENCH_ACTIONS=palette,settings` measures only those.
+
+| Field (`interact.actions.<action>`) | Meaning |
+| ----------------------------------- | ------- |
+| `frames` | Frames presented in the second. |
+| `cpu_ms`, `gpu_ms` | Processor time of the whole process, and GPU time of the frames from timestamps. `gpu_ms` is `null` without `TIMESTAMP_QUERY`, and `gpu_timestamps` is then `false`. |
+| `cpu_ms_per_frame`, `gpu_ms_per_frame` | The same per frame, for scrolls and drags. |
+| `cpu_pct`, `gpu_pct`, `core_pct` | Share of the machine, of the GPU and of one core. |
+| `rebuilt_glyphs`, `shaped_glyphs`, `uploaded_bytes` | Glyphs placed again, glyphs shaped again and bytes sent to the GPU. |
+| `wakeups` | Passes of the event loop. |
+| `threads` | The three threads with the most processor time. |
+
+```powershell
+.\target\release\xlr8.exe --bench interact
 ```
 
 ## How to run it

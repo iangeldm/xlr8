@@ -191,12 +191,26 @@ impl UsageMonitor {
     }
 }
 
+/// Reads the usage on demand, for `--bench interact` (SPEC 43).
+pub struct Meter(platform::Sampler);
+
+impl Meter {
+    pub fn new() -> Self {
+        Self(platform::Sampler::new())
+    }
+
+    /// The usage since the last call.
+    pub fn sample(&mut self) -> AppUsage {
+        self.0.sample(true)
+    }
+}
+
 /// The memory the process `pid` holds now; `None` if it cannot be read.
 pub fn memory_of(pid: u32) -> Option<u64> {
     platform::memory_of(pid)
 }
 
-fn logical_cpus() -> f64 {
+pub fn logical_cpus() -> f64 {
     std::thread::available_parallelism()
         .map(|n| n.get() as f64)
         .unwrap_or(1.0)

@@ -400,6 +400,12 @@ impl AiStats {
 /// Runs on the `ai-usage` thread.
 pub fn scan_and_save() -> AiStats {
     let file = crate::config::paths::Paths::detect().map(|p| p.ai_usage_file());
+    scan_and_save_in(dirs::home_dir(), file)
+}
+
+/// [`scan_and_save`] with the logs of `home` and its own `file` (the
+/// benches never read the user's).
+pub fn scan_and_save_in(home: Option<PathBuf>, file: Option<PathBuf>) -> AiStats {
     let loaded = file
         .as_deref()
         .and_then(|f| fs::read_to_string(f).ok())
@@ -411,7 +417,7 @@ pub fn scan_and_save() -> AiStats {
         Some(s) if s.version == AI_VERSION => s,
         _ => AiStats::default(),
     };
-    let Some(home) = dirs::home_dir() else {
+    let Some(home) = home else {
         return stats;
     };
     let now = std::time::SystemTime::now();
