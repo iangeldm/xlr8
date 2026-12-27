@@ -234,15 +234,14 @@ impl ScmOp {
             Self::Hunk {
                 action: HunkAction::Stage | HunkAction::Unstage,
                 ..
-            } => RefreshScope::Index,
-            Self::Stage(_)
+            }
+            | Self::Stage(_)
             | Self::Unstage(_)
-            | Self::Hunk { .. }
-            | Self::Discard(_)
             | Self::StageAll
-            | Self::UnstageAll
-            | Self::DiscardAll
-            | Self::Ignore(_) => RefreshScope::Files,
+            | Self::UnstageAll => RefreshScope::Index,
+            Self::Hunk { .. } | Self::Discard(_) | Self::DiscardAll | Self::Ignore(_) => {
+                RefreshScope::Files
+            }
             Self::Commit { .. } | Self::UndoLastCommit { .. } => RefreshScope::FilesAndHistory,
             Self::Push { .. }
             | Self::Fetch { .. }
@@ -257,6 +256,14 @@ impl ScmOp {
             | Self::DeleteBranch { .. } => RefreshScope::Refs,
             _ => RefreshScope::All,
         }
+    }
+
+    /// It takes whole files to the other side of the index.
+    pub fn moves_whole_files(&self) -> bool {
+        matches!(
+            self,
+            Self::Stage(_) | Self::Unstage(_) | Self::StageAll | Self::UnstageAll
+        )
     }
 
     /// It leaves the index as it was.

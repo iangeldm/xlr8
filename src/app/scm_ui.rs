@@ -423,6 +423,7 @@ impl App {
         let touched = super::Touched {
             files: op.touched(),
             keeps_index: op.keeps_index(),
+            whole: op.moves_whole_files(),
         };
         let queue = op.queue();
         let commits = matches!(op, ScmOp::Commit { .. });

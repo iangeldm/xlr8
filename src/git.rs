@@ -36,6 +36,11 @@ const CHANGES_TIMEOUT: Duration = Duration::from_secs(5);
 /// Reads of one repository that run at once.
 const PARALLEL: usize = 4;
 
+/// Files, and bytes of their paths, that a read limits itself to: they go in
+/// the command line, and with many it saves little.
+const LIMIT_FILES: usize = 50;
+const LIMIT_BYTES: usize = 8 * 1024;
+
 /// Untracked files up to this size have their lines counted (`+N`).
 const UNTRACKED_COUNT_MAX: u64 = 5 * 1024 * 1024;
 
@@ -73,10 +78,10 @@ pub enum StatusOutcome {
 /// What a refresh reads again (SPEC 43).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshScope {
-    /// Stage or unstage of a hunk: like `Files`, but the working tree is the
-    /// same, and with it what it has against `HEAD`.
+    /// Stage and unstage: like `Files`, but the working tree is the same, and
+    /// with it what it has against `HEAD`.
     Index,
-    /// Stage, unstage, discard, hunks, `.gitignore`.
+    /// Discard, `.gitignore`.
     Files,
     /// Commit, amend, undo.
     FilesAndHistory,
@@ -111,6 +116,43 @@ impl RefreshScope {
     }
 }
 
+/// What to read of a repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Reading {
+    scope: RefreshScope,
+    /// The only files whose lines may differ, relative to the top level.
+    /// `None`: any.
+    files: Option<Vec<PathBuf>>,
+    /// Whole files went to the other side of the index, or came back.
+    whole: bool,
+}
+
+impl Reading {
+    const ALL: Self = Self {
+        scope: RefreshScope::All,
+        files: None,
+        whole: false,
+    };
+
+    /// What brings both up to date.
+    fn with(mut self, other: &Self) -> Self {
+        self.scope = self.scope.with(other.scope);
+        self.files = match (self.files, &other.files) {
+            (Some(mut files), Some(others)) => {
+                for file in others {
+                    if !files.contains(file) {
+                        files.push(file.clone());
+                    }
+                }
+                Some(files)
+            }
+            _ => None,
+        };
+        self.whole &= other.whole;
+        self
+    }
+}
+
 struct GitRequest {
     generation: u64,
     cwd: PathBuf,
@@ -126,6 +168,10 @@ pub struct ActionRefresh {
     /// out. `None`: every one.
     pub repo: Option<PathBuf>,
     pub scope: RefreshScope,
+    /// The files it touched, relative to the top level. `None`: any.
+    pub files: Option<Vec<PathBuf>>,
+    /// It staged or unstaged them whole, not a part of one.
+    pub whole: bool,
 }
 
 /// Message to the `git-worker` thread.
@@ -280,7 +326,7 @@ impl GitWorker {
 struct PendingEntry {
     generation: u64,
     force_refresh: bool,
-    scope: RefreshScope,
+    reading: Reading,
     /// Only if it belongs to this repository.
     only: Option<PathBuf>,
 }
@@ -288,7 +334,7 @@ struct PendingEntry {
 struct PendingChanges {
     root: PathBuf,
     generation: u64,
-    scope: RefreshScope,
+    reading: Reading,
 }
 
 /// Requests waiting to run: statuses deduplicated per `cwd` (in arrival
@@ -311,7 +357,7 @@ impl Queue {
                 PendingEntry {
                     generation: req.generation,
                     force_refresh: req.force_refresh,
-                    scope: RefreshScope::All,
+                    reading: Reading::ALL,
                     only: None,
                 },
             ),
@@ -321,15 +367,20 @@ impl Queue {
                 }
             }
             Msg::Changes { generation, root } => {
-                self.push_changes(root, generation, RefreshScope::All);
+                self.push_changes(root, generation, Reading::ALL);
             }
             Msg::Action {
                 generation,
                 refresh,
             } => {
                 self.at_once = true;
+                let reading = Reading {
+                    scope: refresh.scope,
+                    files: refresh.files,
+                    whole: refresh.whole,
+                };
                 if let Some(root) = refresh.panel {
-                    self.push_changes(root, generation, refresh.scope);
+                    self.push_changes(root, generation, reading.clone());
                 }
                 for cwd in refresh.cwds {
                     self.push_status(
@@ -337,7 +388,7 @@ impl Queue {
                         PendingEntry {
                             generation,
                             force_refresh: true,
-                            scope: refresh.scope,
+                            reading: reading.clone(),
                             only: refresh.repo.clone(),
                         },
                     );
@@ -352,9 +403,9 @@ impl Queue {
                 entry.generation = entry.generation.max(new.generation);
                 // One that the cache answers asks for nothing to be read.
                 if entry.force_refresh && new.force_refresh {
-                    entry.scope = entry.scope.with(new.scope);
+                    entry.reading = entry.reading.clone().with(&new.reading);
                 } else if new.force_refresh {
-                    entry.scope = new.scope;
+                    entry.reading = new.reading;
                 }
                 entry.force_refresh |= new.force_refresh;
                 if entry.only != new.only {
@@ -368,16 +419,16 @@ impl Queue {
         }
     }
 
-    fn push_changes(&mut self, root: PathBuf, generation: u64, scope: RefreshScope) {
+    fn push_changes(&mut self, root: PathBuf, generation: u64, reading: Reading) {
         match self.changes.iter_mut().find(|c| c.root == root) {
             Some(entry) => {
                 entry.generation = entry.generation.max(generation);
-                entry.scope = entry.scope.with(scope);
+                entry.reading = entry.reading.clone().with(&reading);
             }
             None => self.changes.push(PendingChanges {
                 root,
                 generation,
-                scope,
+                reading,
             }),
         }
     }
@@ -414,7 +465,7 @@ trait Reader {
     /// them.
     fn status(&mut self, cwd: &Path, scope: RefreshScope) -> (StatusOutcome, Option<Vec<String>>);
     fn refs(&mut self, root: &Path) -> Option<Vec<String>>;
-    fn repo(&mut self, root: &Path, scope: RefreshScope) -> RepoRead;
+    fn repo(&mut self, root: &Path, reading: &Reading) -> RepoRead;
 }
 
 /// Result of [`Reader::repo`].
@@ -509,15 +560,17 @@ where
         let PendingChanges {
             root,
             generation,
-            scope,
+            reading,
         } = request;
         // They may need more than the panel does.
         let waiting = match reader.top_of(&root) {
             Some(top) => queue.take_of(&top, |cwd| reader.top_of(cwd)),
             None => Vec::new(),
         };
-        let scope = waiting.iter().fold(scope, |s, (_, e)| s.with(e.scope));
-        match reader.repo(&root, scope) {
+        let reading = waiting
+            .iter()
+            .fold(reading, |all, (_, entry)| all.with(&entry.reading));
+        match reader.repo(&root, &reading) {
             RepoRead::Failed => {
                 log::debug!(
                     "git changes of {} failed; keeping the last state",
@@ -664,7 +717,9 @@ fn run_statuses<R, E>(
             Some(top) => queue.take_of(top, |cwd| reader.top_of(cwd)),
             None => Vec::new(),
         };
-        let scope = others.iter().fold(entry.scope, |s, (_, e)| s.with(e.scope));
+        let scope = others
+            .iter()
+            .fold(entry.reading.scope, |s, (_, e)| s.with(e.reading.scope));
         let (outcome, refs) = reader.status(&cwd, scope);
         for (cwd, entry) in others {
             report(cache, emit, cwd, &entry, outcome.clone(), refs.clone());
@@ -699,6 +754,79 @@ struct Known {
     files: Vec<FileChange>,
     /// Lines of the working tree and the index against `HEAD`.
     total: Option<(u32, u32)>,
+}
+
+impl Known {
+    /// The files of `reading` when only their lines have to be counted again:
+    /// the others keep theirs. Not with one that git starts or stops
+    /// tracking, moves or has in conflict: renames pair files up.
+    fn limit<'a>(&self, reading: &'a Reading) -> Option<Vec<&'a str>> {
+        if !matches!(reading.scope, RefreshScope::Index | RefreshScope::Files) {
+            return None;
+        }
+        let files: Vec<&str> = reading
+            .files
+            .as_ref()?
+            .iter()
+            .map(|file| file.to_str())
+            .collect::<Option<_>>()?;
+        let bytes: usize = files.iter().map(|file| file.len()).sum();
+        let plain = self
+            .files
+            .iter()
+            .filter(|f| files.contains(&f.path.as_str()))
+            .all(only_edited);
+        (!files.is_empty() && files.len() <= LIMIT_FILES && bytes <= LIMIT_BYTES && plain)
+            .then_some(files)
+    }
+}
+
+/// Edited, on either side, and nothing else.
+fn only_edited(file: &FileChange) -> bool {
+    let edited = |side| matches!(side, None | Some(ChangeKind::Modified));
+    file.old_path.is_none() && edited(file.staged) && edited(file.unstaged)
+}
+
+/// The lines of `now`, staged and unstaged, when all that happened since
+/// `before` is that whole files changed side: they are the ones they had.
+fn changed_side(before: &[FileChange], now: &[FileChange]) -> Option<(Numstat, Numstat)> {
+    if before.len() != now.len() {
+        return None;
+    }
+    let (mut staged, mut unstaged) = (Numstat::new(), Numstat::new());
+    for (old, new) in before.iter().zip(now) {
+        let (left, right) = if row_of(old) == row_of(new) {
+            (old.staged_stat, old.unstaged_stat)
+        } else if old.path == new.path
+            && on_one_side(old)
+            && on_one_side(new)
+            && old.staged == new.unstaged
+        {
+            (old.unstaged_stat, old.staged_stat)
+        } else {
+            return None;
+        };
+        staged.insert(new.path.clone(), left);
+        unstaged.insert(new.path.clone(), right);
+    }
+    Some((staged, unstaged))
+}
+
+/// Edited, and all of it staged or none.
+fn on_one_side(file: &FileChange) -> bool {
+    only_edited(file) && file.staged.is_some() != file.unstaged.is_some()
+}
+
+/// The lines against `HEAD` of those of `files` in `among`, when nothing of
+/// them is staged: then the unstaged ones are all.
+fn unstaged_total(files: &[FileChange], among: &[&str]) -> Option<(u32, u32)> {
+    let mut among = files.iter().filter(|f| among.contains(&f.path.as_str()));
+    among.try_fold((0u32, 0u32), |(added, deleted), file| {
+        let (a, d) = file.unstaged_stat.unwrap_or_default();
+        file.staged
+            .is_none()
+            .then(|| (added.saturating_add(a), deleted.saturating_add(d)))
+    })
 }
 
 /// Reads repositories with git, and remembers where each folder's is and
@@ -738,8 +866,14 @@ mod reads {
 struct Answers(Vec<(&'static [&'static str], GitRun)>);
 
 impl Answers {
-    /// Runs `reads` in `top`, at most [`PARALLEL`] at once.
-    fn of(top: &Path, reads: &[&'static [&'static str]], timeout: Duration) -> Self {
+    /// Runs `reads` in `top`, at most [`PARALLEL`] at once. With `only`, the
+    /// lines are those of these files.
+    fn of(
+        top: &Path,
+        reads: &[&'static [&'static str]],
+        only: Option<&[&str]>,
+        timeout: Duration,
+    ) -> Self {
         let next = AtomicUsize::new(0);
         let slots: Vec<OnceLock<GitRun>> = reads.iter().map(|_| OnceLock::new()).collect();
         let work = || {
@@ -747,7 +881,14 @@ impl Answers {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 reads.get(i).zip(slots.get(i))
             } {
-                let _ = slot.set(run_git_outcome(top, args, timeout));
+                let run = match only {
+                    Some(files) if [reads::STAGED, reads::UNSTAGED].contains(args) => {
+                        let limited = [&["--literal-pathspecs"], *args, &["--"], files].concat();
+                        run_git_outcome(top, &limited, timeout)
+                    }
+                    _ => run_git_outcome(top, args, timeout),
+                };
+                let _ = slot.set(run);
             }
         };
         thread::scope(|scope| {
@@ -769,7 +910,10 @@ impl Answers {
         Self(reads.iter().copied().zip(answers).collect())
     }
 
+    /// Those of `other` take the place of the same ones.
     fn add(&mut self, other: Self) {
+        self.0
+            .retain(|(args, _)| other.0.iter().all(|(new, _)| new != args));
         self.0.extend(other.0);
     }
 
@@ -823,19 +967,46 @@ impl RepoReader {
         Ok(root)
     }
 
-    fn read(&mut self, at: &RepoRoot, scope: RefreshScope) -> Option<RepoState> {
+    fn read(&mut self, at: &RepoRoot, reading: &Reading) -> Option<RepoState> {
         let known = self.known.get(&at.top);
         // Nothing to complete a partial read with.
-        let scope = known.map_or(RefreshScope::All, |_| scope);
-        let run = |reads: &[&'static [&'static str]]| Answers::of(&at.top, reads, CHANGES_TIMEOUT);
+        let scope = known.map_or(RefreshScope::All, |_| reading.scope);
+        let run = |reads: &[&'static [&'static str]], only: Option<&[&str]>| {
+            Answers::of(&at.top, reads, only, CHANGES_TIMEOUT)
+        };
+        let of_reading = |f: &FileChange| {
+            let files = reading.files.as_ref();
+            files.is_none_or(|files| files.iter().any(|file| *file == Path::new(&f.path)))
+        };
+        // Only the status has to say it, and most times it does.
+        let sides = reading.whole
+            && scope == RefreshScope::Index
+            && known.is_some_and(|k| {
+                let mut files = k.files.iter().filter(|f| of_reading(f)).peekable();
+                files.peek().is_some() && files.all(on_one_side)
+            });
+        let mut limit = known.and_then(|k| k.limit(reading)).filter(|_| !sides);
+        // What the lines against `HEAD` of the files read had, to put the
+        // new ones in their place.
+        let total_before = known
+            .zip(limit.as_deref())
+            .filter(|(k, _)| k.total.is_some())
+            .and_then(|(k, files)| unstaged_total(&k.files, files));
+        let total_moves = match scope {
+            // Only by what git starts or stops tracking.
+            RefreshScope::Index => known.is_some_and(|k| {
+                k.files.iter().filter(|f| of_reading(f)).any(|f| {
+                    f.unstaged == Some(ChangeKind::Untracked) || f.staged == Some(ChangeKind::Added)
+                })
+            }),
+            _ => total_before.is_none(),
+        };
 
         let mut wanted = vec![reads::STATUS];
-        if scope.lines() {
+        if scope.lines() && !sides {
             wanted.extend([reads::STAGED, reads::UNSTAGED]);
             // Without commits there is no `HEAD` to compare with.
-            if scope != RefreshScope::Index
-                && known.is_some_and(|k| !matches!(k.info.head, HeadState::Unborn(_)))
-            {
+            if total_moves && known.is_some_and(|k| !matches!(k.info.head, HeadState::Unborn(_))) {
                 wanted.push(reads::TOTAL);
             }
         }
@@ -848,7 +1019,7 @@ impl RepoReader {
         if scope == RefreshScope::All {
             wanted.push(reads::STASHES);
         }
-        let mut answers = run(&wanted);
+        let mut answers = run(&wanted, limit.as_deref());
         let status = answers.get(reads::STATUS)?;
         let mut info = parse_branch_header(&status_headers(status))?;
         let mut files = parse_status_z(status);
@@ -861,38 +1032,81 @@ impl RepoReader {
             of(&k.info) == of(&info) && (k.info.ahead, k.info.behind) == (info.ahead, info.behind)
         });
         let unborn = matches!(info.head, HeadState::Unborn(_));
+        // The lines of the other files are the known ones only while nothing
+        // else moved.
+        let was_limited = limit.is_some();
+        limit = limit.filter(|only| {
+            let others = |f: &&FileChange| !only.contains(&f.path.as_str());
+            same_head
+                && files.iter().filter(|f| !others(f)).all(only_edited)
+                && known.is_some_and(|k| {
+                    let before = k.files.iter().filter(others).map(row_of);
+                    before.eq(files.iter().filter(others).map(row_of))
+                })
+        });
+        let kept = known
+            .filter(|_| sides && same_head)
+            .and_then(|k| changed_side(&k.files, &files));
+        let moved_outside = was_limited && limit.is_none() || sides && kept.is_none();
         let lines = scope.lines() || !same_files;
         let mut missing = Vec::new();
-        if lines && !scope.lines() {
+        if lines && (!scope.lines() || moved_outside) {
             missing.extend([reads::STAGED, reads::UNSTAGED]);
         }
         // A file that git starts or stops tracking adds its lines.
         let same_total = scope == RefreshScope::Index
             && same_head
+            && !moved_outside
             && known
                 .is_some_and(|k| k.total.is_some() && untracked(&k.files).eq(untracked(&files)));
-        if lines && !unborn && !same_total && !wanted.contains(&reads::TOTAL) {
+        // Their lines are not in `files` yet: this asks whether they will do.
+        let adds_up = scope == RefreshScope::Files
+            && total_before.is_some()
+            && limit
+                .as_deref()
+                .is_some_and(|only| unstaged_total(&files, only).is_some());
+        if lines && !unborn && !same_total && !adds_up && !wanted.contains(&reads::TOTAL) {
             missing.push(reads::TOTAL);
         }
         if !scope.refs() && !same_head {
             missing.push(reads::REFS);
         }
         if !missing.is_empty() {
-            answers.add(run(&missing));
+            answers.add(run(&missing, None));
         }
 
         let total = if lines {
-            let staged = answers.get(reads::STAGED)?;
-            let unstaged = answers.get(reads::UNSTAGED)?;
-            let staged = parse_numstat_z(staged);
-            set_lines(&at.top, &mut files, &staged, &parse_numstat_z(unstaged));
+            let (mut staged, mut unstaged) = match kept {
+                Some(lines) => lines,
+                None => (
+                    parse_numstat_z(answers.get(reads::STAGED)?),
+                    parse_numstat_z(answers.get(reads::UNSTAGED)?),
+                ),
+            };
+            if let Some((only, known)) = limit.as_deref().zip(known) {
+                for file in &known.files {
+                    if !only.contains(&file.path.as_str()) {
+                        staged.insert(file.path.clone(), file.staged_stat);
+                        unstaged.insert(file.path.clone(), file.unstaged_stat);
+                    }
+                }
+            }
+            set_lines(&at.top, &mut files, &staged, &unstaged);
             if unborn {
                 Some(staged.values().flatten().fold((0, 0), |(a, d), stat| {
                     (stat.0.saturating_add(a), stat.1.saturating_add(d))
                 }))
             } else {
                 let read = answers.text(reads::TOTAL).map(|out| parse_numstat(&out));
-                read.or(known.and_then(|k| k.total))
+                let added_up = limit.as_deref().filter(|_| adds_up).and_then(|only| {
+                    let (total, before) = known.and_then(|k| k.total).zip(total_before)?;
+                    let now = unstaged_total(&files, only)?;
+                    let of = |total: u32, before: u32, now: u32| {
+                        total.saturating_sub(before).saturating_add(now)
+                    };
+                    Some((of(total.0, before.0, now.0), of(total.1, before.1, now.1)))
+                });
+                read.or(added_up).or(known.and_then(|k| k.total))
             }
         } else {
             files = known.map(|k| k.files.clone()).unwrap_or_default();
@@ -969,10 +1183,10 @@ impl Reader for RepoReader {
         query_git_refs(root)
     }
 
-    fn repo(&mut self, root: &Path, scope: RefreshScope) -> RepoRead {
+    fn repo(&mut self, root: &Path, reading: &Reading) -> RepoRead {
         match self.root_of(root) {
             Ok(Some(at)) => self
-                .read(&at, scope)
+                .read(&at, reading)
                 .map_or(RepoRead::Failed, |state| RepoRead::Repo(Box::new(state))),
             Ok(None) => RepoRead::NotRepo,
             Err(()) => RepoRead::Failed,
@@ -1464,6 +1678,7 @@ fn query_changes_within(root: &Path, timeout: Duration) -> ChangesOutcome {
     let answers = Answers::of(
         &toplevel,
         &[reads::STATUS, reads::STAGED, reads::UNSTAGED],
+        None,
         timeout,
     );
     let (Some(status), Some(staged), Some(unstaged)) = (
@@ -1730,7 +1945,7 @@ mod tests {
             (self.refs)(root)
         }
 
-        fn repo(&mut self, _: &Path, _: RefreshScope) -> RepoRead {
+        fn repo(&mut self, _: &Path, _: &Reading) -> RepoRead {
             RepoRead::Failed
         }
     }
@@ -1756,7 +1971,7 @@ mod tests {
 
     /// The [`RepoInfo`] of the repository at `root`, read for the first time.
     fn query_repo_info(root: &Path) -> Option<RepoInfo> {
-        match RepoReader::default().repo(root, RefreshScope::All) {
+        match RepoReader::default().repo(root, &Reading::ALL) {
             RepoRead::Repo(state) => Some(state.info),
             RepoRead::NotRepo | RepoRead::Failed => None,
         }
@@ -2110,7 +2325,24 @@ mod tests {
     }
 
     fn read(reader: &mut RepoReader, root: &Path, scope: RefreshScope) -> RepoState {
-        match reader.repo(root, scope) {
+        read_files(reader, root, scope, None)
+    }
+
+    fn read_files(
+        reader: &mut RepoReader,
+        root: &Path,
+        scope: RefreshScope,
+        files: Option<&[&str]>,
+    ) -> RepoState {
+        let files = files.map(|files| files.iter().map(PathBuf::from).collect());
+        // What stages and unstages here does it with whole files.
+        let whole = scope == RefreshScope::Index;
+        let reading = Reading {
+            scope,
+            files,
+            whole,
+        };
+        match reader.repo(root, &reading) {
             RepoRead::Repo(state) => *state,
             RepoRead::NotRepo => panic!("not a repository"),
             RepoRead::Failed => panic!("the read failed"),
@@ -2152,6 +2384,8 @@ mod tests {
                 cwds,
                 repo: RepoReader::default().top_of(repo.path()),
                 scope,
+                files: None,
+                whole: false,
             });
             worker.request_refs(PathBuf::from("/end"));
             let (mut info, mut changes, mut statuses) = (None, None, Vec::new());
@@ -2247,6 +2481,154 @@ mod tests {
     }
 
     #[test]
+    fn a_read_of_the_files_touched_says_what_a_whole_one_does() {
+        use RefreshScope::{Files, Index};
+        let Some(repo) = TempRepo::new("limited") else {
+            return;
+        };
+        let text = |lines: usize| "line\n".repeat(lines);
+        for (name, lines) in [("a", 5), ("b", 6), ("[a]", 7), ("old", 40), ("gone", 8)] {
+            repo.write(&format!("{name}.txt"), &text(lines));
+        }
+        repo.commit_all("first");
+        for name in ["a", "b", "[a]"] {
+            repo.write(&format!("{name}.txt"), &text(9));
+        }
+        let mut reader = RepoReader::default();
+        read(&mut reader, repo.path(), RefreshScope::All);
+        let notice = |reader: &mut RepoReader| {
+            read(reader, repo.path(), RefreshScope::All);
+        };
+        // Reads after an action on `files`, and which lines it counts.
+        let same = |reader: &mut RepoReader, what: &str, scope, files: &[&str], counts: &str| {
+            let since = crate::scm::output::last_seq();
+            let state = read_files(reader, repo.path(), scope, Some(files));
+            let commands = repo.commands_since(since);
+            let whole = read(&mut RepoReader::default(), repo.path(), RefreshScope::All);
+            assert_eq!(state.changes, whole.changes, "{what}");
+            assert_eq!(state.status, whole.status, "{what}");
+            let ran: Vec<_> = commands.iter().filter(|c| c.contains("diff")).collect();
+            let counted = match ran.len() {
+                0 => "none",
+                2 if ran.iter().all(|c| c.contains(" -- ")) => "theirs",
+                _ => "all",
+            };
+            assert_eq!(counted, counts, "{what}: {commands:#?}");
+        };
+
+        repo.git(&["add", "a.txt"]);
+        same(&mut reader, "stage", Index, &["a.txt"], "none");
+        // An edit is told by the disk, and that reads it all.
+        repo.write("a.txt", &text(12));
+        notice(&mut reader);
+        repo.git(&["add", "a.txt"]);
+        same(
+            &mut reader,
+            "stage over a stage",
+            Index,
+            &["a.txt"],
+            "theirs",
+        );
+        repo.git(&["--literal-pathspecs", "add", "[a].txt"]);
+        same(
+            &mut reader,
+            "a name with a pattern",
+            Index,
+            &["[a].txt"],
+            "none",
+        );
+        repo.git(&["reset", "-q", "a.txt"]);
+        same(&mut reader, "unstage", Index, &["a.txt"], "none");
+        repo.write("a.txt", &text(12));
+        notice(&mut reader);
+        repo.write("a.txt", &text(11));
+        same(
+            &mut reader,
+            "discard of a hunk",
+            Files,
+            &["a.txt"],
+            "theirs",
+        );
+        repo.git(&["checkout", "a.txt"]);
+        same(&mut reader, "discard", Files, &["a.txt"], "theirs");
+
+        // What is staged of it is not in its unstaged lines.
+        repo.git(&["--literal-pathspecs", "checkout", "[a].txt"]);
+        same(
+            &mut reader,
+            "discard over a stage",
+            Files,
+            &["[a].txt"],
+            "all",
+        );
+        repo.write("a.txt", &text(4));
+        repo.git(&["add", "b.txt"]);
+        same(
+            &mut reader,
+            "another changed outside",
+            Index,
+            &["b.txt"],
+            "all",
+        );
+
+        repo.write("new.txt", &text(2));
+        same(&mut reader, "a new file", Index, &["b.txt"], "all");
+        repo.git(&["add", "new.txt"]);
+        same(
+            &mut reader,
+            "stage of a new file",
+            Index,
+            &["new.txt"],
+            "all",
+        );
+        repo.git(&["reset", "-q", "new.txt"]);
+        same(
+            &mut reader,
+            "unstage of a new file",
+            Index,
+            &["new.txt"],
+            "all",
+        );
+
+        std::fs::rename(repo.path().join("old.txt"), repo.path().join("moved.txt"))
+            .expect("rename");
+        std::fs::remove_file(repo.path().join("gone.txt")).expect("remove");
+        same(
+            &mut reader,
+            "a file moved outside",
+            Index,
+            &["b.txt"],
+            "all",
+        );
+        repo.git(&["add", "moved.txt"]);
+        same(
+            &mut reader,
+            "half of a rename",
+            Index,
+            &["moved.txt"],
+            "all",
+        );
+        repo.git(&["add", "old.txt"]);
+        same(&mut reader, "the other half", Index, &["old.txt"], "all");
+        repo.git(&["add", "gone.txt"]);
+        same(
+            &mut reader,
+            "stage of a file that is gone",
+            Index,
+            &["gone.txt"],
+            "all",
+        );
+        repo.git(&["commit", "-q", "-m", "outside"]);
+        same(
+            &mut reader,
+            "a commit made outside",
+            Index,
+            &["a.txt"],
+            "all",
+        );
+    }
+
+    #[test]
     fn the_read_of_the_panel_says_what_the_status_of_a_folder_does() {
         let Some(repo) = TempRepo::new("same-status") else {
             return;
@@ -2309,7 +2691,7 @@ mod tests {
         assert_eq!(reader.top_of(&inner), Some(outer));
         std::fs::remove_dir_all(&inner).expect("remove");
         assert!(matches!(
-            reader.repo(&inner.join("gone"), RefreshScope::All),
+            reader.repo(&inner.join("gone"), &Reading::ALL),
             RepoRead::NotRepo
         ));
     }

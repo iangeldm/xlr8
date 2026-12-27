@@ -838,6 +838,8 @@ struct Touched {
     files: Option<Vec<PathBuf>>,
     /// The index is the same.
     keeps_index: bool,
+    /// Whole files changed side of the index.
+    whole: bool,
 }
 
 impl App {
@@ -1780,6 +1782,8 @@ impl App {
             // It may have made a repository, or touched others.
             repo: (scope != RefreshScope::All).then(|| repo.to_path_buf()),
             scope,
+            files: touched.files.clone(),
+            whole: touched.whole,
         });
         if shows {
             self.action_reads.push(ActionRead {
