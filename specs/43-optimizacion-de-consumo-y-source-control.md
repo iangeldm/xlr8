@@ -378,7 +378,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-8, AC-9, AC-10
   - Commit: `perf(scm): push and fetch no longer hold the other actions`
 
-- [ ] **Paso 8: Modelo optimista**
+- [x] **Paso 8: Modelo optimista**
   - Archivos: `src/scm/optimistic.rs` (nuevo), `src/scm/mod.rs`.
   - Hacer: `Optimistic` y sus reglas, con tests puros. Aún sin usar en la interfaz.
   - Comprobar: `cargo test optimistic`.

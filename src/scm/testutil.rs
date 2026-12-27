@@ -45,6 +45,26 @@ impl TempRepo {
         Some(repo)
     }
 
+    /// Another one in the same state.
+    pub fn copy(&self) -> Self {
+        fn copy_dir(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).expect("create dir");
+            for entry in std::fs::read_dir(from).expect("read dir") {
+                let from = entry.expect("entry").path();
+                let to = to.join(from.file_name().expect("name"));
+                if from.is_dir() {
+                    copy_dir(&from, &to);
+                } else {
+                    std::fs::copy(&from, &to).expect("copy file");
+                }
+            }
+        }
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = self.dir.with_extension(format!("copy{n}"));
+        copy_dir(&self.dir, &dir);
+        Self { dir }
+    }
+
     pub fn path(&self) -> &Path {
         &self.dir
     }

@@ -12,6 +12,9 @@ pub mod exec;
 pub mod gh;
 pub mod graph;
 pub mod ops;
+// The window does not use it yet.
+#[cfg(test)]
+pub mod optimistic;
 pub mod output;
 pub mod patch;
 pub mod remote;
