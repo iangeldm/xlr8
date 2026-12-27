@@ -427,7 +427,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-23, AC-24, AC-25
   - Commit: `perf(memory): reserve less and give back what closes`
 
-- [ ] **Paso 15: Binario**
+- [x] **Paso 15: Binario**
   - Archivos: `Cargo.toml`, `docs/PERFORMANCE.md`.
   - Hacer: tamaño por dependencia y `opt-level = "s"` donde lo permite el punto 9.
   - Comprobar: `cargo build --release` y tamaño del ejecutable.
@@ -588,3 +588,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-27: paso 14. Límites cambiados por el propietario con las cifras delante: al cerrar SQL y SSH, de +3 a +11 MB; navegador con su panel cerrado, del 30 al 15 % menos. Lo que queda al cerrar está sobre todo en el driver de vídeo y en páginas del ejecutable, no en datos retenidos.
 - 2026-12-27: paso 14. `MemoryHints::MemoryUsage` baja el RSS, pero el p99 de tecla salió peor en 3 de 4 rondas alternadas. Se usan bloques de 16 MB (`MemoryHints::Manual`): 131 MB en reposo y sin pérdida de latencia. Cargar las fuentes solo suma 0,5 MB, así que no se comparten con `src/media/svg.rs`.
 - 2026-12-27: paso 14. La vista de extensiones no contaba los procesos del navegador con su panel cerrado; ahora sí.
+- 2026-12-27: paso 15. El ejecutable pasa de 47.213.056 a 46.521.856 bytes, 80.896 menos que v1.16.0, con `opt-level = "s"` en los lectores de PDF, `harfrust`, `rustls` y otras que esperan a la red, al disco o a un clic.

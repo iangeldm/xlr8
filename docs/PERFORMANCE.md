@@ -1785,3 +1785,27 @@ what shows is also over its limit. Push, pull and sync show that they run at onc
 
 Most of it comes between the fonts and the first frame: surface, pipelines,
 atlas, system fonts and the shell.
+
+### Size of the executable
+
+What each part takes, from the linker map of a build without LTO (the real one
+shares and drops more, so these only rank them):
+
+| Part | Size | Part | Size |
+| --- | --- | --- | --- |
+| xlr8 itself | 19.8 MB | `rustls` | 0.7 MB |
+| `mermaid-svg` | 3.0 MB | `usvg` | 0.7 MB |
+| The readers of a PDF (`hayro-*`) | 3.2 MB | `harfrust` | 0.6 MB |
+| `wgpu-core`, `wgpu-hal`, `naga` | 4.5 MB | `moxcms` | 0.5 MB |
+| `dav1d-sys` | 1.9 MB | `ring` | 0.5 MB |
+
+`opt-level = "s"` goes to what reads files or waits for the network, the disk or
+a click: the readers of a PDF, `harfrust` (texts of an SVG), `rustls`, `url`,
+`idna`, `notify`, `wry`, `webview2-com` and `pulldown-cmark`. Nothing that draws,
+nor the terminal, the editor, the highlighting, the search or SQL.
+
+| Release build | Bytes |
+| --- | --- |
+| v1.16.0 (the limit) | 46,602,752 |
+| After step 13 | 47,213,056 |
+| With the dependencies above for size | **46,521,856** |

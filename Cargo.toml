@@ -170,6 +170,57 @@ opt-level = "s"
 [profile.release.package.usvg]
 opt-level = "s"
 
+# Reads a PDF on `media-worker`; painting it is `vello_cpu`, for speed (SPEC 43).
+[profile.release.package.hayro-font]
+opt-level = "s"
+
+[profile.release.package.hayro-syntax]
+opt-level = "s"
+
+[profile.release.package.hayro-interpret]
+opt-level = "s"
+
+[profile.release.package.hayro-cmap]
+opt-level = "s"
+
+[profile.release.package.hayro-postscript]
+opt-level = "s"
+
+[profile.release.package.hayro-jbig2]
+opt-level = "s"
+
+[profile.release.package.brotli-decompressor]
+opt-level = "s"
+
+# Shapes the texts of an SVG, not the ones of the window (SPEC 43).
+[profile.release.package.harfrust]
+opt-level = "s"
+
+# Wait for the network, the disk or a click (SPEC 43).
+[profile.release.package.rustls]
+opt-level = "s"
+
+[profile.release.package.rustls-webpki]
+opt-level = "s"
+
+[profile.release.package.idna]
+opt-level = "s"
+
+[profile.release.package.url]
+opt-level = "s"
+
+[profile.release.package.notify]
+opt-level = "s"
+
+[profile.release.package.wry]
+opt-level = "s"
+
+[profile.release.package.webview2-com]
+opt-level = "s"
+
+[profile.release.package.pulldown-cmark]
+opt-level = "s"
+
 [profile.release]
 lto = true
 codegen-units = 1
