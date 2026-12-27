@@ -8,9 +8,33 @@ choice through OpenRouter.
 
 xlr8 runs the `git` command line (and `gh` to publish), so hooks, commit
 signing, credential helpers, SSH agents and your git configuration work as in
-your terminal. Nothing runs on the UI thread: reads go to `git-worker`, writes
-to `scm-worker` one at a time, network requests to `ai-worker`. At rest no git
-process runs (automatic fetch is off by default).
+your terminal. Nothing runs on the UI thread, and at rest no git process runs
+(automatic fetch is off by default).
+
+### Before git answers
+
+Staging, unstaging, discarding and committing show in the list at once, and git
+does the work behind. If git fails, the list goes back to how it was and a
+notice says why, with **Show Output**. A failed commit also gives its message
+back; if you had already written another one, **Restore Message** swaps them.
+With conflicts left, a commit waits for git as before.
+
+You do not have to wait between actions. They go through three queues:
+
+| Queue | What it runs, one at a time |
+| --- | --- |
+| `scm-index` | What changes the local repository, and also pull and sync |
+| `scm-network` | Push, fetch, publish and the push of tags |
+| `scm-read` | Pages of the graph, and the files of a commit or a stash |
+
+So you can stage and commit during a push. Pull and sync wait for the network
+queue and hold it. If an action of `scm-index` fails, the ones that were waiting
+behind it in that repository do not run, and the notice says how many: a commit
+never saves something else than what you saw. Commit & Push is two actions: if
+the push fails, the commit stays.
+
+After each action only what it can change is read again: staging a file does not
+read the branches or the graph.
 
 ## The panel
 

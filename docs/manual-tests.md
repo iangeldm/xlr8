@@ -228,3 +228,25 @@ data stays in `~/Library/Application Support/xlr8`: move it away first).
 | System | Version | Date | Steps 1–8 | Notes |
 | --- | --- | --- | --- | --- |
 |  |  |  |  |  |
+
+## Resource usage and Source Control (v1.16.1)
+
+Any system, in a repository with several changed files. In 1 and 2, open the
+same repository in VS Code beside xlr8.
+
+1. Stage and unstage a file, a folder of files and a hunk, discard a file, and
+   commit.
+   - **Expected:** the list changes as you click, and nothing feels slower than
+     in VS Code.
+2. Stage five files one after another without waiting, and commit at once.
+   - **Expected:** the commit has the five. No row blinks or comes back.
+3. Create an empty `.git/index.lock` and stage a file. Delete it afterwards.
+   - **Expected:** the row goes back and a notice says why.
+4. Make a hook `pre-commit` that fails, and commit.
+   - **Expected:** the files and the message come back.
+5. Drag a divider, scroll a file and a terminal, open menus, the palette and
+   Settings, and change the theme.
+   - **Expected:** everything looks as in v1.16.0, with no leftover pieces.
+6. Open a page in the browser panel, write in a form of it, close the panel and
+   open it again.
+   - **Expected:** the page is as you left it.

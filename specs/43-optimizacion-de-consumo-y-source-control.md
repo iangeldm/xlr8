@@ -434,7 +434,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-26
   - Commit: `perf(build): keep the binary under its size of v1.16.0`
 
-- [ ] **Paso 16: Medidas finales y documentación**
+- [x] **Paso 16: Medidas finales y documentación**
   - Archivos: `docs/bench/v1.16.1.json` (nuevo), `docs/PERFORMANCE.md`, `docs/source-control.md`, `docs/manual-tests.md`.
   - Hacer, con la máquina libre:
     - `.\scripts\bench-release.ps1 -SaveAs 1.16.1 -Kinds perf,files,typing,interact,scm`.
@@ -591,3 +591,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-27: paso 15. El ejecutable pasa de 47.213.056 a 46.521.856 bytes, 80.896 menos que v1.16.0, con `opt-level = "s"` en los lectores de PDF, `harfrust`, `rustls` y otras que esperan a la red, al disco o a un clic.
 - 2026-12-27: revisión final, hecha antes del paso 16 para no medir dos veces. Corregido: la fila de búsqueda y la del aviso de pegado no se repintaban con el redibujado parcial (test `the_search_row_comes_and_goes_with_its_pixels`); Sync no subía los commits si el push va a otro remoto; un fallo de la cola de red borraba la marca de fallo de `Index`; la marca de copiado podía quedarse; dos comentarios estaban en otra función.
 - 2026-12-27: paso 16. Con la release real, 8 acciones de Source Control pasaban su límite de confirmación (stage de un archivo 393 ms, hunks 483-533, discard 572). El propietario eligió optimizar: tras una acción propia solo se cuentan las líneas de los archivos tocados, y al preparar o quitar archivos enteros valen las ya conocidas si `status` confirma que solo cambiaron de lado. Si algo más cambió por fuera, se lee todo. Stage y Unstage pasan a `RefreshScope::Index`.
+- 2026-12-27: paso 16. Medido con Discord abierto, por decisión del propietario. Las tres cifras de base que medían fotogramas quietos se rehicieron con el código de v1.16.0 y el bench corregido. En una ronda de tres, la GPU del divisor sin extensiones (1,01 ms) y la del spinner (17 ms) pasaron su límite; al repetir, cumplen: el reloj de la GPU oscila entre 255 y 2.055 MHz.

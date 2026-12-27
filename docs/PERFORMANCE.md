@@ -1693,7 +1693,7 @@ it and turning it off (limit 1 MB):
   back to Windows, off the UI thread and in 0.2 to 1.5 ms. Without it the growth
   was 1.6 to 1.8 MB for API Client and up to 1.9 for SQL Client.
 
-## SPEC 43 — Resource usage and Source Control (`v1.16.0` baseline)
+## SPEC 43 — Resource usage and Source Control (`v1.16.0` baseline → `v1.16.1`)
 
 Measured with the code of `v1.16.0` plus the benches of this spec, on the
 reference machine at 165 Hz. The figures and their ranges are in
@@ -1718,11 +1718,15 @@ Milliseconds in the second after the action. In bold, over the limit.
 | Open a file | 150, 60 | 14 | 5 | 14 | 4 |
 | Show the sidebar | 150, 60 | 70 | **65** | 82 | 39 |
 | Hide the sidebar | 150, 60 | 58 | **62** | 66 | 35 |
-| Scroll the viewer, per frame | 2, 1 | **2.07** | **1.57** | **2.43** | **1.22** |
-| Scroll the terminal, per frame | 2, 1 | **2.07** | **1.64** | **2.42** | **1.26** |
-| Drag a divider, per frame | 2, 1 | **2.05** | **1.51** | **2.42** | **1.26** |
+| Scroll the viewer, per frame | 2, 1 | **2.05** | **1.41** | **2.12** | **1.25** |
+| Scroll the terminal, per frame | 2, 1 | **2.05** | **1.32** | **2.06** | **1.24** |
+| Drag a divider, per frame | 2, 1 | **2.35** | **1.40** | **2.30** | **1.29** |
 | Spinner | 40, 15 | 31 | **56** | 34 | **19** |
 | Idle, 30 s | 0.5 %, 0 | 0.14 % of a core | 0 | 0.17 % of a core | 0 |
+
+The two scrolls and the divider were measured again on 2026-12-27, with the same
+code and a fixed bench: before, the wheel fell on another window and nothing
+moved. `v1.16.0.json` has the new figures of the three.
 
 The GPU time depends on its clock, which drops when there is little to draw: a
 frame of the context menu took from 0.3 to 3.7 ms. The number of frames and the
@@ -1809,3 +1813,131 @@ nor the terminal, the editor, the highlighting, the search or SQL.
 | v1.16.0 (the limit) | 46,602,752 |
 | After step 13 | 47,213,056 |
 | With the dependencies above for size | **46,521,856** |
+| The same, with everything of the spec | **46,552,064** |
+
+### Results (`v1.16.1`)
+
+Release build, the reference machine at 165 Hz and **Discord open**. The figures
+and their ranges are in `docs/bench/v1.16.1.json`. Those of `interact`, `files` and
+`typing` are of the build before the last change, which only touches how git is
+read.
+
+Measured in turns with the code of `v1.16.0`, nothing of `perf` and `files` is
+over the limit. `typing` was measured twice, three runs of each build, and no
+figure was over in both. The 99th percentile of the key to the screen, in ms:
+
+| Where | First time | Second time |
+| --- | --- | --- |
+| Input editor | 3.37 → 3.89 | 3.07 → 3.09 |
+| Terminal | 14.77 → 11.87 | 11.36 → 11.15 |
+| Code | 5.34 → 5.21 | 4.51 → 4.93 (over) |
+| Diff | 5.23 → 6.75 (over) | 4.79 → 4.31 |
+
+The output keeps its speed: 0.54 MB/s in both builds. Its longest frame went from
+20.5 to 33.1 ms, one of each run.
+
+#### `--bench interact` (median of 3 runs)
+
+Milliseconds in the second after the action, as in the table of before.
+
+| Action | Limit (CPU, GPU) | CPU | GPU | CPU, no extensions | GPU, no extensions |
+| --- | --- | --- | --- | --- | --- |
+| Cross 10 rows of Files | 60, 30 | 51 | 8 | 51 | 22 |
+| Select a file | 60, 30 | 13 | 3 | 11 | 6 |
+| Switch tab | 60, 30 | 11 | 3 | 10 | 5 |
+| Fold a section | 60, 30 | 12 | 6 | 11 | 5 |
+| Palette | 150, 60 | 28 | 41 | 25 | 38 |
+| Settings | 150, 60 | 5 | 2 | 5 | 4 |
+| Stats | 150, 60 | 49 | 45 | 53 | 44 |
+| Extensions | 150, 60 | 62 | 7 | 66 | 6 |
+| Context menu | 150, 60 | 15 | 4 | 15 | 4 |
+| Open a diff | 150, 60 | 66 | 5 | 71 | 4 |
+| Open a file | 150, 60 | 13 | 2 | 13 | 2 |
+| Show the sidebar | 150, 60 | 51 | 20 | 50 | 32 |
+| Hide the sidebar | 150, 60 | 49 | 23 | 51 | 35 |
+| Scroll the viewer, per frame | 2, 1 | 1.21 | 0.30 | 1.60 | 0.29 |
+| Scroll the terminal, per frame | 2, 1 | 1.36 | 0.29 | 1.44 | 0.48 |
+| Drag a divider, per frame | 2, 1 | 1.65 | 0.74 | 1.69 | **1.01** |
+| Spinner | 40, 15 | 20 | 3 | 20 | 12 |
+| Idle, 30 s | 0.5 %, 0 | 0.19 % of a core | 0 | 0.16 % of a core | 0 |
+
+The GPU time goes with its clock, that went from 255 to 2,055 MHz during the
+bench, so it changes from one run to the next. Two medians of three went over:
+the divider with no extensions, 1.01 ms (0.88 when repeated), and the spinner in
+one comparison of both builds, 17 ms. Four more runs with the extensions on gave
+2.7 to 7.2 ms for the spinner and 0.74 to 0.98 for the divider.
+
+#### What each correction changed
+
+| Correction | Cause | Before → after |
+| --- | --- | --- |
+| Fades at 60 fps at most | Too many frames | Crossing 10 rows, CPU and GPU: 164, 140 → 85, 69 ms. Folding a section: 31, 47 → 18, 21. Palette: 59, 80 → 33, 25. Stats: 87, 90 → 59, 30 |
+| Repeat the panels that did not change | The whole window is built again | Crossing 10 rows, CPU: 85 → 58 ms |
+| Paint and send only the parts that differ, and find glyphs with a quick hash | Everything is sent to the GPU again | Crossing 10 rows, GPU: 84 → 7 ms. Spinner: 41 → 2. Scroll of the viewer, per frame: 1.0–1.4 → 0.25 |
+| Repeat the terminals and the cut texts while a divider moves | The texts are cut again for each width | Dragging a divider, CPU per frame: 2.90 → 1.65 ms |
+
+These are of quick builds and one run, measured when each one was made. The
+final figures are those of the table above.
+
+#### `--bench scm` (20 runs of each action, 5 of the network ones)
+
+The times are the 95th percentile.
+
+| Action | Shows | Confirmed, before | Confirmed, now | Limit | `git` processes | Limit |
+| --- | --- | --- | --- | --- | --- | --- |
+| Stage a file | 4.2 ms | 2,010 ms | 205 ms | ≤ 350 ms | 2 | ≤ 5 |
+| Unstage a file | 4.0 ms | 2,143 ms | 188 ms | ≤ 350 ms | 2 | ≤ 5 |
+| Stage 200 files | 5.4 ms | 2,055 ms | 371 ms | ≤ 500 ms | 2 | ≤ 5 |
+| Unstage 200 files | 3.8 ms | 2,339 ms | 324 ms | ≤ 500 ms | 2 | ≤ 5 |
+| Stage a hunk | 1.9 ms | 2,536 ms | 378 ms | ≤ 450 ms | 14 (a) | ≤ 6 |
+| Unstage a hunk | 2.5 ms | 2,594 ms | 379 ms | ≤ 450 ms | 6 | ≤ 6 |
+| Discard a hunk | 2.4 ms | 2,492 ms | 305 ms | ≤ 450 ms | 5 | ≤ 6 |
+| Discard a file | 3.5 ms | 2,576 ms | 353 ms | ≤ 450 ms | 5 | ≤ 6 |
+| Commit | 4.1 ms | 2,250 ms | 510 ms | ≤ 700 ms | 7 | ≤ 7 |
+| Amend | 3.5 ms | 2,233 ms | 532 ms | ≤ 700 ms | 7 | ≤ 7 |
+| Refresh | — | 1,984 ms | 492 ms | ≤ 500 ms | 7 | ≤ 8 |
+| First page of the graph | — | 135 ms | 102 ms | ≤ 250 ms | 1 | 1 |
+| Push | 7.1 ms | 3,032 ms | 1,222 ms | — | 6 | — |
+| Pull | 1.9 ms | 2,821 ms | 966 ms | — | 11 | — |
+| Sync | 2.1 ms | 4,091 ms | 2,339 ms | — | 14 | — |
+
+(a) The most of the 20 runs. Repeated, the 20 had 6. The other 8 are as many as a
+whole read of the repository takes, which xlr8 also does when it gets the focus.
+
+The first time that 200 files are staged takes some 1.2 s, because git stores
+their contents; it is one run of 20 and the percentile leaves it out.
+
+#### Memory
+
+| After | `v1.16.0` | `v1.16.1` |
+| --- | --- | --- |
+| Start | 12.1 MB | 11.3 MB |
+| Window | 21.6 MB | 20.8 MB |
+| wgpu instance | 67.3 MB | 66.5 MB |
+| wgpu device | 106.3 MB | 104.9 MB |
+| Fonts | 106.8 MB | 105.7 MB |
+| First frame | 249.6 MB | 130.8 MB |
+| 30 s at rest | 246.3 MB | 127.9 MB |
+
+The drop is in what wgpu reserves: blocks of 16 MB instead of larger ones.
+
+| Measure | Result | Limit |
+| --- | --- | --- |
+| 10 s after closing the SQL windows (median of 5) | +9.8 MB (+9.5 to +11.2) | +11 MB |
+| 10 s after closing four SSH tabs (one run) | +7.8 MB | +11 MB |
+| Processes of the browser with its panel closed (median of 6) | −15.4 % (−14.9 to −15.8) | −15 % |
+
+The page of the browser is not loaded again when its panel comes back.
+
+#### Pending from other specs
+
+| Measure | Result |
+| --- | --- |
+| `--bench files` | Nothing over the limit. A large diff opens in 114 ms, before 181 |
+| `context_menu_open_ms` | 3.0 ms, before 4.9 |
+| Images in video memory | A peak of 256 MB, their budget, and 0 after closing them |
+| `idle_cpu_pct` | 0.31 % of a core, before 0.36 |
+| SQL export | 246,000 rows/s (243,000 to 252,000); `v1.16.0` gives 243,000 on the same day. The 299,684 of SPEC 37 were of another day |
+
+`idle_redraws` is 0 in 30 s. Some runs had frames, up to 17 in this build and up
+to 39 in the code of `v1.16.0`; what asked for them was not found.
