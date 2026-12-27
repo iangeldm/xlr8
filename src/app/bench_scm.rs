@@ -1,7 +1,6 @@
 //! Drives `xlr8 --bench scm` (SPEC 43) through the handlers of the Source
 //! Control panel.
 
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use winit::event_loop::ActiveEventLoop;
@@ -215,7 +214,9 @@ impl App {
             Action::UnstageAll => !staged(),
             Action::DiscardFile => file.is_none(),
             Action::StageHunk | Action::UnstageHunk | Action::DiscardHunk => {
-                self.scm_diff_hunks().is_some_and(|now| now < hunks)
+                let diff = self.active_tab().and_then(|t| t.view.diff());
+                diff.is_some_and(|d| !d.pressed.is_empty())
+                    || self.scm_diff_hunks().is_some_and(|now| now < hunks)
             }
             Action::Commit | Action::Amend => {
                 let draft = self.sidebar.scm.drafts.get(&changes.repo_root);
@@ -426,17 +427,9 @@ impl App {
                 // In a file open for editing the button edits the text; this
                 // is what it sends in the others.
                 let hunk = self.active_tab().and_then(|t| t.view.diff());
-                let hunk = hunk.and_then(|d| {
-                    let hunk = d.model.as_ref()?.hunks.first()?;
-                    Some((d.repo_root.clone(), hunk.range()))
-                });
-                if let Some((root, hunk)) = hunk {
-                    self.scm_submit_hunk(
-                        root,
-                        PathBuf::from(HUNKS_FILE),
-                        hunk,
-                        HunkAction::Discard,
-                    );
+                let hunk = hunk.and_then(|d| Some(d.model.as_ref()?.hunks.first()?.range()));
+                if let Some(hunk) = hunk {
+                    self.press_hunk(hunk, HunkAction::Discard, false);
                 }
             }
             Action::Commit => self.scm_commit(false),

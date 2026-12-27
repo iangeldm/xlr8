@@ -535,8 +535,6 @@ pub struct App {
     app_menu: Option<crate::ui::context_menu::ContextMenu<app_menu::AppMenuAction>>,
     /// The terminal's selection the keys are extending (SPEC 40).
     key_selection: Option<KeySelection>,
-    /// The hunk to stage once its diff is back (SPEC 40).
-    hunk_to_stage: Option<diff_ui::HunkAt>,
     /// Expanded folders of the roots shown before, most recent first
     /// (SPEC 14): restored when their root shows again, and saved.
     expanded_roots: Vec<crate::restore::model::ExpandedDirs>,
@@ -1091,7 +1089,6 @@ impl App {
             editor_after_save: None,
             app_menu: None,
             key_selection: None,
-            hunk_to_stage: None,
             shutdown: crate::shutdown::ShutdownState::Running,
             closing_records: std::collections::HashSet::new(),
             background_close: crate::shutdown::BackgroundClose::default(),

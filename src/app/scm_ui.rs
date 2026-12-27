@@ -392,17 +392,24 @@ impl App {
         path: PathBuf,
         hunk: HunkRange,
         action: HunkAction,
-    ) {
+    ) -> u64 {
         let (label, verb) = match action {
             HunkAction::Stage => ("Staging hunk\u{2026}", "Stage Hunk"),
             HunkAction::Unstage => ("Unstaging hunk\u{2026}", "Unstage Hunk"),
             HunkAction::Discard => ("Discarding hunk\u{2026}", "Discard Hunk"),
         };
-        let op = ScmOp::Hunk { path, hunk, action };
-        self.scm_submit_in(repo, op, label, verb, ScmTarget::Panel, ScmFollow::None);
+        self.scm_send(ScmRequest {
+            repo,
+            op: ScmOp::Hunk { path, hunk, action },
+            label,
+            verb,
+            target: ScmTarget::Panel,
+            follow: ScmFollow::None,
+        })
     }
 
-    pub(super) fn scm_send(&mut self, request: ScmRequest) {
+    /// Returns the id of the operation.
+    pub(super) fn scm_send(&mut self, request: ScmRequest) -> u64 {
         let ScmRequest {
             repo,
             op,
@@ -447,6 +454,7 @@ impl App {
             touched,
         });
         self.schedule_redraw();
+        id
     }
 
     /// `--bench interact`: an operation that never ends, or no longer runs.
@@ -1049,11 +1057,13 @@ impl App {
             self.push_toast(ToastKind::Info, message.to_owned());
             return;
         }
-        if let Some(hunk) = edited.filter(|_| action == HunkAction::Stage) {
-            self.stage_edited_hunk(hunk);
+        if view.is_pressed(range) {
             return;
         }
-        let repo = view.repo_root.clone();
+        if edited.is_some() && action == HunkAction::Stage {
+            self.press_hunk(range, action, true);
+            return;
+        }
         let path = PathBuf::from(&view.rel);
         if action == HunkAction::Discard && self.settings.config.source_control.confirm_discard {
             self.prompt = Prompt::ScmConfirm(Box::new(ConfirmDialog {
@@ -1094,7 +1104,7 @@ impl App {
         }
         match edited {
             Some(hunk) => self.discard_edited_hunk(hunk),
-            None => self.scm_submit_hunk(repo, path, range, action),
+            None => self.press_hunk(range, action, false),
         }
     }
 
@@ -2192,6 +2202,10 @@ impl App {
                     self.scm_send(request);
                 }
             }
+            ScmConfirm::Discard {
+                op: ScmOp::Hunk { hunk, action, .. },
+                ..
+            } => self.press_hunk(hunk, action, false),
             ScmConfirm::Discard { op, target } => {
                 self.scm_submit(op, "Discarding\u{2026}", "Discard", target);
             }
@@ -2291,6 +2305,7 @@ impl App {
                 self.show_changes();
             }
         }
+        self.hunk_done(id, result.is_ok());
         if result == Err(ScmError::Skipped) {
             // The one that failed told about it, and asked for a read.
             self.schedule_redraw();
@@ -2325,9 +2340,11 @@ impl App {
                     }
                     self.scm_after_commit(repo, *then);
                 }
-                // The panel is about another repository: its next answer will
-                // not bring the diffs of this one up to date.
-                if self.changes.as_ref().is_none_or(|c| c.repo_root != repo) {
+                // The panel is hidden or about another repository: its next
+                // answer will not bring the diffs of this one up to date.
+                let answers = self.explorer_visible()
+                    && self.changes.as_ref().is_some_and(|c| c.repo_root == repo);
+                if !answers {
                     self.refresh_diffs();
                 }
             }
@@ -2504,7 +2521,7 @@ impl App {
         }
         if let Err(ScmError::HunkMismatch) = &result {
             // The diff was out of date: compute it again.
-            let message = with_rest("Hunk changed, refreshing".to_owned());
+            let message = with_rest(super::diff_ui::HUNK_CHANGED.to_owned());
             let now = Instant::now();
             self.toasts
                 .push_with_action(ToastKind::Info, message, message_back, now);

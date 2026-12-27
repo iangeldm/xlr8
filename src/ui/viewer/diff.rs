@@ -17,7 +17,7 @@ use crate::files::diff::{
 };
 use crate::files::document::{self, DocId, OpenError};
 use crate::media::{MediaKind, MediaSource};
-use crate::scm::patch::HunkAction;
+use crate::scm::patch::{HunkAction, HunkRange};
 
 use super::super::design::{LABEL_STRONG, SPACE, WEIGHT_REGULAR};
 use super::super::layout::{Rect, rgba};
@@ -160,6 +160,8 @@ pub struct DiffView {
     pub(super) max_columns: usize,
     /// Each hunk: its first changed inline row and what it changes.
     pub hunks: Vec<(usize, HunkKind)>,
+    /// The hunks on their way to git, in the order they were pressed.
+    pub pressed: Vec<PressedHunk>,
     /// Two texts with no file or repository behind them (SPEC 28).
     pub texts: bool,
     /// Both versions of an image, SVG or PDF.
@@ -214,6 +216,29 @@ fn side_line<'a>(
         None if new_side => model.new_line(n),
         None => model.old_line(n),
     }
+}
+
+/// How far a hunk whose button was pressed is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HunkState {
+    /// The text of the file is on its way to the disk.
+    Saving,
+    Ready,
+    /// Operation of this id.
+    Sent(u64),
+    /// Done: the diffs asked for after this request do not have it.
+    Done(u64),
+}
+
+/// A hunk whose button was pressed and that the diff still has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PressedHunk {
+    /// In the diff on screen.
+    pub range: HunkRange,
+    pub action: HunkAction,
+    pub state: HunkState,
+    /// [`DiffModel::digest_of`] it.
+    digest: u64,
 }
 
 /// What a hunk changes (the color of its scrollbar mark).
@@ -273,6 +298,7 @@ impl DiffView {
             split_of_row: Vec::new(),
             max_columns: 0,
             hunks: Vec::new(),
+            pressed: Vec::new(),
             texts: false,
             media: None,
             preview: None,
@@ -364,6 +390,67 @@ impl DiffView {
     /// Whether its hunks are staged, unstaged and discarded one by one.
     pub fn has_hunk_buttons(&self) -> bool {
         matches!(self.mode, DiffMode::Unstaged | DiffMode::Staged) && !self.conflicted
+    }
+
+    /// The button `action` of the hunk `range` was pressed. `false`: it is
+    /// not in the diff, or already was.
+    pub fn press_hunk(&mut self, range: HunkRange, action: HunkAction, state: HunkState) -> bool {
+        let model = self.model.as_ref();
+        let digest = model.and_then(|m| {
+            let hunk = m.hunks.iter().find(|h| h.range() == range)?;
+            Some(m.digest_of(hunk))
+        });
+        let Some(digest) = digest.filter(|_| !self.is_pressed(range)) else {
+            return false;
+        };
+        self.pressed.push(PressedHunk {
+            range,
+            action,
+            state,
+            digest,
+        });
+        true
+    }
+
+    pub fn is_pressed(&self, range: HunkRange) -> bool {
+        self.pressed.iter().any(|p| p.range == range)
+    }
+
+    /// The header git has for the pressed hunk `i` when its turn comes.
+    pub fn pressed_range(&self, i: usize) -> Option<HunkRange> {
+        let before = self.pressed.get(..i)?.iter().map(|p| (p.range, p.action));
+        Some(self.pressed.get(i)?.range.after(before))
+    }
+
+    /// The diff `request` is in: finds in it the pressed hunks that it still
+    /// has. `false`: one that was not sent yet is not there.
+    pub fn follow_pressed(&mut self, request: u64) -> bool {
+        let (mode, model) = (self.mode, self.model.as_ref());
+        let mut all = true;
+        self.pressed.retain_mut(|pressed| {
+            if matches!(pressed.state, HunkState::Done(at) if request > at) {
+                return false;
+            }
+            let of_mode = match pressed.action {
+                HunkAction::Stage | HunkAction::Discard => DiffMode::Unstaged,
+                HunkAction::Unstage => DiffMode::Staged,
+            };
+            // The others before it only move one of its sides.
+            let same = |r: HunkRange| {
+                r.new_start == pressed.range.new_start || r.old_start == pressed.range.old_start
+            };
+            let model = model.filter(|_| mode == of_mode);
+            let found = model.and_then(|m| {
+                let mut hunks = m.hunks.iter();
+                hunks.find(|h| same(h.range()) && m.digest_of(h) == pressed.digest)
+            });
+            match found {
+                Some(hunk) => pressed.range = hunk.range(),
+                None => all &= !matches!(pressed.state, HunkState::Saving | HunkState::Ready),
+            }
+            found.is_some()
+        });
+        all
     }
 
     /// The header's title: the path, or «old → new» for a rename.
@@ -646,6 +733,22 @@ impl DiffView {
             .iter()
             .map(|&(row, _)| self.display_row(row, self.shown))
             .collect()
+    }
+
+    /// The first and last rows that hunk `k` changes, in the layout drawn.
+    fn changed_rows(&self, k: usize) -> Option<(usize, usize)> {
+        let from = self.hunks.get(k)?.0;
+        let to = self.hunks.get(k + 1).map_or(self.rows.len(), |h| h.0);
+        let changed = |r: &DiffRow| matches!(r.kind, DiffRowKind::Added | DiffRowKind::Deleted);
+        let last = from + self.rows.get(from..to)?.iter().rposition(changed)?;
+        Some(match self.shown {
+            DiffLayout::Inline => (from, last),
+            DiffLayout::SideBySide => {
+                let split = |row: usize| self.split_of_row.get(row).map(|&r| r as usize);
+                let rows = (from..=last).filter_map(split);
+                (rows.clone().min()?, rows.max()?)
+            }
+        })
     }
 
     /// The hunk at the top of the view: the last one starting at most
@@ -965,12 +1068,31 @@ pub(super) fn render_diff_body(
     // Hunk buttons on top of the text (SPEC 17): Unstaged and Staged only.
     if view.has_hunk_buttons() {
         let rows = view.hunk_rows();
+        for (k, hunk) in model.hunks.iter().enumerate() {
+            if !view.is_pressed(hunk.range()) {
+                continue;
+            }
+            let Some((from, to)) = view.changed_rows(k) else {
+                continue;
+            };
+            let y = |row: usize| body.y + (row as f32 - first as f32) * line_h - dy;
+            let rect = Rect::new(body.x, y(from), body.w, y(to + 1) - y(from));
+            if !rect.intersect(body).is_empty() {
+                p.rect(rect, rgba(p.theme.background, 0.6), None, 0.0, body);
+            }
+        }
         for (k, row) in rows.into_iter().enumerate() {
             if row < first || row >= first + count {
                 continue;
             }
             let y = body.y + (row - first) as f32 * line_h - dy;
-            hunk_buttons(p, ui, hits, view.mode, k, y, line_h, body, stale);
+            if !model
+                .hunks
+                .get(k)
+                .is_some_and(|h| view.is_pressed(h.range()))
+            {
+                hunk_buttons(p, ui, hits, view.mode, k, y, line_h, body, stale);
+            }
         }
     }
     view.model = Some(model);

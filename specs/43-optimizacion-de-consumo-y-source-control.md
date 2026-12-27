@@ -399,7 +399,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-16, AC-17
   - Commit: `feat(scm): show a commit at once and bring it back if it fails`
 
-- [ ] **Paso 11: Hunks optimistas**
+- [x] **Paso 11: Hunks optimistas**
   - Archivos: `src/scm/patch.rs`, `src/app/scm_ui.rs`, `src/app/diff_ui.rs`, `src/ui/viewer/diff.rs`.
   - Hacer: atenuar, cola de hunks y corrección de `HunkRange`.
   - Comprobar: test que prepara tres hunks seguidos del mismo archivo sin esperar, y otro que los quita.
@@ -578,3 +578,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: paso 7. Un push espera a los commits enviados antes en su repositorio, para llevárselos. Clone va en la cola `Network`: no escribe en ningún repositorio existente. Lo que se envía antes de que la ventana sepa de un fallo también responde `Skipped`. `CommitFollowUp` pasa a la interfaz, que envía el push o el sync.
 - 2026-12-26: paso 9. Tampoco la barra de estado anuncia estas acciones: la lista ya las muestra, y su spinner pedía fotogramas.
 - 2026-12-26: paso 10. Un aviso lleva un solo enlace: con otro mensaje ya escrito, **Restore Message** ocupa el de **Show Output**. Un commit que no llegó a ejecutarse por un fallo anterior también devuelve su mensaje.
+- 2026-12-26: paso 11. Los hunks pulsados se guardan en cada diff (`DiffView::pressed`) en vez de uno solo en la aplicación (`hunk_to_stage`). Al llegar un diff nuevo se buscan por su contenido y su posición.

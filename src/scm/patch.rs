@@ -34,6 +34,32 @@ pub struct HunkRange {
     pub new_len: u32,
 }
 
+impl HunkRange {
+    /// The header git gives it once `before` are applied, which were hunks of
+    /// the same diff: each one moves a side of those below it.
+    pub fn after(self, before: impl Iterator<Item = (Self, HunkAction)>) -> Self {
+        let mut now = self;
+        for (hunk, action) in before {
+            if (hunk.old_start, hunk.new_start) >= (self.old_start, self.new_start) {
+                continue;
+            }
+            let more = i64::from(hunk.new_len) - i64::from(hunk.old_len);
+            let moved = |line: u32, by: i64| {
+                u32::try_from(i64::from(line).saturating_add(by)).unwrap_or(line)
+            };
+            match action {
+                // The index gets its lines.
+                HunkAction::Stage => now.old_start = moved(now.old_start, more),
+                // The index or the file lose them.
+                HunkAction::Unstage | HunkAction::Discard => {
+                    now.new_start = moved(now.new_start, -more);
+                }
+            }
+        }
+        now
+    }
+}
+
 /// One file's diff split into its header and hunks (each with its `@@`
 /// line and body, `\` lines included).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -418,5 +444,54 @@ mod tests {
         )
         .expect("discard");
         assert!(!repo.path().join("other.txt").exists());
+    }
+
+    /// Applies the hunks of one diff in the order `order`, without looking at
+    /// it again, and checks that nothing is left.
+    fn in_a_row(action: HunkAction, order: [usize; 3]) {
+        let Some(repo) = TempRepo::new("patch-row") else {
+            return;
+        };
+        let line = |i: usize| format!("line {i}\n");
+        let old: String = (1..=60).map(line).collect();
+        let new = old
+            .replace(&line(5), "one\ntwo\nthree\n")
+            .replace(&(line(30) + &line(31)), "")
+            .replace(&line(50), "other\n");
+        repo.write("f.txt", &old);
+        repo.commit_all("base");
+        repo.write("f.txt", &new);
+        let cached: &[&str] = match action {
+            HunkAction::Unstage => {
+                repo.git(&["add", "-A"]);
+                &["--cached"]
+            }
+            _ => &[],
+        };
+        let diff = || {
+            let mut args = vec!["diff", "-U3", "--diff-algorithm=patience"];
+            args.extend(cached);
+            repo.git(&args)
+        };
+        let patch = parse_file_patch(&diff()).expect("a patch");
+        assert_eq!(patch.hunks.len(), 3);
+        let mut done = Vec::new();
+        for k in order {
+            let range = patch.hunks[k].0;
+            let now = range.after(done.iter().copied());
+            apply_hunk(repo.path(), Path::new("f.txt"), now, action)
+                .unwrap_or_else(|err| panic!("{action:?} {order:?} {k}: {err:?}"));
+            done.push((range, action));
+        }
+        assert_eq!(diff(), "");
+    }
+
+    #[test]
+    fn hunks_in_a_row_follow_their_lines() {
+        for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+            in_a_row(HunkAction::Stage, order);
+            in_a_row(HunkAction::Unstage, order);
+            in_a_row(HunkAction::Discard, order);
+        }
     }
 }

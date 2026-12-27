@@ -54,8 +54,6 @@ pub(super) enum AfterSave {
     Pane(TabId),
     /// Another diff takes the place of the one saved.
     Diff(super::diff_ui::DiffTarget),
-    /// A hunk is staged, once its diff is of the text saved.
-    StageHunk(super::diff_ui::HunkAt),
     /// A git operation on the files saved.
     Scm(super::scm_ui::ScmRequest),
     Window,
@@ -3701,6 +3699,9 @@ impl App {
                 {
                     self.reload_live_preview();
                 }
+                if self.editor_saves.is_empty() {
+                    self.hunks_saved();
+                }
                 if self.editor_saves.is_empty()
                     && let Some(action) = self.editor_after_save.take()
                 {
@@ -3723,8 +3724,9 @@ impl App {
                             }
                         }
                         AfterSave::Diff(next) => self.open_diff_now(next),
-                        AfterSave::StageHunk(hunk) => self.stage_when_ready(hunk),
-                        AfterSave::Scm(request) => self.scm_send(request),
+                        AfterSave::Scm(request) => {
+                            self.scm_send(request);
+                        }
                         AfterSave::Window => {
                             if !self.has_dirty_editor_tabs() {
                                 self.pending_window_close = true;
@@ -3736,6 +3738,7 @@ impl App {
             }
             Some(err) => {
                 self.editor_after_save = None;
+                self.hunks_not_saved();
                 let name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())

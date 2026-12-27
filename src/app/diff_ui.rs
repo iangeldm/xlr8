@@ -11,7 +11,6 @@ use winit::event::KeyEvent;
 use winit::keyboard::{Key, NamedKey};
 
 use super::App;
-use super::viewer_ui::AfterSave;
 use crate::config::DiffDefaultView;
 use crate::event::TabId;
 use crate::files::diff::{
@@ -22,11 +21,12 @@ use crate::files::highlight::{HighlightRequest, HighlightWorker};
 use crate::input::Mods;
 use crate::markdown::worker::MarkdownWorker;
 use crate::media::MediaKind;
-use crate::scm::patch::HunkAction;
+use crate::scm::patch::{HunkAction, HunkRange};
 use crate::tabs::Tab;
 use crate::ui::anim::AnimKey;
 use crate::ui::toast::ToastKind;
 use crate::ui::viewer::code::modeled_range;
+use crate::ui::viewer::diff::{HunkState, PressedHunk};
 use crate::ui::viewer::diff_md::DiffPreview;
 use crate::ui::viewer::{DiffLayout, DiffView, FileView, TabView};
 
@@ -45,6 +45,9 @@ pub(super) fn missing_highlights(
     cache.pending = true;
     Some(HighlightRequest::Range { doc, first, last })
 }
+
+/// A hunk is not what it was when its button was pressed.
+pub(super) const HUNK_CHANGED: &str = "Hunk changed, refreshing";
 
 /// A diff to open.
 #[derive(Debug, Clone)]
@@ -383,46 +386,109 @@ impl App {
         }
     }
 
-    /// **Stage** on a hunk of a file open for editing: git reads the disk, so
-    /// the text goes there first, as it is. Then the diff is computed again
-    /// and the hunk with that line staged. With nothing to save, at once.
-    pub(super) fn stage_edited_hunk(&mut self, hunk: HunkAt) {
-        if self.save_exactly(hunk.tab, 0) {
-            self.editor_after_save = Some(AfterSave::StageHunk(hunk));
-        } else {
-            // The diff in sight is of what git will read.
-            let tab = hunk.tab;
-            self.hunk_to_stage = Some(hunk);
-            self.stage_waiting_hunk(tab);
+    /// The button `action` of the hunk `range` of the active diff. With
+    /// `edited`, git reads the disk, so the text goes there first, as it is;
+    /// then the diff is computed again and the hunk sent. With nothing to
+    /// save, at once.
+    pub(super) fn press_hunk(&mut self, range: HunkRange, action: HunkAction, edited: bool) {
+        let Some(tab) = self.tabs.active_id() else {
+            return;
+        };
+        let view = self.tabs.get(tab).and_then(|t| t.view.diff());
+        if view.is_none_or(|v| v.is_pressed(range)) {
+            return;
         }
+        let saving = edited && self.save_exactly(tab, 0);
+        let state = if saving {
+            HunkState::Saving
+        } else {
+            HunkState::Ready
+        };
+        let view = self.tabs.get_mut(tab).and_then(|t| t.view.diff_mut());
+        if !view.is_some_and(|v| v.press_hunk(range, action, state)) {
+            self.push_toast(ToastKind::Info, HUNK_CHANGED.to_owned());
+            return;
+        }
+        self.send_ready_hunks(tab);
+        self.schedule_redraw();
     }
 
-    pub(super) fn stage_when_ready(&mut self, hunk: HunkAt) {
-        let i = self.tabs.tabs().iter().position(|t| t.id == hunk.tab);
-        if let Some(i) = i {
-            self.hunk_to_stage = Some(hunk);
+    /// The files are on the disk: the hunks that waited for theirs go once
+    /// their diff is of it.
+    pub(super) fn hunks_saved(&mut self) {
+        let mut waiting = Vec::new();
+        for (i, tab) in self.tabs.tabs_mut().iter_mut().enumerate() {
+            let pressed = tab.view.diff_mut().map(|v| &mut v.pressed);
+            let saving = pressed.into_iter().flatten();
+            let mut saving = saving.filter(|p| p.state == HunkState::Saving).peekable();
+            if saving.peek().is_some() {
+                waiting.push(i);
+            }
+            saving.for_each(|p| p.state = HunkState::Ready);
+        }
+        for i in waiting {
             self.request_diff_at(i, false);
         }
     }
 
-    /// The diff of the window `tab` is back: stages the hunk that waited.
-    fn stage_waiting_hunk(&mut self, tab: TabId) {
-        let Some(hunk) = self.hunk_to_stage.take_if(|h| h.tab == tab) else {
+    /// A file could not be saved: its hunks are not sent.
+    pub(super) fn hunks_not_saved(&mut self) {
+        for diff in self.diffs_mut() {
+            diff.pressed.retain(|p| p.state != HunkState::Saving);
+        }
+    }
+
+    fn diffs_mut(&mut self) -> impl Iterator<Item = &mut DiffView> {
+        let tabs = self.tabs.tabs_mut().iter_mut();
+        tabs.filter_map(|t| t.view.diff_mut())
+    }
+
+    /// Operation `id` ended: the hunk it was about looks like the rest again,
+    /// or stays as it is until a diff without it.
+    pub(super) fn hunk_done(&mut self, id: u64, ok: bool) {
+        let last = self.viewer_request;
+        for diff in self.diffs_mut() {
+            diff.pressed.retain_mut(|p| {
+                let mine = p.state == HunkState::Sent(id);
+                if mine {
+                    p.state = HunkState::Done(last);
+                }
+                !mine || ok
+            });
+        }
+    }
+
+    /// Sends the hunks of the window `tab` that wait for nothing else.
+    fn send_ready_hunks(&mut self, tab: TabId) {
+        let Some(diff) = self.tabs.get_mut(tab).and_then(|t| t.view.diff_mut()) else {
             return;
         };
-        let Some(diff) = self.tabs.get(tab).and_then(|t| t.view.diff()) else {
-            return;
-        };
-        let found = diff.model.as_ref().and_then(|m| hunk.find(m));
+        let ready = |p: &PressedHunk| p.state == HunkState::Ready;
         // Typed over while it was on its way: it is not what was asked for.
-        let Some(found) = found.filter(|_| !diff.is_dirty() && diff.mode == DiffMode::Unstaged)
-        else {
-            self.push_toast(ToastKind::Info, "Hunk changed, refreshing".to_owned());
-            return;
-        };
-        let (range, repo) = (found.range(), diff.repo_root.clone());
-        let path = PathBuf::from(&diff.rel);
-        self.scm_submit_hunk(repo, path, range, HunkAction::Stage);
+        let dirty = diff.is_dirty();
+        let typed = |p: &PressedHunk| ready(p) && p.action == HunkAction::Stage && dirty;
+        let before = diff.pressed.len();
+        diff.pressed.retain(|p| !typed(p));
+        let changed = diff.pressed.len() != before;
+        let (repo, path) = (diff.repo_root.clone(), PathBuf::from(&diff.rel));
+        let pressed = diff.pressed.iter().enumerate().filter(|(_, p)| ready(p));
+        let hunks: Vec<_> = pressed
+            .filter_map(|(i, p)| Some((i, diff.pressed_range(i)?, p.action)))
+            .collect();
+        if changed {
+            self.push_toast(ToastKind::Info, HUNK_CHANGED.to_owned());
+        }
+        for (i, range, action) in hunks {
+            let id = self.scm_submit_hunk(repo.clone(), path.clone(), range, action);
+            if let Some(p) = self.scm_pending.last_mut() {
+                // The hunk itself tells.
+                p.optimistic = true;
+            }
+            let diff = self.tabs.get_mut(tab).and_then(|t| t.view.diff_mut());
+            if let Some(pressed) = diff.and_then(|d| d.pressed.get_mut(i)) {
+                pressed.state = HunkState::Sent(id);
+            }
+        }
     }
 
     /// **Discard** on a hunk of a file open for editing: an edit like any
@@ -434,7 +500,7 @@ impl App {
         let undo = diff.model.as_ref().filter(|_| !diff.is_stale());
         let undo = undo.and_then(|m| Some(m.undo_of(hunk.find(m)?)));
         let Some((start, removed, added)) = undo else {
-            self.push_toast(ToastKind::Info, "Hunk changed, refreshing".to_owned());
+            self.push_toast(ToastKind::Info, HUNK_CHANGED.to_owned());
             return;
         };
         let was_dirty = diff.is_dirty();
@@ -661,6 +727,7 @@ impl App {
             }
             return;
         }
+        let all_there = view.follow_pressed(request);
         let moved = view.scroll() != scroll;
         let previews = view.preview.is_some();
         let viewer_request = &mut self.viewer_request;
@@ -748,7 +815,10 @@ impl App {
         if previews {
             self.sync_diff_preview(i);
         }
-        self.stage_waiting_hunk(tab_id);
+        if !all_there {
+            self.push_toast(ToastKind::Info, HUNK_CHANGED.to_owned());
+        }
+        self.send_ready_hunks(tab_id);
         self.schedule_redraw();
     }
 

@@ -640,6 +640,29 @@ pub fn compute(mode: DiffMode, old: &str, new: &str) -> DiffModel {
     }
 }
 
+impl DiffModel {
+    /// Tells what `hunk` changes, wherever it is.
+    pub fn digest_of(&self, hunk: &Hunk) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let from = hunk.first_row as usize;
+        let mut starts = self.hunks.iter().map(|h| h.first_row as usize);
+        let to = starts.find(|&row| row > from);
+        let rows = self
+            .rows_inline
+            .get(from..to.unwrap_or(self.rows_inline.len()));
+        let mut hasher = DefaultHasher::new();
+        for row in rows.unwrap_or_default() {
+            let line = match row.kind {
+                DiffRowKind::Added => (true, row.new_line.map(|n| self.new_line(n))),
+                DiffRowKind::Deleted => (false, row.old_line.map(|n| self.old_line(n))),
+                _ => continue,
+            };
+            line.hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+}
+
 /// The rows a folded row stands for, as context (to unfold it).
 pub fn unfold(row: &DiffRow) -> Vec<DiffRow> {
     let DiffRowKind::Folded { lines } = row.kind else {

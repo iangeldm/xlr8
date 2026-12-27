@@ -9,10 +9,12 @@ use super::scm_ui::CommitFollowUp;
 use super::test_app::TestApp;
 use crate::files::diff::DiffMode;
 use crate::git::FileChange;
+use crate::scm::patch::HunkAction;
 use crate::scm::testutil::TempRepo;
 use crate::ui::scm::{RowKey, ScmRowAction, row_id};
 use crate::ui::sidebar::ToolsTab;
 use crate::ui::toast::ToastAction;
+use crate::ui::viewer::DiffView;
 
 /// An app with its panel on `repo`, read and with its graph.
 fn panel_on(repo: &TempRepo) -> Option<TestApp> {
@@ -425,4 +427,147 @@ fn a_commit_behind_a_failed_stage_gives_its_message_back() {
     });
     std::fs::remove_file(lock).expect("unlock");
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), head);
+}
+
+fn hunk_line(i: usize) -> String {
+    format!("line {i}\n")
+}
+
+/// A file with three hunks that add, remove and change lines, staged or not,
+/// open in its diff.
+fn three_hunks(name: &str, staged: bool) -> Option<(TempRepo, TestApp, String)> {
+    let repo = TempRepo::new(name)?;
+    let old: String = (1..=60).map(hunk_line).collect();
+    let new = old
+        .replace(&hunk_line(5), "one\ntwo\nthree\n")
+        .replace(&(hunk_line(30) + &hunk_line(31)), "")
+        .replace(&hunk_line(50), "other\n");
+    repo.write("f.txt", &old);
+    repo.commit_all("first");
+    repo.write("f.txt", &new);
+    let mode = if staged {
+        repo.git(&["add", "-A"]);
+        DiffMode::Staged
+    } else {
+        DiffMode::Unstaged
+    };
+    let test = panel_on(&repo)?;
+    test.run(move |app, _| {
+        app.settings.config.source_control.confirm_discard = false;
+        let root = app.changes.as_ref().expect("changes").repo_root.clone();
+        app.open_diff(root, "f.txt".to_owned(), None, mode, None);
+    });
+    // With its editor, in the mode that has one.
+    test.until("the diff", move |app| {
+        let diff = app.active_tab().and_then(|t| t.view.diff());
+        diff.is_some_and(|d| hunks(d) == 3 && (staged || d.live))
+    });
+    Some((repo, test, new))
+}
+
+fn hunks(diff: &DiffView) -> usize {
+    diff.model.as_ref().map_or(0, |m| m.hunks.len())
+}
+
+fn active_diff(app: &App) -> &DiffView {
+    app.active_tab().and_then(|t| t.view.diff()).expect("diff")
+}
+
+/// Presses the three buttons without waiting, and then waits for git.
+fn press_three(test: &TestApp, action: HunkAction, order: [u16; 3]) {
+    test.run(move |app, _| {
+        for (n, hunk) in order.into_iter().enumerate() {
+            app.scm_hunk_action(hunk, action);
+            // A second click on it does nothing.
+            app.scm_hunk_action(hunk, action);
+            let diff = active_diff(app);
+            assert_eq!((diff.pressed.len(), hunks(diff)), (n + 1, 3));
+        }
+        assert!(!app.scm_spins());
+    });
+    test.until("git", |app| {
+        let diff = active_diff(app);
+        app.scm_pending.is_empty() && diff.pressed.is_empty() && diff.asked.is_none()
+    });
+}
+
+#[test]
+fn three_hunks_are_staged_without_waiting() {
+    for order in [[0, 1, 2], [2, 0, 1]] {
+        let Some((repo, test, new)) = three_hunks("app-hunks", false) else {
+            return;
+        };
+        press_three(&test, HunkAction::Stage, order);
+        test.run(|app, _| {
+            assert_eq!(hunks(active_diff(app)), 0);
+            assert!(app.toasts.toasts().is_empty(), "{:?}", app.toasts.toasts());
+        });
+        assert_eq!(repo.git(&["show", ":f.txt"]), new);
+    }
+}
+
+#[test]
+fn three_hunks_are_unstaged_without_waiting() {
+    let Some((repo, test, _)) = three_hunks("app-unstage-hunks", true) else {
+        return;
+    };
+    press_three(&test, HunkAction::Unstage, [1, 0, 2]);
+    test.run(|app, _| assert!(app.toasts.toasts().is_empty()));
+    assert!(repo.staged().is_empty());
+}
+
+#[test]
+fn hunks_that_fail_have_their_buttons_again() {
+    let Some((repo, test, _)) = three_hunks("app-failed-hunks", false) else {
+        return;
+    };
+    let lock = repo.path().join(".git/index.lock");
+    std::fs::write(&lock, "").expect("lock");
+    press_three(&test, HunkAction::Stage, [0, 1, 2]);
+    test.run(|app, _| {
+        assert_eq!(hunks(active_diff(app)), 3);
+        let toasts = app.toasts.toasts();
+        assert_eq!(toasts.len(), 1, "{toasts:?}");
+        assert!(
+            toasts[0].message.starts_with("Stage Hunk failed: "),
+            "{toasts:?}"
+        );
+    });
+    std::fs::remove_file(lock).expect("unlock");
+    press_three(&test, HunkAction::Stage, [0, 1, 2]);
+    assert_eq!(repo.git(&["status", "--porcelain"]), "M  f.txt\n");
+}
+
+#[test]
+fn hunks_of_a_file_with_unsaved_changes_are_saved_and_staged() {
+    let Some((repo, test, new)) = three_hunks("app-unsaved-hunks", false) else {
+        return;
+    };
+    test.run(|app, _| {
+        let tab = app.tabs.active_id().expect("tab");
+        let diff = app.tabs.get_mut(tab).and_then(|t| t.view.diff_mut());
+        let diff = diff.expect("diff");
+        diff.editing = true;
+        let buffer = diff.edited_mut().and_then(|e| e.buffer.as_mut());
+        let line = buffer
+            .expect("buffer")
+            .replace_lines(50, 1, &["typed".to_owned()]);
+        assert!(line.is_some());
+        diff.diff_due = Some(std::time::Instant::now());
+    });
+    test.until("the diff of the text", |app| {
+        let diff = active_diff(app);
+        diff.is_dirty() && !diff.is_stale() && diff.asked.is_none()
+    });
+    press_three(&test, HunkAction::Stage, [0, 1, 2]);
+    let staged = repo.git(&["show", ":f.txt"]);
+    assert!(
+        staged.starts_with("line 1\n") && staged.contains("other\n"),
+        "{staged}"
+    );
+    assert_ne!(
+        std::fs::read_to_string(repo.path().join("f.txt")).expect("read"),
+        new
+    );
+    test.run(|app, _| assert!(!active_diff(app).is_dirty()));
 }
