@@ -2,13 +2,13 @@
 //! `FontSystem` and `GlyphAtlas`.
 
 use std::borrow::Borrow;
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use cosmic_text::fontdb::{self, Family, Style, Weight};
 use cosmic_text::{Attrs, Buffer, Metrics, Shaping, Wrap};
 
+use crate::fast_hash::FastMap;
 use crate::renderer::FontSet;
 use crate::ui::icons::ICON_FAMILY;
 
@@ -154,7 +154,7 @@ struct CacheEntry {
 /// changes.
 #[derive(Debug, Default)]
 pub struct TextCache {
-    entries: HashMap<TextKey, CacheEntry>,
+    entries: FastMap<TextKey, CacheEntry>,
     clock: u64,
     scale_bits: u32,
     /// Glyphs shaped so far, for `--bench interact` (SPEC 43).

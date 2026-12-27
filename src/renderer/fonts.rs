@@ -2,7 +2,6 @@
 //! and `swash`.
 
 use std::borrow::{Borrow, Cow};
-use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +18,7 @@ use super::CellMetrics;
 use super::atlas::{AtlasEntry, GlyphAtlas, GlyphBitmap};
 use super::drawing::{self, DrawMetrics};
 use crate::config::FontConfig;
+use crate::fast_hash::FastMap;
 use crate::media::DecodedImage;
 
 /// Font settings from `config.json`: family, size in logical pixels (scaled
@@ -118,7 +118,7 @@ pub struct FontSet {
     /// `params.size * scale`, in physical pixels.
     size_px: f32,
     /// Fallback cache: which font and glyph(s) draw each cluster.
-    lookup: HashMap<ClusterKey, ClusterGlyphs>,
+    lookup: FastMap<ClusterKey, ClusterGlyphs>,
     /// Drawing measures and baseline of the current cell, computed on first
     /// use and dropped with `lookup`.
     draw_metrics: Option<(DrawMetrics, i32)>,
@@ -315,7 +315,7 @@ impl FontSet {
             scale,
             size_px: params.size * scale,
             params: params.clone(),
-            lookup: HashMap::new(),
+            lookup: FastMap::default(),
             draw_metrics: None,
             raster: RasterStats::default(),
             scale_ctx: ScaleContext::new(),
@@ -1117,7 +1117,7 @@ mod tests {
 
     #[test]
     fn cluster_lookup_by_str_matches_owned_key() {
-        let mut lookup: HashMap<ClusterKey, u32> = HashMap::new();
+        let mut lookup: FastMap<ClusterKey, u32> = FastMap::default();
         lookup.insert(
             ClusterKey {
                 text: "e\u{301}".into(),
@@ -1255,7 +1255,7 @@ mod tests {
     fn builtin_key_ignores_style() {
         // The key has no style: `─` in bold shares the regular atlas entry.
         let m = DrawMetrics::new(9, 18, 1);
-        let mut lookup = HashMap::new();
+        let mut lookup = FastMap::default();
         for style in [FontStyle::Regular, FontStyle::Bold, FontStyle::BoldItalic] {
             lookup.insert(
                 ClusterKey {

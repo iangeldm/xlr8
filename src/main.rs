@@ -35,6 +35,7 @@ mod editor;
 mod encoding;
 mod event;
 mod extensions;
+mod fast_hash;
 mod files;
 mod git;
 mod history;

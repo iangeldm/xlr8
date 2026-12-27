@@ -4,11 +4,10 @@
 //! texture grows: growing copies the old texture into the top-left corner of
 //! one twice as large, without rasterizing anything again.
 
-use std::collections::HashMap;
-
 use etagere::{BucketedAtlasAllocator, size2};
 
 use super::fonts::{BuiltinKey, ClusterKey, ClusterRef, GlyphKey};
+use crate::fast_hash::FastMap;
 
 /// Side of the atlas texture when created.
 pub const INITIAL_SIZE: u32 = 1024;
@@ -59,14 +58,14 @@ pub struct GlyphAtlas {
     size: u32,
     max_size: u32,
     packer: BucketedAtlasAllocator,
-    entries: HashMap<GlyphKey, AtlasEntry>,
+    entries: FastMap<GlyphKey, AtlasEntry>,
     /// Composed clusters (base + combining marks), which have no single
     /// [`GlyphKey`].
-    clusters: HashMap<ClusterKey, AtlasEntry>,
+    clusters: FastMap<ClusterKey, AtlasEntry>,
     /// Built-in drawing characters (SPEC 11), one per cell size.
-    builtins: HashMap<BuiltinKey, AtlasEntry>,
+    builtins: FastMap<BuiltinKey, AtlasEntry>,
     /// Vector shapes (the session avatar logos, SPEC 12): `(shape, px)`.
-    shapes: HashMap<(u32, u16), AtlasEntry>,
+    shapes: FastMap<(u32, u16), AtlasEntry>,
     events: AtlasEvents,
 }
 
@@ -82,10 +81,10 @@ impl GlyphAtlas {
             size,
             max_size,
             packer: BucketedAtlasAllocator::new(size2(side(size), side(size))),
-            entries: HashMap::new(),
-            clusters: HashMap::new(),
-            builtins: HashMap::new(),
-            shapes: HashMap::new(),
+            entries: FastMap::default(),
+            clusters: FastMap::default(),
+            builtins: FastMap::default(),
+            shapes: FastMap::default(),
             events: AtlasEvents::default(),
         }
     }
