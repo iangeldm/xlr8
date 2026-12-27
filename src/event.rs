@@ -212,7 +212,7 @@ pub enum UserEvent {
     ScmCloneFolder { url: String, dir: Option<PathBuf> },
     /// `ai-worker` answered (SPEC 17).
     Ai(crate::ai::worker::AiReply),
-    /// `scm-worker` finished operation `id` on the repo at `repo` (SPEC 17).
+    /// `ScmWorker` finished operation `id` on the repo at `repo` (SPEC 17).
     ScmDone {
         id: u64,
         repo: PathBuf,

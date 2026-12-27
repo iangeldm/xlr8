@@ -254,7 +254,7 @@ pub struct App {
     git_worker: GitWorker,
     /// Source Control write operations, one at a time (SPEC 17).
     scm_worker: ScmWorker,
-    /// Operations sent to `scm-worker` and not answered yet.
+    /// Operations sent to `ScmWorker` and not answered yet.
     scm_pending: Vec<scm_ui::PendingScm>,
     /// Dragging the Graph section's top edge: start y and height.
     scm_graph_drag: Option<(f32, f32)>,
@@ -2394,7 +2394,7 @@ impl ApplicationHandler<UserEvent> for App {
         }
         let bell_at = self.tabs.active().and_then(|tab| tab.bell.hide_at());
         // The Git Output window follows the log; spinners turn while
-        // scm-worker runs something (SPEC 17).
+        // ScmWorker runs something (SPEC 17).
         self.sync_git_output();
         let decoding = self.media_tick();
         let animation_at = self.media_animate(now);

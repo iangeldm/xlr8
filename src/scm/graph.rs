@@ -2,7 +2,7 @@
 //! page by page, each commit placed on a lane, with the edges its row
 //! draws and its ref badges.
 //!
-//! Lanes are computed here (on `scm-worker`), incrementally: the open lanes
+//! Lanes are computed here (on `scm-read`), incrementally: the open lanes
 //! after a page travel with the request of the next one, so a page costs
 //! the same however deep it is. The UI thread only paints visible rows.
 //!

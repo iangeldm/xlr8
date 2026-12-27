@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::App;
+use super::scm_ui::CommitFollowUp;
 use super::test_app::TestApp;
 use crate::files::diff::DiffMode;
 use crate::git::FileChange;
@@ -136,4 +137,34 @@ fn an_amend_reads_the_graph_again_without_emptying_it() {
         assert!(graph.files.contains_key(&first) && !graph.files.contains_key(&old));
         assert_eq!((graph.loading, graph.reloading), (None, false));
     });
+}
+
+#[test]
+fn a_failed_push_leaves_its_commit_done() {
+    let Some(repo) = TempRepo::new("app-commit-push") else {
+        return;
+    };
+    repo.write("a.txt", "1\n");
+    repo.commit_all("first");
+    // Nothing is there to push to.
+    let gone = repo.path().join("gone.git");
+    repo.git(&["remote", "add", "origin", &gone.to_string_lossy()]);
+    repo.write("a.txt", "2\n");
+    repo.git(&["add", "-A"]);
+    let Some(test) = panel_on(&repo) else {
+        return;
+    };
+    test.run(|app, _| {
+        app.scm_draft_mut().expect("draft").set_text("second");
+        app.scm_commit_then(false, CommitFollowUp::Push);
+    });
+    test.until("the push", |app| !app.toasts.toasts().is_empty());
+    test.run(|app, _| {
+        let toasts = app.toasts.toasts().iter().map(|t| &t.message);
+        let toasts: Vec<_> = toasts.cloned().collect();
+        assert_eq!(toasts.len(), 1, "{toasts:?}");
+        assert!(toasts[0].starts_with("Push failed: "), "{toasts:?}");
+        assert_eq!(app.scm_draft_mut().expect("draft").text(), "");
+    });
+    assert_eq!(repo.git(&["log", "-1", "--format=%s"]), "second\n");
 }

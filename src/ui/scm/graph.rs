@@ -49,7 +49,7 @@ pub struct GraphState {
     /// Lanes open after the loaded rows (for the next page).
     pub lanes: LaneState,
     pub has_more: bool,
-    /// The page request in flight (its `scm-worker` id).
+    /// The page request in flight (its `ScmWorker` id).
     pub loading: Option<u64>,
     /// It is the first page again: it takes the place of the loaded rows.
     pub reloading: bool,

@@ -1,7 +1,7 @@
 //! The Source Control panel's input (SPEC 17): clicks with `Ctrl`/`Shift`
 //! selection, section folding, Refresh, the row and section buttons, the
 //! keyboard while the list has it (`Prompt::ScmList`), the operations sent
-//! to `scm-worker` (spinner, status line, error toasts) and the Git Output
+//! to `ScmWorker` (spinner, status line, error toasts) and the Git Output
 //! window.
 
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ use crate::git::{ChangeKind, RefreshScope};
 use crate::input::Mods;
 use crate::input::reach::Reach;
 use crate::scm::autofetch::FetchConditions;
-use crate::scm::ops::{CheckoutMode, CommitFollowUp, ConflictSide, ScmError, ScmOp, ScmReply};
+use crate::scm::ops::{CheckoutMode, ConflictSide, ScmError, ScmOp, ScmReply};
 use crate::scm::output;
 use crate::scm::patch::{HunkAction, HunkRange};
 use crate::ui::anim::AnimKey;
@@ -54,7 +54,7 @@ const GIT_OUTPUT_TITLE: &str = "Git Output";
 /// Most rows of the graph read again at once.
 const GRAPH_RELOAD_MAX: usize = 500;
 
-/// An operation sent to `scm-worker` that has not answered yet.
+/// An operation sent to `ScmWorker` that has not answered yet.
 #[derive(Debug, Clone)]
 pub(super) struct PendingScm {
     id: u64,
@@ -133,12 +133,20 @@ pub(super) enum ScmMenuAction {
     MarkResolved,
 }
 
+/// What runs after a successful commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CommitFollowUp {
+    None,
+    Push,
+    Sync,
+}
+
 /// What a successful operation does besides refreshing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ScmFollow {
     None,
-    /// A commit: the repo's message box empties.
-    ClearDraft(PathBuf),
+    /// A commit: the repo's message box empties, and then this runs.
+    Committed(CommitFollowUp),
     /// A checkout to this target: if it would overwrite local changes, the
     /// dialog offers Stash & Checkout and Migrate Changes.
     Checkout(String),
@@ -261,7 +269,7 @@ impl App {
         paths
     }
 
-    /// Sends `op` on the panel's repo to `scm-worker`; `target` spins and
+    /// Sends `op` on the panel's repo to `ScmWorker`; `target` spins and
     /// the status line says `label` until it answers.
     fn scm_submit(
         &mut self,
@@ -509,26 +517,41 @@ impl App {
         stage_all: bool,
         then: CommitFollowUp,
     ) {
-        let (label, verb) = match (amend, then) {
-            (true, CommitFollowUp::None) => ("Amending\u{2026}", "Commit (Amend)"),
-            (true, CommitFollowUp::Push) => ("Amending & pushing\u{2026}", "Commit (Amend) & Push"),
-            (true, CommitFollowUp::Sync) => ("Amending & syncing\u{2026}", "Commit (Amend) & Sync"),
-            (false, CommitFollowUp::None) => ("Committing\u{2026}", "Commit"),
-            (false, CommitFollowUp::Push) => ("Committing & pushing\u{2026}", "Commit & Push"),
-            (false, CommitFollowUp::Sync) => ("Committing & syncing\u{2026}", "Commit & Sync"),
+        let (label, verb) = if amend {
+            ("Amending\u{2026}", "Commit (Amend)")
+        } else {
+            ("Committing\u{2026}", "Commit")
         };
-        self.scm_submit_then(
+        self.scm_submit_in(
+            repo,
             ScmOp::Commit {
                 message,
                 amend,
                 stage_all,
-                then,
             },
             label,
             verb,
             ScmTarget::Commit,
-            ScmFollow::ClearDraft(repo),
+            ScmFollow::Committed(then),
         );
+    }
+
+    /// What Commit & Push or Commit & Sync does once `repo` has the commit:
+    /// an operation of its own, whose failure is not the commit's.
+    fn scm_after_commit(&mut self, repo: &Path, then: CommitFollowUp) {
+        let (op, label, verb) = match then {
+            CommitFollowUp::None => return,
+            CommitFollowUp::Push => {
+                let push = ScmOp::Push {
+                    force_with_lease: false,
+                    remote: None,
+                };
+                (push, "Pushing\u{2026}", "Push")
+            }
+            CommitFollowUp::Sync => (ScmOp::Sync, "Syncing\u{2026}", "Sync"),
+        };
+        let repo = repo.to_path_buf();
+        self.scm_submit_in(repo, op, label, verb, ScmTarget::Sync, ScmFollow::None);
     }
 
     /// Undo Last Commit (asks first when the commit is on a remote).
@@ -2166,6 +2189,9 @@ impl App {
         if pending.is_some() {
             self.bench_scm_done(result.is_ok());
         }
+        if result.is_err() {
+            self.scm_worker.failure_seen(repo);
+        }
         let scope = pending.as_ref().map_or(RefreshScope::All, |p| p.scope);
         let touched = pending.as_ref().map(|p| p.touched.clone());
         let touched = touched.unwrap_or_default();
@@ -2177,10 +2203,11 @@ impl App {
         }
         match &result {
             Ok(ScmReply::Done) => {
-                if let Some(ScmFollow::ClearDraft(root)) = pending.as_ref().map(|p| &p.follow)
-                    && let Some(draft) = self.sidebar.scm.drafts.get_mut(root)
-                {
-                    draft.clear();
+                if let Some(ScmFollow::Committed(then)) = pending.as_ref().map(|p| &p.follow) {
+                    if let Some(draft) = self.sidebar.scm.drafts.get_mut(repo) {
+                        draft.clear();
+                    }
+                    self.scm_after_commit(repo, *then);
                 }
                 // The panel is about another repository: its next answer will
                 // not bring the diffs of this one up to date.
@@ -3088,14 +3115,6 @@ fn network_command(op: &ScmOp) -> Option<String> {
         }
         ScmOp::Sync => "git pull && git push".to_owned(),
         ScmOp::PublishBranch { name, remote } => format!("git push -u {remote} {name}"),
-        ScmOp::Commit {
-            then: CommitFollowUp::Push,
-            ..
-        } => "git push".to_owned(),
-        ScmOp::Commit {
-            then: CommitFollowUp::Sync,
-            ..
-        } => "git pull && git push".to_owned(),
         _ => return None,
     };
     Some(line)
@@ -3120,7 +3139,7 @@ fn shell_line(args: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{discard_texts, network_command, shell_line};
-    use crate::scm::ops::{CommitFollowUp, ScmOp};
+    use crate::scm::ops::ScmOp;
 
     #[test]
     fn terminal_lines_of_network_operations() {
@@ -3140,14 +3159,8 @@ mod tests {
             network_command(&fetch).as_deref(),
             Some("git fetch --prune up")
         );
-        let commit = ScmOp::Commit {
-            message: "m".to_owned(),
-            amend: false,
-            stage_all: false,
-            then: CommitFollowUp::Sync,
-        };
         assert_eq!(
-            network_command(&commit).as_deref(),
+            network_command(&ScmOp::Sync).as_deref(),
             Some("git pull && git push")
         );
         assert_eq!(network_command(&ScmOp::StageAll), None);

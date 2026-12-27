@@ -371,7 +371,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-5
   - Commit: `perf(scm): fewer git processes per operation`
 
-- [ ] **Paso 7: Tres colas**
+- [x] **Paso 7: Tres colas**
   - Archivos: `src/scm/mod.rs`, `src/scm/ops.rs`, `src/app/scm_ui.rs`.
   - Hacer: el punto 7, con `ScmError::Skipped` y Commit & Push en dos operaciones.
   - Comprobar: `cargo test scm::tests`.
@@ -575,3 +575,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: paso 3. Sin el lanzador también se fijan `MSYSTEM` y `~/bin` en el `PATH`, como hace él: sin ellos, el orden de búsqueda cambiaba.
 - 2026-12-26: paso 4. El hash de `HEAD` entra ya aquí: si cambia fuera de xlr8, una lectura parcial también lee las ramas. Las ramas del autocompletado salen de la misma lectura, sin un `for-each-ref` por pestaña. Sin commits no se lanza `diff HEAD`.
 - 2026-12-26: paso 6. Con las lecturas de la tabla, un hunk pasaba de 6 procesos. Se añade `RefreshScope::Index` para Stage y Unstage de un hunk: no repite `diff HEAD`, porque el archivo no cambia. El diff abierto tampoco vuelve a leer con `git show` el lado que la acción no tocó.
+- 2026-12-26: paso 7. Un push espera a los commits enviados antes en su repositorio, para llevárselos. Clone va en la cola `Network`: no escribe en ningún repositorio existente. Lo que se envía antes de que la ventana sepa de un fallo también responde `Skipped`. `CommitFollowUp` pasa a la interfaz, que envía el push o el sync.

@@ -1,5 +1,5 @@
 //! Write operations of the Source Control panel (SPEC 17), run one at a time
-//! on `scm-worker` with the git CLI (hooks, signing and credential helpers
+//! on the threads of `ScmWorker` with the git CLI (hooks, signing and credential helpers
 //! behave as in the user's terminal).
 
 use std::collections::HashSet;
@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+use super::Queue;
 use super::exec::{GitCmd, GitOutput};
 use super::output::RunEnd;
 use super::patch::{HunkAction, HunkRange, apply_hunk};
@@ -57,8 +58,6 @@ pub enum ScmOp {
         message: String,
         amend: bool,
         stage_all: bool,
-        /// Push or Sync once committed (Commit & Push, Commit & Sync).
-        then: CommitFollowUp,
     },
     AddRemote {
         name: String,
@@ -213,6 +212,22 @@ pub enum ScmOp {
 }
 
 impl ScmOp {
+    /// The thread that runs it. A clone writes in no repository there is.
+    pub fn queue(&self) -> Queue {
+        match self {
+            Self::Push { .. }
+            | Self::Fetch { .. }
+            | Self::Publish { .. }
+            | Self::PublishBranch { .. }
+            | Self::PushTags
+            | Self::Clone { .. } => Queue::Network,
+            Self::GraphPage { .. } | Self::CommitFiles { .. } | Self::StashFiles { .. } => {
+                Queue::Read
+            }
+            _ => Queue::Index,
+        }
+    }
+
     /// What to read again when it ends (SPEC 43).
     pub fn refresh_scope(&self) -> RefreshScope {
         match self {
@@ -228,11 +243,7 @@ impl ScmOp {
             | Self::UnstageAll
             | Self::DiscardAll
             | Self::Ignore(_) => RefreshScope::Files,
-            Self::Commit {
-                then: CommitFollowUp::None,
-                ..
-            }
-            | Self::UndoLastCommit { .. } => RefreshScope::FilesAndHistory,
+            Self::Commit { .. } | Self::UndoLastCommit { .. } => RefreshScope::FilesAndHistory,
             Self::Push { .. }
             | Self::Fetch { .. }
             | Self::PublishBranch { .. }
@@ -277,14 +288,6 @@ impl ScmOp {
 pub enum ConflictSide {
     Ours,
     Theirs,
-}
-
-/// What runs after a successful commit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommitFollowUp {
-    None,
-    Push,
-    Sync,
 }
 
 /// What a checkout does with local changes.
@@ -332,7 +335,7 @@ pub enum ScmReply {
     },
 }
 
-/// What `scm-worker` runs: `op` on the repo at `repo` (its root).
+/// What a queue runs: `op` on the repo at `repo` (its root).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScmRequest {
     pub id: u64,
@@ -350,6 +353,8 @@ pub enum ScmError {
     },
     Timeout,
     Cancelled,
+    /// It did not run: one before it on the same repository failed.
+    Skipped,
     /// Publish needs the GitHub CLI (`gh`), which is not installed.
     GhMissing,
     /// `gh` is installed but not signed in.
@@ -383,6 +388,7 @@ impl fmt::Display for ScmError {
             }
             Self::Timeout => f.write_str("git took too long and was stopped"),
             Self::Cancelled => f.write_str("Cancelled"),
+            Self::Skipped => f.write_str("the action before it failed"),
             Self::HunkMismatch => f.write_str("Hunk changed, refreshing"),
             Self::GhMissing => f.write_str("The GitHub CLI (gh) is not installed"),
             Self::GhSignedOut => f.write_str("The GitHub CLI (gh) is not signed in"),
@@ -414,16 +420,7 @@ pub fn run_with(repo: &Path, op: &ScmOp, cancel: &Arc<AtomicBool>) -> Result<Scm
             message,
             amend,
             stage_all,
-            then,
-        } => {
-            commit(repo, message, *amend, *stage_all)?;
-            match then {
-                CommitFollowUp::None => {}
-                CommitFollowUp::Push => remote::push(repo, false, None, cancel)?,
-                CommitFollowUp::Sync => remote::sync(repo, cancel)?,
-            }
-            Ok(ScmReply::Done)
-        }
+        } => commit(repo, message, *amend, *stage_all).map(|()| ScmReply::Done),
         ScmOp::Fetch { remote, prune, all } => {
             remote::fetch(repo, remote.as_deref(), *prune, *all, cancel).map(|()| ScmReply::Done)
         }
@@ -1316,7 +1313,6 @@ mod tests {
             message: message.to_owned(),
             amend,
             stage_all,
-            then: CommitFollowUp::None,
         }
     }
 
