@@ -256,10 +256,11 @@ impl TestApp {
         self.job(move |host, event_loop| work(host.app.as_mut().expect("an app"), event_loop))
     }
 
-    /// Waits until `done`, at most five seconds.
+    /// Waits until `done`. The limit only ends a test that hangs: a busy
+    /// machine takes seconds to start git.
     pub fn until(&self, what: &str, done: impl Fn(&mut App) -> bool + Send + Sync + 'static) {
         let done = std::sync::Arc::new(done);
-        let limit = Instant::now() + Duration::from_secs(5);
+        let limit = Instant::now() + Duration::from_secs(20);
         loop {
             let check = std::sync::Arc::clone(&done);
             if self.run(move |app, _| check(app)) {
