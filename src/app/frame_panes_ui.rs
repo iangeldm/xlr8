@@ -250,6 +250,8 @@ impl App {
             copied_widget,
             ..
         } = *f;
+        // The other frames that draw it again are the ones that change it.
+        let dragging = self.gutter_drag.is_some();
         let Some(renderer) = &mut self.renderer else {
             return;
         };
@@ -377,13 +379,19 @@ impl App {
                         .as_ref()
                         .map(|r| session_ui::grid_line(r.separator, lines_to_history)),
                 };
-                let snapshot = (!projected_rows.is_empty()).then(|| {
-                    crate::renderer::snapshot_projected_rows(
+                let snapshot = if projected_rows.is_empty() {
+                    None
+                } else {
+                    self.ui_draw.finish_layer();
+                    renderer.repeat_or_snapshot(
+                        &mut tab.drawn_rows,
+                        dragging && highlights == Highlights::default(),
                         &term,
                         &projected_rows,
                         lines_to_history,
+                        &mut self.ui_draw,
                     )
-                });
+                };
                 if matches!(self.prompt, Prompt::Search | Prompt::PasteConfirm(_)) {
                     renderer.update_grid(&mut term, &highlights);
                 } else {
@@ -392,9 +400,9 @@ impl App {
                 (highlights, snapshot)
             };
             // Pass 2 (lock-free): shape, rasterize & upload projected rows.
-            if let Some(snap) = snapshot.as_ref().filter(|s| !s.is_empty()) {
-                self.ui_draw.finish_layer();
-                renderer.emit_projected_snapshot(snap, &highlights, &mut self.ui_draw);
+            if let Some(snap) = snapshot {
+                let drawn = &mut tab.drawn_rows;
+                renderer.emit_rows(snap, &highlights, drawn, dragging, &mut self.ui_draw);
             }
             // Pass 3 (lock-free): sticky header.
             render_blocks_sticky(
@@ -759,6 +767,8 @@ impl App {
         } = *f;
         let FrameData { viewer_editor, .. } = data;
         let Panes { pane_windows, .. } = panes;
+        // The other frames that draw it again are the ones that change it.
+        let dragging = self.gutter_drag.is_some();
         let Some(renderer) = &mut self.renderer else {
             return;
         };
@@ -849,13 +859,20 @@ impl App {
                 &mut self.ui_draw,
                 hits,
             );
-            let snapshot = (!projected_rows.is_empty()).then(|| {
-                let term = tab.session.term().lock();
-                crate::renderer::snapshot_projected_rows(&term, &projected_rows, lines_to_history)
-            });
-            if let Some(snap) = snapshot.as_ref().filter(|s| !s.is_empty()) {
+            if !projected_rows.is_empty() {
                 self.ui_draw.finish_layer();
-                renderer.emit_projected_snapshot(snap, &highlights, &mut self.ui_draw);
+                let (drawn, out) = (&mut tab.drawn_rows, &mut self.ui_draw);
+                let snapshot = renderer.repeat_or_snapshot(
+                    drawn,
+                    dragging && highlights == Highlights::default(),
+                    &tab.session.term().lock(),
+                    &projected_rows,
+                    lines_to_history,
+                    out,
+                );
+                if let Some(snap) = snapshot {
+                    renderer.emit_rows(snap, &highlights, drawn, dragging, out);
+                }
             }
             render_blocks_sticky(
                 &tab.blocks,
@@ -933,9 +950,12 @@ impl App {
                         })
                     })
                     .collect();
-                let snap = crate::renderer::snapshot_projected_rows(&term, &rows, lth);
+                let (drawn, out) = (&mut tab.drawn_rows, &mut self.ui_draw);
+                let snapshot = renderer.repeat_or_snapshot(drawn, dragging, &term, &rows, lth, out);
                 drop(term);
-                renderer.emit_projected_snapshot(&snap, &Highlights::default(), &mut self.ui_draw);
+                if let Some(snap) = snapshot {
+                    renderer.emit_rows(snap, &Highlights::default(), drawn, dragging, out);
+                }
             } else {
                 let top = tab.view.scroll();
                 let indent = tab.view.text().map_or(

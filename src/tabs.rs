@@ -100,6 +100,8 @@ pub struct Tab<S = TermSession> {
     /// Lines in the history when the grid's smooth scroll was last applied
     /// (SPEC 39).
     pub scroll_seen: u64,
+    /// Its rows as they were drawn last, while a divider is dragged.
+    pub drawn_rows: Option<Box<crate::renderer::DrawnRows>>,
 }
 
 impl<S> Tab<S> {
@@ -135,6 +137,7 @@ impl<S> Tab<S> {
             opener: None,
             remote_title: None,
             scroll_seen: 0,
+            drawn_rows: None,
         }
     }
 

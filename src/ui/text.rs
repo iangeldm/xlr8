@@ -69,7 +69,6 @@ struct TextKey {
     font: UiFont,
     size_bits: u32,
     weight: u16,
-    max_width_bits: Option<u32>,
 }
 
 struct BorrowedTextKey<'a> {
@@ -77,36 +76,23 @@ struct BorrowedTextKey<'a> {
     font: UiFont,
     size_bits: u32,
     weight: u16,
-    max_width_bits: Option<u32>,
 }
 
 /// Borrowed lookup view so [`TextCache::shape`] never allocates a `String` on
 /// cache hits.
 trait TextKeyRef {
-    fn parts(&self) -> (&str, UiFont, u32, u16, Option<u32>);
+    fn parts(&self) -> (&str, UiFont, u32, u16);
 }
 
 impl TextKeyRef for TextKey {
-    fn parts(&self) -> (&str, UiFont, u32, u16, Option<u32>) {
-        (
-            self.text.as_str(),
-            self.font,
-            self.size_bits,
-            self.weight,
-            self.max_width_bits,
-        )
+    fn parts(&self) -> (&str, UiFont, u32, u16) {
+        (self.text.as_str(), self.font, self.size_bits, self.weight)
     }
 }
 
 impl TextKeyRef for BorrowedTextKey<'_> {
-    fn parts(&self) -> (&str, UiFont, u32, u16, Option<u32>) {
-        (
-            self.text,
-            self.font,
-            self.size_bits,
-            self.weight,
-            self.max_width_bits,
-        )
+    fn parts(&self) -> (&str, UiFont, u32, u16) {
+        (self.text, self.font, self.size_bits, self.weight)
     }
 }
 
@@ -146,7 +132,10 @@ impl<'a> Borrow<dyn TextKeyRef + 'a> for TextKey {
 
 #[derive(Debug, Clone)]
 struct CacheEntry {
+    /// All of the text.
     shaped: ShapedText,
+    /// What it was cut to, oldest first.
+    cuts: Vec<Cut>,
     last_used: u64,
 }
 
@@ -220,14 +209,27 @@ impl TextCache {
         weight: u16,
         max_width: Option<f32>,
     ) -> &ShapedText {
+        self.shape_cut(fonts, text, font, size_px, weight, max_width, CutAt::End)
+    }
+
+    /// [`Self::shape`], with the ellipsis where `at` says.
+    #[allow(clippy::too_many_arguments)]
+    pub fn shape_cut(
+        &mut self,
+        fonts: &mut FontSet,
+        text: &str,
+        font: UiFont,
+        size_px: f32,
+        weight: u16,
+        max_width: Option<f32>,
+        at: CutAt,
+    ) -> &ShapedText {
         let size_bits = size_px.to_bits();
-        let max_width_bits = max_width.map(f32::to_bits);
         let probe = BorrowedTextKey {
             text,
             font,
             size_bits,
             weight,
-            max_width_bits,
         };
         let probe_ref: &dyn TextKeyRef = &probe;
         self.clock = self.clock.wrapping_add(1);
@@ -240,19 +242,19 @@ impl TextCache {
             {
                 self.shape_calls += 1;
             }
-            let shaped = shape_line(fonts, text, font, size_px, weight, max_width);
+            let shaped = Shaper::new(fonts, font, size_px, weight).shape(text);
             self.shaped_glyphs += shaped.glyphs.len() as u64;
             let key = TextKey {
                 text: text.to_owned(),
                 font,
                 size_bits,
                 weight,
-                max_width_bits,
             };
             self.entries.insert(
                 key,
                 CacheEntry {
                     shaped,
+                    cuts: Vec::new(),
                     last_used: tick,
                 },
             );
@@ -263,87 +265,163 @@ impl TextCache {
             // Inserted right above when it was missing.
             .expect("entry just inserted or confirmed present");
         entry.last_used = tick;
-        &entry.shaped
+        let Some(max_w) = max_width.filter(|&w| entry.shaped.width > w && !text.is_empty()) else {
+            return &entry.shaped;
+        };
+        // A few pixels more or less rarely let another letter in.
+        let fits = |cut: &Cut| cut.at == at && cut.fits(max_w);
+        let known = entry.cuts.iter().position(fits);
+        let index = known.unwrap_or_else(|| {
+            #[cfg(test)]
+            {
+                self.shape_calls += 1;
+            }
+            let mut shaper = Shaper::new(fonts, font, size_px, weight);
+            let cut = shaper.cut(text, entry.shaped.width, max_w, at);
+            self.shaped_glyphs += cut.shaped.glyphs.len() as u64;
+            if entry.cuts.len() == MAX_CUTS {
+                entry.cuts.remove(0);
+            }
+            entry.cuts.push(cut);
+            entry.cuts.len() - 1
+        });
+        &entry.cuts[index].shaped
     }
 }
 
-fn shape_line(
-    fonts: &mut FontSet,
-    text: &str,
+/// Cuts kept of a text: the ones a divider goes through, there and back.
+const MAX_CUTS: usize = 32;
+
+/// Where a text that does not fit loses its letters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CutAt {
+    End,
+    Middle,
+}
+
+impl CutAt {
+    /// `text`, whose characters start at `starts`, with only `keep` of them.
+    fn cut(self, text: &str, starts: &[usize], keep: usize) -> String {
+        let head = match self {
+            Self::End => keep,
+            Self::Middle => keep / 2,
+        };
+        let start = |i: usize| starts.get(i).copied().unwrap_or(text.len());
+        let tail = start(starts.len() - (keep - head));
+        format!("{}…{}", &text[..start(head)], &text[tail..])
+    }
+}
+
+/// A text that did not fit, with its ellipsis.
+#[derive(Debug, Clone)]
+struct Cut {
+    at: CutAt,
+    shaped: ShapedText,
+    /// The same for every width from this one to `under`, where one letter
+    /// more fits.
+    from: f32,
+    under: f32,
+}
+
+impl Cut {
+    fn fits(&self, max_w: f32) -> bool {
+        (self.from..self.under).contains(&max_w)
+    }
+}
+
+/// Shapes texts of a font, a size and a weight.
+struct Shaper<'a> {
+    fonts: &'a mut FontSet,
     font: UiFont,
     size_px: f32,
+    line_height: f32,
     weight: u16,
-    max_width: Option<f32>,
-) -> ShapedText {
-    let size_px = size_px.max(1.0);
-    let line_height = match font {
-        UiFont::Icon => size_px.round().max(1.0),
-        UiFont::Sans | UiFont::Italic | UiFont::Mono | UiFont::Preview => {
-            (size_px * 1.3).round().max(size_px)
-        }
-    };
-    let mono_family = match font {
-        UiFont::Preview => fonts.preview_family().to_owned(),
-        _ => fonts.primary_family().to_owned(),
-    };
-    let family = match font {
-        UiFont::Sans | UiFont::Italic => Family::SansSerif,
-        UiFont::Mono | UiFont::Preview => Family::Name(&mono_family),
-        UiFont::Icon => Family::Name(ICON_FAMILY),
-    };
-    let mut attrs = Attrs::new().family(family).weight(Weight(weight));
-    if font == UiFont::Italic {
-        attrs = attrs.style(Style::Italic);
-    }
-    let full = shape_raw(fonts, text, &attrs, size_px, line_height);
+    mono_family: String,
+}
 
-    let Some(max_w) = max_width else {
-        return full;
-    };
-    if full.width <= max_w || text.is_empty() {
-        return full;
-    }
-
-    // Truncate with an ellipsis using binary search over char boundaries.
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let mut lo = 0usize;
-    let mut hi = chars.len();
-    let mut best: Option<ShapedText> = None;
-
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        let byte_end = if mid < chars.len() {
-            chars[mid].0
-        } else {
-            text.len()
+impl<'a> Shaper<'a> {
+    fn new(fonts: &'a mut FontSet, font: UiFont, size_px: f32, weight: u16) -> Self {
+        let size_px = size_px.max(1.0);
+        let line_height = match font {
+            UiFont::Icon => size_px.round().max(1.0),
+            UiFont::Sans | UiFont::Italic | UiFont::Mono | UiFont::Preview => {
+                (size_px * 1.3).round().max(size_px)
+            }
         };
-        let mut candidate = String::with_capacity(byte_end + 3);
-        candidate.push_str(&text[..byte_end]);
-        candidate.push('…');
-        let shaped = shape_raw(fonts, &candidate, &attrs, size_px, line_height);
-        if shaped.width <= max_w {
-            best = Some(shaped);
-            lo = mid;
-        } else {
-            hi = mid - 1;
+        let mono_family = match font {
+            UiFont::Preview => fonts.preview_family().to_owned(),
+            _ => fonts.primary_family().to_owned(),
+        };
+        Self {
+            fonts,
+            font,
+            size_px,
+            line_height,
+            weight,
+            mono_family,
         }
     }
 
-    let mut out = best.unwrap_or_else(|| {
-        let ellipsis = shape_raw(fonts, "…", &attrs, size_px, line_height);
-        if ellipsis.width <= max_w {
-            ellipsis
-        } else {
-            ShapedText {
-                width: 0.0,
-                height: line_height,
-                glyphs: Arc::from([]),
-                truncated: true,
+    fn shape(&mut self, text: &str) -> ShapedText {
+        let family = match self.font {
+            UiFont::Sans | UiFont::Italic => Family::SansSerif,
+            UiFont::Mono | UiFont::Preview => Family::Name(&self.mono_family),
+            UiFont::Icon => Family::Name(ICON_FAMILY),
+        };
+        let mut attrs = Attrs::new().family(family).weight(Weight(self.weight));
+        if self.font == UiFont::Italic {
+            attrs = attrs.style(Style::Italic);
+        }
+        shape_raw(self.fonts, text, &attrs, self.size_px, self.line_height)
+    }
+
+    /// `text`, `full` wide and wider than `max_w`, with an ellipsis: binary
+    /// search over char boundaries.
+    fn cut(&mut self, text: &str, full: f32, max_w: f32, at: CutAt) -> Cut {
+        let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+        // Of characters: `lo` fit, and more than `hi` do not.
+        let (mut lo, mut hi) = (0, starts.len() - 1);
+        let mut best: Option<ShapedText> = None;
+        let mut under = f32::INFINITY;
+        // What would fit if every letter were as wide, and around it.
+        let guess = ((max_w - self.size_px).max(0.0) / full * starts.len() as f32) as usize;
+        let mut near = [guess, guess + 1].into_iter();
+        while lo < hi {
+            let guess = near.next().filter(|g| (lo + 1..=hi).contains(g));
+            let mid = guess.unwrap_or((lo + hi).div_ceil(2));
+            let shaped = self.shape(&at.cut(text, &starts, mid));
+            if shaped.width <= max_w {
+                best = Some(shaped);
+                lo = mid;
+            } else {
+                under = under.min(shaped.width);
+                hi = mid - 1;
             }
         }
-    });
-    out.truncated = true;
-    out
+        // All of it plus the ellipsis is wider than all of it.
+        let under = under.min(full);
+        let mut shaped = best.unwrap_or_else(|| self.shape("…"));
+        let mut from = shaped.width;
+        let mut limit = under;
+        if shaped.width > max_w {
+            // Not even the ellipsis.
+            limit = shaped.width;
+            from = f32::NEG_INFINITY;
+            shaped = ShapedText {
+                width: 0.0,
+                height: self.line_height,
+                glyphs: Arc::from([]),
+                truncated: true,
+            };
+        }
+        shaped.truncated = true;
+        Cut {
+            at,
+            shaped,
+            from,
+            under: limit,
+        }
+    }
 }
 
 /// Whether `cluster` shows as an emoji by default, or because a variant
@@ -444,6 +522,42 @@ mod tests {
             .width;
         assert_eq!(w1, w2);
         assert_eq!(cache.shape_calls, 1);
+    }
+
+    #[test]
+    fn a_cut_text_is_kept_while_the_same_letters_fit() {
+        let mut fonts = test_fonts();
+        let (mut kept, text) = (TextCache::new(), "src/app/frame_panes_ui.rs — working tree");
+        let glyphs = |cache: &mut TextCache, fonts: &mut FontSet, w: f32, at| {
+            let shaped = cache.shape_cut(fonts, text, UiFont::Sans, 13.0, 400, Some(w), at);
+            assert!(shaped.width <= w);
+            (shaped.glyphs.to_vec(), shaped.truncated)
+        };
+        // Every width, as a divider being dragged does, there and back.
+        for at in [CutAt::End, CutAt::Middle] {
+            for w in (0..320).chain((0..320).rev()) {
+                let w = w as f32;
+                let fresh = glyphs(&mut TextCache::new(), &mut fonts, w, at);
+                assert_eq!(glyphs(&mut kept, &mut fonts, w, at), fresh, "{at:?} {w}");
+            }
+        }
+        // The whole one, and one cut for each letter and for none, each way.
+        let most = 1 + 4 * (text.chars().count() + 2);
+        assert!(kept.shape_calls <= most, "{}", kept.shape_calls);
+        // Nothing to cut.
+        let empty = kept.shape(&mut fonts, "", UiFont::Sans, 13.0, 400, Some(-1.0));
+        assert!(!empty.truncated);
+    }
+
+    #[test]
+    fn a_cut_in_the_middle_keeps_both_ends() {
+        let text = "añb—cd";
+        let starts: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+        let cut = |at: CutAt, keep| at.cut(text, &starts, keep);
+        assert_eq!(cut(CutAt::Middle, 5), "añ…—cd");
+        assert_eq!(cut(CutAt::Middle, 1), "…d");
+        assert_eq!(cut(CutAt::End, 3), "añb…");
+        assert_eq!(cut(CutAt::End, 0), "…");
     }
 
     #[test]

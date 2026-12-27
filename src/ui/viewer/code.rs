@@ -147,6 +147,7 @@ fn draw_wavy_underline(p: &mut Painter, x0: f32, uy: f32, w: f32, color: [f32; 4
 /// The painted text of `line` in display columns `[first, first + count)`
 /// (tabs expanded to stops of `tab_size`, `…` past [`MAX_PAINTED_CHARS`]), split
 /// where the color of `spans` changes.
+#[cfg(test)]
 pub fn painted_runs_with_tab(
     line: &str,
     spans: &[StyledSpan],
@@ -172,15 +173,16 @@ pub fn painted_runs_into(
     starts: &[usize],
     runs: &mut Vec<Run>,
 ) {
-    runs.clear();
     let end = first.saturating_add(count);
+    // The ones of the line before are written over: their text has room.
+    let mut used = 0;
     // Where the last run ends; `None`: nothing goes after it.
     let mut last_end_col = None;
     let mut push = |cell: Cell, color: SyntaxColor, bold: bool| {
         let col = drawn(starts, cell.col);
         let is_loose = cell.is_loose();
         let after = (!is_loose).then_some(col + cell.width);
-        if let Some(last) = runs.last_mut()
+        if let Some(last) = runs[..used].last_mut()
             && !is_loose
             && last.color == color
             && last.bold == bold
@@ -190,14 +192,19 @@ pub fn painted_runs_into(
             last_end_col = after;
             return;
         }
-        let mut text = String::with_capacity(16);
-        text.push_str(cell.text);
-        runs.push(Run {
-            col,
-            text,
-            color,
-            bold,
-        });
+        if used == runs.len() {
+            runs.push(Run {
+                col,
+                text: String::with_capacity(16),
+                color,
+                bold,
+            });
+        }
+        let run = &mut runs[used];
+        (run.col, run.color, run.bold) = (col, color, bold);
+        run.text.clear();
+        run.text.push_str(cell.text);
+        used += 1;
         last_end_col = after;
     };
     let mut si = 0usize;
@@ -238,10 +245,11 @@ pub fn painted_runs_into(
             push(cell, color, bold);
         }
     }
+    runs.truncate(used);
 }
 
 /// Formats `n` in base-10 into a stack buffer without heap allocation.
-fn format_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
+pub(super) fn format_usize_stack(mut n: usize, buf: &mut [u8; 20]) -> &str {
     let mut i = buf.len();
     loop {
         i -= 1;
@@ -860,6 +868,18 @@ mod tests {
 
     fn painted_runs(line: &str, spans: &[StyledSpan], first: usize, count: usize) -> Vec<Run> {
         painted_runs_with_tab(line, spans, first, count, TAB_WIDTH)
+    }
+
+    #[test]
+    fn the_runs_of_another_line_leave_nothing_behind() {
+        let mut runs = Vec::new();
+        let long = "a\u{1F600}b\u{1F600}c";
+        painted_runs_into(long, &[], 0, 40, 4, &[], &mut runs);
+        assert!(runs.len() > 2);
+        for line in ["xy", "", long] {
+            painted_runs_into(line, &[], 0, 40, 4, &[], &mut runs);
+            assert_eq!(runs, painted_runs_with_tab(line, &[], 0, 40, 4), "{line}");
+        }
     }
 
     #[test]

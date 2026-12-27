@@ -25,7 +25,7 @@ use super::super::state::{HitRegion, UiState, WidgetId};
 use super::super::text::UiFont;
 use super::super::widgets::{Interaction, Painter};
 use super::code::{
-    self, column_of_byte_tab, display_columns_tab, painted_runs_with_tab, resolve_color,
+    self, Run, column_of_byte_tab, display_columns_tab, painted_runs_into, resolve_color,
 };
 use super::diff_edit::unfold_opened;
 use super::media::{self, MediaView};
@@ -912,6 +912,7 @@ pub(super) fn render_diff_body(
     };
     // Where the new side is, and its text in there.
     let (new_side, new_text);
+    let mut runs = Vec::new();
 
     match view.shown {
         DiffLayout::Inline => {
@@ -962,7 +963,7 @@ pub(super) fn render_diff_body(
                     &mut view.hl_old
                 };
                 let texts = Texts::of(&model, hidden.as_ref(), editor.as_deref());
-                paint_cell(p, &code, hl, &geo, texts, &cell, matches, y);
+                paint_cell(p, &code, hl, &geo, texts, &mut runs, &cell, matches, y);
             }
         }
         DiffLayout::SideBySide => {
@@ -1045,7 +1046,7 @@ pub(super) fn render_diff_body(
                         &mut view.hl_old
                     };
                     let texts = Texts::of(&model, hidden.as_ref(), editor.as_deref());
-                    paint_cell(p, &code, hl, &geo, texts, &cell, matches, y);
+                    paint_cell(p, &code, hl, &geo, texts, &mut runs, &cell, matches, y);
                 }
             }
         }
@@ -1157,6 +1158,7 @@ fn paint_cell(
     hl: &mut HighlightCache,
     geo: &Geo,
     texts: Texts,
+    runs: &mut Vec<Run>,
     cell: &Cell,
     search: Option<(&ViewerSearch, u32)>,
     y: f32,
@@ -1179,7 +1181,13 @@ fn paint_cell(
         if let Some(n) = number
             && w > 0.0
         {
-            let shaped = p.text(&n.to_string(), UiFont::Mono, size, WEIGHT_REGULAR, None);
+            let shaped = p.text(
+                super::code::format_usize_stack(n as usize, &mut [0; 20]),
+                UiFont::Mono,
+                size,
+                WEIGHT_REGULAR,
+                None,
+            );
             let nx = x + w - p.s(SPACE[2]) - shaped.width;
             p.emit_centered_y(&shaped, nx, y, line_h, muted, cell.clip);
         }
@@ -1261,7 +1269,8 @@ fn paint_cell(
         Some(_) => &[],
         None => hl.get(n - 1).unwrap_or(&[]),
     };
-    for run in painted_runs_with_tab(line, spans, col0, cols, geo.tab) {
+    painted_runs_into(line, spans, col0, cols, geo.tab, &[], runs);
+    for run in &*runs {
         if run.text.trim_end().is_empty() {
             continue;
         }

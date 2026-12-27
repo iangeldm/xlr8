@@ -44,7 +44,7 @@ use crate::files::tree::GitBadge;
 use crate::renderer::Renderer;
 
 use super::design::{
-    self, CAPTION, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, MONO, SPACE, TypeStyle, metric_control_h,
+    self, CAPTION, ICON_MD, ICON_SM, LABEL, LABEL_STRONG, MONO, SPACE, metric_control_h,
     metric_row_compact_h, metric_titlebar_h, radius_md, radius_sm,
 };
 use super::files::file_icons::file_icon;
@@ -53,7 +53,7 @@ use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::primitives::UiDrawList;
 use super::state::{HitRegion, UiState, WidgetId};
-use super::text::{ShapedText, TextCache};
+use super::text::TextCache;
 use super::widgets::{self, ButtonKind, EditView, Painter};
 use crate::files::diff::DiffMode;
 use crate::media::{MediaKind, SNIFF_BYTES};
@@ -3301,7 +3301,7 @@ fn render_header(
     let dot = if info.dirty { p.s(8.0) + gap } else { 0.0 };
     let max_w = (right - gap - badge_w - ro_w - dot - x).max(0.0);
     let style = if compact { LABEL_STRONG } else { MONO };
-    let path = truncate_middle(p, &info.title, max_w, style);
+    let path = p.styled_middle(&info.title, style, max_w);
     let fg = p.fg(1.0);
     p.emit_centered_y(&path, x, header.y, header.h, fg, header);
     x += path.width + gap;
@@ -3833,34 +3833,6 @@ pub fn language_label(path: &Path) -> &'static str {
         "wgsl" | "glsl" | "hlsl" => "Shader",
         _ => "Plain Text",
     }
-}
-
-/// `text` in [`MONO`], cut in the middle with `…` to fit `max_w`.
-fn truncate_middle(p: &mut Painter, text: &str, max_w: f32, style: TypeStyle) -> ShapedText {
-    let full = p.styled(text, style, None);
-    if full.width <= max_w {
-        return full;
-    }
-    let chars: Vec<char> = text.chars().collect();
-    let (mut lo, mut hi) = (0usize, chars.len());
-    let cut = |keep: usize| -> String {
-        let head = keep / 2;
-        let tail = keep - head;
-        let mut s: String = chars[..head].iter().collect();
-        s.push('…');
-        s.extend(&chars[chars.len() - tail..]);
-        s
-    };
-    // The most characters that still fit.
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        if p.styled(&cut(mid), style, None).width <= max_w {
-            lo = mid;
-        } else {
-            hi = mid - 1;
-        }
-    }
-    p.styled(&cut(lo), style, None)
 }
 
 /// A plain-text toggle of a compact header, its right edge at `right`:

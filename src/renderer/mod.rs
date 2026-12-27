@@ -15,8 +15,8 @@ pub mod palette;
 mod text_gamma;
 
 pub use self::grid::{
-    GridLayout, Highlights, ProjectedRow, ProjectedRowsSnapshot, ViewportInsets, has_damage,
-    snapshot_projected_rows,
+    DrawnRows, GridLayout, Highlights, ProjectedRow, ProjectedRowsSnapshot, ViewportInsets,
+    has_damage, snapshot_projected_rows,
 };
 
 use std::error::Error;
@@ -44,7 +44,7 @@ use self::palette::Palette;
 use crate::bench::{FrameStats, RssStep};
 use crate::config::theme::Theme;
 use crate::media::{DecodedImage, ImageId};
-use crate::ui::primitives::{RectInstance, UiDrawList, UiGlyphInstance};
+use crate::ui::primitives::{RectInstance, UiDrawList, UiGlyphInstance, UiLayer};
 use crate::ui::surface::LastFrame;
 
 /// Background pass shader.
@@ -231,6 +231,8 @@ pub struct Renderer {
     glyphs_dropped: bool,
     /// Changes when what was drawn before may point to other glyphs.
     glyph_gen: u64,
+    /// Changes with it, and with the theme.
+    look_gen: u64,
     cursor: CursorState,
     /// When the cursor blink phase changes next; `None` when not blinking.
     next_blink: Option<Instant>,
@@ -486,6 +488,7 @@ impl Renderer {
             insets: ViewportInsets::default(),
             full_damage: true,
             glyph_gen: 0,
+            look_gen: 0,
             glyphs_dropped: false,
         })
     }
@@ -703,8 +706,9 @@ impl Renderer {
             if entry.size[0] == 0 || entry.size[1] == 0 {
                 continue;
             }
-            let x = (pos[0] + g.x + f32::from(entry.offset[0])).round();
-            let y = (pos[1] + g.y - f32::from(entry.offset[1])).round();
+            // Whole pixels, as all they are made of.
+            let x = pos[0] + g.x + f32::from(entry.offset[0]);
+            let y = pos[1] + g.y - f32::from(entry.offset[1]);
             out.push_glyph(glyph_quad(&entry, [x, y], color, clip));
         }
         self.sync_atlas_events();
@@ -830,6 +834,7 @@ impl Renderer {
         }
         if events.reset || events.texture_changed {
             self.glyph_gen += 1;
+            self.look_gen += 1;
         }
     }
 
@@ -844,6 +849,7 @@ impl Renderer {
         self.icon_layers.clear();
         self.clear_emoji();
         self.glyph_gen += 1;
+        self.look_gen += 1;
         self.sync_atlas_events();
         self.full_damage = true;
     }
@@ -912,6 +918,7 @@ impl Renderer {
         );
         self.grid.set_palette(palette.clone());
         self.palette = palette;
+        self.look_gen += 1;
         self.full_damage = true;
     }
 
@@ -1046,6 +1053,46 @@ impl Renderer {
 
     /// Projects terminal cells from a pre-captured [`ProjectedRowsSnapshot`]
     /// into `out` without holding `term.lock()` (SPEC 20).
+    /// With `repeat`, draws what `drawn` has if the `rows` of `term` are
+    /// still the same. Otherwise returns them, for [`Self::emit_rows`]
+    /// without the lock.
+    pub fn repeat_or_snapshot<T: EventListener>(
+        &self,
+        drawn: &mut Option<Box<DrawnRows>>,
+        repeat: bool,
+        term: &Term<T>,
+        rows: &[ProjectedRow],
+        lines_to_history: u64,
+        out: &mut UiDrawList,
+    ) -> Option<ProjectedRowsSnapshot> {
+        let look = (self.cell, self.look_gen);
+        if let Some(last) = drawn.as_ref().filter(|_| repeat)
+            && last.repeat(term, rows, lines_to_history, look, out)
+        {
+            return None;
+        }
+        *drawn = None;
+        Some(snapshot_projected_rows(term, rows, lines_to_history))
+    }
+
+    /// Draws `snapshot`. With `keep`, and nothing highlighted, `drawn` can
+    /// repeat it.
+    pub fn emit_rows(
+        &mut self,
+        snapshot: ProjectedRowsSnapshot,
+        highlights: &Highlights,
+        drawn: &mut Option<Box<DrawnRows>>,
+        keep: bool,
+        out: &mut UiDrawList,
+    ) {
+        let from = (out.rects.len(), out.glyphs.len());
+        self.emit_projected_snapshot(&snapshot, highlights, out);
+        if keep && *highlights == Highlights::default() {
+            let look = (self.cell, self.look_gen);
+            *drawn = Some(Box::new(DrawnRows::new(snapshot, look, out, from)));
+        }
+    }
+
     pub fn emit_projected_snapshot(
         &mut self,
         snapshot: &ProjectedRowsSnapshot,
@@ -1318,6 +1365,7 @@ impl Renderer {
         // Taken while the layers borrow the list.
         let image_ids = std::mem::take(&mut ui.image_ids);
         let ui_layers = if ui.is_empty() { &[][..] } else { ui.layers() };
+        let ui_layers = joined_layers(ui_layers);
         let globals = globals(
             [self.config.width, self.config.height],
             self.cell,
@@ -1565,7 +1613,7 @@ impl Renderer {
                         pass.set_scissor_rect(x, y, w, h);
                     }
                 }
-                for layer in ui_layers {
+                for layer in &ui_layers {
                     if !layer.rects.is_empty()
                         && let Some(buf) = &self.ui_rects
                     {
@@ -1653,6 +1701,7 @@ impl Renderer {
         frame.present();
         if self.emoji.known.len() > MAX_EMOJI {
             self.glyph_gen += 1;
+            self.look_gen += 1;
             self.clear_emoji();
         }
         if let (Some(stats), Some(start)) = (&mut self.stats, self.frame_start.take()) {
@@ -1673,15 +1722,21 @@ impl Renderer {
         let size = [self.config.width, self.config.height];
         let pixels = |[_, _, w, h]: [u32; 4]| u64::from(w) * u64::from(h);
         let mut parts: Vec<[u32; 4]> = Vec::new();
-        for part in areas?.into_iter().map(|a| a.pixels(size)) {
-            // Not twice what another one has.
-            if parts.iter().any(|&p| overlap(p, part) == part) {
-                continue;
-            }
-            parts.retain(|&p| overlap(p, part) != p);
-            parts.push(part);
+        let changed = areas?.into_iter().map(|a| a.pixels(size));
+        for part in changed.filter(|&p| pixels(p) > 0) {
+            // Each part goes through every layer: side by side they are one,
+            // and so is what another one has already.
+            let mut all = part;
+            parts.retain(|&p| {
+                let both = around(all, p);
+                let apart = pixels(both) > (pixels(all) + pixels(p)) * 11 / 10;
+                if !apart {
+                    all = both;
+                }
+                apart
+            });
+            parts.push(all);
         }
-        parts.retain(|&p| pixels(p) > 0);
         let share = parts.iter().map(|&p| pixels(p)).sum::<u64>() as f32;
         let window = pixels([0, 0, size[0], size[1]]) as f32;
         (share <= window * SCENE_PART).then_some(parts)
@@ -1786,6 +1841,39 @@ impl Renderer {
     pub fn drop_scene(&mut self) {
         self.scene = None;
     }
+}
+
+/// `layers` with the ones that paint the same together: a draw for each kind
+/// of a layer costs more than its instances.
+fn joined_layers(layers: &[UiLayer]) -> Vec<UiLayer> {
+    let mut out: Vec<UiLayer> = Vec::with_capacity(layers.len());
+    for layer in layers {
+        if let Some(last) = out.last_mut() {
+            // Rects, then images, then glyphs, one after another.
+            let in_order = (layer.rects.is_empty()
+                || last.images.is_empty() && last.glyphs.is_empty())
+                && (layer.images.is_empty() || last.glyphs.is_empty());
+            let follows = last.rects.end == layer.rects.start
+                && last.images.end == layer.images.start
+                && last.glyphs.end == layer.glyphs.start;
+            if in_order && follows {
+                last.rects.end = layer.rects.end;
+                last.images.end = layer.images.end;
+                last.glyphs.end = layer.glyphs.end;
+                continue;
+            }
+        }
+        out.push(layer.clone());
+    }
+    out
+}
+
+/// The smallest rectangle with `a` and `b` inside, each `[x, y, w, h]`.
+fn around(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+    let right = (a[0] + a[2]).max(b[0] + b[2]);
+    let bottom = (a[1] + a[3]).max(b[1] + b[3]);
+    [x, y, right - x, bottom - y]
 }
 
 /// The pixels in both `a` and `b`, each `[x, y, w, h]`.
@@ -2165,6 +2253,31 @@ mod tests {
 
     use wgpu::PresentMode::{AutoNoVsync, Fifo, FifoRelaxed, Immediate, Mailbox};
     use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8UnormSrgb, Rgba16Float};
+
+    #[test]
+    fn layers_are_joined_only_if_they_paint_in_the_same_order() {
+        let layer = |rects, images, glyphs| UiLayer {
+            rects,
+            images,
+            glyphs,
+        };
+        let joined = joined_layers(&[
+            layer(0..2, 0..0, 0..0),
+            layer(2..3, 0..0, 0..4),
+            layer(3..3, 0..0, 4..6),
+            // Its rects go over those glyphs.
+            layer(3..5, 0..1, 6..6),
+            // An image over glyphs.
+            layer(5..5, 1..1, 6..7),
+            layer(5..5, 1..2, 7..7),
+        ]);
+        let expected = [
+            layer(0..3, 0..0, 0..6),
+            layer(3..5, 0..1, 6..7),
+            layer(5..5, 1..2, 7..7),
+        ];
+        assert_eq!(joined, expected);
+    }
 
     #[test]
     fn present_mode_prefers_mailbox_then_fifo() {

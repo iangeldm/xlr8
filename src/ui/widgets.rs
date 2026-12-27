@@ -25,7 +25,7 @@ use super::icons::Icon;
 use super::layout::{Rect, rgba};
 use super::primitives::{RectInstance, UiDrawList};
 use super::state::{HitRegion, UiState, WidgetId};
-use super::text::{ShapedText, TextCache, UiFont};
+use super::text::{CutAt, ShapedText, TextCache, UiFont};
 
 /// Between the edge of the window and the frame of a whole view.
 const VIEW_FRAME_GAP: f32 = 6.0;
@@ -152,6 +152,23 @@ impl<'a> Painter<'a> {
     pub fn styled(&mut self, text: &str, style: TypeStyle, max_w: Option<f32>) -> ShapedText {
         let size = style.size * design::shape().text_scale();
         self.text(text, style.font, size, style.weight, max_w)
+    }
+
+    /// [`Self::styled`], cut in the middle to fit `max_w`.
+    pub fn styled_middle(&mut self, text: &str, style: TypeStyle, max_w: f32) -> ShapedText {
+        let px = glyph_px(style.size * design::shape().text_scale() * self.scale);
+        let (fonts, max_w) = (self.renderer.fonts_mut(), Some(max_w));
+        self.text_cache
+            .shape_cut(
+                fonts,
+                text,
+                style.font,
+                px,
+                style.weight,
+                max_w,
+                CutAt::Middle,
+            )
+            .clone()
     }
 
     pub fn emit(&mut self, shaped: &ShapedText, x: f32, y: f32, color: [f32; 4], clip: Rect) {

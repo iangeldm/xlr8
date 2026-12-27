@@ -746,12 +746,6 @@ struct ProjectedSnapshotRow {
     cells: Vec<Cell>,
 }
 
-impl ProjectedRowsSnapshot {
-    pub fn is_empty(&self) -> bool {
-        self.rows.is_empty()
-    }
-}
-
 /// Captures only the visible projected rows from `term` under lock (pure memory
 /// copy, no shaping or GPU work).
 pub fn snapshot_projected_rows<T: EventListener>(
@@ -785,6 +779,88 @@ pub fn snapshot_projected_rows<T: EventListener>(
         cols,
         colors: Box::new(*term.colors()),
         rows: snapped,
+    }
+}
+
+/// What the rows of a terminal drew, to draw them again while its cells are
+/// the same and only their place or their clip changes: the terminal next to
+/// a divider being dragged (SPEC 43).
+pub struct DrawnRows {
+    snapshot: ProjectedRowsSnapshot,
+    /// Of the font and the theme, and of the atlas.
+    look: (CellMetrics, u64),
+    rects: Vec<RectInstance>,
+    glyphs: Vec<UiGlyphInstance>,
+}
+
+impl DrawnRows {
+    /// Keeps what `out` has from the instances `from`: rectangles and glyphs.
+    pub fn new(
+        snapshot: ProjectedRowsSnapshot,
+        look: (CellMetrics, u64),
+        out: &UiDrawList,
+        from: (usize, usize),
+    ) -> Self {
+        Self {
+            snapshot,
+            look,
+            rects: out.rects[from.0..].to_vec(),
+            glyphs: out.glyphs[from.1..].to_vec(),
+        }
+    }
+
+    /// Draws them where `rows` places them now. `false` if something else
+    /// is different.
+    pub fn repeat<T: EventListener>(
+        &self,
+        term: &Term<T>,
+        rows: &[ProjectedRow],
+        lines_to_history: u64,
+        look: (CellMetrics, u64),
+        out: &mut UiDrawList,
+    ) -> bool {
+        let old = &self.snapshot;
+        let (Some(a), Some(b)) = (old.rows.first(), rows.first()) else {
+            return false;
+        };
+        let (dx, dy) = (b.x_px - a.proj.x_px, b.y_px - a.proj.y_px);
+        let clip = b.clip;
+        let (grid, colors) = (term.grid(), term.colors());
+        let moved = |(a, b): (&ProjectedSnapshotRow, &ProjectedRow)| {
+            let line = abs_line_to_grid_line(
+                b.abs_line,
+                lines_to_history,
+                grid.history_size(),
+                term.screen_lines(),
+            );
+            b.x_px - a.proj.x_px == dx
+                && b.y_px - a.proj.y_px == dy
+                && b.clip == clip
+                && line.is_some_and(|line| a.cells[..] == grid[line][..])
+        };
+        let same = self.look == look
+            // Another fraction of a pixel rounds each letter anew.
+            && dx.fract() == 0.0
+            && dy.fract() == 0.0
+            && (old.cols, old.rows.len()) == (term.columns(), rows.len())
+            && (0..alacritty_terminal::term::color::COUNT).all(|i| old.colors[i] == colors[i])
+            && old.rows.iter().zip(rows).all(moved);
+        if !same {
+            return false;
+        }
+        for rect in &self.rects {
+            let pos = [rect.pos[0] + dx, rect.pos[1] + dy];
+            out.push_rect(RectInstance { pos, clip, ..*rect });
+        }
+        for glyph in &self.glyphs {
+            let pos = [glyph.pos[0] + dx, glyph.pos[1] + dy];
+            out.push_glyph(UiGlyphInstance {
+                pos,
+                clip,
+                ..*glyph
+            });
+        }
+        true
     }
 }
 
@@ -1001,6 +1077,55 @@ mod tests {
     fn type_bytes(term: &mut Term<VoidListener>, input: &[u8]) {
         let mut parser: Processor<StdSyncHandler> = Processor::new();
         parser.advance(term, input);
+    }
+
+    #[test]
+    fn drawn_rows_are_repeated_only_while_the_cells_are_the_same() {
+        let palette = Palette::from(&crate::config::theme::Theme::base(
+            crate::config::theme::Variant::Dark,
+        ));
+        let look = |number: u64| (LAYOUT.cell, number);
+        let rows = |x: f32, w: f32| -> Vec<ProjectedRow> {
+            let row = |i: u64| ProjectedRow {
+                abs_line: AbsLine(i),
+                x_px: x,
+                y_px: 10.0 + i as f32 * LAYOUT.cell.height,
+                clip: [x, 0.0, w, 100.0],
+            };
+            (0..2).map(row).collect()
+        };
+        let mut term = term_with(6, 2, b"ab\x1b[41mc\r\nd");
+        let draw = |term: &Term<VoidListener>, x, w| {
+            let snap = snapshot_projected_rows(term, &rows(x, w), 0);
+            let mut out = UiDrawList::default();
+            let none = Highlights::default();
+            emit_projected_snapshot(
+                &snap,
+                &none,
+                LAYOUT.cell,
+                &palette,
+                &mut FakeGlyphs,
+                &mut out,
+            );
+            (snap, out)
+        };
+        let (snap, out) = draw(&term, 20.0, 50.0);
+        let drawn = DrawnRows::new(snap, look(1), &out, (0, 0));
+        // Moved and cut: the same as drawing them there.
+        let (_, fresh) = draw(&term, 23.0, 40.0);
+        let mut again = UiDrawList::default();
+        let mut repeat = |term: &Term<VoidListener>, x, number| {
+            drawn.repeat(term, &rows(x, 40.0), 0, look(number), &mut again)
+        };
+        assert!(repeat(&term, 23.0, 1));
+        // Another atlas, half a pixel, or other cells.
+        assert!(!repeat(&term, 23.0, 2));
+        assert!(!repeat(&term, 23.5, 1));
+        type_bytes(&mut term, b"e");
+        assert!(!repeat(&term, 23.0, 1));
+        assert_eq!(again.glyphs, fresh.glyphs);
+        assert_eq!(again.rects, fresh.rects);
+        assert!(!again.rects.is_empty());
     }
 
     #[test]

@@ -886,7 +886,7 @@ impl App {
                 last_sent: now,
                 dirty: false,
             });
-            self.schedule_redraw();
+            self.schedule_redraw_of(Dirty::PANES);
             None
         } else {
             Some(next_at)
