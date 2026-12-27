@@ -86,6 +86,14 @@ pub(super) struct PendingScm {
     touched: super::Touched,
 }
 
+impl PendingScm {
+    /// It does not run if `before`, which has just ended, failed.
+    fn waited_for(&self, before: &Self) -> bool {
+        let index = |p: &Self| p.queue == Queue::Index;
+        index(self) && index(before) && self.repo == before.repo && !self.awaiting_refresh
+    }
+}
+
 /// A network operation that needs a remote when the branch has no
 /// upstream (chosen in the picker when the repo has several and no
 /// `origin`).
@@ -151,8 +159,13 @@ pub(super) enum CommitFollowUp {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum ScmFollow {
     None,
-    /// A commit: the repo's message box empties, and then this runs.
-    Committed(CommitFollowUp),
+    /// A commit: what runs after it.
+    Committed {
+        then: CommitFollowUp,
+        /// What the message box had, if it was emptied when the button was
+        /// pressed; else it is when git answers.
+        taken: Option<String>,
+    },
     /// A checkout to this target: if it would overwrite local changes, the
     /// dialog offers Stash & Checkout and Migrate Changes.
     Checkout(String),
@@ -405,14 +418,16 @@ impl App {
             keeps_index: op.keeps_index(),
         };
         let queue = op.queue();
-        let effect = OptimisticOp::of(&op).filter(|op| !matches!(op, OptimisticOp::Commit { .. }));
+        let commits = matches!(op, ScmOp::Commit { .. });
+        let effect = OptimisticOp::of(&op).filter(|_| !commits || self.scm_commits_at_once());
         let id = self.scm_worker.submit(repo.clone(), op);
         let model = self.scm_model.as_mut().filter(|m| m.repo_root() == repo);
         let optimistic = match (model, effect) {
             (Some(model), Some(effect)) if self.changes.is_some() => {
                 model.push(id, effect);
                 self.show_changes();
-                true
+                // The button tells about a commit: hooks may take long.
+                !commits
             }
             _ => false,
         };
@@ -465,13 +480,8 @@ impl App {
 
     /// What to say of the operations that `failed` left without running.
     fn scm_not_run(&self, failed: &PendingScm) -> Option<String> {
-        let behind = |p: &&PendingScm| {
-            p.queue == Queue::Index && p.repo == failed.repo && !p.awaiting_refresh
-        };
-        if failed.queue != Queue::Index {
-            return None;
-        }
-        match self.scm_pending.iter().filter(behind).count() {
+        let behind = self.scm_pending.iter().filter(|p| p.waited_for(failed));
+        match behind.count() {
             0 => None,
             1 => Some("1 action after it was not run.".to_owned()),
             n => Some(format!("{n} actions after it were not run.")),
@@ -565,6 +575,12 @@ impl App {
         } else {
             ("Committing\u{2026}", "Commit")
         };
+        // Unless there are conflicts, whose end is git's to tell.
+        let at_once = self.scm_commits_at_once();
+        if at_once && let Some(draft) = self.sidebar.scm.drafts.get_mut(&repo) {
+            draft.clear();
+        }
+        let taken = at_once.then(|| message.clone());
         self.scm_submit_in(
             repo,
             ScmOp::Commit {
@@ -575,8 +591,44 @@ impl App {
             label,
             verb,
             ScmTarget::Commit,
-            ScmFollow::Committed(then),
+            ScmFollow::Committed { then, taken },
         );
+    }
+
+    /// Whether a commit shows before git answers.
+    fn scm_commits_at_once(&self) -> bool {
+        let conflict = Some(ChangeKind::Conflict);
+        let files = self.changes.as_ref().map(|c| &c.files);
+        files.is_some_and(|files| files.iter().all(|f| f.unstaged != conflict))
+    }
+
+    /// The commits that `failed` took with it, or itself, give their message
+    /// back to the box; if there is another one there, the toast offers it.
+    fn scm_message_back(&mut self, failed: &mut PendingScm) -> Option<ToastAction> {
+        let behind = self.scm_pending.iter_mut();
+        let behind = behind
+            .filter(|p| p.waited_for(failed))
+            .map(|p| &mut p.follow);
+        let mut taken = Vec::new();
+        for follow in behind.collect::<Vec<_>>() {
+            if let ScmFollow::Committed { taken: message, .. } = follow {
+                taken.extend(message.take());
+            }
+        }
+        if let ScmFollow::Committed { taken: message, .. } = &mut failed.follow {
+            taken.extend(message.take());
+        }
+        let message = taken.into_iter().rfind(|m| !m.is_empty())?;
+        let draft = self.sidebar.scm.drafts.entry(failed.repo.clone());
+        let draft = draft.or_default();
+        if draft.text().is_empty() {
+            draft.set_text(&message);
+            return None;
+        }
+        Some(ToastAction::RestoreMessage {
+            repo: failed.repo.clone(),
+            message,
+        })
     }
 
     /// What Commit & Push or Commit & Sync does once `repo` has the commit:
@@ -2224,7 +2276,7 @@ impl App {
     /// with «Show Output», and what the operation changed is read again now,
     /// in every tab of its repository.
     pub(super) fn on_scm_done(&mut self, id: u64, repo: &Path, result: Result<ScmReply, ScmError>) {
-        let pending = self
+        let mut pending = self
             .scm_pending
             .iter()
             .position(|p| p.id == id)
@@ -2244,8 +2296,10 @@ impl App {
             self.schedule_redraw();
             return;
         }
-        let not_run = pending.as_ref().filter(|_| result.is_err());
-        let not_run = not_run.and_then(|p| self.scm_not_run(p));
+        let failed = pending.as_mut().filter(|_| result.is_err());
+        let (not_run, message_back) = failed
+            .map(|p| (self.scm_not_run(p), self.scm_message_back(p)))
+            .unwrap_or_default();
         let with_rest = |message: String| match &not_run {
             Some(rest) => format!("{message}. {rest}"),
             None => message,
@@ -2261,8 +2315,12 @@ impl App {
         }
         match &result {
             Ok(ScmReply::Done) => {
-                if let Some(ScmFollow::Committed(then)) = pending.as_ref().map(|p| &p.follow) {
-                    if let Some(draft) = self.sidebar.scm.drafts.get_mut(repo) {
+                if let Some(ScmFollow::Committed { then, taken }) =
+                    pending.as_ref().map(|p| &p.follow)
+                {
+                    if taken.is_none()
+                        && let Some(draft) = self.sidebar.scm.drafts.get_mut(repo)
+                    {
                         draft.clear();
                     }
                     self.scm_after_commit(repo, *then);
@@ -2342,6 +2400,17 @@ impl App {
                     graph.reloading = false;
                 }
             }
+        }
+        // Their dialog says nothing of the rest.
+        if let (Err(ScmError::WouldOverwrite | ScmError::NotFullyMerged), Some(rest)) =
+            (&result, &not_run)
+        {
+            self.toasts.push_with_action(
+                ToastKind::Warning,
+                rest.clone(),
+                message_back.clone(),
+                Instant::now(),
+            );
         }
         if let (Err(ScmError::WouldOverwrite), Some(ScmFollow::Checkout(target))) =
             (&result, pending.as_ref().map(|p| &p.follow))
@@ -2436,7 +2505,9 @@ impl App {
         if let Err(ScmError::HunkMismatch) = &result {
             // The diff was out of date: compute it again.
             let message = with_rest("Hunk changed, refreshing".to_owned());
-            self.push_toast(ToastKind::Info, message);
+            let now = Instant::now();
+            self.toasts
+                .push_with_action(ToastKind::Info, message, message_back, now);
             self.refresh_diffs();
             self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
@@ -2457,9 +2528,11 @@ impl App {
             self.toasts.push_with_action(
                 ToastKind::Error,
                 with_rest(format!("{verb} failed: {reason}")),
-                Some(ToastAction::RunInTerminal {
-                    dir: repo.to_path_buf(),
-                    command,
+                message_back.or_else(|| {
+                    Some(ToastAction::RunInTerminal {
+                        dir: repo.to_path_buf(),
+                        command,
+                    })
                 }),
                 Instant::now(),
             );
@@ -2470,11 +2543,13 @@ impl App {
         if let Err(ScmError::Conflicts) = &result {
             // Not a failure: the flow goes on in Merge Changes.
             let verb = pending.as_ref().map_or("Git", |p| p.verb);
-            self.push_toast(
+            self.toasts.push_with_action(
                 ToastKind::Warning,
                 with_rest(format!(
                     "{verb} stopped on conflicts: resolve them in Merge Changes"
                 )),
+                message_back,
+                Instant::now(),
             );
             self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
@@ -2487,7 +2562,7 @@ impl App {
             self.toasts.push_with_action(
                 ToastKind::Error,
                 message,
-                Some(ToastAction::ShowGitOutput),
+                message_back.or(Some(ToastAction::ShowGitOutput)),
                 Instant::now(),
             );
         }
@@ -2516,6 +2591,10 @@ impl App {
         match action {
             ToastAction::ShowGitOutput => self.open_git_output(),
             ToastAction::RunInTerminal { dir, command } => self.run_in_terminal(dir, command),
+            ToastAction::RestoreMessage { repo, message } => {
+                let draft = self.sidebar.scm.drafts.entry(repo).or_default();
+                draft.set_text(&message);
+            }
             ToastAction::OpenExtensions => self.ensure_extensions_view(),
             ToastAction::OpenGuide(url) => {
                 if let Err(err) = open::that_detached(url) {

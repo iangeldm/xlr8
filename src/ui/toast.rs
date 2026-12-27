@@ -57,6 +57,12 @@ pub enum ToastAction {
         dir: std::path::PathBuf,
         command: String,
     },
+    /// «Restore Message»: the message of a commit that failed goes back to
+    /// the box of `repo`, in the place of what was written since.
+    RestoreMessage {
+        repo: std::path::PathBuf,
+        message: String,
+    },
     /// «Open Guide»: opens a documentation page.
     OpenGuide(&'static str),
     /// «Open»: the Extensions view.
@@ -68,6 +74,7 @@ impl ToastAction {
         match self {
             Self::ShowGitOutput => "Show Output",
             Self::RunInTerminal { .. } => "Run in Terminal",
+            Self::RestoreMessage { .. } => "Restore Message",
             Self::OpenGuide(_) => "Open Guide",
             Self::OpenExtensions => "Open",
         }

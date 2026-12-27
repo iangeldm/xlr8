@@ -326,3 +326,103 @@ fn a_read_from_before_does_not_bring_a_row_back() {
     test.until("git", |app| settled(app));
     test.run(|app, _| assert_eq!(sides(app, "a.txt"), STAGED));
 }
+
+/// Something staged, a message and a hook that rejects the commit.
+fn rejected_commit(name: &str) -> Option<(TempRepo, TestApp)> {
+    let (repo, test) = two_changes(name)?;
+    repo.git(&["add", "a.txt"]);
+    repo.write(".git/hooks/pre-commit", "#!/bin/sh\nsleep 0.5\nexit 1\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = repo.path().join(".git/hooks/pre-commit");
+        std::fs::set_permissions(hook, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    }
+    test.run(|app, _| app.request_changes());
+    test.until("the read", |app| sides(app, "a.txt") == STAGED);
+    test.run(|app, _| {
+        app.scm_draft_mut().expect("draft").set_text("rejected");
+        app.scm_commit(false);
+        // Before git answers.
+        assert_eq!((sides(app, "a.txt"), sides(app, "b.txt")), (None, UNSTAGED));
+        assert_eq!(app.scm_draft_mut().expect("draft").text(), "");
+        assert!(app.scm_pending[0].label.starts_with("Committing") && app.scm_spins());
+    });
+    Some((repo, test))
+}
+
+#[test]
+fn a_rejected_commit_gives_back_its_files_and_message() {
+    let Some((_repo, test)) = rejected_commit("app-rejected") else {
+        return;
+    };
+    test.until("the hook", |app| app.scm_pending.is_empty());
+    test.run(|app, _| {
+        assert_eq!(
+            (sides(app, "a.txt"), sides(app, "b.txt")),
+            (STAGED, UNSTAGED)
+        );
+        assert_eq!(app.scm_draft_mut().expect("draft").text(), "rejected");
+        let toasts = app.toasts.toasts();
+        assert_eq!(toasts.len(), 1, "{toasts:?}");
+        assert!(
+            toasts[0].message.starts_with("Commit failed: "),
+            "{toasts:?}"
+        );
+        assert_eq!(toasts[0].action, Some(ToastAction::ShowGitOutput));
+    });
+}
+
+#[test]
+fn a_rejected_commit_respects_another_message() {
+    let Some((_repo, test)) = rejected_commit("app-other-message") else {
+        return;
+    };
+    test.run(|app, _| app.scm_draft_mut().expect("draft").set_text("the next one"));
+    test.until("the hook", |app| app.scm_pending.is_empty());
+    test.run(|app, _| {
+        assert_eq!(app.scm_draft_mut().expect("draft").text(), "the next one");
+        let toast = app.toasts.toasts()[0].clone();
+        assert_eq!(
+            toast.action.as_ref().map(ToastAction::label),
+            Some("Restore Message")
+        );
+        app.toast_action(toast.id);
+        assert_eq!(app.scm_draft_mut().expect("draft").text(), "rejected");
+        assert!(app.toasts.toasts().is_empty());
+    });
+}
+
+#[test]
+fn a_commit_behind_a_failed_stage_gives_its_message_back() {
+    let Some((repo, test)) = two_changes("app-skipped-commit") else {
+        return;
+    };
+    let head = repo.git(&["rev-parse", "HEAD"]);
+    let lock = repo.path().join(".git/index.lock");
+    std::fs::write(&lock, "").expect("lock");
+    test.run(|app, _| {
+        press(app, "a.txt", false, ScmRowAction::Stage);
+        app.scm_draft_mut().expect("draft").set_text("both");
+        app.scm_commit(false);
+        assert_eq!((sides(app, "a.txt"), sides(app, "b.txt")), (None, UNSTAGED));
+    });
+    test.until("the failure", |app| app.scm_pending.is_empty());
+    test.run(|app, _| {
+        assert_eq!(
+            (sides(app, "a.txt"), sides(app, "b.txt")),
+            (UNSTAGED, UNSTAGED)
+        );
+        assert_eq!(app.scm_draft_mut().expect("draft").text(), "both");
+        let toasts = app.toasts.toasts();
+        assert_eq!(toasts.len(), 1, "{toasts:?}");
+        assert!(
+            toasts[0]
+                .message
+                .ends_with("1 action after it was not run."),
+            "{toasts:?}"
+        );
+    });
+    std::fs::remove_file(lock).expect("unlock");
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), head);
+}

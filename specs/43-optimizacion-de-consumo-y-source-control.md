@@ -392,7 +392,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-13, AC-14, AC-15
   - Commit: `feat(scm): show stage, unstage and discard at once`
 
-- [ ] **Paso 10: Commit optimista**
+- [x] **Paso 10: Commit optimista**
   - Archivos: `src/app/scm_ui.rs`, `src/ui/scm/message.rs`, `src/ui/toast.rs`, `src/ui/scm/view.rs`.
   - Hacer: vaciar al pulsar, restaurar al fallar y **Restore Message**.
   - Comprobar: tests con un hook que rechaza el commit, con el cuadro vacío y con otro mensaje escrito.
@@ -577,3 +577,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: paso 6. Con las lecturas de la tabla, un hunk pasaba de 6 procesos. Se añade `RefreshScope::Index` para Stage y Unstage de un hunk: no repite `diff HEAD`, porque el archivo no cambia. El diff abierto tampoco vuelve a leer con `git show` el lado que la acción no tocó.
 - 2026-12-26: paso 7. Un push espera a los commits enviados antes en su repositorio, para llevárselos. Clone va en la cola `Network`: no escribe en ningún repositorio existente. Lo que se envía antes de que la ventana sepa de un fallo también responde `Skipped`. `CommitFollowUp` pasa a la interfaz, que envía el push o el sync.
 - 2026-12-26: paso 9. Tampoco la barra de estado anuncia estas acciones: la lista ya las muestra, y su spinner pedía fotogramas.
+- 2026-12-26: paso 10. Un aviso lleva un solo enlace: con otro mensaje ya escrito, **Restore Message** ocupa el de **Show Output**. Un commit que no llegó a ejecutarse por un fallo anterior también devuelve su mensaje.
