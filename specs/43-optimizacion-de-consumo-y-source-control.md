@@ -413,7 +413,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-19, AC-20, AC-21
   - Commit: `perf(ui): draw fewer frames for the same motion`
 
-- [ ] **Paso 13: Reutilizar los paneles que no cambian**
+- [x] **Paso 13: Reutilizar los paneles que no cambian**
   - Archivos: `src/app/frame_ui.rs`, `src/app/frame_chrome_ui.rs`, `src/app/frame_panes_ui.rs`, `src/app/detach_ui.rs`, `src/ui/primitives.rs`, `src/renderer/mod.rs`.
   - Hacer: la fase A del punto 3. Si después alguna acción supera su límite de GPU, la fase B en otro commit: `perf(renderer): draw only the part of the window that changed`.
   - Comprobar: test que compara un fotograma parcial con uno completo del mismo estado, por cada `Surface`.
@@ -580,3 +580,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: paso 10. Un aviso lleva un solo enlace: con otro mensaje ya escrito, **Restore Message** ocupa el de **Show Output**. Un commit que no llegó a ejecutarse por un fallo anterior también devuelve su mensaje.
 - 2026-12-26: paso 11. Los hunks pulsados se guardan en cada diff (`DiffView::pressed`) en vez de uno solo en la aplicación (`hunk_to_stage`). Al llegar un diff nuevo se buscan por su contenido y su posición.
 - 2026-12-26: paso 12. Con los fundidos a 60 fps solo quedan por encima del límite cruzar filas (85 y 69 ms), el spinner (34 ms de GPU) y lo continuo por fotograma: dependen de redibujar la ventana entera y pasan al paso 13. Medido con una build sin LTO, una ronda; las cifras finales son del paso 16.
+- 2026-12-26: paso 13, fase A. Cada ventana guarda la lista del último fotograma (`Reuse`, en `src/ui/surface.rs`) y repite las zonas que no cambian. Desviaciones: se guarda la lista entera intercambiándola con la nueva, en vez de un `DrawSnapshot` por zona; arrastrar un divisor redibuja solo la zona de los paneles; y mientras hay fotogramas se dibuja todo al menos una vez por segundo. Build rápida, 1 ronda: cruzar filas 58 ms de CPU y 84 de GPU; spinner 26 y 41; por fotograma, 2,3 ms de CPU y 1,0-1,4 de GPU. La GPU sigue sobre su límite: hace falta la fase B.

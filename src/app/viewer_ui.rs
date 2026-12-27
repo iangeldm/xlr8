@@ -25,6 +25,7 @@ use crate::ui::confirm_dialog::{self, ConfirmDialog, DialogButton};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::icons::Icon;
 use crate::ui::layout::Rect;
+use crate::ui::surface::Surface;
 use crate::ui::toast::ToastKind;
 use crate::ui::viewer::code::modeled_range;
 use crate::ui::viewer::markdown::MarkdownPreview;
@@ -817,7 +818,7 @@ impl App {
         } else {
             self.ui_state.anims.remove(key);
         }
-        self.schedule_redraw();
+        self.schedule_redraw_of(Surface::Pane);
     }
 
     fn viewer_scroll_by(&mut self, lines: f32, smooth: bool) {

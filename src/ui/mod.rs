@@ -39,6 +39,7 @@ pub mod sql;
 pub mod state;
 pub mod stats;
 pub mod statusbar;
+pub mod surface;
 pub mod text;
 pub mod toast;
 pub mod topbar;

@@ -2,7 +2,8 @@
 
 use super::mosaic_ui::PaneDrag;
 use crate::files::tree::GitBadge;
-use crate::renderer::{CellMetrics, ViewportInsets};
+use crate::renderer::{CellMetrics, Renderer, ViewportInsets};
+use crate::ui::anim::AnimKey;
 use crate::ui::browser_panel::Server;
 use crate::ui::primitives::DrawMark;
 use crate::ui::sidebar::WindowRow;
@@ -21,8 +22,9 @@ use crate::ui::layout::Rect;
 use crate::ui::motion::OverlayKind;
 use crate::ui::settings::PageContext;
 use crate::ui::sidebar::SidebarSection;
-use crate::ui::state::WidgetId;
+use crate::ui::state::{HitRegion, WidgetId};
 use crate::ui::statusbar;
+use crate::ui::surface::{Dirty, Surface};
 
 use super::bench_run::BenchRun;
 use super::{App, COPY_FEEDBACK, DEFAULT_REFRESH_MILLIHERTZ, detach_ui};
@@ -138,6 +140,20 @@ pub(super) struct Panes {
     pub(super) pane_titles: Vec<(TabId, String)>,
 }
 
+/// What the place and the look of every surface depend on.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct FrameKey {
+    viewport: Rect,
+    scales: [f32; 2],
+    work_insets: ViewportInsets,
+    right_panels_px: f32,
+    /// Zoom, font and theme.
+    render_gen: u64,
+    glyph_gen: u64,
+    /// The panels, in their order.
+    panels: [Vec<SidebarSection>; 2],
+}
+
 /// What a menu or a view drew, for its motion.
 pub(super) type OverlaySpan = (OverlayKind, DrawMark, DrawMark);
 
@@ -145,6 +161,65 @@ impl App {
     /// Requests a redraw, at most one per refresh interval: immediately if
     /// the last frame is old enough, otherwise deferred to the next slot.
     pub(super) fn schedule_redraw(&mut self) {
+        self.reuse.ask_all();
+        self.ask_frame();
+    }
+
+    /// Like [`Self::schedule_redraw`] when only `dirty` changes.
+    pub(super) fn schedule_redraw_of(&mut self, dirty: impl Into<Dirty>) {
+        self.reuse.ask(dirty.into());
+        self.ask_frame();
+    }
+
+    /// The pointer went from the widget `from` to the one under it now.
+    pub(super) fn redraw_hover(&mut self, from: Option<WidgetId>) {
+        let mut dirty = Dirty::NONE;
+        for id in [from, self.ui_state.hovered].into_iter().flatten() {
+            dirty |= self.reuse.surfaces_of(id, self.ui_state.hits());
+        }
+        self.schedule_redraw_of(dirty);
+    }
+
+    /// The surfaces an animation is changing.
+    pub(super) fn moving(&self, now: Instant) -> Dirty {
+        let mut dirty = Dirty::NONE;
+        for key in self.ui_state.anims.active(now) {
+            dirty |= match key {
+                AnimKey::Hover(id) => self.reuse.surfaces_of(id, self.ui_state.hits()),
+                AnimKey::SmoothScroll(_) | AnimKey::SmoothCursor(_) | AnimKey::ViewerScroll(_) => {
+                    Surface::Pane.into()
+                }
+                AnimKey::TabBarOpacity | AnimKey::TabIndicator | AnimKey::TabOffset(_) => {
+                    Surface::TopBar.into()
+                }
+                AnimKey::SidebarOffset(_) => Dirty::PANELS,
+                AnimKey::TooltipFade
+                | AnimKey::SidebarWidth
+                | AnimKey::DockRightWidth
+                | AnimKey::PopupEnter(_)
+                | AnimKey::ModalEnter
+                | AnimKey::Pane(..) => Dirty::ALL,
+            };
+        }
+        dirty
+    }
+
+    /// Where the spinners turn.
+    pub(super) fn spinner_surfaces(&self, decoding: bool) -> Dirty {
+        let mut dirty = Dirty::NONE;
+        if decoding {
+            dirty |= Surface::Pane.into();
+        }
+        if self.project_search_running() {
+            dirty |= Dirty::PANELS;
+        }
+        if self.scm_spins() {
+            dirty |= Dirty::PANELS | Surface::StatusBar.into();
+        }
+        dirty
+    }
+
+    fn ask_frame(&mut self) {
         self.usage_frame = false;
         let Some(window) = &self.window else {
             return;
@@ -160,9 +235,13 @@ impl App {
         let Some((f, data, panes)) = self.begin_frame() else {
             return;
         };
-        let mut hits = self.ui_state.take_hits_scratch();
+        let mut hits = self.start_reuse(&f, &data);
         let mut overlay_drawn = None;
-        if f.drag_active || f.tools_solo {
+        let (from, first) = (self.ui_draw.mark(), hits.len());
+        if !self.reuse.draws(Surface::Pane) {
+            self.reuse
+                .repeat(Surface::Pane, &mut self.ui_draw, &mut hits);
+        } else if f.drag_active || f.tools_solo {
             // While a window is dragged every window is drawn by
             // the mosaic, so the dragged one can follow the pointer.
         } else if f.viewer_on {
@@ -174,12 +253,27 @@ impl App {
         } else {
             self.draw_grid(&f, &mut hits);
         }
-        self.draw_mosaic(&f, &data, &panes, &mut hits);
-        self.draw_top_bar(&f, &data, &mut hits);
+        if self.reuse.draws(Surface::Pane) {
+            self.draw_mosaic(&f, &data, &panes, &mut hits);
+        }
+        self.reuse
+            .drawn(Surface::Pane, from, first, &mut self.ui_draw, hits.len());
+        self.draw_surface(Surface::TopBar, &mut hits, |app, hits| {
+            app.draw_top_bar(&f, &data, hits);
+        });
         self.draw_side_panels(&f, &data, &mut hits);
-        self.draw_status_bar(&f, &mut hits);
+        self.draw_surface(Surface::StatusBar, &mut hits, |app, hits| {
+            app.draw_status_bar(&f, hits);
+        });
         self.draw_floats(&f, &data, &mut hits);
+        let surfaces_end = self.ui_draw.mark();
         self.draw_over_panes(&f, &data, &mut hits);
+        // A handle covers nothing of a surface that is not drawn with it.
+        let handle = self.ui_draw.mark();
+        let mut covered = handle != surfaces_end;
+        self.draw_handle(&f, &hits);
+        let handle_end = self.ui_draw.mark();
+        self.draw_toasts(&f, &mut hits);
         self.draw_prompt_menus(&f, &mut hits, &mut overlay_drawn);
         self.draw_palette_and_welcome(&f, &mut hits, &mut overlay_drawn);
         self.draw_dialogs(&f, &data, &mut hits);
@@ -206,6 +300,12 @@ impl App {
             &mut self.text_cache,
             &mut self.ui_draw,
         );
+        covered |= overlay_drawn.is_some() || self.ui_draw.mark() != handle_end;
+        let moving = self.moving(f.now);
+        self.reuse.end(covered, moving);
+        let Some(renderer) = &mut self.renderer else {
+            return;
+        };
         if let Some(run) = self.bench.as_ref().and_then(|r| r.files.as_ref()) {
             run.draw_image(&mut self.ui_draw, f.viewport);
         }
@@ -228,6 +328,55 @@ impl App {
                 opened.elapsed().as_secs_f64() * 1000.0
             );
         }
+    }
+
+    /// Starts the lists of a frame, knowing what it has to draw again.
+    fn start_reuse(&mut self, f: &Frame, data: &FrameData) -> Vec<HitRegion> {
+        let sections = |panels: &[(SidebarSection, f32)]| panels.iter().map(|p| p.0).collect();
+        let key = FrameKey {
+            viewport: f.viewport,
+            scales: [f.ui_scale, f.win_scale],
+            work_insets: f.work_insets,
+            right_panels_px: f.right_panels_px,
+            render_gen: self.render_gen,
+            glyph_gen: self.renderer.as_ref().map_or(0, Renderer::glyph_gen),
+            panels: [sections(&data.left_panels), sections(&data.right_panels)],
+        };
+        let dragging = f.drag_active
+            || self.tab_drag.as_ref().is_some_and(|d| d.active)
+            || self.sidebar_tab_drag.as_ref().is_some_and(|d| d.active)
+            || self.sidebar.files.drag.as_ref().is_some_and(|d| d.active);
+        // Its popup is drawn with the pane.
+        let whole = dragging || self.completion.is_some();
+        if std::mem::replace(&mut self.pane_place, (f.insets, f.editor_h_px))
+            != (f.insets, f.editor_h_px)
+        {
+            self.reuse.ask(Surface::Pane.into());
+        }
+        let mut hits = self.ui_state.take_hits();
+        self.reuse
+            .start(&mut self.ui_draw, &mut hits, key, whole, f.now);
+        if self.reuse.draws(Surface::Pane) {
+            self.scrollbars.begin_frame();
+        }
+        hits
+    }
+
+    /// Draws `surface`, or repeats what it drew in the last frame.
+    pub(super) fn draw_surface(
+        &mut self,
+        surface: Surface,
+        hits: &mut Vec<HitRegion>,
+        draw: impl FnOnce(&mut Self, &mut Vec<HitRegion>),
+    ) {
+        let (from, first) = (self.ui_draw.mark(), hits.len());
+        if self.reuse.draws(surface) {
+            draw(self, hits);
+        } else {
+            self.reuse.repeat(surface, &mut self.ui_draw, hits);
+        }
+        self.reuse
+            .drawn(surface, from, first, &mut self.ui_draw, hits.len());
     }
 
     /// Everything a frame needs, and the renderer ready for it. `None` without
@@ -408,13 +557,11 @@ impl App {
         );
         let bell_visible = self.tabs.active().is_some_and(|tab| tab.bell.visible(now));
         renderer.set_bell(bell_visible);
-        self.ui_draw.clear();
         let [w, h] = renderer.surface_size();
         let viewport = Rect::new(0.0, 0.0, w as f32, h as f32);
         let ui_scale = interface_scale * renderer.scale();
         let insets = renderer.insets();
         self.text_cache.set_scale(ui_scale);
-        self.scrollbars.begin_frame();
         let hovered_widget = self.ui_state.hovered;
         let copied_widget = self.copied_feedback.map(|(id, _)| id);
         let f = Frame {
@@ -532,7 +679,15 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use winit::dpi::PhysicalPosition;
+    use winit::window::Window;
+
+    use super::super::test_app::TestApp;
     use super::*;
+    use crate::ui::dock::DockSide;
+    use crate::ui::sidebar::ToolsTab;
 
     #[test]
     fn refresh_interval_defaults_to_60_hz() {
@@ -562,5 +717,94 @@ mod tests {
             frame_deadline(start + Duration::from_millis(40), Some(start), interval),
             None
         );
+    }
+
+    /// Gives the app a window nobody sees. `false` without a GPU.
+    fn show_hidden(app: &mut App, event_loop: &ActiveEventLoop) -> bool {
+        let attrs = Window::default_attributes().with_visible(false);
+        let Ok(window) = event_loop.create_window(attrs) else {
+            return false;
+        };
+        let window = Arc::new(window);
+        let renderer = Renderer::new(
+            Arc::clone(&window),
+            &app.settings.theme,
+            &app.font_params(),
+            app.settings.config.padding,
+            app.settings.config.gpu.power_preference,
+            false,
+        );
+        app.renderer = renderer.ok();
+        app.window = Some(window);
+        app.renderer.is_some()
+    }
+
+    /// Everything a frame drew, and where it takes the pointer.
+    fn drawn(app: &App) -> impl PartialEq + std::fmt::Debug + Send + 'static {
+        let list = &app.ui_draw;
+        (
+            (list.rects.clone(), list.backdrops.clone()),
+            (list.glyphs.clone(), list.images.clone()),
+            list.image_ids.clone(),
+            app.ui_state.hits().to_vec(),
+        )
+    }
+
+    /// AC-22: a frame that repeats the other surfaces is the same as one that
+    /// draws them all.
+    #[test]
+    fn a_partial_frame_is_the_same_as_a_whole_one() {
+        let config = serde_json::json!({"ui": {"animations": "off"}});
+        let Some(test) = TestApp::start(&[], config) else {
+            return;
+        };
+        if !test.run(show_hidden) {
+            eprintln!("skipped: no GPU here");
+            return;
+        }
+        test.run(|app, event_loop| {
+            app.toggle_panel_open(SidebarSection::Sessions);
+            app.open_tools(ToolsTab::Files);
+            app.dock.set_side(SidebarSection::Sessions, DockSide::Left);
+            app.dock.set_side(SidebarSection::Files, DockSide::Right);
+            app.sync_layout_anims();
+            app.schedule_redraw();
+            app.redraw(event_loop);
+        });
+        for surface in Surface::ALL {
+            // The pointer goes over something of it.
+            let at = test.run(move |app, _| {
+                let hits = app.ui_state.hits();
+                let on = |h: &&HitRegion| {
+                    h.enabled && app.reuse.surfaces_of(h.id, hits) == surface.into()
+                };
+                let free = |h: &&HitRegion| {
+                    let [x, y] = center(h.rect);
+                    app.ui_state
+                        .hit_test(x, y)
+                        .is_some_and(|top| top.id == h.id)
+                };
+                hits.iter().filter(on).find(free).map(|h| center(h.rect))
+            });
+            let [x, y] = at.unwrap_or_else(|| panic!("nothing in {surface:?}"));
+            test.run(move |app, event_loop| {
+                app.schedule_redraw();
+                app.redraw(event_loop);
+                app.pointer_moved(PhysicalPosition::new(f64::from(x), f64::from(y)));
+                app.redraw(event_loop);
+                assert!(app.reuse.draws(surface), "{surface:?}");
+                let whole = Surface::ALL.iter().all(|&s| app.reuse.draws(s));
+                assert!(!whole, "{surface:?} drew everything");
+                let partial = drawn(app);
+                app.schedule_redraw();
+                app.redraw(event_loop);
+                assert!(Surface::ALL.iter().all(|&s| app.reuse.draws(s)));
+                assert!(partial == drawn(app), "{surface:?} is not the same");
+            });
+        }
+    }
+
+    fn center(rect: Rect) -> [f32; 2] {
+        [rect.x + rect.w * 0.5, rect.y + rect.h * 0.5]
     }
 }

@@ -318,6 +318,12 @@ impl AnimationMap {
         active.map(|a| pace(a.kind, frame_interval)).min()
     }
 
+    /// What is in transition.
+    pub fn active(&self, now: Instant) -> impl Iterator<Item = AnimKey> + '_ {
+        let active = self.items.iter().filter(move |(_, a)| !a.is_done(now));
+        active.map(|(key, _)| *key)
+    }
+
     /// `true` while the specific animation `key` is still in progress.
     pub fn is_key_active(&self, key: AnimKey, now: Instant) -> bool {
         self.items.get(&key).is_some_and(|a| !a.is_done(now))

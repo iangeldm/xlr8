@@ -18,18 +18,21 @@ use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
 
+use super::frame_ui::FrameKey;
 use super::{App, Prompt};
 use crate::blocks::BlockId;
 use crate::event::TabId;
 use crate::links::Link;
 use crate::pointer::PointerState;
 use crate::renderer::Renderer;
+use crate::renderer::ViewportInsets;
 use crate::ui::layout::Rect;
 use crate::ui::motion::OverlayMotion;
 use crate::ui::primitives::UiDrawList;
 use crate::ui::scrollbars::Scrollbars;
 use crate::ui::sidebar::SidebarSection;
 use crate::ui::state::UiState;
+use crate::ui::surface::Reuse;
 use crate::ui::text::TextCache;
 
 /// How long a detached window must rest after a move before a drop on the
@@ -63,6 +66,8 @@ pub(super) struct WinCtx {
     ui_state: UiState,
     text_cache: TextCache,
     ui_draw: UiDrawList,
+    reuse: Reuse<FrameKey>,
+    pane_place: (ViewportInsets, f32),
     scrollbars: Scrollbars,
     overlay_motion: OverlayMotion,
     mosaic: crate::ui::mosaic::MosaicState,
@@ -96,6 +101,8 @@ impl WinCtx {
             ui_state,
             text_cache: TextCache::new(),
             ui_draw: UiDrawList::default(),
+            reuse: Reuse::default(),
+            pane_place: Default::default(),
             scrollbars: Scrollbars::default(),
             overlay_motion: OverlayMotion::default(),
             mosaic: Default::default(),
@@ -160,7 +167,8 @@ impl Detached {
     }
 
     /// Applies `window.decorations`: xlr8's title bar or the system's.
-    pub(super) fn set_custom_chrome(&self, custom: bool) {
+    pub(super) fn set_custom_chrome(&mut self, custom: bool) {
+        self.ctx.reuse.ask_all();
         if let Some(window) = self.window() {
             window.set_decorations(!custom);
             window.request_redraw();
@@ -199,7 +207,8 @@ impl Detached {
     }
 
     /// Asks for a frame of this window.
-    pub(super) fn request_redraw(&self) {
+    pub(super) fn request_redraw(&mut self) {
+        self.ctx.reuse.ask_all();
         if let Some(window) = self.window() {
             window.request_redraw();
         }
@@ -248,6 +257,8 @@ impl App {
         swap(&mut self.ui_state, &mut ctx.ui_state);
         swap(&mut self.text_cache, &mut ctx.text_cache);
         swap(&mut self.ui_draw, &mut ctx.ui_draw);
+        swap(&mut self.reuse, &mut ctx.reuse);
+        swap(&mut self.pane_place, &mut ctx.pane_place);
         swap(&mut self.scrollbars, &mut ctx.scrollbars);
         swap(&mut self.overlay_motion, &mut ctx.overlay_motion);
         swap(&mut self.mosaic, &mut ctx.mosaic);
@@ -414,9 +425,10 @@ impl App {
         if self.solo.is_none() {
             self.main_render_gen = self.render_gen;
         }
-        for d in &self.detached {
+        for d in &mut self.detached {
             d.request_redraw();
         }
+        self.reuse.ask_all();
         if self.solo.is_some()
             && let Some(window) = &self.window
         {
@@ -707,7 +719,7 @@ impl App {
         self.sync_watch();
         self.sync_layout_anims();
         self.relayout();
-        for d in &self.detached {
+        for d in &mut self.detached {
             d.request_redraw();
         }
     }
@@ -896,8 +908,8 @@ impl App {
     }
 
     /// Redraws every detached window (something they show changed).
-    pub(super) fn redraw_detached(&self) {
-        for d in &self.detached {
+    pub(super) fn redraw_detached(&mut self) {
+        for d in &mut self.detached {
             d.request_redraw();
         }
     }
@@ -952,6 +964,10 @@ impl App {
             let wake = [ctx.redraw_at, blink, ui, bars].into_iter().flatten().min();
             match wake {
                 Some(at) if now >= at => {
+                    // The redraw put off said what changes.
+                    if ctx.redraw_at.is_none_or(|at| now < at) {
+                        ctx.reuse.ask_all();
+                    }
                     ctx.redraw_at = None;
                     if let Some(window) = &ctx.window {
                         window.request_redraw();

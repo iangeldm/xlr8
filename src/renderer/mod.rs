@@ -203,6 +203,8 @@ pub struct Renderer {
     /// The atlas was emptied while a frame was built: what it had drawn
     /// before points at nothing, so another frame follows it.
     glyphs_dropped: bool,
+    /// Changes when what was drawn before may point to other glyphs.
+    glyph_gen: u64,
     cursor: CursorState,
     /// When the cursor blink phase changes next; `None` when not blinking.
     next_blink: Option<Instant>,
@@ -449,6 +451,7 @@ impl Renderer {
             padding,
             insets: ViewportInsets::default(),
             full_damage: true,
+            glyph_gen: 0,
             glyphs_dropped: false,
         })
     }
@@ -791,6 +794,14 @@ impl Renderer {
             self.full_damage = true;
             self.glyphs_dropped = true;
         }
+        if events.reset || events.texture_changed {
+            self.glyph_gen += 1;
+        }
+    }
+
+    /// Another number: nothing drawn in an earlier frame can be repeated.
+    pub fn glyph_gen(&self) -> u64 {
+        self.glyph_gen
     }
 
     /// Everything is rasterized again, in its new size.
@@ -798,6 +809,7 @@ impl Renderer {
         self.atlas.clear(&self.device);
         self.icon_layers.clear();
         self.clear_emoji();
+        self.glyph_gen += 1;
         self.sync_atlas_events();
         self.full_damage = true;
     }
@@ -1501,6 +1513,7 @@ impl Renderer {
         }
         frame.present();
         if self.emoji.known.len() > MAX_EMOJI {
+            self.glyph_gen += 1;
             self.clear_emoji();
         }
         if let (Some(stats), Some(start)) = (&mut self.stats, self.frame_start.take()) {

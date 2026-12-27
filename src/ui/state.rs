@@ -373,10 +373,8 @@ impl UiState {
 
     /// Takes the previous frame's hit-region buffer cleared for reuse so
     /// `RedrawRequested` avoids reallocating `Vec<HitRegion>` every frame.
-    pub fn take_hits_scratch(&mut self) -> Vec<HitRegion> {
-        let mut hits = std::mem::take(&mut self.hits);
-        hits.clear();
-        hits
+    pub fn take_hits(&mut self) -> Vec<HitRegion> {
+        std::mem::take(&mut self.hits)
     }
 
     /// Replaces the hit regions with those emitted during the latest layout

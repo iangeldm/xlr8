@@ -11,6 +11,7 @@ use crate::tabs::Tab;
 use crate::ui::anim::AnimKey;
 #[cfg(windows)]
 use crate::ui::chrome;
+use crate::ui::dock::DockSide;
 use crate::ui::history_search::render_history_search;
 use crate::ui::icons::Icon;
 use crate::ui::layout::Rect;
@@ -22,6 +23,7 @@ use crate::ui::settings::render_settings;
 use crate::ui::sidebar::{self, SidebarParams, SidebarSection, SidebarTabItem};
 use crate::ui::state::WidgetId;
 use crate::ui::stats::{StatsData, render_stats_panel};
+use crate::ui::surface::Surface;
 use crate::ui::toast::render_toasts;
 use crate::ui::topbar::{self, TabItem, TopbarParams};
 use crate::ui::welcome::render_welcome;
@@ -319,15 +321,30 @@ impl App {
         // clipped to its animated width.
         // The tools panel's rectangles belong to its own window
         // while it has one (v0.19.0).
-        if self.solo.is_none() {
+        let draws = |side: DockSide| match side {
+            DockSide::Left => self.reuse.draws(Surface::LeftPanels),
+            DockSide::Right => self.reuse.draws(Surface::RightPanels),
+        };
+        // Those of a panel whose side is repeated stay.
+        let starts = |sessions: bool| {
+            let on = |panels: &[(SidebarSection, f32)]| {
+                let is = |s: SidebarSection| (s == SidebarSection::Sessions) == sessions;
+                panels.iter().any(|p| is(p.0))
+            };
+            match (on(left_panels), on(right_panels)) {
+                (false, false) => true,
+                (left, right) => left && draws(DockSide::Left) || right && draws(DockSide::Right),
+            }
+        };
+        let (sessions_start, tools_start) = (starts(true), starts(false));
+        if self.solo.is_none() && sessions_start {
             self.sidebar.begin_sessions_frame();
         }
-        if !tools_away {
+        if !tools_away && tools_start {
             self.sidebar.begin_tools_frame();
         }
         self.panel_rects.clear();
         {
-            use crate::ui::dock::DockSide;
             let top = work_insets.top;
             let h = (viewport.h - top).max(0.0);
             let sides = [
@@ -343,6 +360,15 @@ impl App {
                 ),
             ];
             for (side, panels, clip) in sides {
+                let surface = match side {
+                    DockSide::Left => Surface::LeftPanels,
+                    DockSide::Right => Surface::RightPanels,
+                };
+                let again = self.reuse.draws(surface);
+                let (from, first) = (self.ui_draw.mark(), hits.len());
+                if !again {
+                    self.reuse.repeat(surface, &mut self.ui_draw, hits);
+                }
                 let mut edge = match side {
                     DockSide::Left => 0.0,
                     DockSide::Right => viewport.w,
@@ -361,6 +387,9 @@ impl App {
                         }
                     };
                     self.panel_rects.push((section, rect));
+                    if !again {
+                        continue;
+                    }
                     let (scm_ai, scm_busy, scm_busy_label) = ai_ui::scm_progress(
                         self.extensions.contains(ExtensionId::AiCommit),
                         self.ai_generating.is_some(),
@@ -432,11 +461,13 @@ impl App {
                         hits,
                     );
                 }
+                if tools_solo {
+                    // The window's own border resizes it.
+                    hits.retain(|h| !matches!(h.id, WidgetId::PanelResize(_)));
+                }
+                self.reuse
+                    .drawn(surface, from, first, &mut self.ui_draw, hits.len());
             }
-        }
-        if tools_solo {
-            // The window's own border resizes it.
-            hits.retain(|h| !matches!(h.id, WidgetId::PanelResize(_)));
         }
     }
 
@@ -770,8 +801,14 @@ impl App {
                 );
             }
         }
-        // The handle under the pointer, over the panels it parts and
-        // under every menu and dialog.
+    }
+
+    /// The handle under the pointer, over the panels it parts and under every
+    /// menu and dialog.
+    pub(super) fn draw_handle(&mut self, f: &Frame, hits: &[HitRegion]) {
+        let Some(renderer) = &mut self.renderer else {
+            return;
+        };
         let handle = self.ui_state.pressed.or(self.ui_state.hovered);
         if let Some(id) = handle.filter(|id| id.is_resize_handle())
             && let Some(rect) = hits.iter().rev().find(|h| h.id == id).map(|h| h.rect)
@@ -782,11 +819,24 @@ impl App {
                 &mut self.text_cache,
                 &mut self.ui_draw,
                 &self.settings.theme,
-                ui_scale,
+                f.ui_scale,
             );
-            crate::ui::widgets::resize_handle(&mut p, rect, viewport);
+            crate::ui::widgets::resize_handle(&mut p, rect, f.viewport);
             self.ui_draw.finish_layer();
         }
+    }
+
+    pub(super) fn draw_toasts(&mut self, f: &Frame, hits: &mut Vec<HitRegion>) {
+        let Frame {
+            now,
+            ui_scale,
+            viewport,
+            work_insets,
+            ..
+        } = *f;
+        let Some(renderer) = &mut self.renderer else {
+            return;
+        };
         if self.solo.is_none() {
             render_toasts(
                 &self.toasts,

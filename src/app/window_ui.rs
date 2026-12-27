@@ -315,7 +315,7 @@ impl App {
         if let Some(snap) = &self.snap {
             snap.set_enabled(custom);
         }
-        for d in &self.detached {
+        for d in &mut self.detached {
             d.set_custom_chrome(custom);
         }
         self.last_titlebar_click = None;

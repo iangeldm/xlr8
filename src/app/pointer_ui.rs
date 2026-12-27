@@ -33,6 +33,7 @@ use crate::ui::settings::fields::SettingsPage;
 use crate::ui::sidebar::{self, SidebarSection};
 use crate::ui::state::WidgetId;
 use crate::ui::stats::StatsPage;
+use crate::ui::surface::{Dirty, Surface};
 use crate::ui::toast::ToastKind;
 use crate::ui::{design, topbar};
 
@@ -556,6 +557,7 @@ impl App {
     /// What is under the pointer in xlr8's own surface.
     pub(super) fn pointer_hover(&mut self, motion: &Motion) -> bool {
         let Motion { position, now, .. } = *motion;
+        let before = self.ui_state.hovered;
         let ui_out = self
             .ui_state
             .on_cursor_move([position.x as f32, position.y as f32], now);
@@ -627,7 +629,7 @@ impl App {
         };
         self.toasts.set_hovered(hovered_toast, now);
         if ui_out.redraw {
-            self.schedule_redraw();
+            self.redraw_hover(before);
         }
         if let Some(json) = self.settings_ui.as_mut().and_then(|s| s.json.as_mut())
             && json.dragging
@@ -671,7 +673,7 @@ impl App {
         };
         if block != self.hovered_block {
             self.hovered_block = block;
-            self.schedule_redraw();
+            self.schedule_redraw_of(Surface::Pane);
         }
         if ui_out.over_ui
             || self.in_chrome_bars(position.x as f32, position.y as f32)
@@ -2536,7 +2538,7 @@ impl App {
                 false
             };
             if moved {
-                self.schedule_redraw();
+                self.schedule_redraw_of(Dirty::PANELS);
             }
             return true;
         }
@@ -2594,7 +2596,7 @@ impl App {
                 }
             };
             if self.tab_bar.scroll_by(shift_px) {
-                self.schedule_redraw();
+                self.schedule_redraw_of(Surface::TopBar);
             }
             return true;
         }
@@ -2646,7 +2648,7 @@ impl App {
             };
             if self.sidebar.scm.graph.scroll_by(shift_px) {
                 self.scm_graph_more();
-                self.schedule_redraw();
+                self.schedule_redraw_of(Dirty::PANELS);
             }
             return true;
         }
@@ -2657,7 +2659,7 @@ impl App {
                 MouseScrollDelta::PixelDelta(p) => -(p.y as f32),
             };
             if self.sidebar.scm.scroll_by(shift_px) {
-                self.schedule_redraw();
+                self.schedule_redraw_of(Dirty::PANELS);
             }
             return true;
         }

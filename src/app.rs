@@ -33,6 +33,7 @@ use crate::history::{FinishedCommand, History, unix_secs};
 use crate::input::Mods;
 use crate::links::Link;
 use crate::pointer::PointerState;
+use crate::renderer::ViewportInsets;
 use crate::renderer::{FontParams, Renderer};
 use crate::scm::ScmWorker;
 use crate::scm::optimistic::Optimistic;
@@ -63,6 +64,9 @@ use crate::ui::settings::worker::SettingsJob;
 use crate::ui::settings::worker::SettingsWorker;
 use crate::ui::sidebar::{SidebarSection, SidebarState};
 use crate::ui::state::{UiState, WidgetId};
+use crate::ui::surface::{Dirty, Reuse, Surface};
+
+use self::frame_ui::FrameKey;
 
 mod actions;
 mod ai_ui;
@@ -633,6 +637,10 @@ pub struct App {
     usage_monitor: crate::usage::UsageMonitor,
     /// Latest resource usage snapshot (`None` when disabled or before first sample).
     app_usage: Option<crate::usage::AppUsage>,
+    /// What the last frame drew and what the next one has to.
+    reuse: Reuse<FrameKey>,
+    /// Where the focused window was drawn, and the height of its editor.
+    pane_place: (ViewportInsets, f32),
     /// The next frame is only for `app_usage`.
     usage_frame: bool,
 }
@@ -1124,6 +1132,8 @@ impl App {
             usage_monitor,
             app_usage: None,
             usage_frame: false,
+            reuse: Reuse::default(),
+            pane_place: Default::default(),
             notify_worker: None,
             notify_limit: crate::notifications::RateLimit::default(),
             ports_enabled: Arc::new(std::sync::atomic::AtomicBool::new(detect_ports)),
@@ -1772,6 +1782,7 @@ impl App {
     /// frame pacing (SPEC 22).
     fn show_context_menu(&mut self, menu: files_ui::FileMenu) {
         self.prompt = Prompt::ContextMenu(Box::new(menu));
+        self.reuse.ask_all();
         if let Some(window) = &self.window {
             window.request_redraw();
         }
@@ -2450,6 +2461,29 @@ impl ApplicationHandler<UserEvent> for App {
         .into_iter()
         .flatten()
         .min();
+        // What each of them changes; the redraw put off said it already.
+        let due = |at: Option<Instant>| at.is_some_and(|at| Instant::now() >= at);
+        let moving = self.moving(now);
+        let mut changed = moving;
+        for (at, dirty) in [
+            (blink_at, Surface::Pane.into()),
+            (scrollbar_at, Surface::Pane.into()),
+            (animation_at, Surface::Pane.into()),
+            (spinner_at, self.spinner_surfaces(decoding)),
+            // A tooltip, or what `moving` has.
+            (ui_at.filter(|_| moving == Dirty::NONE), Dirty::ALL),
+            (toast_anim_at, Dirty::ALL),
+            (self.toasts.next_expiry(), Dirty::ALL),
+            (bell_at, Dirty::ALL),
+            (copy_at, Dirty::ALL),
+            (typing_at, Dirty::ALL),
+            (drawing_at, Dirty::ALL),
+            (tasks_at, Dirty::ALL),
+        ] {
+            if due(at) {
+                changed |= dirty;
+            }
+        }
         // GTK's loop for the browser's webview (Linux): a wakeup without a
         // frame.
         let pump_at = match self.browser_pump_at {
@@ -2499,6 +2533,7 @@ impl ApplicationHandler<UserEvent> for App {
         match next {
             Some(at) if Instant::now() >= at => {
                 self.redraw_at = None;
+                self.reuse.ask(changed);
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }

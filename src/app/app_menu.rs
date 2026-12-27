@@ -151,6 +151,7 @@ impl App {
         });
         let anchor = self.ui_state.rect_of(WidgetId::AppMenu).unwrap_or_default();
         self.app_menu = Some(ContextMenu::new(items, anchor));
+        self.reuse.ask_all();
         if let Some(window) = &self.window {
             window.request_redraw();
         }

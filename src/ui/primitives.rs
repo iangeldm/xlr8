@@ -319,6 +319,7 @@ impl UiDrawList {
     pub fn mark(&mut self) -> DrawMark {
         self.finish_layer();
         DrawMark {
+            backdrops: self.backdrops.len(),
             layer: self.layers.len(),
             rects: self.rects.len(),
             glyphs: self.glyphs.len(),
@@ -381,6 +382,26 @@ impl UiDrawList {
         }
     }
 
+    /// Draws again what `other` has between `from` and `to`.
+    pub fn repeat(&mut self, other: &UiDrawList, from: DrawMark, to: DrawMark) {
+        self.finish_layer();
+        let backdrops = other.backdrops.get(from.backdrops..to.backdrops);
+        self.backdrops
+            .extend_from_slice(backdrops.unwrap_or_default());
+        for layer in other.layers.get(from.layer..to.layer).unwrap_or_default() {
+            let range = |r: &Range<u32>| r.start as usize..r.end as usize;
+            self.rects
+                .extend_from_slice(&other.rects[range(&layer.rects)]);
+            self.glyphs
+                .extend_from_slice(&other.glyphs[range(&layer.glyphs)]);
+            self.images
+                .extend_from_slice(&other.images[range(&layer.images)]);
+            self.image_ids
+                .extend_from_slice(&other.image_ids[range(&layer.images)]);
+            self.finish_layer();
+        }
+    }
+
     /// Copy of the layers drawn between `from` and `to`.
     pub fn snapshot(&self, from: DrawMark, to: DrawMark) -> DrawSnapshot {
         let layers = self.layers[from.layer..to.layer]
@@ -402,6 +423,7 @@ impl UiDrawList {
 /// Position in a [`UiDrawList`] (see [`UiDrawList::mark`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DrawMark {
+    backdrops: usize,
     layer: usize,
     rects: usize,
     glyphs: usize,

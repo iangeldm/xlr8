@@ -20,6 +20,7 @@ use crate::shell::profiles::Profile;
 use crate::shell::record::CommandState;
 use crate::tabs::{Tab, TabActivity};
 use crate::ui::settings::worker::SettingsJob;
+use crate::ui::surface::Surface;
 use crate::ui::toast::ToastKind;
 
 use super::settings_ui::notice_text;
@@ -391,13 +392,13 @@ impl App {
                 {
                     *shown = true;
                 }
-                self.schedule_redraw();
+                self.schedule_redraw_of(Surface::Pane);
             }
         } else {
             // A window of the mosaic that is not focused shows its
             // screen: redrawn (v0.17.0).
             if self.settings_ui.is_none() && self.visible_panes().contains(&tab_id) {
-                self.schedule_redraw();
+                self.schedule_redraw_of(Surface::Pane);
             }
             let Some(tab) = self.tabs.get_mut(tab_id) else {
                 return;
@@ -929,7 +930,7 @@ impl App {
             self.app_usage = Some(usage);
             if changed && self.settings_ui.is_none() {
                 let alone = self.redraw_at.is_none();
-                self.schedule_redraw();
+                self.schedule_redraw_of(Surface::StatusBar);
                 self.usage_frame = alone;
             }
         }

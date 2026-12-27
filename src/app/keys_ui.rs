@@ -32,6 +32,7 @@ use crate::ui::completion_popup::CompletionPopup;
 use crate::ui::history_search::HistorySearchState;
 use crate::ui::sidebar::SidebarSection;
 use crate::ui::statusbar;
+use crate::ui::surface::Surface;
 
 use super::{App, PENDING_TAB_TIMEOUT, PendingTab, Prompt, ssh_ui};
 
@@ -587,14 +588,14 @@ impl App {
                 "a" => {
                     if let Some(tab) = self.tabs.active_mut() {
                         tab.editor.select_all();
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                     return;
                 }
                 "x" => {
                     if let Some(text) = self.tabs.active_mut().and_then(|t| t.editor.cut()) {
                         self.clipboard.store(ClipboardKind::Clipboard, text);
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                     return;
                 }
@@ -611,7 +612,7 @@ impl App {
                             tab.editor.undo()
                         };
                         if changed {
-                            self.schedule_redraw();
+                            self.schedule_redraw_of(Surface::Pane);
                         }
                     }
                     return;
@@ -620,7 +621,7 @@ impl App {
                     if let Some(tab) = self.tabs.active_mut()
                         && tab.editor.redo()
                     {
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                     return;
                 }
@@ -640,7 +641,7 @@ impl App {
                     self.submit_editor_command();
                 } else if let Some(tab) = self.tabs.active_mut() {
                     tab.editor.insert_newline();
-                    self.schedule_redraw();
+                    self.schedule_redraw_of(Surface::Pane);
                 }
             }
             Key::Named(NamedKey::Backspace) => {
@@ -650,7 +651,7 @@ impl App {
                         reach => tab.editor.erase_back(reach),
                     };
                     if changed {
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                 }
             }
@@ -661,14 +662,14 @@ impl App {
                         reach => tab.editor.erase_forward(reach),
                     };
                     if changed {
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                 }
             }
             Key::Named(NamedKey::ArrowLeft) => {
                 if let Some(tab) = self.tabs.active_mut() {
                     tab.editor.go_left(Reach::of_arrow(mods), mods.shift());
-                    self.schedule_redraw();
+                    self.schedule_redraw_of(Surface::Pane);
                 }
             }
             Key::Named(NamedKey::ArrowRight) => {
@@ -684,13 +685,13 @@ impl App {
                     };
                     if let Some(tab) = self.tabs.active_mut() {
                         tab.editor.accept_ghost(accept, &ghost);
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                     return;
                 }
                 if let Some(tab) = self.tabs.active_mut() {
                     tab.editor.go_right(Reach::of_arrow(mods), mods.shift());
-                    self.schedule_redraw();
+                    self.schedule_redraw_of(Surface::Pane);
                 }
             }
             Key::Named(arrow @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) => {
@@ -719,14 +720,14 @@ impl App {
                     };
                     tab.history_nav = history;
                     if moved {
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                 }
             }
             Key::Named(NamedKey::Home) => {
                 if let Some(tab) = self.tabs.active_mut() {
                     tab.editor.move_home(mods.shift());
-                    self.schedule_redraw();
+                    self.schedule_redraw_of(Surface::Pane);
                 }
             }
             Key::Named(NamedKey::End) => {
@@ -736,22 +737,22 @@ impl App {
                 {
                     if let Some(tab) = self.tabs.active_mut() {
                         tab.editor.accept_ghost(&ghost, &ghost);
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                     return;
                 }
                 if let Some(tab) = self.tabs.active_mut() {
                     tab.editor.move_end(mods.shift());
-                    self.schedule_redraw();
+                    self.schedule_redraw_of(Surface::Pane);
                 }
             }
             Key::Named(NamedKey::Escape) => {
                 if let Some(tab) = self.tabs.active_mut() {
                     if tab.editor.has_selection() {
                         tab.editor.clear_selection();
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     } else if tab.blocks.selected.take().is_some() {
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                 }
             }
@@ -772,7 +773,7 @@ impl App {
                         let snapshot = Self::editor_snapshot(tab);
                         self.suggest.prefetch_path(&snapshot);
                     }
-                    self.schedule_redraw();
+                    self.schedule_redraw_of(Surface::Pane);
                 }
             }
         }

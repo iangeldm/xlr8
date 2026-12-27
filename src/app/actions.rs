@@ -21,6 +21,7 @@ use crate::ui::settings::fields::SettingsPage;
 use crate::ui::sidebar::SidebarSection;
 use crate::ui::state::WidgetId;
 use crate::ui::stats::StatsPanelState;
+use crate::ui::surface::Surface;
 use crate::ui::toast::ToastKind;
 
 use super::{App, Prompt, search_bar};
@@ -85,7 +86,7 @@ impl App {
         // A direct scroll ends a smooth one where it is.
         self.ui_state.anims.remove(key);
         if moved {
-            self.schedule_redraw();
+            self.schedule_redraw_of(Surface::Pane);
         }
     }
 
@@ -128,7 +129,7 @@ impl App {
         tab.session.with_grid(|term, lth| {
             crate::smooth::start_grid(term, anims, key, lines, lth, seen, Instant::now());
         });
-        self.schedule_redraw();
+        self.schedule_redraw_of(Surface::Pane);
     }
 
     /// Smoothly moves the blocks view from `from` to `to` pixels.
@@ -140,7 +141,7 @@ impl App {
             let anims = &mut self.ui_state.anims;
             crate::smooth::slide_blocks(&mut tab.blocks, anims, key, from, to, Instant::now());
         }
-        self.schedule_redraw();
+        self.schedule_redraw_of(Surface::Pane);
     }
 
     /// Runs `op` on the active tab's blocks view; with smooth scrolling the
