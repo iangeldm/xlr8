@@ -73,6 +73,9 @@ pub enum StatusOutcome {
 /// What a refresh reads again (SPEC 43).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefreshScope {
+    /// Stage or unstage of a hunk: like `Files`, but the working tree is the
+    /// same, and with it what it has against `HEAD`.
+    Index,
     /// Stage, unstage, discard, hunks, `.gitignore`.
     Files,
     /// Commit, amend, undo.
@@ -88,9 +91,9 @@ impl RefreshScope {
     fn with(self, other: Self) -> Self {
         match (self, other) {
             (a, b) if a == b => a,
-            (Self::Files, Self::FilesAndHistory) | (Self::FilesAndHistory, Self::Files) => {
-                Self::FilesAndHistory
-            }
+            (Self::Index, Self::Files) | (Self::Files, Self::Index) => Self::Files,
+            (Self::Index | Self::Files, Self::FilesAndHistory)
+            | (Self::FilesAndHistory, Self::Index | Self::Files) => Self::FilesAndHistory,
             _ => Self::All,
         }
     }
@@ -100,7 +103,7 @@ impl RefreshScope {
     }
 
     fn refs(self) -> bool {
-        self != Self::Files
+        !matches!(self, Self::Index | Self::Files)
     }
 
     fn remotes(self) -> bool {
@@ -830,7 +833,9 @@ impl RepoReader {
         if scope.lines() {
             wanted.extend([reads::STAGED, reads::UNSTAGED]);
             // Without commits there is no `HEAD` to compare with.
-            if known.is_some_and(|k| !matches!(k.info.head, HeadState::Unborn(_))) {
+            if scope != RefreshScope::Index
+                && known.is_some_and(|k| !matches!(k.info.head, HeadState::Unborn(_)))
+            {
                 wanted.push(reads::TOTAL);
             }
         }
@@ -861,7 +866,12 @@ impl RepoReader {
         if lines && !scope.lines() {
             missing.extend([reads::STAGED, reads::UNSTAGED]);
         }
-        if lines && !unborn && !wanted.contains(&reads::TOTAL) {
+        // A file that git starts or stops tracking adds its lines.
+        let same_total = scope == RefreshScope::Index
+            && same_head
+            && known
+                .is_some_and(|k| k.total.is_some() && untracked(&k.files).eq(untracked(&files)));
+        if lines && !unborn && !same_total && !wanted.contains(&reads::TOTAL) {
             missing.push(reads::TOTAL);
         }
         if !scope.refs() && !same_head {
@@ -999,6 +1009,12 @@ fn row_of(file: &FileChange) -> (&str, Option<&str>, Option<ChangeKind>, Option<
         file.staged,
         file.unstaged,
     )
+}
+
+fn untracked(files: &[FileChange]) -> impl Iterator<Item = &str> {
+    let untracked = Some(ChangeKind::Untracked);
+    let files = files.iter().filter(move |f| f.unstaged == untracked);
+    files.map(|f| f.path.as_str())
 }
 
 /// The `# branch.*` headers of `git status --porcelain=v2 --branch -z`, one
@@ -1513,7 +1529,7 @@ fn change_kind(c: u8) -> Option<ChangeKind> {
 
 /// Parses `git status --porcelain=v2 -z` entries (headers and ignored
 /// entries are skipped). Paths are relative to the repo root.
-fn parse_status_z(out: &[u8]) -> Vec<FileChange> {
+pub(crate) fn parse_status_z(out: &[u8]) -> Vec<FileChange> {
     let mut fields = out.split(|&b| b == 0);
     let mut files = Vec::new();
     let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
@@ -2093,16 +2109,6 @@ mod tests {
         );
     }
 
-    /// The git commands run in folders of `repo` after `since`.
-    fn commands_in(repo: &TempRepo, since: u64) -> Vec<String> {
-        let name = repo.path().file_name().expect("name").to_owned();
-        crate::scm::output::entries()
-            .into_iter()
-            .filter(|e| e.seq > since && e.dir.components().any(|c| c.as_os_str() == name))
-            .map(|e| e.command)
-            .collect()
-    }
-
     fn read(reader: &mut RepoReader, root: &Path, scope: RefreshScope) -> RepoState {
         match reader.repo(root, scope) {
             RepoRead::Repo(state) => *state,
@@ -2163,7 +2169,8 @@ mod tests {
                     UserEvent::GitStatusUpdated {
                         cwd, status, refs, ..
                     } => {
-                        assert_eq!(refs.is_some(), scope != RefreshScope::Files);
+                        let files_only = matches!(scope, RefreshScope::Index | RefreshScope::Files);
+                        assert_eq!(refs.is_some(), !files_only);
                         statuses.push((cwd, status.expect("status")));
                     }
                     UserEvent::GitRefsUpdated { .. } => break,
@@ -2171,7 +2178,7 @@ mod tests {
                 }
             }
             let roots = ["rev-parse", "for-each-ref --format=%(refname:short)"];
-            let mut commands = commands_in(&repo, since);
+            let mut commands = repo.commands_since(since);
             commands.retain(|c| !roots.iter().any(|r| c.contains(r)));
             assert_eq!(info.expect("info").head, HeadState::Branch("main".into()));
             let mut answered: Vec<&PathBuf> = statuses.iter().map(|(cwd, _)| cwd).collect();
@@ -2194,6 +2201,9 @@ mod tests {
         assert_eq!(commands.len(), 4, "{commands:#?}");
         let count = |what: &str| commands.iter().filter(|c| c.contains(what)).count();
         assert_eq!((count("git status"), count("git diff")), (1, 3));
+        let (_, statuses, commands) = refresh(RefreshScope::Index);
+        assert_eq!(commands.len(), 3, "{commands:#?}");
+        assert_eq!(statuses[0].1.added, 1);
 
         repo.git(&["commit", "-q", "-m", "second"]);
         let (changes, statuses, commands) = refresh(RefreshScope::FilesAndHistory);
@@ -2290,7 +2300,7 @@ mod tests {
         let since = crate::scm::output::last_seq();
         let outer = reader.top_of(&inner).expect("top");
         assert_eq!(reader.top_of(&inner), Some(outer.clone()));
-        assert_eq!(commands_in(&repo, since).len(), 1);
+        assert_eq!(repo.commands_since(since).len(), 1);
         // Another repository closer to it.
         repo.git(&["init", "-q", "inner"]);
         let top = reader.top_of(&inner).expect("top");
@@ -2338,9 +2348,12 @@ mod tests {
 
     #[test]
     fn scopes_add_up() {
-        use RefreshScope::{All, Files, FilesAndHistory, Refs};
+        use RefreshScope::{All, Files, FilesAndHistory, Index, Refs};
         assert_eq!(Files.with(Files), Files);
         assert_eq!(Files.with(FilesAndHistory), FilesAndHistory);
+        assert_eq!(Index.with(Files), Files);
+        assert_eq!(FilesAndHistory.with(Index), FilesAndHistory);
+        assert_eq!(Index.with(Refs), All);
         assert_eq!(Files.with(Refs), All);
         assert_eq!(Refs.with(FilesAndHistory), All);
         assert_eq!(All.with(Files), All);

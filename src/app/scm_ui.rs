@@ -77,8 +77,7 @@ pub(super) struct PendingScm {
     pub(super) awaiting_refresh: bool,
     /// What to read again when it ends.
     scope: RefreshScope,
-    /// The files it is about, if they are the only ones it changes.
-    touched: Option<Vec<PathBuf>>,
+    touched: super::Touched,
 }
 
 /// A network operation that needs a remote when the branch has no
@@ -386,7 +385,11 @@ impl App {
             follow,
         } = request;
         let network = network_command(&op);
-        let (scope, touched) = (op.refresh_scope(), op.touched());
+        let scope = op.refresh_scope();
+        let touched = super::Touched {
+            files: op.touched(),
+            keeps_index: op.keeps_index(),
+        };
         let id = self.scm_worker.submit(repo, op);
         self.scm_pending.push(PendingScm {
             id,
@@ -418,7 +421,7 @@ impl App {
                 quiet: true,
                 awaiting_refresh: false,
                 scope: RefreshScope::Refs,
-                touched: None,
+                touched: super::Touched::default(),
             });
         }
         self.schedule_redraw();
@@ -2164,7 +2167,8 @@ impl App {
             self.bench_scm_done(result.is_ok());
         }
         let scope = pending.as_ref().map_or(RefreshScope::All, |p| p.scope);
-        let touched = pending.as_ref().and_then(|p| p.touched.clone());
+        let touched = pending.as_ref().map(|p| p.touched.clone());
+        let touched = touched.unwrap_or_default();
         if let (Err(err), true) = (&result, pending.as_ref().is_some_and(|p| p.quiet)) {
             log::info!("automatic fetch in {} failed: {err:?}", repo.display());
             self.refresh_after_action(repo, scope, touched);

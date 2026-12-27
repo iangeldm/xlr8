@@ -94,6 +94,14 @@ impl HunkAt {
     }
 }
 
+/// The old side of a diff that is computed again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OldSide {
+    Read,
+    /// It did not change.
+    Same,
+}
+
 impl App {
     /// The layout asked for: `Alt+V` this run, else `diff.default_view`;
     /// `None`: by the view's width.
@@ -377,12 +385,15 @@ impl App {
 
     /// **Stage** on a hunk of a file open for editing: git reads the disk, so
     /// the text goes there first, as it is. Then the diff is computed again
-    /// and the hunk with that line staged.
+    /// and the hunk with that line staged. With nothing to save, at once.
     pub(super) fn stage_edited_hunk(&mut self, hunk: HunkAt) {
         if self.save_exactly(hunk.tab, 0) {
             self.editor_after_save = Some(AfterSave::StageHunk(hunk));
         } else {
-            self.stage_when_ready(hunk);
+            // The diff in sight is of what git will read.
+            let tab = hunk.tab;
+            self.hunk_to_stage = Some(hunk);
+            self.stage_waiting_hunk(tab);
         }
     }
 
@@ -553,36 +564,49 @@ impl App {
             .extract_if(.., |r| r.generation <= generation)
             .collect();
         let outside = (before + 1..=generation).contains(&self.outside_read.get());
-        if outside || answered.is_empty() || answered.iter().any(|r| r.touched.is_none()) {
+        if outside || answered.is_empty() || answered.iter().any(|r| r.touched.files.is_none()) {
             return self.refresh_diffs();
         }
+        let keeps_index = answered.iter().all(|r| r.touched.keeps_index);
         self.refresh_diffs_where(|view| {
             let about = |path: &Path| {
                 let old = view.old_path.as_ref().map(Path::new);
                 Path::new(&view.rel).starts_with(path) || old.is_some_and(|o| o.starts_with(path))
             };
-            answered.iter().any(|read| {
-                read.repo == view.repo_root && read.touched.iter().flatten().any(|p| about(p))
+            let touched = answered.iter().any(|read| {
+                let files = read.touched.files.iter().flatten();
+                read.repo == view.repo_root && files.into_iter().any(|p| about(p))
+            });
+            // None of these actions moves `HEAD`.
+            touched.then_some(match view.mode {
+                DiffMode::Unstaged if !keeps_index => OldSide::Read,
+                _ => OldSide::Same,
             })
         });
     }
 
     /// Every open diff is computed again.
     pub(super) fn refresh_diffs(&mut self) {
-        self.refresh_diffs_where(|_| true);
+        self.refresh_diffs_where(|_| Some(OldSide::Read));
     }
 
-    fn refresh_diffs_where(&mut self, wanted: impl Fn(&DiffView) -> bool) {
-        let open: Vec<usize> = self
-            .tabs
-            .tabs()
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| t.view.diff().is_some_and(|v| !v.texts && wanted(v)))
-            .map(|(i, _)| i)
+    /// Computes again the open diffs for which `wanted` says how.
+    fn refresh_diffs_where(&mut self, wanted: impl Fn(&DiffView) -> Option<OldSide>) {
+        let tabs = self.tabs.tabs().iter().enumerate();
+        let open: Vec<(usize, OldSide)> = tabs
+            .filter_map(|(i, t)| {
+                let view = t.view.diff().filter(|v| !v.texts)?;
+                let old = wanted(view)?;
+                // An empty side may be a file that is not text, and the diff
+                // in flight may be reading a newer one.
+                let known = view.model.as_ref().is_some_and(|m| !m.old_text.is_empty())
+                    && view.media.is_none()
+                    && view.asked.is_none();
+                Some((i, if known { old } else { OldSide::Read }))
+            })
             .collect();
-        for i in open {
-            self.request_diff_at(i, false);
+        for (i, old) in open {
+            self.request_diff_at(i, old == OldSide::Same);
         }
     }
 

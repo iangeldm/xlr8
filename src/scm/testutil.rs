@@ -83,6 +83,17 @@ impl TempRepo {
         self.git(&["commit", "-q", "-m", message]);
     }
 
+    /// The commands that the app ran in its folders after the entry `since`
+    /// of the Git output.
+    pub fn commands_since(&self, since: u64) -> Vec<String> {
+        let name = self.dir.file_name().expect("name");
+        super::output::entries()
+            .into_iter()
+            .filter(|e| e.seq > since && e.dir.components().any(|c| c.as_os_str() == name))
+            .map(|e| e.command)
+            .collect()
+    }
+
     /// `git diff --cached --name-only`, sorted.
     pub fn staged(&self) -> Vec<String> {
         let mut names: Vec<String> = self

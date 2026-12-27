@@ -814,8 +814,16 @@ impl StartPanels {
 struct ActionRead {
     generation: u64,
     repo: PathBuf,
+    touched: Touched,
+}
+
+/// What an operation of the panel changes, for the open diffs.
+#[derive(Debug, Clone, Default)]
+struct Touched {
     /// `None`: any file.
-    touched: Option<Vec<PathBuf>>,
+    files: Option<Vec<PathBuf>>,
+    /// The index is the same.
+    keeps_index: bool,
 }
 
 impl App {
@@ -1713,13 +1721,7 @@ impl App {
     }
 
     /// What an action of the panel on `repo` changed, read again at once.
-    /// `touched`: the files it was about, if they are the only ones.
-    fn refresh_after_action(
-        &mut self,
-        repo: &Path,
-        scope: RefreshScope,
-        touched: Option<Vec<PathBuf>>,
-    ) {
+    fn refresh_after_action(&mut self, repo: &Path, scope: RefreshScope, touched: Touched) {
         if self.bench_without_git() {
             return;
         }

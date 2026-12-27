@@ -13,7 +13,7 @@ use super::output::RunEnd;
 use super::patch::{HunkAction, HunkRange, apply_hunk};
 use super::remote;
 use crate::files::ops::write_file_atomic;
-use crate::git::RefreshScope;
+use crate::git::{ChangeKind, RefreshScope};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -216,6 +216,10 @@ impl ScmOp {
     /// What to read again when it ends (SPEC 43).
     pub fn refresh_scope(&self) -> RefreshScope {
         match self {
+            Self::Hunk {
+                action: HunkAction::Stage | HunkAction::Unstage,
+                ..
+            } => RefreshScope::Index,
             Self::Stage(_)
             | Self::Unstage(_)
             | Self::Hunk { .. }
@@ -242,6 +246,19 @@ impl ScmOp {
             | Self::DeleteBranch { .. } => RefreshScope::Refs,
             _ => RefreshScope::All,
         }
+    }
+
+    /// It leaves the index as it was.
+    pub fn keeps_index(&self) -> bool {
+        matches!(
+            self,
+            Self::Discard(_)
+                | Self::DiscardAll
+                | Self::Hunk {
+                    action: HunkAction::Discard,
+                    ..
+                }
+        )
     }
 
     /// The files or folders it changes, relative to the repository, when they
@@ -792,11 +809,12 @@ fn run_simple(repo: &Path, op: &ScmOp) -> Result<(), ScmError> {
         }
         ScmOp::Stage(paths) => git_paths(repo, &["add", "-A"], paths),
         ScmOp::Unstage(paths) => {
-            if has_head(repo) {
-                git_paths(repo, &["restore", "--staged"], paths)
-            } else {
+            match git_paths(repo, &["restore", "--staged"], paths) {
                 // Unborn branch: nothing to restore from; drop the entries.
-                git_paths(repo, &["rm", "--cached", "-r", "-q"], paths)
+                Err(_) if !has_head(repo) => {
+                    git_paths(repo, &["rm", "--cached", "-r", "-q"], paths)
+                }
+                result => result,
             }
         }
         ScmOp::StageAll => git(repo, &["add", "-A"]),
@@ -887,17 +905,35 @@ fn ignore_pattern(rel: &str) -> String {
 /// --worktree`), untracked ones are deleted with their emptied folders.
 /// Conflicted files are left for the merge flow.
 fn discard(repo: &Path, paths: Option<&[PathBuf]>) -> Result<(), ScmError> {
-    let unmerged: Vec<PathBuf> = ls_files(repo, &["--unmerged"], paths)?;
-    let changed: Vec<PathBuf> = ls_files(repo, &["--modified", "--deleted"], paths)?
-        .into_iter()
-        .filter(|p| !unmerged.contains(p))
-        .fold(Vec::new(), |mut acc, p| {
-            if !acc.contains(&p) {
-                acc.push(p);
-            }
-            acc
-        });
-    let untracked = ls_files(repo, &["--others", "--exclude-standard"], paths)?;
+    let out = GitCmd::new(repo)
+        .args([
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+        ])
+        .read_only()
+        .timeout(LOCAL_TIMEOUT)
+        .run();
+    if !out.success() {
+        return result_of(out);
+    }
+    // `git status` takes no pathspec file.
+    let wanted: Option<HashSet<String>> =
+        paths.map(|paths| paths.iter().map(|p| path_bytes(p)).collect());
+    let (mut changed, mut untracked) = (Vec::new(), Vec::new());
+    for file in crate::git::parse_status_z(&out.stdout) {
+        let path = file.path.trim_end_matches('/');
+        if wanted.as_ref().is_some_and(|w| !w.contains(path)) {
+            continue;
+        }
+        match file.unstaged {
+            None | Some(ChangeKind::Conflict) => {}
+            Some(ChangeKind::Untracked) => untracked.push(PathBuf::from(path)),
+            Some(_) => changed.push(PathBuf::from(path)),
+        }
+    }
     if !changed.is_empty() {
         git_paths(repo, &["restore", "--worktree"], &changed)?;
     }
@@ -927,42 +963,6 @@ fn discard(repo: &Path, paths: Option<&[PathBuf]>) -> Result<(), ScmError> {
         }
     }
     Ok(())
-}
-
-/// `git ls-files -z <flags>` of the whole repo, kept to `paths` (all when
-/// `None`; `ls-files` takes no pathspec file): repo-relative paths, each
-/// once. `--unmerged` lines (`mode oid stage<TAB>path`) give their path.
-fn ls_files(
-    repo: &Path,
-    flags: &[&str],
-    paths: Option<&[PathBuf]>,
-) -> Result<Vec<PathBuf>, ScmError> {
-    let out = GitCmd::new(repo)
-        .args(["-c", "core.quotepath=false", "ls-files", "-z"])
-        .args(flags)
-        .read_only()
-        .timeout(LOCAL_TIMEOUT)
-        .run();
-    if !out.success() {
-        return result_of(out).map(|()| Vec::new());
-    }
-    let wanted: Option<HashSet<String>> =
-        paths.map(|paths| paths.iter().map(|p| path_bytes(p)).collect());
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut found: Vec<PathBuf> = Vec::new();
-    for entry in out.stdout.split(|&b| b == 0).filter(|e| !e.is_empty()) {
-        let text = String::from_utf8_lossy(entry);
-        let rel = match text.split_once('\t') {
-            Some((_, path)) if flags.contains(&"--unmerged") => path,
-            _ => text.as_ref(),
-        };
-        let rel = rel.trim_end_matches('/');
-        if wanted.as_ref().is_some_and(|w| !w.contains(rel)) || !seen.insert(rel.to_owned()) {
-            continue;
-        }
-        found.push(PathBuf::from(rel));
-    }
-    Ok(found)
 }
 
 /// `true` when `HEAD` points at a commit (not an unborn branch).
@@ -1096,6 +1096,43 @@ mod tests {
         assert_eq!(repo.staged(), ["a.txt", "gone.txt", "new.txt"]);
         run(repo.path(), &ScmOp::UnstageAll).expect("unstage all");
         assert!(repo.staged().is_empty());
+    }
+
+    #[test]
+    fn operations_run_few_commands() {
+        let Some(repo) = TempRepo::new("ops-count") else {
+            return;
+        };
+        let text: Vec<String> = (0..20).map(|i| format!("{i}\n")).collect();
+        repo.write("a.txt", &text.concat());
+        repo.commit_all("base");
+        repo.write("a.txt", &text.concat().replace("5\n", "five\n"));
+        let count = |op: ScmOp| {
+            let since = crate::scm::output::last_seq();
+            run(repo.path(), &op).expect("done");
+            repo.commands_since(since).len()
+        };
+        let a = || vec![PathBuf::from("a.txt")];
+        assert_eq!(count(ScmOp::Stage(a())), 1);
+        assert_eq!(count(ScmOp::Unstage(a())), 1);
+        let hunk = |action| {
+            let staged: &[&str] = match action {
+                HunkAction::Unstage => &["diff", "--cached"],
+                _ => &["diff"],
+            };
+            let diff = repo.git(staged);
+            let header = diff.lines().find(|l| l.starts_with("@@")).expect("a hunk");
+            ScmOp::Hunk {
+                path: PathBuf::from("a.txt"),
+                hunk: crate::scm::patch::parse_hunk_header(header).expect("its range"),
+                action,
+            }
+        };
+        assert_eq!(count(hunk(HunkAction::Stage)), 2);
+        assert_eq!(count(hunk(HunkAction::Unstage)), 2);
+        assert_eq!(count(hunk(HunkAction::Discard)), 2);
+        repo.write("a.txt", "changed\n");
+        assert_eq!(count(ScmOp::Discard(a())), 2);
     }
 
     #[test]

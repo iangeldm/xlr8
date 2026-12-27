@@ -364,7 +364,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-7
   - Commit: `perf(scm): keep the graph and the diffs that did not change`
 
-- [ ] **Paso 6: Menos procesos por operación**
+- [x] **Paso 6: Menos procesos por operación**
   - Archivos: `src/scm/ops.rs`, `src/scm/patch.rs`, `src/scm/remote.rs`, `src/app/diff_ui.rs`.
   - Hacer: la tabla del punto 6.
   - Comprobar: `cargo test scm::`, con los casos actuales de rama sin commits, enlaces, conflictos y archivos ignorados sin cambios.
@@ -574,3 +574,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: paso 2. La línea base se mide con el código de v1.16.0 más los benches; `binary_bytes` conserva el del binario publicado. Cada acción local de `scm` se repite 20 veces y las de red, 5. El descarte de un archivo se mide desde el clic que lo confirma. El script admite también `-Extensions` y espera hasta 30 minutos, porque `scm` tarda 20.
 - 2026-12-26: paso 3. Sin el lanzador también se fijan `MSYSTEM` y `~/bin` en el `PATH`, como hace él: sin ellos, el orden de búsqueda cambiaba.
 - 2026-12-26: paso 4. El hash de `HEAD` entra ya aquí: si cambia fuera de xlr8, una lectura parcial también lee las ramas. Las ramas del autocompletado salen de la misma lectura, sin un `for-each-ref` por pestaña. Sin commits no se lanza `diff HEAD`.
+- 2026-12-26: paso 6. Con las lecturas de la tabla, un hunk pasaba de 6 procesos. Se añade `RefreshScope::Index` para Stage y Unstage de un hunk: no repite `diff HEAD`, porque el archivo no cambia. El diff abierto tampoco vuelve a leer con `git show` el lado que la acción no tocó.

@@ -133,13 +133,20 @@ pub fn pull(
     cancel: &Arc<AtomicBool>,
 ) -> Result<(), ScmError> {
     let mut args = vec!["pull".to_owned()];
+    let (merges, upstream) = std::thread::scope(|scope| {
+        let merges = || !rebase && read(repo, &["config", "--get", "pull.rebase"]).is_none();
+        let spawned = std::thread::Builder::new().spawn_scoped(scope, merges);
+        let upstream = upstream(repo);
+        let answered = spawned.ok().and_then(|thread| thread.join().ok());
+        (answered.unwrap_or_else(merges), upstream)
+    });
     if rebase {
         args.push("--rebase".to_owned());
-    } else if read(repo, &["config", "--get", "pull.rebase"]).is_none() {
+    } else if merges {
         // Unset: merge, instead of git refusing divergent branches.
         args.push("--no-rebase".to_owned());
     }
-    if upstream(repo).is_none() {
+    if upstream.is_none() {
         let branch = current_branch(repo).ok_or_else(|| ScmError::Git {
             code: -1,
             stderr: "Pull needs a branch (HEAD is detached)".to_owned(),
@@ -201,9 +208,14 @@ pub fn publish_branch(
     network(repo, &["push", "-u", remote, name], cancel)
 }
 
-/// Pull, then push.
+/// Pull, then push if a commit is left to push.
 pub fn sync(repo: &Path, cancel: &Arc<AtomicBool>) -> Result<(), ScmError> {
     pull(repo, false, None, cancel)?;
+    // Without an upstream this fails, and the push gives it one.
+    let left = read(repo, &["rev-list", "--count", "@{upstream}..HEAD"]);
+    if left.as_deref() == Some("0") {
+        return Ok(());
+    }
     push(repo, false, None, cancel)
 }
 
@@ -300,6 +312,17 @@ mod tests {
         assert_eq!(counts(&p.b), "1 1", "behind 1, ahead 1");
         sync(p.b.path(), &c).expect("sync");
         assert_eq!(counts(&p.b), "0 0");
+        // With nothing left to push, only the pull talks to the remote.
+        let pushes = || {
+            let since = crate::scm::output::last_seq();
+            sync(p.b.path(), &c).expect("sync");
+            let commands = p.b.commands_since(since);
+            commands.iter().filter(|c| c.contains("git push")).count()
+        };
+        assert_eq!(pushes(), 0);
+        p.b.write("b.txt", "more from b\n");
+        p.b.commit_all("more from b");
+        assert_eq!(pushes(), 1);
         pull(p.a.path(), false, None, &c).expect("pull a");
         let log = p.a.git(&["log", "--format=%s"]);
         assert!(log.contains("from a") && log.contains("from b"), "{log}");

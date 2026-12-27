@@ -111,32 +111,6 @@ pub fn apply_hunk(
     action: HunkAction,
 ) -> Result<(), ScmError> {
     let rel = path_bytes(path);
-    // An untracked file is one hunk: staging it adds the file, discarding
-    // it deletes the file.
-    let tracked = GitCmd::new(repo)
-        .args(["--literal-pathspecs", "ls-files", "--error-unmatch", "--"])
-        .arg(&rel)
-        .read_only()
-        .timeout(LOCAL_TIMEOUT)
-        .run()
-        .success();
-    if !tracked {
-        return match action {
-            HunkAction::Stage => run_cmd(
-                &GitCmd::new(repo)
-                    .args(["--literal-pathspecs", "add", "--"])
-                    .arg(&rel)
-                    .timeout(LOCAL_TIMEOUT),
-            ),
-            HunkAction::Discard => {
-                std::fs::remove_file(repo.join(path)).map_err(|err| ScmError::Git {
-                    code: -1,
-                    stderr: format!("cannot delete {rel}: {err}"),
-                })
-            }
-            HunkAction::Unstage => Err(ScmError::HunkMismatch),
-        };
-    }
     let mut diff = GitCmd::new(repo)
         .args([
             "--literal-pathspecs",
@@ -162,6 +136,9 @@ pub fn apply_hunk(
     if !out.success() {
         return git_run_result(out);
     }
+    if out.stdout.is_empty() && !is_tracked(repo, &rel) {
+        return whole_file(repo, path, action);
+    }
     // A character per byte: the file may not be UTF-8, and what goes into
     // the index has to be what it holds.
     let diff: String = out.stdout.iter().map(|&b| char::from(b)).collect();
@@ -185,6 +162,35 @@ pub fn apply_hunk(
             Err(ScmError::HunkMismatch)
         }
         other => other,
+    }
+}
+
+fn is_tracked(repo: &Path, rel: &str) -> bool {
+    GitCmd::new(repo)
+        .args(["--literal-pathspecs", "ls-files", "--error-unmatch", "--"])
+        .arg(rel)
+        .read_only()
+        .timeout(LOCAL_TIMEOUT)
+        .run()
+        .success()
+}
+
+/// An untracked file is one hunk: staging it adds the file, discarding it
+/// deletes the file.
+fn whole_file(repo: &Path, path: &Path, action: HunkAction) -> Result<(), ScmError> {
+    let rel = path_bytes(path);
+    match action {
+        HunkAction::Stage => run_cmd(
+            &GitCmd::new(repo)
+                .args(["--literal-pathspecs", "add", "--"])
+                .arg(&rel)
+                .timeout(LOCAL_TIMEOUT),
+        ),
+        HunkAction::Discard => std::fs::remove_file(repo.join(path)).map_err(|err| ScmError::Git {
+            code: -1,
+            stderr: format!("cannot delete {rel}: {err}"),
+        }),
+        HunkAction::Unstage => Err(ScmError::HunkMismatch),
     }
 }
 
