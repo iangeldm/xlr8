@@ -101,8 +101,18 @@ pub fn prev_char(line: &str, byte: usize) -> usize {
     before.len() - last.map_or(0, str::len)
 }
 
+/// Whether each byte of `line` until `end`, also included, takes a column.
+fn is_plain(line: &str, end: usize) -> bool {
+    let until = end.saturating_add(1).min(line.len());
+    let plain = |&b: &u8| b.is_ascii() && b != b'\t';
+    line.as_bytes()[..until].iter().all(plain)
+}
+
 /// Display column of the character at `byte`.
 pub fn column_of_byte(line: &str, byte: usize, tab: usize) -> usize {
+    if is_plain(line, byte) {
+        return byte.min(line.len());
+    }
     let mut end = 0;
     for cell in cells(line, tab) {
         if byte < cell.byte + cell.text.len() {
@@ -115,6 +125,9 @@ pub fn column_of_byte(line: &str, byte: usize, tab: usize) -> usize {
 
 /// The start of the character nearest to display column `col`.
 pub fn byte_of_column(line: &str, col: usize, tab: usize) -> usize {
+    if is_plain(line, col) {
+        return col.min(line.len());
+    }
     for cell in cells(line, tab) {
         if col < cell.end() {
             let into = col.saturating_sub(cell.col);
@@ -166,6 +179,31 @@ mod tests {
         // Followed by what does join, the long way decides.
         for text in ["a\u{301}", "👍🏽", "👩‍💻", "©\u{FE0F}", "日\u{FE00}"] {
             assert_eq!(cells(text, 4).count(), 1, "{text:?}");
+        }
+    }
+
+    /// The short way says the same as going through the cells.
+    #[test]
+    fn plain_lines_count_as_the_rest() {
+        for line in [
+            "",
+            "let x = 1;",
+            "a\tb",
+            "abn\u{303}x",
+            "ab日c",
+            "x\u{1}y\r",
+        ] {
+            for at in 0..=line.len() + 2 {
+                let cell = cells(line, 4).find(|c| at < c.byte + c.text.len());
+                let end = cells(line, 4).last().map_or(0, |c| c.end());
+                let col = cell.map_or(end, |c| c.col);
+                assert_eq!(column_of_byte(line, at, 4), col, "{line:?} byte {at}");
+                if is_plain(line, at) {
+                    let cell = cells(line, 4).find(|c| at < c.end());
+                    let byte = cell.map_or(line.len(), |c| c.byte);
+                    assert_eq!(byte_of_column(line, at, 4), byte, "{line:?} col {at}");
+                }
+            }
         }
     }
 

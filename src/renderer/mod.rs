@@ -183,6 +183,8 @@ pub struct Renderer {
     scene: Option<Scene>,
     /// The frame the buffers of the interface have, and the one of `scene`.
     drawn: Option<u64>,
+    /// The uniforms the GPU has.
+    globals: Option<Globals>,
     /// The native grid of that frame, beyond its cells.
     drawn_native: Vec<u8>,
     /// The texture of an image changed since that frame.
@@ -442,6 +444,7 @@ impl Renderer {
             gpu_timer: gpu_time::GpuTimer::new(&device, &queue),
             scene: None,
             drawn: None,
+            globals: None,
             drawn_native: Vec::new(),
             images_changed: false,
             scene_clear: None,
@@ -1375,8 +1378,12 @@ impl Renderer {
             self.palette.cursor_text,
             self.grid_scroll_dy,
         );
-        self.queue
-            .write_buffer(&self.pipelines.globals, 0, bytemuck::bytes_of(&globals));
+        let sent_globals = self.globals.replace(globals);
+        if sent_globals.is_none_or(|sent| bytemuck::bytes_of(&sent) != bytemuck::bytes_of(&globals))
+        {
+            self.queue
+                .write_buffer(&self.pipelines.globals, 0, bytemuck::bytes_of(&globals));
+        }
 
         // The grid is not in the lists: any change of it is all of it.
         let mut native = Vec::new();

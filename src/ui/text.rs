@@ -277,7 +277,7 @@ impl TextCache {
                 self.shape_calls += 1;
             }
             let mut shaper = Shaper::new(fonts, font, size_px, weight);
-            let cut = shaper.cut(text, entry.shaped.width, max_w, at);
+            let cut = shaper.cut(text, entry.shaped.width, max_w, at, &entry.cuts);
             self.shaped_glyphs += cut.shaped.glyphs.len() as u64;
             if entry.cuts.len() == MAX_CUTS {
                 entry.cuts.remove(0);
@@ -316,6 +316,8 @@ impl CutAt {
 #[derive(Debug, Clone)]
 struct Cut {
     at: CutAt,
+    /// Letters it has.
+    keep: usize,
     shaped: ShapedText,
     /// The same for every width from this one to `under`, where one letter
     /// more fits.
@@ -376,13 +378,22 @@ impl<'a> Shaper<'a> {
     }
 
     /// `text`, `full` wide and wider than `max_w`, with an ellipsis: binary
-    /// search over char boundaries.
-    fn cut(&mut self, text: &str, full: f32, max_w: f32, at: CutAt) -> Cut {
+    /// search over char boundaries, from what its `known` cuts measure.
+    fn cut(&mut self, text: &str, full: f32, max_w: f32, at: CutAt, known: &[Cut]) -> Cut {
         let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
         // Of characters: `lo` fit, and more than `hi` do not.
         let (mut lo, mut hi) = (0, starts.len() - 1);
         let mut best: Option<ShapedText> = None;
         let mut under = f32::INFINITY;
+        for cut in known.iter().filter(|cut| cut.at == at && cut.keep > 0) {
+            if cut.shaped.width > max_w {
+                under = under.min(cut.shaped.width);
+                hi = hi.min(cut.keep - 1);
+            } else if cut.keep > lo {
+                lo = cut.keep;
+                best = Some(cut.shaped.clone());
+            }
+        }
         // What would fit if every letter were as wide, and around it.
         let guess = ((max_w - self.size_px).max(0.0) / full * starts.len() as f32) as usize;
         let mut near = [guess, guess + 1].into_iter();
@@ -417,6 +428,7 @@ impl<'a> Shaper<'a> {
         shaped.truncated = true;
         Cut {
             at,
+            keep: lo,
             shaped,
             from,
             under: limit,
@@ -547,6 +559,29 @@ mod tests {
         // Nothing to cut.
         let empty = kept.shape(&mut fonts, "", UiFont::Sans, 13.0, 400, Some(-1.0));
         assert!(!empty.truncated);
+    }
+
+    /// What a cut takes from its neighbors is what it would measure alone.
+    #[test]
+    fn cuts_are_the_same_whatever_was_cut_before() {
+        let mut fonts = test_fonts();
+        let text = "src/a long path/with—dashes/file.rs";
+        for at in [CutAt::End, CutAt::Middle] {
+            let mut dragged = TextCache::new();
+            for width in (0..220).rev().step_by(3).chain((0..220).step_by(7)) {
+                let mut cut = |cache: &mut TextCache| {
+                    let width = Some(width as f32);
+                    let cut = cache.shape_cut(&mut fonts, text, UiFont::Sans, 13.0, 400, width, at);
+                    let glyphs = cut.glyphs.iter().map(|g| (g.glyph_id, g.x as i32));
+                    (cut.width, cut.truncated, glyphs.collect::<Vec<_>>())
+                };
+                assert_eq!(
+                    cut(&mut dragged),
+                    cut(&mut TextCache::new()),
+                    "{at:?} {width}"
+                );
+            }
+        }
     }
 
     #[test]
