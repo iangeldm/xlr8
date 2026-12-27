@@ -8,7 +8,9 @@ use std::time::Instant;
 
 use winit::window::CursorIcon;
 
-use crate::scm::graph::{CommitFile, EdgeKind, GraphRow, GraphScope, LaneState, RefBadge};
+use crate::scm::graph::{
+    CommitFile, EdgeKind, GraphPage, GraphRow, GraphScope, LaneState, RefBadge,
+};
 use crate::ui::design::{
     CAPTION, ICON_SM, LABEL, LABEL_STRONG, SPACE, StateAlpha, metric_control_h,
     metric_row_compact_h, radius_md,
@@ -49,6 +51,8 @@ pub struct GraphState {
     pub has_more: bool,
     /// The page request in flight (its `scm-worker` id).
     pub loading: Option<u64>,
+    /// It is the first page again: it takes the place of the loaded rows.
+    pub reloading: bool,
     /// Height while open, logical pixels.
     pub height: f32,
     pub collapsed: bool,
@@ -96,6 +100,7 @@ impl Default for GraphState {
             lanes: LaneState::default(),
             has_more: false,
             loading: None,
+            reloading: false,
             height: DEFAULT_HEIGHT,
             collapsed: false,
             scroll_y: 0.0,
@@ -118,7 +123,25 @@ impl GraphState {
         self.lanes = LaneState::default();
         self.has_more = false;
         self.loading = None;
+        self.reloading = false;
         self.scroll_y = 0.0;
+    }
+
+    /// The page asked for arrived.
+    pub fn take_page(&mut self, page: GraphPage, lanes: LaneState) {
+        self.loading = None;
+        if std::mem::take(&mut self.reloading) {
+            self.rows = page.rows;
+            // The files of a commit never change.
+            let rows = &self.rows;
+            let listed = |hash: &String| rows.iter().any(|r| r.hash == *hash);
+            self.files.retain(|hash, _| listed(hash));
+            self.expanded.take_if(|hash| !listed(hash));
+        } else {
+            self.rows.extend(page.rows);
+        }
+        self.lanes = lanes;
+        self.has_more = page.has_more;
     }
 
     pub fn scroll_by(&mut self, delta_px: f32) -> bool {

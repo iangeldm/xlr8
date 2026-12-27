@@ -722,7 +722,7 @@ mod reads {
     pub const REFS: &[&str] = &[
         "for-each-ref",
         "--sort=-creatordate",
-        "--format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:unix)",
+        "--format=%(refname)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:unix)%00%(objectname)",
         "refs/heads",
         "refs/remotes",
         "refs/tags",
@@ -1176,6 +1176,8 @@ pub struct BranchInfo {
     pub upstream: Option<String>,
     pub ahead: u32,
     pub behind: u32,
+    /// The hash of its last commit.
+    pub commit: String,
     /// Unix seconds of its last commit.
     pub last_commit_time: i64,
 }
@@ -1210,6 +1212,22 @@ pub struct RepoInfo {
     pub tags: Vec<String>,
     pub remotes: Vec<RemoteInfo>,
     pub stashes: Vec<StashInfo>,
+}
+
+impl RepoInfo {
+    /// Whether the commit graph of both is the same: `HEAD`, the branches,
+    /// the tags and the upstream did not move.
+    pub fn same_history(&self, other: &Self) -> bool {
+        let head = |i: &Self| (i.head.clone(), i.commit.clone(), i.upstream.clone());
+        let branch = |b: &BranchInfo| (b.remote, b.name.clone(), b.commit.clone());
+        head(self) == head(other)
+            && self.tags == other.tags
+            && self
+                .branches
+                .iter()
+                .map(branch)
+                .eq(other.branches.iter().map(branch))
+    }
 }
 
 /// Head, upstream and ahead/behind from the `# branch.*` lines of
@@ -1294,7 +1312,7 @@ fn merge_source(msg: &str) -> Option<String> {
     Some(first[start..end].to_owned())
 }
 
-/// `refname NUL upstream NUL track NUL time` per line.
+/// `refname NUL upstream NUL track NUL time NUL hash` per line.
 fn parse_branch_refs(out: &str) -> Vec<BranchInfo> {
     let mut branches = Vec::new();
     for line in out.lines() {
@@ -1328,6 +1346,7 @@ fn parse_branch_refs(out: &str) -> Vec<BranchInfo> {
             upstream: (!upstream.is_empty()).then(|| upstream.to_owned()),
             ahead,
             behind,
+            commit: parts.next().unwrap_or("").trim().to_owned(),
             last_commit_time: time.trim().parse().unwrap_or(0),
         });
     }
@@ -2283,6 +2302,38 @@ mod tests {
             reader.repo(&inner.join("gone"), RefreshScope::All),
             RepoRead::NotRepo
         ));
+    }
+
+    #[test]
+    fn only_what_moves_changes_the_history() {
+        let Some(repo) = TempRepo::new("history") else {
+            return;
+        };
+        repo.write("a.txt", "1\n");
+        repo.commit_all("first");
+        let info = || query_repo_info(repo.path()).expect("info");
+        let first = info();
+        repo.write("a.txt", "2\n");
+        repo.git(&["stash", "-q"]);
+        repo.git(&["config", "remote.up.url", "https://example.invalid/r.git"]);
+        assert!(
+            info().same_history(&first),
+            "stashes and remotes are not in it"
+        );
+        let mut before = first;
+        let moves: [&[&str]; 5] = [
+            &["tag", "v1"],
+            &["branch", "topic"],
+            &["commit", "-q", "--amend", "-m", "other"],
+            &["update-ref", "refs/remotes/up/main", "HEAD"],
+            &["switch", "-q", "--detach"],
+        ];
+        for args in moves {
+            repo.git(args);
+            let now = info();
+            assert!(!now.same_history(&before), "{args:?}");
+            before = now;
+        }
     }
 
     #[test]

@@ -243,6 +243,16 @@ impl ScmOp {
             _ => RefreshScope::All,
         }
     }
+
+    /// The files or folders it changes, relative to the repository, when they
+    /// are the only ones.
+    pub fn touched(&self) -> Option<Vec<PathBuf>> {
+        match self {
+            Self::Stage(paths) | Self::Unstage(paths) | Self::Discard(paths) => Some(paths.clone()),
+            Self::Hunk { path, .. } => Some(vec![path.clone()]),
+            _ => None,
+        }
+    }
 }
 
 /// A side of a conflict.

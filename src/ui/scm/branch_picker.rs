@@ -884,6 +884,7 @@ mod tests {
             upstream: (!remote && name == "main").then(|| "origin/main".to_owned()),
             ahead: u32::from(name == "main"),
             behind: 0,
+            commit: String::new(),
             last_commit_time: time,
         };
         RepoInfo {

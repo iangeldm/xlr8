@@ -51,6 +51,9 @@ pub(super) const SPINNER_FRAME: Duration = Duration::from_millis(80);
 /// Name of the Git Output window (its header and tab title).
 const GIT_OUTPUT_TITLE: &str = "Git Output";
 
+/// Most rows of the graph read again at once.
+const GRAPH_RELOAD_MAX: usize = 500;
+
 /// An operation sent to `scm-worker` that has not answered yet.
 #[derive(Debug, Clone)]
 pub(super) struct PendingScm {
@@ -74,6 +77,8 @@ pub(super) struct PendingScm {
     pub(super) awaiting_refresh: bool,
     /// What to read again when it ends.
     scope: RefreshScope,
+    /// The files it is about, if they are the only ones it changes.
+    touched: Option<Vec<PathBuf>>,
 }
 
 /// A network operation that needs a remote when the branch has no
@@ -381,7 +386,7 @@ impl App {
             follow,
         } = request;
         let network = network_command(&op);
-        let scope = op.refresh_scope();
+        let (scope, touched) = (op.refresh_scope(), op.touched());
         let id = self.scm_worker.submit(repo, op);
         self.scm_pending.push(PendingScm {
             id,
@@ -393,6 +398,7 @@ impl App {
             quiet: false,
             awaiting_refresh: false,
             scope,
+            touched,
         });
         self.schedule_redraw();
     }
@@ -412,6 +418,7 @@ impl App {
                 quiet: true,
                 awaiting_refresh: false,
                 scope: RefreshScope::Refs,
+                touched: None,
             });
         }
         self.schedule_redraw();
@@ -1510,10 +1517,23 @@ impl App {
         self.open_diff(root, path, None, DiffMode::Stash { index: stash }, None);
     }
 
-    /// Loads the graph from its first page again (the repo changed, or a
-    /// new scope).
+    /// Loads the graph from its first page, empty until then (another repo or
+    /// a new scope).
     pub(super) fn scm_graph_reload(&mut self) {
         self.sidebar.scm.graph.reset();
+        self.scm_graph_request();
+    }
+
+    /// Reads the loaded part of the graph again: its rows stay until the new
+    /// ones arrive.
+    pub(super) fn scm_graph_refresh(&mut self) {
+        let graph = &mut self.sidebar.scm.graph;
+        if graph.collapsed || graph.rows.is_empty() {
+            return self.scm_graph_reload();
+        }
+        // The answer to an older request no longer counts.
+        graph.loading = None;
+        graph.reloading = true;
         self.scm_graph_request();
     }
 
@@ -1526,15 +1546,22 @@ impl App {
         if graph.loading.is_some() || graph.collapsed {
             return;
         }
+        let page = self.settings.config.source_control.graph_page_size as usize;
+        let (skip, count, lanes) = if graph.reloading {
+            let count = graph.rows.len().min(GRAPH_RELOAD_MAX).max(page);
+            (0, count, crate::scm::graph::LaneState::default())
+        } else {
+            (graph.rows.len(), page, graph.lanes.clone())
+        };
         let op = ScmOp::GraphPage {
             scope: graph.scope,
             has_upstream: self
                 .repo_info
                 .as_ref()
                 .is_some_and(|i| i.upstream.is_some()),
-            skip: graph.rows.len(),
-            count: self.settings.config.source_control.graph_page_size as usize,
-            lanes: graph.lanes.clone(),
+            skip,
+            count,
+            lanes,
         };
         let id = self.scm_worker.submit(repo, op);
         self.sidebar.scm.graph.loading = Some(id);
@@ -1610,7 +1637,7 @@ impl App {
             GraphButton::Push => self.scm_remote_op(RemoteNeed::Push {
                 force_with_lease: false,
             }),
-            GraphButton::Refresh => self.scm_graph_reload(),
+            GraphButton::Refresh => self.scm_graph_refresh(),
             GraphButton::Fold => {
                 let graph = &mut self.sidebar.scm.graph;
                 graph.collapsed = !graph.collapsed;
@@ -2137,9 +2164,10 @@ impl App {
             self.bench_scm_done(result.is_ok());
         }
         let scope = pending.as_ref().map_or(RefreshScope::All, |p| p.scope);
+        let touched = pending.as_ref().and_then(|p| p.touched.clone());
         if let (Err(err), true) = (&result, pending.as_ref().is_some_and(|p| p.quiet)) {
             log::info!("automatic fetch in {} failed: {err:?}", repo.display());
-            self.refresh_after_action(repo, scope);
+            self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
             return;
         }
@@ -2168,10 +2196,7 @@ impl App {
             Ok(ScmReply::Graph { page, lanes }) => {
                 let graph = &mut self.sidebar.scm.graph;
                 if graph.loading == Some(id) {
-                    graph.loading = None;
-                    graph.rows.extend(page.rows.iter().cloned());
-                    graph.lanes = lanes.clone();
-                    graph.has_more = page.has_more;
+                    graph.take_page(page.clone(), lanes.clone());
                 }
                 self.scm_graph_more();
                 self.schedule_redraw();
@@ -2221,7 +2246,13 @@ impl App {
                     purpose: ScmConfirm::UndoPublished,
                 }));
             }
-            Err(_) => {}
+            Err(_) => {
+                let graph = &mut self.sidebar.scm.graph;
+                if graph.loading == Some(id) {
+                    graph.loading = None;
+                    graph.reloading = false;
+                }
+            }
         }
         if let (Err(ScmError::WouldOverwrite), Some(ScmFollow::Checkout(target))) =
             (&result, pending.as_ref().map(|p| &p.follow))
@@ -2245,7 +2276,7 @@ impl App {
                     target: target.clone(),
                 },
             }));
-            self.refresh_after_action(repo, scope);
+            self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
             return;
         }
@@ -2317,7 +2348,7 @@ impl App {
             // The diff was out of date: compute it again.
             self.push_toast(ToastKind::Info, "Hunk changed, refreshing".to_owned());
             self.refresh_diffs();
-            self.refresh_after_action(repo, scope);
+            self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
             return;
         }
@@ -2342,7 +2373,7 @@ impl App {
                 }),
                 Instant::now(),
             );
-            self.refresh_after_action(repo, scope);
+            self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
             return;
         }
@@ -2353,7 +2384,7 @@ impl App {
                 ToastKind::Warning,
                 format!("{verb} stopped on conflicts: resolve them in Merge Changes"),
             );
-            self.refresh_after_action(repo, scope);
+            self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
             return;
         }
@@ -2376,7 +2407,7 @@ impl App {
             p.network = None;
             self.scm_pending.push(p);
         }
-        self.refresh_after_action(repo, scope);
+        self.refresh_after_action(repo, scope, touched);
         self.schedule_redraw();
     }
 
@@ -2537,12 +2568,14 @@ impl App {
         if stashes(&self.repo_info) != stashes(&info) {
             self.scm_stashes_changed();
         }
-        let changed = self.repo_info != info;
+        let same = match (&self.repo_info, &info) {
+            (Some(before), Some(now)) => before.same_history(now),
+            (_, now) => now.is_none(),
+        };
         self.repo_info = info;
-        // Branches, tags or HEAD moved (or the first answer): the graph
-        // reads its first page again.
-        if changed && self.repo_info.is_some() {
-            self.scm_graph_reload();
+        // Branches, tags or HEAD moved (or the first answer).
+        if !same {
+            self.scm_graph_refresh();
         }
     }
 

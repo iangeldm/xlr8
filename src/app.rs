@@ -115,6 +115,8 @@ mod project_ui;
 mod remote_ui;
 mod task_ui;
 pub use remote_ui::RemoteEvent;
+#[cfg(test)]
+mod scm_tests;
 mod scm_ui;
 mod search_ui;
 mod session_ui;
@@ -381,6 +383,11 @@ pub struct App {
     changes: Option<crate::git::RepoChanges>,
     /// Generation of the last `ChangesUpdated` applied.
     changes_generation: u64,
+    /// Generation of the last read of the changes that no action of the panel
+    /// asked for: any file may be another.
+    outside_read: std::cell::Cell<u64>,
+    /// The reads after actions of the panel, and what each one touched.
+    action_reads: Vec<ActionRead>,
     /// git answered for the current tree root (`changes: None` then means
     /// «not a repository»).
     changes_answered: bool,
@@ -803,6 +810,14 @@ impl StartPanels {
     }
 }
 
+/// A read of the repository after an action of the panel.
+struct ActionRead {
+    generation: u64,
+    repo: PathBuf,
+    /// `None`: any file.
+    touched: Option<Vec<PathBuf>>,
+}
+
 impl App {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -991,6 +1006,8 @@ impl App {
             diff_layout_choice: None,
             changes: None,
             changes_generation: 0,
+            outside_read: std::cell::Cell::new(0),
+            action_reads: Vec::new(),
             changes_answered: false,
             repo_info: None,
             panel_resizing: None,
@@ -1696,7 +1713,13 @@ impl App {
     }
 
     /// What an action of the panel on `repo` changed, read again at once.
-    fn refresh_after_action(&self, repo: &Path, scope: RefreshScope) {
+    /// `touched`: the files it was about, if they are the only ones.
+    fn refresh_after_action(
+        &mut self,
+        repo: &Path,
+        scope: RefreshScope,
+        touched: Option<Vec<PathBuf>>,
+    ) {
         if self.bench_without_git() {
             return;
         }
@@ -1707,15 +1730,24 @@ impl App {
                 cwds.push(cwd.clone());
             }
         }
-        self.git_worker.refresh_after_action(ActionRefresh {
-            panel: tree
-                .filter(|_| self.explorer_visible())
-                .map(|tree| tree.root.clone()),
+        let panel = tree
+            .filter(|_| self.explorer_visible())
+            .map(|tree| tree.root.clone());
+        let shows = panel.is_some();
+        let generation = self.git_worker.refresh_after_action(ActionRefresh {
+            panel,
             cwds,
             // It may have made a repository, or touched others.
             repo: (scope != RefreshScope::All).then(|| repo.to_path_buf()),
             scope,
         });
+        if shows {
+            self.action_reads.push(ActionRead {
+                generation,
+                repo: repo.to_path_buf(),
+                touched,
+            });
+        }
     }
 
     /// Recomputes the code theme's colors, after the app theme, the chosen

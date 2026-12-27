@@ -3,7 +3,7 @@
 //! folds, switching between the file and its diff, and highlighting both
 //! sides.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use std::time::Instant;
 
@@ -544,14 +544,41 @@ impl App {
             .request(job);
     }
 
-    /// git reported new changes: every open diff is computed again.
+    /// The changes of `generation` arrived, after the ones of `before`: the
+    /// open diffs of the files that actions of the panel touched are computed
+    /// again, or all of them if anything else asked for that read too.
+    pub(super) fn refresh_diffs_after(&mut self, before: u64, generation: u64) {
+        let reads = &mut self.action_reads;
+        let answered: Vec<_> = reads
+            .extract_if(.., |r| r.generation <= generation)
+            .collect();
+        let outside = (before + 1..=generation).contains(&self.outside_read.get());
+        if outside || answered.is_empty() || answered.iter().any(|r| r.touched.is_none()) {
+            return self.refresh_diffs();
+        }
+        self.refresh_diffs_where(|view| {
+            let about = |path: &Path| {
+                let old = view.old_path.as_ref().map(Path::new);
+                Path::new(&view.rel).starts_with(path) || old.is_some_and(|o| o.starts_with(path))
+            };
+            answered.iter().any(|read| {
+                read.repo == view.repo_root && read.touched.iter().flatten().any(|p| about(p))
+            })
+        });
+    }
+
+    /// Every open diff is computed again.
     pub(super) fn refresh_diffs(&mut self) {
+        self.refresh_diffs_where(|_| true);
+    }
+
+    fn refresh_diffs_where(&mut self, wanted: impl Fn(&DiffView) -> bool) {
         let open: Vec<usize> = self
             .tabs
             .tabs()
             .iter()
             .enumerate()
-            .filter(|(_, t)| t.view.diff().is_some_and(|v| !v.texts))
+            .filter(|(_, t)| t.view.diff().is_some_and(|v| !v.texts && wanted(v)))
             .map(|(i, _)| i)
             .collect();
         for i in open {

@@ -357,7 +357,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-5, AC-6
   - Commit: `perf(git): read each repository once and only what changed`
 
-- [ ] **Paso 5: Grafo y diffs sin recargas completas**
+- [x] **Paso 5: Grafo y diffs sin recargas completas**
   - Archivos: `src/git.rs`, `src/app/scm_ui.rs`, `src/app/diff_ui.rs`, `src/ui/scm/graph.rs`.
   - Hacer: hashes en `RepoInfo`, recarga del grafo sin vaciarlo y diffs solo de los archivos afectados.
   - Comprobar: `cargo test graph` y `cargo test diff_ui`.

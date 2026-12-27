@@ -1,0 +1,139 @@
+//! The Source Control panel of a real [`App`] on a real repository.
+
+use std::path::PathBuf;
+
+use serde_json::json;
+
+use super::App;
+use super::test_app::TestApp;
+use crate::files::diff::DiffMode;
+use crate::git::FileChange;
+use crate::scm::testutil::TempRepo;
+use crate::ui::scm::{ScmRowAction, row_id};
+use crate::ui::sidebar::ToolsTab;
+
+/// An app with its panel on `repo`, read and with its graph.
+fn panel_on(repo: &TempRepo) -> Option<TestApp> {
+    let test = TestApp::start(&[], json!({}))?;
+    let root = repo.path().to_path_buf();
+    test.run(move |app, _| {
+        // Only what each test does reads the repository.
+        app.files_watch_failed = true;
+        let tab = app.active_tab_mut().expect("a tab");
+        tab.cwd = Some(root.clone());
+        tab.project_root = Some(root);
+        app.open_tools(ToolsTab::Changes);
+    });
+    test.until("the repository", |app| {
+        app.changes.is_some() && !app.sidebar.scm.graph.rows.is_empty()
+    });
+    Some(test)
+}
+
+fn file<'a>(app: &'a App, path: &str) -> Option<&'a FileChange> {
+    app.changes.as_ref()?.files.iter().find(|f| f.path == path)
+}
+
+/// Presses `action` on the row of `path`.
+fn press(app: &mut App, path: &str, staged: bool, action: ScmRowAction) {
+    let files = &app.changes.as_ref().expect("changes").files;
+    let index = files.iter().position(|f| f.path == path);
+    app.scm_row_action(row_id(index.expect("its row"), staged), action);
+}
+
+/// Opens the diff of `path` and returns the request that filled it.
+fn open_diff(test: &TestApp, root: PathBuf, path: &'static str) -> u64 {
+    test.run(move |app, _| {
+        app.open_diff(root, path.to_owned(), None, DiffMode::Unstaged, None);
+    });
+    test.until("the diff", move |app| request_of(app, path).is_some());
+    test.run(move |app, _| request_of(app, path).expect("filled"))
+}
+
+/// The last request of the diff of `path`, once it has something to show.
+fn request_of(app: &App, path: &str) -> Option<u64> {
+    let diffs = app.tabs.tabs().iter().filter_map(|t| t.view.diff());
+    let view = diffs.into_iter().find(|d| d.rel == path)?;
+    view.model.as_ref().map(|_| view.request)
+}
+
+#[test]
+fn a_stage_leaves_the_graph_and_the_other_diffs_alone() {
+    let Some(repo) = TempRepo::new("app-stage") else {
+        return;
+    };
+    repo.write("a.txt", "1\n");
+    repo.write("b.txt", "1\n");
+    repo.commit_all("first");
+    repo.write("a.txt", "2\n");
+    repo.write("b.txt", "2\n");
+    let Some(test) = panel_on(&repo) else {
+        return;
+    };
+    let root = test.run(|app, _| app.changes.as_ref().expect("changes").repo_root.clone());
+    let a = open_diff(&test, root.clone(), "a.txt");
+    let b = open_diff(&test, root, "b.txt");
+    let loaded = test.run(|app, _| {
+        // Shown if the graph were read again.
+        app.sidebar.scm.graph.rows[0].subject = "kept".to_owned();
+        press(app, "a.txt", false, ScmRowAction::Stage);
+        app.changes_generation
+    });
+    test.until("the stage", move |app| {
+        app.changes_generation > loaded
+            && file(app, "a.txt").is_some_and(|f| f.staged.is_some())
+            && app.scm_pending.is_empty()
+    });
+    test.run(move |app, _| {
+        assert_eq!(app.sidebar.scm.graph.loading, None);
+        assert_eq!(app.sidebar.scm.graph.rows[0].subject, "kept");
+        assert_ne!(request_of(app, "a.txt"), Some(a), "its diff is another");
+        assert_eq!(request_of(app, "b.txt"), Some(b));
+        // Something from outside may have changed any file.
+        app.request_changes();
+    });
+    test.until("the other diff", move |app| {
+        request_of(app, "b.txt").is_some_and(|now| now != b)
+    });
+}
+
+#[test]
+fn an_amend_reads_the_graph_again_without_emptying_it() {
+    let Some(repo) = TempRepo::new("app-amend") else {
+        return;
+    };
+    repo.write("a.txt", "1\n");
+    repo.commit_all("first");
+    repo.write("a.txt", "2\n");
+    repo.commit_all("second");
+    repo.write("a.txt", "3\n");
+    repo.git(&["add", "-A"]);
+    let Some(test) = panel_on(&repo) else {
+        return;
+    };
+    let (old, first) = test.run(|app, _| {
+        let graph = &mut app.sidebar.scm.graph;
+        let hashes = (graph.rows[0].hash.clone(), graph.rows[1].hash.clone());
+        // Open, with its files listed.
+        graph.expanded = Some(hashes.1.clone());
+        graph.files.insert(hashes.1.clone(), Vec::new());
+        graph.files.insert(hashes.0.clone(), Vec::new());
+        app.scm_draft_mut().expect("draft").set_text("amended");
+        app.scm_commit(true);
+        hashes
+    });
+    let before = old.clone();
+    test.until("the amend", move |app| {
+        let rows = &app.sidebar.scm.graph.rows;
+        assert!(!rows.is_empty(), "never empty meanwhile");
+        rows[0].hash != before
+    });
+    test.run(move |app, _| {
+        let graph = &app.sidebar.scm.graph;
+        assert_eq!(graph.rows.len(), 2);
+        assert_eq!(graph.rows[0].subject, "amended");
+        assert_eq!(graph.expanded.as_deref(), Some(first.as_str()));
+        assert!(graph.files.contains_key(&first) && !graph.files.contains_key(&old));
+        assert_eq!((graph.loading, graph.reloading), (None, false));
+    });
+}

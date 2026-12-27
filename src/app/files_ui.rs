@@ -707,7 +707,8 @@ impl App {
             return;
         }
         if let Some(tree) = &self.sidebar.files.tree {
-            self.git_worker.request_changes(tree.root.clone());
+            let generation = self.git_worker.request_changes(tree.root.clone());
+            self.outside_read.set(generation);
         }
     }
 
@@ -728,7 +729,7 @@ impl App {
         let Some(tree) = panel.tree.as_ref().filter(|t| t.root == root) else {
             return;
         };
-        self.changes_generation = generation;
+        let before = std::mem::replace(&mut self.changes_generation, generation);
         let badges = changes
             .as_ref()
             .map(|c| badge_map(&tree.root, c))
@@ -762,7 +763,7 @@ impl App {
             }
         }
         // Open diffs follow the new state.
-        self.refresh_diffs();
+        self.refresh_diffs_after(before, generation);
         if self.explorer_visible() {
             self.schedule_redraw();
         }
