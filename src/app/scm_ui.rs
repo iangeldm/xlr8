@@ -2299,7 +2299,10 @@ impl App {
             self.bench_scm_done(result.is_ok());
         }
         if result.is_err() {
-            self.scm_worker.failure_seen(repo);
+            // Only a failure of its queue leaves out what follows.
+            if pending.as_ref().is_some_and(|p| p.queue == Queue::Index) {
+                self.scm_worker.failure_seen(repo);
+            }
             // Back to what git said, with what is still on its way.
             if self.scm_model.as_mut().is_some_and(|m| m.failed(id)) && self.changes.is_some() {
                 self.show_changes();

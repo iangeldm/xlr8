@@ -1501,8 +1501,6 @@ impl App {
         self.schedule_redraw();
     }
 
-    /// Closes `id`, kills its child process immediately, and exits the event
-    /// loop if it was the last tab.
     /// Whether what `tab`, already closed, had is worth giving back to the
     /// system: a large text, or the last window of an extension (SPEC 43).
     fn frees_memory(&self, tab: &Tab) -> bool {
@@ -1520,6 +1518,8 @@ impl App {
         }
     }
 
+    /// Closes `id`, kills its child process immediately, and exits the event
+    /// loop if it was the last tab.
     fn close_tab(&mut self, id: TabId, event_loop: &ActiveEventLoop) {
         let index = self.tabs.index_of(id).unwrap_or_default();
         let Some((mut tab, mut active_changed)) = self.tabs.close(id) else {

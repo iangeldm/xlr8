@@ -190,6 +190,8 @@ pub struct Renderer {
     globals: Option<Globals>,
     /// The native grid of that frame, beyond its cells.
     drawn_native: Vec<u8>,
+    /// The overlay row of that frame, empty without one, and where it was.
+    drawn_bar: (Vec<u8>, Option<Area>),
     /// The texture of an image changed since that frame.
     images_changed: bool,
     /// An opaque rectangle under each part of the window painted again.
@@ -455,6 +457,7 @@ impl Renderer {
             drawn: None,
             globals: None,
             drawn_native: Vec::new(),
+            drawn_bar: (Vec::new(), None),
             images_changed: false,
             scene_clear: None,
             work: FrameWork::default(),
@@ -1063,8 +1066,6 @@ impl Renderer {
         self.suppress_native_grid = suppress;
     }
 
-    /// Projects terminal cells from a pre-captured [`ProjectedRowsSnapshot`]
-    /// into `out` without holding `term.lock()` (SPEC 20).
     /// With `repeat`, draws what `drawn` has if the `rows` of `term` are
     /// still the same. Otherwise returns them, for [`Self::emit_rows`]
     /// without the lock.
@@ -1105,6 +1106,8 @@ impl Renderer {
         }
     }
 
+    /// Projects terminal cells from a pre-captured [`ProjectedRowsSnapshot`]
+    /// into `out` without holding `term.lock()` (SPEC 20).
     pub fn emit_projected_snapshot(
         &mut self,
         snapshot: &ProjectedRowsSnapshot,
@@ -1323,6 +1326,10 @@ impl Renderer {
             .block_cell()
             .filter(|_| !sliding)
             .filter(|&(_, row)| self.bar.as_ref().is_none_or(|bar| bar.row != row));
+        // The blocks view stops updating the grid when the row goes.
+        if self.overlay.bar().is_none() {
+            self.bar = None;
+        }
         let bar_slots = self.upload_bar();
         let mut changes = match self.drawn {
             Some(drawn) if drawn + 1 == last.number => Changes::between(last.list, ui, &last.cuts),
@@ -1412,6 +1419,18 @@ impl Renderer {
             native.extend_from_slice(bytemuck::cast_slice(&cursor.deco));
             native.extend_from_slice(bytemuck::cast_slice(&overlay_deco));
         }
+        // Nor is the overlay row, which the blocks view draws too.
+        let mut bar = Vec::new();
+        if let Some(row) = &self.bar {
+            bar.extend_from_slice(bytemuck::bytes_of(&row.bg));
+            bar.extend_from_slice(bytemuck::cast_slice(&row.glyphs));
+        }
+        // It may be under the grid, over the input editor.
+        let bar_area = self.bar.as_ref().map(|row| {
+            let [w, h] = globals.cell;
+            let y = layout.origin[1] + row.row as f32 * h;
+            Area::new(layout.origin[0], y, row.glyphs.len() as f32 * w, h)
+        });
         let native_len = native.len();
         let moved = native != self.drawn_native || self.grid.last_uploaded_bytes() > 0;
         if native_len != self.drawn_native.len()
@@ -1419,7 +1438,7 @@ impl Renderer {
         {
             // The grid comes or goes.
             changes.areas = None;
-        } else if native_len > 0 && (moved || bar_slots.is_some()) {
+        } else if native_len > 0 && moved {
             let (w, h) = (self.config.width as f32, self.config.height as f32);
             let grid = Area::new(
                 self.insets.left,
@@ -1432,6 +1451,12 @@ impl Renderer {
             }
         }
         self.drawn_native = native;
+        if bar != self.drawn_bar.0 || bar_area != self.drawn_bar.1 {
+            if let Some(areas) = &mut changes.areas {
+                areas.extend(bar_area.into_iter().chain(self.drawn_bar.1));
+            }
+            self.drawn_bar = (bar, bar_area);
+        }
         if std::mem::take(&mut self.images_changed) {
             changes.areas = None;
         }

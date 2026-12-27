@@ -211,8 +211,9 @@ pub fn publish_branch(
 /// Pull, then push if a commit is left to push.
 pub fn sync(repo: &Path, cancel: &Arc<AtomicBool>) -> Result<(), ScmError> {
     pull(repo, false, None, cancel)?;
-    // Without an upstream this fails, and the push gives it one.
-    let left = read(repo, &["rev-list", "--count", "@{upstream}..HEAD"]);
+    // Where the push goes, which may not be where the pull comes from. When
+    // git cannot tell, the push finds out.
+    let left = read(repo, &["rev-list", "--count", "@{push}..HEAD"]);
     if left.as_deref() == Some("0") {
         return Ok(());
     }
@@ -323,7 +324,21 @@ mod tests {
         p.b.write("b.txt", "more from b\n");
         p.b.commit_all("more from b");
         assert_eq!(pushes(), 1);
+        // What came from the upstream still has to go to the push remote.
+        let fork = p.bare.with_extension("fork.git");
+        let fork_url = fork.to_string_lossy().into_owned();
+        let bare_url = p.bare.to_string_lossy().into_owned();
+        let _ = std::fs::remove_dir_all(&fork);
+        p.b.git(&["clone", "-q", "--bare", &bare_url, &fork_url]);
+        p.b.git(&["remote", "add", "fork", &fork_url]);
+        p.b.git(&["fetch", "-q", "fork"]);
+        p.b.git(&["config", "remote.pushDefault", "fork"]);
         pull(p.a.path(), false, None, &c).expect("pull a");
+        p.a.write("a.txt", "more from a\n");
+        p.a.commit_all("more from a");
+        push(p.a.path(), false, None, &c).expect("push a");
+        assert_eq!(pushes(), 1, "the fork is behind");
+        let _ = std::fs::remove_dir_all(&fork);
         let log = p.a.git(&["log", "--format=%s"]);
         assert!(log.contains("from a") && log.contains("from b"), "{log}");
     }

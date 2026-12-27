@@ -361,7 +361,7 @@ impl App {
         if std::mem::replace(&mut self.pane_place, (f.insets, f.editor_h_px))
             != (f.insets, f.editor_h_px)
         {
-            self.reuse.ask(Dirty::PANES);
+            self.reuse.widen(Dirty::PANES);
         }
         let mut hits = self.ui_state.take_hits();
         self.reuse
@@ -414,6 +414,7 @@ impl App {
             && now.saturating_duration_since(at) >= COPY_FEEDBACK
         {
             self.copied_feedback = None;
+            self.reuse.widen(Dirty::PANES);
         }
         let phone_sized = self.remote_sized_tab();
         let phone_active = phone_sized.is_some() && phone_sized == self.tabs.active_id();
@@ -835,6 +836,58 @@ mod tests {
                 let whole = scene(app);
                 assert_eq!(painted.is_some(), whole.is_some());
                 assert!(painted == whole, "{surface:?} is not painted the same");
+            });
+        }
+    }
+
+    /// The overlay row is not in the lists of the interface: it has to be
+    /// painted, and go, on its own.
+    #[test]
+    fn the_search_row_comes_and_goes_with_its_pixels() {
+        let config = serde_json::json!({"ui": {"animations": "off"}});
+        let Some(test) = TestApp::start(&[], config) else {
+            return;
+        };
+        if !test.run(show_hidden) {
+            eprintln!("skipped: no GPU here");
+            return;
+        }
+        for blocks in [false, true] {
+            test.run(move |app, event_loop| {
+                app.open_tools(ToolsTab::Files);
+                app.sync_layout_anims();
+                if blocks {
+                    let session = app.active_session().expect("a terminal");
+                    let now = (std::time::SystemTime::now(), Instant::now());
+                    let mut log = session.command_log().lock().expect("its log");
+                    let line = crate::shell::record::AbsLine(0);
+                    log.apply(crate::shell::marks::Mark::PromptStart, line, now);
+                    log.apply(crate::shell::marks::Mark::InputStart, line, now);
+                }
+                app.schedule_redraw();
+                app.redraw(event_loop);
+                app.schedule_redraw();
+                app.redraw(event_loop);
+                assert_eq!(app.blocks_view_active(), blocks);
+                let same = |app: &mut App, what: &str| {
+                    app.redraw(event_loop);
+                    let painted = scene(app);
+                    if let Some(renderer) = &mut app.renderer {
+                        renderer.drop_scene();
+                    }
+                    app.schedule_redraw();
+                    app.redraw(event_loop);
+                    assert!(painted == scene(app), "{what}, blocks {blocks}");
+                    painted
+                };
+                app.schedule_redraw();
+                let before = same(app, "without it");
+                app.perform(crate::bindings::Action::OpenSearch, event_loop);
+                let open = same(app, "open");
+                assert!(open.is_none() || open != before, "blocks {blocks}");
+                app.prompt = crate::app::Prompt::None;
+                app.show_bar(None);
+                assert!(same(app, "closed") == before, "blocks {blocks}");
             });
         }
     }

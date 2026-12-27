@@ -151,6 +151,11 @@ impl<K: PartialEq> Reuse<K> {
         self.asked = Some(self.asked.unwrap_or(Dirty::NONE) | dirty);
     }
 
+    /// The frame about to start has to draw `dirty` too, whatever asked for it.
+    pub fn widen(&mut self, dirty: Dirty) {
+        self.asked = self.asked.map(|asked| asked | dirty);
+    }
+
     /// Starts a frame: `list` and `hits` have the last one, and end up empty.
     /// `key` changes with whatever moves every surface.
     pub fn start(
