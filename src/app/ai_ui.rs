@@ -208,8 +208,8 @@ pub(super) fn scm_progress(
     key: Option<&KeyStatus>,
     pending: &[super::scm_ui::PendingScm],
 ) -> (AiButton, Vec<ScmTarget>, Option<&'static str>) {
-    let label = pending
-        .iter()
+    let pending = || pending.iter().filter(|p| !p.optimistic);
+    let label = pending()
         .find(|p| matches!(p.target, ScmTarget::Commit | ScmTarget::Sync))
         .map(|p| p.label);
     (
@@ -218,7 +218,7 @@ pub(super) fn scm_progress(
         } else {
             AiButton::Hidden
         },
-        pending.iter().map(|p| p.target.clone()).collect(),
+        pending().map(|p| p.target.clone()).collect(),
         label,
     )
 }

@@ -6,7 +6,7 @@
 //! always wins once it was asked for after the operation ended.
 
 use std::cmp::Ordering;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::ops::{ScmOp, path_bytes};
 use crate::git::{ChangeKind, FileChange, RepoChanges};
@@ -259,6 +259,10 @@ impl Optimistic {
         }
     }
 
+    pub fn repo_root(&self) -> &Path {
+        &self.confirmed.repo_root
+    }
+
     /// What to show.
     pub fn shown(&self) -> RepoChanges {
         let mut shown = self.confirmed.clone();
@@ -292,6 +296,11 @@ impl Optimistic {
         self.pending.len() != before
     }
 
+    #[cfg(test)]
+    pub fn is_settled(&self) -> bool {
+        self.pending.is_empty()
+    }
+
     /// The answer of git to the read `generation`. One asked for before an
     /// operation ended does not settle it.
     pub fn confirm(&mut self, confirmed: RepoChanges, generation: u64) {
@@ -303,8 +312,6 @@ impl Optimistic {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
     use crate::git::parse_status_z;
     use crate::scm::ops;

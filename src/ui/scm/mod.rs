@@ -342,16 +342,28 @@ impl ScmPanel {
         self.click(key, mode, order);
     }
 
-    /// After a refresh: drops selected rows, anchor and cursor that are no
-    /// longer listed.
+    /// After a refresh: the selected rows, the anchor and the cursor follow
+    /// their file to its other section, and are dropped if it left.
     pub fn retain_existing(&mut self, order: &[RowKey]) {
-        self.selection.retain(|k| order.contains(k));
-        if self.anchor.as_ref().is_some_and(|a| !order.contains(a)) {
-            self.anchor = None;
-        }
-        if self.cursor.as_ref().is_some_and(|c| !order.contains(c)) {
-            self.cursor = None;
-        }
+        let listed: HashSet<&RowKey> = order.iter().collect();
+        let now = |key: RowKey| {
+            if listed.contains(&key) {
+                return Some(key);
+            }
+            let other = RowKey {
+                staged: !key.staged,
+                ..key
+            };
+            listed.contains(&other).then_some(other)
+        };
+        let mut seen = HashSet::new();
+        let selection = std::mem::take(&mut self.selection).into_iter();
+        self.selection = selection
+            .filter_map(now)
+            .filter(|key| seen.insert(key.clone()))
+            .collect();
+        self.anchor = self.anchor.take().and_then(now);
+        self.cursor = self.cursor.take().and_then(now);
     }
 
     /// Scrolls so the cursor row is on screen.
@@ -579,6 +591,18 @@ mod tests {
         assert_eq!(panel.selection, [key("b.rs", false)]);
         assert_eq!(panel.cursor, Some(key("b.rs", false)));
         assert_eq!(panel.anchor, Some(key("b.rs", false)));
+    }
+
+    #[test]
+    fn the_selection_follows_a_file_to_its_other_section() {
+        let mut panel = ScmPanel::default();
+        let order = [key("a", false), key("b", true), key("b", false)];
+        panel.click(key("a", false), ClickMode::Single, &order);
+        panel.click(key("b", true), ClickMode::Toggle, &order);
+        panel.click(key("b", false), ClickMode::Toggle, &order);
+        panel.retain_existing(&[key("a", true), key("b", true)]);
+        assert_eq!(panel.selection, [key("a", true), key("b", true)]);
+        assert_eq!(panel.cursor, Some(key("b", true)));
     }
 
     #[test]

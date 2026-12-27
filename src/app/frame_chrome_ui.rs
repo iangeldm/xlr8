@@ -477,7 +477,7 @@ impl App {
                 git_status,
                 self.scm_pending
                     .iter()
-                    .find(|p| !p.label.is_empty())
+                    .find(|p| !p.optimistic && !p.label.is_empty())
                     .map(|p| {
                         (
                             p.label,

@@ -35,6 +35,7 @@ use crate::links::Link;
 use crate::pointer::PointerState;
 use crate::renderer::{FontParams, Renderer};
 use crate::scm::ScmWorker;
+use crate::scm::optimistic::Optimistic;
 use crate::scroll::WheelAccel;
 use crate::session::{Launch, TermSession, TermSize};
 use crate::shell::detect::RealSystem;
@@ -256,6 +257,8 @@ pub struct App {
     scm_worker: ScmWorker,
     /// Operations sent to `ScmWorker` and not answered yet.
     scm_pending: Vec<scm_ui::PendingScm>,
+    /// Where `changes` comes from: what git said and what is on its way.
+    scm_model: Option<Optimistic>,
     /// Dragging the Graph section's top edge: start y and height.
     scm_graph_drag: Option<(f32, f32)>,
     /// The automatic fetch's clock (SPEC 17).
@@ -909,6 +912,7 @@ impl App {
             git_worker: GitWorker::spawn(proxy.clone()),
             scm_worker: ScmWorker::spawn(proxy.clone()),
             scm_pending: Vec::new(),
+            scm_model: None,
             scm_remote_need: None,
             auto_fetch: Default::default(),
             scm_graph_drag: None,
@@ -1721,9 +1725,10 @@ impl App {
     }
 
     /// What an action of the panel on `repo` changed, read again at once.
-    fn refresh_after_action(&mut self, repo: &Path, scope: RefreshScope, touched: Touched) {
+    /// Returns the generation of that read.
+    fn refresh_after_action(&mut self, repo: &Path, scope: RefreshScope, touched: Touched) -> u64 {
         if self.bench_without_git() {
-            return;
+            return self.changes_generation;
         }
         let tree = self.sidebar.files.tree.as_ref();
         let mut cwds: Vec<PathBuf> = Vec::new();
@@ -1750,6 +1755,7 @@ impl App {
                 touched,
             });
         }
+        generation
     }
 
     /// Recomputes the code theme's colors, after the app theme, the chosen
@@ -2400,9 +2406,8 @@ impl ApplicationHandler<UserEvent> for App {
         let animation_at = self.media_animate(now);
         let drawing_at = self.media_draw(now);
         self.release_project_search();
-        let spinner_at =
-            (decoding || !self.scm_pending.is_empty() || self.project_search_running())
-                .then_some(shown + scm_ui::SPINNER_FRAME);
+        let spinner_at = (decoding || self.scm_spins() || self.project_search_running())
+            .then_some(shown + scm_ui::SPINNER_FRAME);
         let auto_fetch_at = self.auto_fetch_tick(now);
         let files_drag_at = self.files_drag_tick(now);
         let editor_timers_at = self.editor_timers_tick(now);

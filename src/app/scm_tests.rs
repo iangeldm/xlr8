@@ -10,8 +10,9 @@ use super::test_app::TestApp;
 use crate::files::diff::DiffMode;
 use crate::git::FileChange;
 use crate::scm::testutil::TempRepo;
-use crate::ui::scm::{ScmRowAction, row_id};
+use crate::ui::scm::{RowKey, ScmRowAction, row_id};
 use crate::ui::sidebar::ToolsTab;
+use crate::ui::toast::ToastAction;
 
 /// An app with its panel on `repo`, read and with its graph.
 fn panel_on(repo: &TempRepo) -> Option<TestApp> {
@@ -167,4 +168,161 @@ fn a_failed_push_leaves_its_commit_done() {
         assert_eq!(app.scm_draft_mut().expect("draft").text(), "");
     });
     assert_eq!(repo.git(&["log", "-1", "--format=%s"]), "second\n");
+}
+
+/// Two files with changes, `a.txt` and `b.txt`, and a panel on them.
+fn two_changes(name: &str) -> Option<(TempRepo, TestApp)> {
+    let repo = TempRepo::new(name)?;
+    for file in ["a.txt", "b.txt"] {
+        repo.write(file, "1\n");
+    }
+    repo.commit_all("first");
+    for file in ["a.txt", "b.txt"] {
+        repo.write(file, "2\n");
+    }
+    let test = panel_on(&repo)?;
+    Some((repo, test))
+}
+
+/// `(staged, unstaged)` of a file, `None` if it is not listed.
+fn sides(app: &App, path: &str) -> Option<(bool, bool)> {
+    file(app, path).map(|f| (f.staged.is_some(), f.unstaged.is_some()))
+}
+
+fn settled(app: &App) -> bool {
+    let model = app.scm_model.as_ref().expect("model");
+    app.scm_pending.is_empty() && model.is_settled()
+}
+
+const STAGED: Option<(bool, bool)> = Some((true, false));
+const UNSTAGED: Option<(bool, bool)> = Some((false, true));
+
+#[test]
+fn the_list_changes_before_git_answers() {
+    let Some((repo, test)) = two_changes("app-at-once") else {
+        return;
+    };
+    test.run(|app, _| {
+        app.settings.config.source_control.confirm_discard = false;
+        app.sidebar.scm.selection = vec![key("a.txt", false)];
+        press(app, "a.txt", false, ScmRowAction::Stage);
+        assert_eq!(
+            (sides(app, "a.txt"), sides(app, "b.txt")),
+            (STAGED, UNSTAGED)
+        );
+        assert_eq!(app.sidebar.scm.selection, [key("a.txt", true)]);
+        assert!(!app.scm_spins());
+        // Several in a row, without waiting.
+        press(app, "b.txt", false, ScmRowAction::Stage);
+        press(app, "a.txt", true, ScmRowAction::Unstage);
+        assert_eq!(
+            (sides(app, "a.txt"), sides(app, "b.txt")),
+            (UNSTAGED, STAGED)
+        );
+        press(app, "a.txt", false, ScmRowAction::Discard);
+        assert_eq!((sides(app, "a.txt"), sides(app, "b.txt")), (None, STAGED));
+    });
+    test.until("git", |app| settled(app));
+    test.run(|app, _| {
+        assert_eq!((sides(app, "a.txt"), sides(app, "b.txt")), (None, STAGED));
+        assert!(app.toasts.toasts().is_empty());
+    });
+    assert_eq!(repo.git(&["status", "--porcelain"]), "M  b.txt\n");
+}
+
+fn key(path: &str, staged: bool) -> RowKey {
+    RowKey {
+        path: path.to_owned(),
+        staged,
+    }
+}
+
+#[test]
+fn a_failure_brings_the_list_back_with_one_toast() {
+    let Some((repo, test)) = two_changes("app-failure") else {
+        return;
+    };
+    // git gives up on its index while another one seems to use it.
+    let lock = repo.path().join(".git/index.lock");
+    std::fs::write(&lock, "").expect("lock");
+    test.run(|app, _| {
+        app.settings.config.source_control.confirm_discard = false;
+        press(app, "a.txt", false, ScmRowAction::Stage);
+        press(app, "b.txt", false, ScmRowAction::Stage);
+        press(app, "b.txt", true, ScmRowAction::Unstage);
+        press(app, "b.txt", false, ScmRowAction::Discard);
+        assert_eq!((sides(app, "a.txt"), sides(app, "b.txt")), (STAGED, None));
+    });
+    test.until("the failure", |app| app.scm_pending.is_empty());
+    test.run(|app, _| {
+        assert_eq!(
+            (sides(app, "a.txt"), sides(app, "b.txt")),
+            (UNSTAGED, UNSTAGED)
+        );
+        let [toast] = app.toasts.toasts() else {
+            panic!("one toast: {:?}", app.toasts.toasts());
+        };
+        assert!(toast.message.starts_with("Stage failed: "), "{toast:?}");
+        assert!(
+            toast
+                .message
+                .ends_with(". 3 actions after it were not run."),
+            "{toast:?}"
+        );
+        assert_eq!(toast.action, Some(ToastAction::ShowGitOutput));
+    });
+    std::fs::remove_file(lock).expect("unlock");
+    assert_eq!(repo.git(&["status", "--porcelain"]), " M a.txt\n M b.txt\n");
+
+    // Each of the others on its own, too.
+    repo.git(&["add", "a.txt"]);
+    test.run(|app, _| app.request_changes());
+    test.until("the read", |app| sides(app, "a.txt") == STAGED);
+    let actions = [
+        ("a.txt", true, ScmRowAction::Unstage, "Unstage failed: "),
+        ("b.txt", false, ScmRowAction::Discard, "Discard failed: "),
+    ];
+    for (path, staged, action, verb) in actions {
+        let lock = repo.path().join(".git/index.lock");
+        std::fs::write(&lock, "").expect("lock");
+        test.run(move |app, _| {
+            app.toasts = Default::default();
+            let before = sides(app, path);
+            press(app, path, staged, action);
+            assert_ne!(sides(app, path), before);
+        });
+        test.until("the failure", |app| app.scm_pending.is_empty());
+        test.run(move |app, _| {
+            assert_eq!(
+                (sides(app, "a.txt"), sides(app, "b.txt")),
+                (STAGED, UNSTAGED)
+            );
+            let toasts = app.toasts.toasts();
+            assert!(
+                toasts.len() == 1 && toasts[0].message.starts_with(verb),
+                "{toasts:?}"
+            );
+        });
+        std::fs::remove_file(lock).expect("unlock");
+    }
+}
+
+#[test]
+fn a_read_from_before_does_not_bring_a_row_back() {
+    let Some((_repo, test)) = two_changes("app-old-read") else {
+        return;
+    };
+    test.run(|app, _| {
+        let old = app.scm_model.as_ref().expect("model").shown();
+        let root = app.sidebar.files.tree.as_ref().expect("tree").root.clone();
+        // It is on its way when the button is pressed.
+        app.request_changes();
+        let generation = app.outside_read.get();
+        press(app, "a.txt", false, ScmRowAction::Stage);
+        app.on_changes_updated(generation, root, Some(old));
+        assert_eq!(app.changes_generation, generation);
+        assert_eq!(sides(app, "a.txt"), STAGED);
+    });
+    test.until("git", |app| settled(app));
+    test.run(|app, _| assert_eq!(sides(app, "a.txt"), STAGED));
 }

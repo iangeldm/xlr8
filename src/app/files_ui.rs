@@ -24,6 +24,7 @@ use crate::files::worker::{FsRequest, FsWorker, WalkOpts};
 use crate::git::RepoChanges;
 use crate::input::Mods;
 use crate::project_search;
+use crate::scm::optimistic::Optimistic;
 use crate::ui::confirm_dialog::{self, ConfirmDialog, DialogButton};
 use crate::ui::context_menu::{ContextMenu, MenuItem};
 use crate::ui::dock::DockSide;
@@ -730,20 +731,22 @@ impl App {
             return;
         };
         let before = std::mem::replace(&mut self.changes_generation, generation);
-        let badges = changes
-            .as_ref()
-            .map(|c| badge_map(&tree.root, c))
-            .unwrap_or_default();
         if let Some(changes) = &changes
             && tree.repo_root.is_none()
             && let Some(tree) = &mut panel.tree
         {
             tree.repo_root = Some(changes.repo_root.clone());
         }
-        panel.set_badges(badges);
         let root_of = |c: &Option<RepoChanges>| c.as_ref().map(|c| c.repo_root.clone());
         let other_repo = root_of(&self.changes) != root_of(&changes);
-        self.changes = changes;
+        self.scm_model = match (self.scm_model.take(), changes) {
+            (Some(mut model), Some(changes)) if model.repo_root() == changes.repo_root => {
+                model.confirm(changes, generation);
+                Some(model)
+            }
+            (_, changes) => changes.map(Optimistic::new),
+        };
+        self.show_changes();
         self.changes_answered = true;
         // `RepoInfoUpdated` came first, when the graph still had no repository
         // to read, or had the one before.
@@ -767,6 +770,20 @@ impl App {
         if self.explorer_visible() {
             self.schedule_redraw();
         }
+    }
+
+    /// Puts in the panel and in the tree what git said with what is on its
+    /// way on top.
+    pub(super) fn show_changes(&mut self) {
+        self.changes = self.scm_model.as_ref().map(Optimistic::shown);
+        let panel = &mut self.sidebar.files;
+        let root = panel.tree.as_ref().map(|t| t.root.clone());
+        let badges = root
+            .zip(self.changes.as_ref())
+            .map(|(root, changes)| badge_map(&root, changes));
+        panel.set_badges(badges.unwrap_or_default());
+        let (_, order) = self.scm_rows();
+        self.sidebar.scm.retain_existing(&order);
     }
 
     /// «Go to repo root»: the tree shows the repository root until the tab's

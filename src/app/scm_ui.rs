@@ -24,8 +24,10 @@ use crate::files::document;
 use crate::git::{ChangeKind, RefreshScope};
 use crate::input::Mods;
 use crate::input::reach::Reach;
+use crate::scm::Queue;
 use crate::scm::autofetch::FetchConditions;
 use crate::scm::ops::{CheckoutMode, ConflictSide, ScmError, ScmOp, ScmReply};
+use crate::scm::optimistic::OptimisticOp;
 use crate::scm::output;
 use crate::scm::patch::{HunkAction, HunkRange};
 use crate::ui::anim::AnimKey;
@@ -58,6 +60,8 @@ const GRAPH_RELOAD_MAX: usize = 500;
 #[derive(Debug, Clone)]
 pub(super) struct PendingScm {
     id: u64,
+    repo: PathBuf,
+    queue: Queue,
     /// «Staging…»: the status line while it runs.
     pub(super) label: &'static str,
     /// «Stage»: the error toast's verb.
@@ -71,6 +75,8 @@ pub(super) struct PendingScm {
     /// The automatic fetch: a failure is only logged (no toast every few
     /// minutes).
     quiet: bool,
+    /// The list already shows what it does: nothing tells that it runs.
+    pub(super) optimistic: bool,
     /// The git command finished, waiting for the forced status refresh
     /// (`on_changes_updated`) so the button transitions directly to the
     /// fresh state without flickering back to stale counts.
@@ -226,7 +232,7 @@ pub(super) fn discard_texts(
 
 impl App {
     /// The shown rows and their file keys, as the panel draws them.
-    fn scm_rows(&self) -> (Vec<ScmRow>, Vec<RowKey>) {
+    pub(super) fn scm_rows(&self) -> (Vec<ScmRow>, Vec<RowKey>) {
         let Some(changes) = &self.changes else {
             return (Vec::new(), Vec::new());
         };
@@ -398,9 +404,23 @@ impl App {
             files: op.touched(),
             keeps_index: op.keeps_index(),
         };
-        let id = self.scm_worker.submit(repo, op);
+        let queue = op.queue();
+        let effect = OptimisticOp::of(&op).filter(|op| !matches!(op, OptimisticOp::Commit { .. }));
+        let id = self.scm_worker.submit(repo.clone(), op);
+        let model = self.scm_model.as_mut().filter(|m| m.repo_root() == repo);
+        let optimistic = match (model, effect) {
+            (Some(model), Some(effect)) if self.changes.is_some() => {
+                model.push(id, effect);
+                self.show_changes();
+                true
+            }
+            _ => false,
+        };
         self.scm_pending.push(PendingScm {
             id,
+            repo,
+            queue,
+            optimistic,
             label,
             verb,
             target,
@@ -421,6 +441,9 @@ impl App {
         if busy {
             self.scm_pending.push(PendingScm {
                 id: BENCH_ID,
+                repo: PathBuf::new(),
+                queue: Queue::Network,
+                optimistic: false,
                 label: "Pushing\u{2026}",
                 verb: "Push",
                 target: ScmTarget::Sync,
@@ -433,6 +456,26 @@ impl App {
             });
         }
         self.schedule_redraw();
+    }
+
+    /// Something on its way still has to show in the panel.
+    pub(super) fn scm_spins(&self) -> bool {
+        self.scm_pending.iter().any(|p| !p.optimistic)
+    }
+
+    /// What to say of the operations that `failed` left without running.
+    fn scm_not_run(&self, failed: &PendingScm) -> Option<String> {
+        let behind = |p: &&PendingScm| {
+            p.queue == Queue::Index && p.repo == failed.repo && !p.awaiting_refresh
+        };
+        if failed.queue != Queue::Index {
+            return None;
+        }
+        match self.scm_pending.iter().filter(behind).count() {
+            0 => None,
+            1 => Some("1 action after it was not run.".to_owned()),
+            n => Some(format!("{n} actions after it were not run.")),
+        }
     }
 
     /// The message box of the panel's repo.
@@ -2191,7 +2234,22 @@ impl App {
         }
         if result.is_err() {
             self.scm_worker.failure_seen(repo);
+            // Back to what git said, with what is still on its way.
+            if self.scm_model.as_mut().is_some_and(|m| m.failed(id)) && self.changes.is_some() {
+                self.show_changes();
+            }
         }
+        if result == Err(ScmError::Skipped) {
+            // The one that failed told about it, and asked for a read.
+            self.schedule_redraw();
+            return;
+        }
+        let not_run = pending.as_ref().filter(|_| result.is_err());
+        let not_run = not_run.and_then(|p| self.scm_not_run(p));
+        let with_rest = |message: String| match &not_run {
+            Some(rest) => format!("{message}. {rest}"),
+            None => message,
+        };
         let scope = pending.as_ref().map_or(RefreshScope::All, |p| p.scope);
         let touched = pending.as_ref().map(|p| p.touched.clone());
         let touched = touched.unwrap_or_default();
@@ -2377,7 +2435,8 @@ impl App {
         }
         if let Err(ScmError::HunkMismatch) = &result {
             // The diff was out of date: compute it again.
-            self.push_toast(ToastKind::Info, "Hunk changed, refreshing".to_owned());
+            let message = with_rest("Hunk changed, refreshing".to_owned());
+            self.push_toast(ToastKind::Info, message);
             self.refresh_diffs();
             self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
@@ -2397,7 +2456,7 @@ impl App {
             };
             self.toasts.push_with_action(
                 ToastKind::Error,
-                format!("{verb} failed: {reason}"),
+                with_rest(format!("{verb} failed: {reason}")),
                 Some(ToastAction::RunInTerminal {
                     dir: repo.to_path_buf(),
                     command,
@@ -2413,7 +2472,9 @@ impl App {
             let verb = pending.as_ref().map_or("Git", |p| p.verb);
             self.push_toast(
                 ToastKind::Warning,
-                format!("{verb} stopped on conflicts: resolve them in Merge Changes"),
+                with_rest(format!(
+                    "{verb} stopped on conflicts: resolve them in Merge Changes"
+                )),
             );
             self.refresh_after_action(repo, scope, touched);
             self.schedule_redraw();
@@ -2422,7 +2483,7 @@ impl App {
         if let Err(err) = &result {
             log::debug!("scm operation {id} in {} failed: {err:?}", repo.display());
             let verb = pending.as_ref().map_or("Git operation", |p| p.verb);
-            let message = format!("{verb} failed: {err}");
+            let message = with_rest(format!("{verb} failed: {err}"));
             self.toasts.push_with_action(
                 ToastKind::Error,
                 message,
@@ -2430,7 +2491,8 @@ impl App {
                 Instant::now(),
             );
         }
-        let keep_spinning = matches!(result, Ok(ScmReply::Done | ScmReply::Undone { .. }))
+        let keep_spinning = pending.as_ref().is_some_and(|p| !p.optimistic)
+            && matches!(result, Ok(ScmReply::Done | ScmReply::Undone { .. }))
             && self.explorer_visible()
             && self.sidebar.files.tree.is_some();
         if keep_spinning && let Some(mut p) = pending {
@@ -2438,7 +2500,10 @@ impl App {
             p.network = None;
             self.scm_pending.push(p);
         }
-        self.refresh_after_action(repo, scope, touched);
+        let generation = self.refresh_after_action(repo, scope, touched);
+        if let Some(model) = self.scm_model.as_mut().filter(|_| result.is_ok()) {
+            model.succeeded(id, generation);
+        }
         self.schedule_redraw();
     }
 
@@ -2610,12 +2675,10 @@ impl App {
         }
     }
 
-    /// New changes arrived: the selection keeps the rows still listed.
+    /// New changes arrived.
     pub(super) fn scm_changes_arrived(&mut self) {
         // The AI button needs to know whether a key exists.
         self.ai_ask_key_status();
-        let (_, order) = self.scm_rows();
-        self.sidebar.scm.retain_existing(&order);
     }
 
     /// The context menu of file row `id` below `anchor`.
