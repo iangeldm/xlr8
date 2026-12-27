@@ -668,6 +668,23 @@ pub fn render_backdrop(p: &mut Painter, area: Rect, frames: &[Rect]) {
     }
 }
 
+/// The parts of `frame` with its line and its corners, in whole pixels so
+/// that none is in two of them.
+fn frame_sides(frame: Rect, radius: f32) -> [Rect; 4] {
+    let depth = radius.ceil() + 2.0;
+    let (left, top) = (frame.x.floor() - 1.0, frame.y.floor() - 1.0);
+    let (right, bottom) = (frame.right().ceil() + 1.0, frame.bottom().ceil() + 1.0);
+    let depth_y = depth.min(((bottom - top) * 0.5).floor());
+    let depth_x = depth.min(((right - left) * 0.5).floor());
+    let sides_h = bottom - top - depth_y * 2.0;
+    [
+        Rect::new(left, top, right - left, depth_y),
+        Rect::new(left, bottom - depth_y, right - left, depth_y),
+        Rect::new(left, top + depth_y, depth_x, sides_h),
+        Rect::new(right - depth_x, top + depth_y, depth_x, sides_h),
+    ]
+}
+
 /// Draws the card of a window at `frame`: the border (only when focused)
 /// and the header, and registers its hit regions (the header,
 /// maximize, close; `body` covers the content of a window that is not
@@ -691,7 +708,13 @@ pub fn render_frame(
     } else {
         rgba(t.border, 1.0)
     };
-    p.rect(frame, [0.0; 4], Some(edge), radius, clip);
+    // A side at a time: the inside of a window is large, and empty.
+    for side in frame_sides(frame, radius) {
+        let side = side.intersect(clip);
+        if !side.is_empty() {
+            p.rect(frame, [0.0; 4], Some(edge), radius, side);
+        }
+    }
     if item.bare {
         // A file or diff window: its viewer bar is the header.
         if !item.focused {
@@ -873,6 +896,28 @@ pub fn render_drop_slot(p: &mut Painter, slot: Rect, clip: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sides_of_a_frame_have_its_line_once() {
+        let frame = Rect::new(10.0, 20.0, 60.0, 40.0);
+        let sides = frame_sides(frame, 8.0);
+        for y in 15..65 {
+            for x in 5..75 {
+                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                let count = sides.iter().filter(|s| s.contains(px, py)).count();
+                assert!(count <= 1, "{x},{y} is in {count}");
+                // The square of a corner, or next to an edge.
+                let near = |from: f32, to: f32, v: f32| (v - from).min(to - v);
+                let dx = near(frame.x, frame.right(), px);
+                let dy = near(frame.y, frame.bottom(), py);
+                let line = dx.min(dy) >= 0.0 && (dx.min(dy) < 1.0 || dx.max(dy) < 8.0);
+                assert!(!line || count == 1, "{x},{y} is in none");
+            }
+        }
+        // One too low for both corners.
+        let low = frame_sides(Rect::new(0.0, 0.0, 60.0, 10.0), 8.0);
+        assert!(low[2].h >= 0.0 && low[0].bottom() <= low[1].y);
+    }
 
     #[test]
     fn maximized_mode_is_per_session_and_follows_its_active_window() {

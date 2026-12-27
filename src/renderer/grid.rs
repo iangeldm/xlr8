@@ -164,6 +164,8 @@ pub struct GridInstances {
     last_rebuilt_lines: usize,
     /// Bytes written by the last [`GridInstances::upload`].
     last_uploaded_bytes: usize,
+    /// How the line being rebuilt was.
+    built: (Vec<BgInstance>, Vec<GlyphInstance>, Vec<DecoInstance>),
     /// Scratch for the text of one cell (base + zero-width characters).
     cluster: String,
     /// Highlights the slots were last built with.
@@ -290,6 +292,7 @@ impl GridInstances {
             damaged: Vec::new(),
             last_rebuilt_lines: 0,
             last_uploaded_bytes: 0,
+            built: Default::default(),
             cluster: String::new(),
             highlights: Highlights::default(),
             palette: Palette::default(),
@@ -369,8 +372,27 @@ impl GridInstances {
         }
         let damaged = std::mem::take(&mut self.damaged);
         for &row in &damaged {
+            if full || resized {
+                self.build_row(term, row, glyphs, layout);
+                self.dirty[row] = true;
+                continue;
+            }
+            // The line of the cursor is always among them: only what is not
+            // the same is sent and painted again.
+            let cells = row * self.cols..(row + 1) * self.cols;
+            let strokes = cells.start * 2..cells.end * 2;
+            let (bg, text, deco) = &mut self.built;
+            bg.clear();
+            bg.extend_from_slice(&self.bg[cells.clone()]);
+            text.clear();
+            text.extend_from_slice(&self.glyphs[cells.clone()]);
+            deco.clear();
+            deco.extend_from_slice(&self.deco[strokes.clone()]);
             self.build_row(term, row, glyphs, layout);
-            self.dirty[row] = true;
+            let (bg, text, deco) = &self.built;
+            self.dirty[row] |= bg[..] != self.bg[cells.clone()]
+                || text[..] != self.glyphs[cells]
+                || deco[..] != self.deco[strokes];
         }
         self.last_rebuilt_lines = damaged.len();
         self.damaged = damaged;

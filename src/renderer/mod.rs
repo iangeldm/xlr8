@@ -3,6 +3,7 @@
 
 mod atlas;
 mod cursor;
+mod damage;
 mod drawing;
 mod emoji;
 mod fonts;
@@ -31,6 +32,7 @@ use winit::window::Window;
 
 use self::atlas::{AtlasEntry, GlyphAtlas};
 use self::cursor::CursorState;
+use self::damage::{Area, Changes};
 use self::fonts::FontStyle;
 pub use self::fonts::{FontParams, FontSet, RasterStats};
 use self::grid::{BgInstance, DecoInstance, GlyphInstance, GlyphSource, GridInstances};
@@ -43,6 +45,7 @@ use crate::bench::{FrameStats, RssStep};
 use crate::config::theme::Theme;
 use crate::media::{DecodedImage, ImageId};
 use crate::ui::primitives::{RectInstance, UiDrawList, UiGlyphInstance};
+use crate::ui::surface::LastFrame;
 
 /// Background pass shader.
 const BG_SHADER: &str = include_str!("shaders/bg.wgsl");
@@ -162,7 +165,30 @@ pub struct FrameWork {
     pub uploaded_bytes: u64,
 }
 
+/// More of the window than this is painted straight to it, whole.
+const SCENE_PART: f32 = 0.75;
+
+/// The last frame, to paint over it only what changes.
+struct Scene {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    /// Its glyphs, and the color under everything.
+    glyph_gen: u64,
+    clear: wgpu::Color,
+}
+
 pub struct Renderer {
+    /// `None` until something small changes, while the window is
+    /// translucent, and minimized.
+    scene: Option<Scene>,
+    /// The frame the buffers of the interface have, and the one of `scene`.
+    drawn: Option<u64>,
+    /// The native grid of that frame, beyond its cells.
+    drawn_native: Vec<u8>,
+    /// The texture of an image changed since that frame.
+    images_changed: bool,
+    /// An opaque rectangle under each part of the window painted again.
+    scene_clear: Option<wgpu::Buffer>,
     /// `Some` only in `--bench interact`.
     gpu_timer: Option<gpu_time::GpuTimer>,
     work: FrameWork,
@@ -311,7 +337,9 @@ impl Renderer {
         }))?;
         // Only `--bench interact` asks for them (SPEC 43).
         let timestamps = if time_gpu {
-            adapter.features() & wgpu::Features::TIMESTAMP_QUERY
+            adapter.features()
+                & (wgpu::Features::TIMESTAMP_QUERY
+                    | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
         } else {
             wgpu::Features::empty()
         };
@@ -345,7 +373,8 @@ impl Renderer {
         .into_iter()
         .find(|mode| caps.alpha_modes.contains(mode));
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (caps.usages & wgpu::TextureUsages::COPY_DST),
             format,
             width: size.width.max(1),
             height: size.height.max(1),
@@ -409,6 +438,11 @@ impl Renderer {
 
         Ok(Self {
             gpu_timer: gpu_time::GpuTimer::new(&device, &queue),
+            scene: None,
+            drawn: None,
+            drawn_native: Vec::new(),
+            images_changed: false,
+            scene_clear: None,
             work: FrameWork::default(),
             surface,
             device,
@@ -910,6 +944,9 @@ impl Renderer {
     /// Reconfigures the surface for the new window size. Zero sizes
     /// (minimized window) and unchanged dimensions are ignored.
     pub fn resize(&mut self, size: PhysicalSize<u32>) {
+        if (size.width, size.height) != (self.config.width, self.config.height) {
+            self.scene = None;
+        }
         if size.width == 0
             || size.height == 0
             || (size.width == self.config.width && size.height == self.config.height)
@@ -1133,6 +1170,7 @@ impl Renderer {
 
     /// Creates the texture of `id` (SPEC 23); see [`ImageStore::upload`].
     pub fn upload_image(&mut self, id: ImageId, image: &DecodedImage) -> bool {
+        self.images_changed = true;
         self.images.upload(
             &self.device,
             &self.queue,
@@ -1143,6 +1181,7 @@ impl Renderer {
     }
 
     pub fn free_image(&mut self, id: ImageId) {
+        self.images_changed = true;
         self.images.free(id);
     }
 
@@ -1162,7 +1201,10 @@ impl Renderer {
 
     /// Draws one frame, including any UI primitives in `ui` at the end of the
     /// same render pass.
-    pub fn render(&mut self, ui: &mut UiDrawList) -> Result<(), RenderError> {
+    ///
+    /// Only what differs from `last` is sent to the GPU, and painted if it is
+    /// a small part of the window.
+    pub fn render(&mut self, ui: &mut UiDrawList, last: LastFrame<'_>) -> Result<(), RenderError> {
         let frame = match self.surface.get_current_texture() {
             Ok(frame) => frame,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
@@ -1223,49 +1265,54 @@ impl Renderer {
             .filter(|_| !sliding)
             .filter(|&(_, row)| self.bar.as_ref().is_none_or(|bar| bar.row != row));
         let bar_slots = self.upload_bar();
+        let mut changes = match self.drawn {
+            Some(drawn) if drawn + 1 == last.number => Changes::between(last.list, ui, &last.cuts),
+            _ => Changes::all(ui),
+        };
+        self.drawn = Some(last.number);
+        let mut sent = self.grid.last_uploaded_bytes();
         if !ui.rects.is_empty() {
-            upload_growing(
+            sent += upload_growing(
                 &self.device,
                 &self.queue,
                 &mut self.ui_rects,
                 &ui.rects,
+                changes.rects.clone(),
                 "xlr8 ui rects",
             );
         }
         if !ui.glyphs.is_empty() {
-            upload_growing(
+            sent += upload_growing(
                 &self.device,
                 &self.queue,
                 &mut self.ui_glyphs,
                 &ui.glyphs,
+                changes.glyphs.clone(),
                 "xlr8 ui glyphs",
             );
         }
         if !ui.images.is_empty() {
-            upload_growing(
+            sent += upload_growing(
                 &self.device,
                 &self.queue,
                 &mut self.ui_images,
                 &ui.images,
+                changes.images.clone(),
                 "xlr8 ui images",
             );
         }
         if !ui.backdrops.is_empty() {
-            upload_growing(
+            sent += upload_growing(
                 &self.device,
                 &self.queue,
                 &mut self.ui_backdrops,
                 &ui.backdrops,
+                0..ui.backdrops.len(),
                 "xlr8 ui backdrops",
             );
         }
         self.work.glyphs += ui.built_glyphs() as u64;
-        self.work.uploaded_bytes += (self.grid.last_uploaded_bytes()
-            + std::mem::size_of_val(ui.rects.as_slice())
-            + std::mem::size_of_val(ui.glyphs.as_slice())
-            + std::mem::size_of_val(ui.images.as_slice())
-            + std::mem::size_of_val(ui.backdrops.as_slice()))
-            as u64;
+        self.work.uploaded_bytes += sent as u64;
         let backdrops = u32::try_from(ui.backdrops.len()).unwrap_or(0);
         self.images.frame(&ui.image_ids);
         // Taken while the layers borrow the list.
@@ -1283,9 +1330,67 @@ impl Renderer {
         self.queue
             .write_buffer(&self.pipelines.globals, 0, bytemuck::bytes_of(&globals));
 
-        let view = frame
+        // The grid is not in the lists: any change of it is all of it.
+        let mut native = Vec::new();
+        if !self.suppress_native_grid {
+            native.extend_from_slice(bytemuck::bytes_of(&globals));
+            for edge in [
+                self.insets.top,
+                self.insets.right,
+                self.insets.bottom,
+                self.insets.left,
+            ] {
+                native.extend_from_slice(&edge.to_ne_bytes());
+            }
+            if let Some(bg) = &cursor.bg {
+                native.extend_from_slice(bytemuck::bytes_of(bg));
+            }
+            native.extend_from_slice(bytemuck::cast_slice(&cursor.deco));
+            native.extend_from_slice(bytemuck::cast_slice(&overlay_deco));
+        }
+        let native_len = native.len();
+        let moved = native != self.drawn_native || self.grid.last_uploaded_bytes() > 0;
+        if native_len != self.drawn_native.len()
+            && (native_len == 0 || self.drawn_native.is_empty())
+        {
+            // The grid comes or goes.
+            changes.areas = None;
+        } else if native_len > 0 && (moved || bar_slots.is_some()) {
+            let (w, h) = (self.config.width as f32, self.config.height as f32);
+            let grid = Area::new(
+                self.insets.left,
+                self.insets.top,
+                w - self.insets.left - self.insets.right,
+                h - self.insets.top - self.insets.bottom,
+            );
+            if let Some(areas) = &mut changes.areas {
+                areas.push(grid);
+            }
+        }
+        self.drawn_native = native;
+        if std::mem::take(&mut self.images_changed) {
+            changes.areas = None;
+        }
+        let parts = self.scene_parts(changes.areas, backdrops > 0);
+        // An older scene is painted whole, once.
+        let over = parts.as_ref().filter(|_| self.scene_is_current());
+        if parts.is_none() {
+            // The next small change starts from a new one.
+            if let Some(scene) = &mut self.scene {
+                scene.glyph_gen = u64::MAX;
+            }
+        } else {
+            self.refresh_scene(over.map(Vec::as_slice));
+        }
+        let to_scene = parts.as_ref().and(self.scene.as_ref());
+
+        let frame_view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
+        let view = to_scene.map_or(&frame_view, |scene| &scene.view);
+        let whole = [[0, 0, self.config.width, self.config.height]];
+        let painted = over.map_or(&whole[..], Vec::as_slice);
+        let repaints = over.is_some();
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1295,10 +1400,14 @@ impl Renderer {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("xlr8 main pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.clear_color),
+                        load: if repaints {
+                            wgpu::LoadOp::Load
+                        } else {
+                            wgpu::LoadOp::Clear(self.clear_color)
+                        },
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -1346,30 +1455,164 @@ impl Renderer {
                     *active_bg = Some(bg);
                 }
             };
-            if backdrops > 0
-                && let (Some(pipeline), Some(buf)) = (&self.backdrop_pipeline, &self.ui_backdrops)
-            {
-                pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &self.pipelines.bg_bind_group, &[]);
-                pass.set_vertex_buffer(0, buf.slice(..));
-                pass.draw(0..4, 0..backdrops);
-                active_bg = Some(PassBg::Bg);
-            }
-            if !self.suppress_native_grid {
-                // A smooth scroll moves the grid passes by a fraction of a
-                // line: keep them inside the terminal viewport. So does a
-                // translucent window, whose panels are under the grid.
-                let shifted = self.grid_scroll_dy != 0.0 || backdrops > 0;
-                if shifted {
-                    let (w, h) = (self.config.width, self.config.height);
-                    let top = (self.insets.top.round().max(0.0) as u32).min(h);
-                    let left = (self.insets.left.round().max(0.0) as u32).min(w);
-                    let bottom = (self.insets.bottom.round().max(0.0) as u32).min(h - top);
-                    let right = (self.insets.right.round().max(0.0) as u32).min(w - left);
-                    pass.set_scissor_rect(left, top, w - left - right, h - top - bottom);
+            for (part, &bounds) in (0u32..).zip(painted) {
+                if repaints {
+                    let [x, y, w, h] = bounds;
+                    pass.set_scissor_rect(x, y, w, h);
+                    if let Some(buf) = &self.scene_clear {
+                        bind_state(
+                            &mut pass,
+                            &mut active_pipe,
+                            &mut active_bg,
+                            PassPipe::UiRect,
+                            PassBg::Bg,
+                        );
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..4, part..part + 1);
+                    }
                 }
-                let instances = u32::try_from(self.grid.len()).unwrap_or(u32::MAX);
-                if self.grid.bg_buffer().is_some() || cursor.bg.is_some() {
+                if backdrops > 0
+                    && let (Some(pipeline), Some(buf)) =
+                        (&self.backdrop_pipeline, &self.ui_backdrops)
+                {
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, &self.pipelines.bg_bind_group, &[]);
+                    pass.set_vertex_buffer(0, buf.slice(..));
+                    pass.draw(0..4, 0..backdrops);
+                    active_bg = Some(PassBg::Bg);
+                }
+                if !self.suppress_native_grid {
+                    // A smooth scroll moves the grid passes by a fraction of a
+                    // line: keep them inside the terminal viewport. So does a
+                    // translucent window, whose panels are under the grid.
+                    let shifted = self.grid_scroll_dy != 0.0 || backdrops > 0;
+                    if shifted {
+                        let (w, h) = (self.config.width, self.config.height);
+                        let top = (self.insets.top.round().max(0.0) as u32).min(h);
+                        let left = (self.insets.left.round().max(0.0) as u32).min(w);
+                        let bottom = (self.insets.bottom.round().max(0.0) as u32).min(h - top);
+                        let right = (self.insets.right.round().max(0.0) as u32).min(w - left);
+                        let grid = [left, top, w - left - right, h - top - bottom];
+                        let [x, y, w, h] = overlap(grid, bounds);
+                        pass.set_scissor_rect(x, y, w, h);
+                    }
+                    let instances = u32::try_from(self.grid.len()).unwrap_or(u32::MAX);
+                    if self.grid.bg_buffer().is_some() || cursor.bg.is_some() {
+                        bind_state(
+                            &mut pass,
+                            &mut active_pipe,
+                            &mut active_bg,
+                            PassPipe::Bg,
+                            PassBg::Bg,
+                        );
+                    }
+                    if let Some(buf) = self.grid.bg_buffer() {
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..4, 0..instances);
+                    }
+                    if cursor.bg.is_some() {
+                        pass.set_vertex_buffer(0, self.cursor_bg.slice(..));
+                        pass.draw(0..4, 0..1);
+                    }
+                    if let Some(buf) = self.grid.glyph_buffer() {
+                        bind_state(
+                            &mut pass,
+                            &mut active_pipe,
+                            &mut active_bg,
+                            PassPipe::Glyph,
+                            PassBg::Glyph,
+                        );
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..4, 0..instances);
+                    }
+                    if let Some(buf) = self.grid.deco_buffer() {
+                        bind_state(
+                            &mut pass,
+                            &mut active_pipe,
+                            &mut active_bg,
+                            PassPipe::Deco,
+                            PassBg::Bg,
+                        );
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..4, 0..instances.saturating_mul(2));
+                    }
+                    if !cursor.deco.is_empty() {
+                        let strokes = u32::try_from(cursor.deco.len()).unwrap_or(0);
+                        bind_state(
+                            &mut pass,
+                            &mut active_pipe,
+                            &mut active_bg,
+                            PassPipe::Deco,
+                            PassBg::Bg,
+                        );
+                        pass.set_vertex_buffer(0, self.cursor_deco.slice(..));
+                        pass.draw(0..4, 0..strokes);
+                    }
+                    if !overlay_deco.is_empty() {
+                        let count = u32::try_from(overlay_deco.len()).unwrap_or(0);
+                        bind_state(
+                            &mut pass,
+                            &mut active_pipe,
+                            &mut active_bg,
+                            PassPipe::Deco,
+                            PassBg::Bg,
+                        );
+                        pass.set_vertex_buffer(0, self.overlay_deco.slice(..));
+                        pass.draw(0..4, 0..count);
+                    }
+                    if shifted {
+                        let [x, y, w, h] = bounds;
+                        pass.set_scissor_rect(x, y, w, h);
+                    }
+                }
+                for layer in ui_layers {
+                    if !layer.rects.is_empty()
+                        && let Some(buf) = &self.ui_rects
+                    {
+                        bind_state(
+                            &mut pass,
+                            &mut active_pipe,
+                            &mut active_bg,
+                            PassPipe::UiRect,
+                            PassBg::Bg,
+                        );
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..4, layer.rects.clone());
+                    }
+                    if let Some(buf) = &self.ui_images {
+                        let mut next = layer.images.start;
+                        let ids =
+                            image_ids.get(layer.images.start as usize..layer.images.end as usize);
+                        // Neighbors of one texture, the emoji of a text, draw at once.
+                        for run in ids.unwrap_or_default().chunk_by(|a, b| a == b) {
+                            let instances = next..next + run.len() as u32;
+                            next = instances.end;
+                            let Some((pipeline, bind_group)) = self.images.get(run[0]) else {
+                                continue;
+                            };
+                            pass.set_pipeline(pipeline);
+                            pass.set_bind_group(0, bind_group, &[]);
+                            pass.set_vertex_buffer(0, buf.slice(..));
+                            pass.draw(0..4, instances);
+                            active_pipe = None;
+                            active_bg = None;
+                        }
+                    }
+                    if !layer.glyphs.is_empty()
+                        && let Some(buf) = &self.ui_glyphs
+                    {
+                        bind_state(
+                            &mut pass,
+                            &mut active_pipe,
+                            &mut active_bg,
+                            PassPipe::UiGlyph,
+                            PassBg::Glyph,
+                        );
+                        pass.set_vertex_buffer(0, buf.slice(..));
+                        pass.draw(0..4, layer.glyphs.clone());
+                    }
+                }
+                if let (Some(slots), Some(buf)) = (&bar_slots, &self.overlay_glyphs) {
                     bind_state(
                         &mut pass,
                         &mut active_pipe,
@@ -1377,16 +1620,8 @@ impl Renderer {
                         PassPipe::Bg,
                         PassBg::Bg,
                     );
-                }
-                if let Some(buf) = self.grid.bg_buffer() {
-                    pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(0..4, 0..instances);
-                }
-                if cursor.bg.is_some() {
-                    pass.set_vertex_buffer(0, self.cursor_bg.slice(..));
+                    pass.set_vertex_buffer(0, self.overlay_bg.slice(..));
                     pass.draw(0..4, 0..1);
-                }
-                if let Some(buf) = self.grid.glyph_buffer() {
                     bind_state(
                         &mut pass,
                         &mut active_pipe,
@@ -1395,116 +1630,20 @@ impl Renderer {
                         PassBg::Glyph,
                     );
                     pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(0..4, 0..instances);
+                    pass.draw(0..4, slots.clone());
                 }
-                if let Some(buf) = self.grid.deco_buffer() {
-                    bind_state(
-                        &mut pass,
-                        &mut active_pipe,
-                        &mut active_bg,
-                        PassPipe::Deco,
-                        PassBg::Bg,
-                    );
-                    pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(0..4, 0..instances.saturating_mul(2));
-                }
-                if !cursor.deco.is_empty() {
-                    let strokes = u32::try_from(cursor.deco.len()).unwrap_or(0);
-                    bind_state(
-                        &mut pass,
-                        &mut active_pipe,
-                        &mut active_bg,
-                        PassPipe::Deco,
-                        PassBg::Bg,
-                    );
-                    pass.set_vertex_buffer(0, self.cursor_deco.slice(..));
-                    pass.draw(0..4, 0..strokes);
-                }
-                if !overlay_deco.is_empty() {
-                    let count = u32::try_from(overlay_deco.len()).unwrap_or(0);
-                    bind_state(
-                        &mut pass,
-                        &mut active_pipe,
-                        &mut active_bg,
-                        PassPipe::Deco,
-                        PassBg::Bg,
-                    );
-                    pass.set_vertex_buffer(0, self.overlay_deco.slice(..));
-                    pass.draw(0..4, 0..count);
-                }
-                if shifted {
-                    pass.set_scissor_rect(0, 0, self.config.width, self.config.height);
-                }
-            }
-            for layer in ui_layers {
-                if !layer.rects.is_empty()
-                    && let Some(buf) = &self.ui_rects
-                {
-                    bind_state(
-                        &mut pass,
-                        &mut active_pipe,
-                        &mut active_bg,
-                        PassPipe::UiRect,
-                        PassBg::Bg,
-                    );
-                    pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(0..4, layer.rects.clone());
-                }
-                if let Some(buf) = &self.ui_images {
-                    let mut next = layer.images.start;
-                    let ids = image_ids.get(layer.images.start as usize..layer.images.end as usize);
-                    // Neighbors of one texture, the emoji of a text, draw at once.
-                    for run in ids.unwrap_or_default().chunk_by(|a, b| a == b) {
-                        let instances = next..next + run.len() as u32;
-                        next = instances.end;
-                        let Some((pipeline, bind_group)) = self.images.get(run[0]) else {
-                            continue;
-                        };
-                        pass.set_pipeline(pipeline);
-                        pass.set_bind_group(0, bind_group, &[]);
-                        pass.set_vertex_buffer(0, buf.slice(..));
-                        pass.draw(0..4, instances);
-                        active_pipe = None;
-                        active_bg = None;
-                    }
-                }
-                if !layer.glyphs.is_empty()
-                    && let Some(buf) = &self.ui_glyphs
-                {
-                    bind_state(
-                        &mut pass,
-                        &mut active_pipe,
-                        &mut active_bg,
-                        PassPipe::UiGlyph,
-                        PassBg::Glyph,
-                    );
-                    pass.set_vertex_buffer(0, buf.slice(..));
-                    pass.draw(0..4, layer.glyphs.clone());
-                }
-            }
-            if let (Some(slots), Some(buf)) = (&bar_slots, &self.overlay_glyphs) {
-                bind_state(
-                    &mut pass,
-                    &mut active_pipe,
-                    &mut active_bg,
-                    PassPipe::Bg,
-                    PassBg::Bg,
-                );
-                pass.set_vertex_buffer(0, self.overlay_bg.slice(..));
-                pass.draw(0..4, 0..1);
-                bind_state(
-                    &mut pass,
-                    &mut active_pipe,
-                    &mut active_bg,
-                    PassPipe::Glyph,
-                    PassBg::Glyph,
-                );
-                pass.set_vertex_buffer(0, buf.slice(..));
-                pass.draw(0..4, slots.clone());
             }
         }
         ui.image_ids = image_ids;
+        if let Some(scene) = to_scene {
+            encoder.copy_texture_to_texture(
+                scene.texture.as_image_copy(),
+                frame.texture.as_image_copy(),
+                scene.texture.size(),
+            );
+        }
         if let Some(timer) = &mut self.gpu_timer {
+            timer.end(&mut encoder);
             timer.resolve(&self.device, &mut encoder);
         }
         self.queue.submit(std::iter::once(encoder.finish()));
@@ -1521,6 +1660,140 @@ impl Renderer {
         }
         Ok(())
     }
+}
+
+impl Renderer {
+    /// The pixels to paint of a frame that changes `areas`; `None` to paint
+    /// it whole on the window.
+    fn scene_parts(&self, areas: Option<Vec<Area>>, backdrops: bool) -> Option<Vec<[u32; 4]>> {
+        let copies = self.config.usage.contains(wgpu::TextureUsages::COPY_DST);
+        if !copies || backdrops || self.opacity < 1.0 || self.config.format.is_srgb() {
+            return None;
+        }
+        let size = [self.config.width, self.config.height];
+        let pixels = |[_, _, w, h]: [u32; 4]| u64::from(w) * u64::from(h);
+        let mut parts: Vec<[u32; 4]> = Vec::new();
+        for part in areas?.into_iter().map(|a| a.pixels(size)) {
+            // Not twice what another one has.
+            if parts.iter().any(|&p| overlap(p, part) == part) {
+                continue;
+            }
+            parts.retain(|&p| overlap(p, part) != p);
+            parts.push(part);
+        }
+        parts.retain(|&p| pixels(p) > 0);
+        let share = parts.iter().map(|&p| pixels(p)).sum::<u64>() as f32;
+        let window = pixels([0, 0, size[0], size[1]]) as f32;
+        (share <= window * SCENE_PART).then_some(parts)
+    }
+
+    fn scene_is_current(&self) -> bool {
+        let current = |s: &Scene| s.glyph_gen == self.glyph_gen && s.clear == self.clear_color;
+        self.scene.as_ref().is_some_and(current)
+    }
+
+    /// Readies the scene to be painted, all of it or only `over`.
+    fn refresh_scene(&mut self, over: Option<&[[u32; 4]]>) {
+        if let Some(parts) = over {
+            let c = self.clear_color;
+            // A pixel more on each side, so that its edge is outside.
+            let clear = |part: &[u32; 4]| {
+                let [x, y, w, h] = part.map(|v| v as f32);
+                RectInstance::solid(
+                    [x - 1.0, y - 1.0],
+                    [w + 2.0, h + 2.0],
+                    [c.r as f32, c.g as f32, c.b as f32, 1.0],
+                )
+            };
+            let clear: Vec<_> = parts.iter().map(clear).collect();
+            upload_growing(
+                &self.device,
+                &self.queue,
+                &mut self.scene_clear,
+                &clear,
+                0..clear.len(),
+                "xlr8 scene clear",
+            );
+            return;
+        }
+        if self.scene.is_none() {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("xlr8 scene"),
+                size: wgpu::Extent3d {
+                    width: self.config.width,
+                    height: self.config.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            self.scene = Some(Scene {
+                view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                texture,
+                glyph_gen: 0,
+                clear: self.clear_color,
+            });
+        }
+        if let Some(scene) = &mut self.scene {
+            scene.glyph_gen = self.glyph_gen;
+            scene.clear = self.clear_color;
+        }
+    }
+
+    /// The pixels of the scene, if the last frame went to it.
+    #[cfg(test)]
+    pub fn read_scene(&self) -> Option<Vec<u8>> {
+        let scene = self.scene.as_ref().filter(|_| self.scene_is_current())?;
+        let size = scene.texture.size();
+        let row = (size.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row * size.height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            scene.texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row),
+                    rows_per_image: None,
+                },
+            },
+            size,
+        );
+        self.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        self.device.poll(wgpu::PollType::Wait).ok()?;
+        let bytes = buffer.slice(..).get_mapped_range();
+        let rows = bytes.chunks(row as usize);
+        Some(
+            rows.flat_map(|r| &r[..size.width as usize * 4])
+                .copied()
+                .collect(),
+        )
+    }
+
+    /// Gives back the memory of the last frame, for a window nobody sees: the
+    /// next one is painted whole.
+    pub fn drop_scene(&mut self) {
+        self.scene = None;
+    }
+}
+
+/// The pixels in both `a` and `b`, each `[x, y, w, h]`.
+fn overlap(a: [u32; 4], b: [u32; 4]) -> [u32; 4] {
+    let (x, y) = (a[0].max(b[0]), a[1].max(b[1]));
+    let right = (a[0] + a[2]).min(b[0] + b[2]);
+    let bottom = (a[1] + a[3]).min(b[1] + b[3]);
+    [x, y, right.saturating_sub(x), bottom.saturating_sub(y)]
 }
 
 impl Pipelines {
@@ -1660,19 +1933,21 @@ fn globals_entry() -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-/// Uploads `items` into a growing GPU vertex buffer, reallocating only when
-/// the buffer is too small.
+/// Uploads the `changed` part of `items` into a growing GPU vertex buffer
+/// that has the rest, reallocating only when the buffer is too small, and
+/// then with all of them. Returns the bytes sent.
 fn upload_growing<I: Pod>(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     buf: &mut Option<wgpu::Buffer>,
     items: &[I],
+    mut changed: std::ops::Range<usize>,
     label: &str,
-) {
+) -> usize {
     let bytes: &[u8] = bytemuck::cast_slice(items);
     let needed = bytes.len() as wgpu::BufferAddress;
     if needed == 0 {
-        return;
+        return 0;
     }
     if buf.as_ref().is_none_or(|b| b.size() < needed) {
         let cap = needed.next_power_of_two().max(1024);
@@ -1682,10 +1957,14 @@ fn upload_growing<I: Pod>(
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         }));
+        changed = 0..items.len();
     }
-    if let Some(buf) = buf.as_ref() {
-        queue.write_buffer(buf, 0, bytes);
+    let size = std::mem::size_of::<I>();
+    let sent = &bytes[changed.start * size..changed.end * size];
+    if let Some(buf) = buf.as_ref().filter(|_| !sent.is_empty()) {
+        queue.write_buffer(buf, (changed.start * size) as wgpu::BufferAddress, sent);
     }
+    sent.len()
 }
 
 /// Instanced quad pipeline (triangle strip of 4 vertices per instance).

@@ -186,9 +186,9 @@ impl App {
         for key in self.ui_state.anims.active(now) {
             dirty |= match key {
                 AnimKey::Hover(id) => self.reuse.surfaces_of(id, self.ui_state.hits()),
-                AnimKey::SmoothScroll(_) | AnimKey::SmoothCursor(_) | AnimKey::ViewerScroll(_) => {
-                    Surface::Pane.into()
-                }
+                AnimKey::SmoothScroll(id)
+                | AnimKey::SmoothCursor(id)
+                | AnimKey::ViewerScroll(id) => self.window_of(TabId(id)),
                 AnimKey::TabBarOpacity | AnimKey::TabIndicator | AnimKey::TabOffset(_) => {
                     Surface::TopBar.into()
                 }
@@ -204,11 +204,20 @@ impl App {
         dirty
     }
 
+    /// Where the tab `id` is drawn, on the screen.
+    pub(super) fn window_of(&self, id: TabId) -> Dirty {
+        if self.tabs.active_id() == Some(id) {
+            Surface::Pane.into()
+        } else {
+            Surface::Windows.into()
+        }
+    }
+
     /// Where the spinners turn.
     pub(super) fn spinner_surfaces(&self, decoding: bool) -> Dirty {
         let mut dirty = Dirty::NONE;
         if decoding {
-            dirty |= Surface::Pane.into();
+            dirty |= Dirty::PANES;
         }
         if self.project_search_running() {
             dirty |= Dirty::PANELS;
@@ -253,11 +262,11 @@ impl App {
         } else {
             self.draw_grid(&f, &mut hits);
         }
-        if self.reuse.draws(Surface::Pane) {
-            self.draw_mosaic(&f, &data, &panes, &mut hits);
-        }
         self.reuse
             .drawn(Surface::Pane, from, first, &mut self.ui_draw, hits.len());
+        self.draw_surface(Surface::Windows, &mut hits, |app, hits| {
+            app.draw_mosaic(&f, &data, &panes, hits);
+        });
         self.draw_surface(Surface::TopBar, &mut hits, |app, hits| {
             app.draw_top_bar(&f, &data, hits);
         });
@@ -309,7 +318,8 @@ impl App {
         if let Some(run) = self.bench.as_ref().and_then(|r| r.files.as_ref()) {
             run.draw_image(&mut self.ui_draw, f.viewport);
         }
-        if let Err(RenderError::OutOfMemory) = renderer.render(&mut self.ui_draw) {
+        if let Err(RenderError::OutOfMemory) = renderer.render(&mut self.ui_draw, self.reuse.last())
+        {
             log::error!("GPU out of memory, exiting");
             event_loop.exit();
         }
@@ -351,7 +361,7 @@ impl App {
         if std::mem::replace(&mut self.pane_place, (f.insets, f.editor_h_px))
             != (f.insets, f.editor_h_px)
         {
-            self.reuse.ask(Surface::Pane.into());
+            self.reuse.ask(Dirty::PANES);
         }
         let mut hits = self.ui_state.take_hits();
         self.reuse
@@ -681,6 +691,7 @@ impl App {
 mod tests {
     use std::sync::Arc;
 
+    use alacritty_terminal::vte::ansi::Processor;
     use winit::dpi::PhysicalPosition;
     use winit::window::Window;
 
@@ -786,22 +797,51 @@ mod tests {
                 };
                 hits.iter().filter(on).find(free).map(|h| center(h.rect))
             });
-            let [x, y] = at.unwrap_or_else(|| panic!("nothing in {surface:?}"));
+            assert!(
+                at.is_some() || surface == Surface::Pane,
+                "nothing in {surface:?}"
+            );
             test.run(move |app, event_loop| {
                 app.schedule_redraw();
                 app.redraw(event_loop);
-                app.pointer_moved(PhysicalPosition::new(f64::from(x), f64::from(y)));
+                match (at, app.active_session()) {
+                    (Some([x, y]), _) => {
+                        app.pointer_moved(PhysicalPosition::new(f64::from(x), f64::from(y)));
+                    }
+                    // A terminal has nothing to press: it gets text.
+                    (None, Some(session)) => {
+                        let mut parser: Processor = Processor::new();
+                        parser.advance(&mut *session.term().lock(), b"some text\r\nmore");
+                        app.schedule_redraw_of(surface);
+                    }
+                    (None, None) => panic!("no terminal"),
+                }
                 app.redraw(event_loop);
                 assert!(app.reuse.draws(surface), "{surface:?}");
                 let whole = Surface::ALL.iter().all(|&s| app.reuse.draws(s));
                 assert!(!whole, "{surface:?} drew everything");
                 let partial = drawn(app);
+                let painted = scene(app);
                 app.schedule_redraw();
                 app.redraw(event_loop);
                 assert!(Surface::ALL.iter().all(|&s| app.reuse.draws(s)));
                 assert!(partial == drawn(app), "{surface:?} is not the same");
+                // Painted over the last frame, or all of it: the same pixels.
+                if let Some(renderer) = &mut app.renderer {
+                    renderer.drop_scene();
+                }
+                app.schedule_redraw();
+                app.redraw(event_loop);
+                let whole = scene(app);
+                assert_eq!(painted.is_some(), whole.is_some());
+                assert!(painted == whole, "{surface:?} is not painted the same");
             });
         }
+    }
+
+    /// The pixels of the frame, where the driver lets the window take a copy.
+    fn scene(app: &App) -> Option<Vec<u8>> {
+        app.renderer.as_ref()?.read_scene()
     }
 
     fn center(rect: Rect) -> [f32; 2] {

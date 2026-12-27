@@ -62,6 +62,16 @@ fn vs_main(@builtin(vertex_index) vertex: u32, inst: Instance) -> VertexOut {
         quad_max = max(quad_max, s_max);
     }
 
+    // What the clip leaves out is not shaded at all.
+    if (inst.clip.z > 0.0 && inst.clip.w > 0.0) {
+        quad_min = max(quad_min, inst.clip.xy);
+        quad_max = min(quad_max, inst.clip.xy + inst.clip.zw);
+        if (quad_min.x >= quad_max.x || quad_min.y >= quad_max.y) {
+            out.position = vec4<f32>(2.0, 2.0, 0.0, 1.0);
+            return out;
+        }
+    }
+
     let corner = vec2<f32>(f32(vertex & 1u), f32((vertex >> 1u) & 1u));
     let px = mix(quad_min, quad_max, corner);
 

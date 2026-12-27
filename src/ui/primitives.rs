@@ -430,6 +430,13 @@ pub struct DrawMark {
     images: usize,
 }
 
+impl DrawMark {
+    /// The layers before it.
+    pub fn layer(self) -> usize {
+        self.layer
+    }
+}
+
 type SnapshotLayer = (
     Vec<RectInstance>,
     Vec<UiGlyphInstance>,

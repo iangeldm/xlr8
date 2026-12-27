@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 const STAMPS: u32 = 2;
 const BYTES: wgpu::BufferAddress = 16;
 
-/// Times the render pass of each frame with timestamps.
+/// Times each frame with timestamps.
 pub struct GpuTimer {
     set: wgpu::QuerySet,
     resolved: wgpu::Buffer,
@@ -19,6 +19,8 @@ pub struct GpuTimer {
     current: Option<wgpu::Buffer>,
     done: (Sender<Option<wgpu::Buffer>>, Receiver<Option<wgpu::Buffer>>),
     total_ms: f64,
+    /// The device takes timestamps out of a pass.
+    after_pass: bool,
 }
 
 impl GpuTimer {
@@ -44,6 +46,9 @@ impl GpuTimer {
             current: None,
             done: channel(),
             total_ms: 0.0,
+            after_pass: device
+                .features()
+                .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
         })
     }
 
@@ -51,11 +56,18 @@ impl GpuTimer {
         wgpu::RenderPassTimestampWrites {
             query_set: &self.set,
             beginning_of_pass_write_index: Some(0),
-            end_of_pass_write_index: Some(1),
+            end_of_pass_write_index: (!self.after_pass).then_some(1),
         }
     }
 
-    /// After the pass: copies its timestamps to a buffer the CPU can read.
+    /// After the copy to the window, which counts too.
+    pub fn end(&self, encoder: &mut wgpu::CommandEncoder) {
+        if self.after_pass {
+            encoder.write_timestamp(&self.set, 1);
+        }
+    }
+
+    /// After the frame: copies its timestamps to a buffer the CPU can read.
     pub fn resolve(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) {
         self.collect();
         let buffer = self.free.pop().unwrap_or_else(|| {

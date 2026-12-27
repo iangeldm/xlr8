@@ -16,8 +16,10 @@ const WHOLE_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Surface {
-    /// The windows of the session, with their terminals and files.
+    /// The terminal or the file with the focus.
     Pane,
+    /// The other windows of the session, and the frames of all of them.
+    Windows,
     TopBar,
     LeftPanels,
     RightPanels,
@@ -25,8 +27,9 @@ pub enum Surface {
 }
 
 impl Surface {
-    pub const ALL: [Surface; 5] = [
+    pub const ALL: [Surface; 6] = [
         Surface::Pane,
+        Surface::Windows,
         Surface::TopBar,
         Surface::LeftPanels,
         Surface::RightPanels,
@@ -41,6 +44,8 @@ pub struct Dirty(u8);
 impl Dirty {
     pub const NONE: Dirty = Dirty(0);
     pub const ALL: Dirty = Dirty((1 << Surface::ALL.len()) - 1);
+    /// Every window of the session.
+    pub const PANES: Dirty = Dirty(1 << Surface::Pane as u8 | 1 << Surface::Windows as u8);
     /// Both sides, for what is on the one or the other.
     pub const PANELS: Dirty =
         Dirty(1 << Surface::LeftPanels as u8 | 1 << Surface::RightPanels as u8);
@@ -79,6 +84,24 @@ struct Span {
     hits: (usize, usize),
 }
 
+/// The layer a surface ends at, in a frame and in the next one.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Cut {
+    pub old: usize,
+    pub new: usize,
+    /// It was repeated: nothing in it changed.
+    pub same: bool,
+}
+
+/// The frame before the one to paint.
+pub struct LastFrame<'a> {
+    pub list: &'a mut UiDrawList,
+    /// Where each surface ends.
+    pub cuts: Vec<Cut>,
+    /// The number of the new one.
+    pub number: u64,
+}
+
 /// The last frame of a window, for the next one.
 #[derive(Debug)]
 pub struct Reuse<K> {
@@ -94,8 +117,11 @@ pub struct Reuse<K> {
     last: UiDrawList,
     last_hits: Vec<HitRegion>,
     spans: [Span; Surface::ALL.len()],
+    /// Those of the last frame.
+    last_spans: [Span; Surface::ALL.len()],
     /// Of the frame being drawn.
     again: Dirty,
+    number: u64,
 }
 
 impl<K> Default for Reuse<K> {
@@ -109,7 +135,9 @@ impl<K> Default for Reuse<K> {
             last: UiDrawList::default(),
             last_hits: Vec::new(),
             spans: Default::default(),
+            last_spans: Default::default(),
             again: Dirty::ALL,
+            number: 0,
         }
     }
 }
@@ -144,10 +172,31 @@ impl<K: PartialEq> Reuse<K> {
             self.whole_at = Some(now);
         }
         self.key = Some(key);
+        self.number += 1;
+        self.last_spans = std::mem::take(&mut self.spans);
         std::mem::swap(list, &mut self.last);
         std::mem::swap(hits, &mut self.last_hits);
         list.clear();
         hits.clear();
+    }
+
+    /// The last frame, to paint the one that ends now.
+    pub fn last(&mut self) -> LastFrame<'_> {
+        let mut cuts: Vec<Cut> = Vec::with_capacity(self.spans.len());
+        for surface in Surface::ALL {
+            let at = surface as usize;
+            let last = cuts.last().copied().unwrap_or_default();
+            cuts.push(Cut {
+                old: self.last_spans[at].to.layer().max(last.old),
+                new: self.spans[at].to.layer().max(last.new),
+                same: !self.draws(surface),
+            });
+        }
+        LastFrame {
+            list: &mut self.last,
+            cuts,
+            number: self.number,
+        }
     }
 
     /// Whether this frame draws `surface` again.
@@ -157,7 +206,7 @@ impl<K: PartialEq> Reuse<K> {
 
     /// Puts in `list` and `hits` what `surface` drew in the last frame.
     pub fn repeat(&mut self, surface: Surface, list: &mut UiDrawList, hits: &mut Vec<HitRegion>) {
-        let span = self.spans[surface as usize];
+        let span = self.last_spans[surface as usize];
         list.repeat(&self.last, span.from, span.to);
         let last = self.last_hits.get_mut(span.hits.0..span.hits.1);
         hits.extend(last.into_iter().flatten().map(|h| HitRegion {
@@ -284,9 +333,9 @@ mod tests {
         // The others are the same, with their regions, frame after frame.
         window.reuse.ask(Surface::Pane.into());
         assert_eq!(window.frame(0, 3.0, false), [Surface::Pane]);
-        let wide = [3.0, 2.0, 1.0, 1.0, 2.0].map(|w: f32| (w, format!("{w}")));
+        let wide = [3.0, 1.0, 2.0, 1.0, 1.0, 2.0].map(|w: f32| (w, format!("{w}")));
         assert_eq!(window.widths(), wide);
-        assert_eq!(window.list.layers().len(), 5);
+        assert_eq!(window.list.layers().len(), 6);
     }
 
     #[test]
@@ -333,7 +382,7 @@ mod tests {
             let id = WidgetId::SidebarTab(crate::event::TabId(i));
             window.reuse.surfaces_of(id, &window.hits)
         };
-        assert_eq!(of(2), Surface::LeftPanels.into());
+        assert_eq!(of(3), Surface::LeftPanels.into());
         assert_eq!(of(9), Dirty::ALL);
     }
 }

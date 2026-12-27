@@ -2786,7 +2786,7 @@ impl App {
                             area.h,
                             Instant::now(),
                         );
-                        self.schedule_redraw();
+                        self.schedule_redraw_of(Surface::Pane);
                     }
                 } else {
                     // Touchpad pixels apply directly.

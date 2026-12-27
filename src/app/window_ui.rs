@@ -505,6 +505,11 @@ impl App {
             WindowEvent::MouseInput { state, button, .. } => {
                 self.mouse_input(state, button, event_loop)
             }
+            WindowEvent::Occluded(true) => {
+                if let Some(renderer) = &mut self.renderer {
+                    renderer.drop_scene();
+                }
+            }
             WindowEvent::Resized(size) => {
                 let ui_scale = self.interface_scale();
                 let now = Instant::now();

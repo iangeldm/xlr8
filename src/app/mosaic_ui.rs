@@ -17,7 +17,7 @@ use crate::tabs::{Tab, TabKind};
 use crate::ui::layout::Rect;
 use crate::ui::mosaic::{self, PanePart, PaneRect};
 use crate::ui::sidebar::{WindowKind, WindowRow};
-use crate::ui::surface::Surface;
+use crate::ui::surface::Dirty;
 use crate::ui::viewer::TabView;
 
 /// Two presses of a gutter this close are a double click.
@@ -476,7 +476,7 @@ impl App {
                 renderer.damage_all();
             }
             // The panels and the bars stay where they are.
-            self.schedule_redraw_of(Surface::Pane);
+            self.schedule_redraw_of(Dirty::PANES);
             return true;
         }
         let threshold = 6.0 * self.effective_ui_scale();

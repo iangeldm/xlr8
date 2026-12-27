@@ -2468,7 +2468,7 @@ impl ApplicationHandler<UserEvent> for App {
         for (at, dirty) in [
             (blink_at, Surface::Pane.into()),
             (scrollbar_at, Surface::Pane.into()),
-            (animation_at, Surface::Pane.into()),
+            (animation_at, Dirty::PANES),
             (spinner_at, self.spinner_surfaces(decoding)),
             // A tooltip, or what `moving` has.
             (ui_at.filter(|_| moving == Dirty::NONE), Dirty::ALL),

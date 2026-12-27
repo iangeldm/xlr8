@@ -398,7 +398,7 @@ impl App {
             // A window of the mosaic that is not focused shows its
             // screen: redrawn (v0.17.0).
             if self.settings_ui.is_none() && self.visible_panes().contains(&tab_id) {
-                self.schedule_redraw_of(Surface::Pane);
+                self.schedule_redraw_of(self.window_of(tab_id));
             }
             let Some(tab) = self.tabs.get_mut(tab_id) else {
                 return;
