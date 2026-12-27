@@ -17,7 +17,7 @@ use crate::bindings;
 use crate::event::TabId;
 use crate::files::diff::DiffMode;
 use crate::renderer::{FrameWork, Renderer};
-use crate::ui::mosaic::PanePart;
+use crate::ui::layout::Rect;
 use crate::ui::scm::ScmSection;
 use crate::ui::sidebar::{SidebarSection, ToolsTab};
 use crate::ui::state::WidgetId;
@@ -41,6 +41,8 @@ const HOVER_STEP: Duration = Duration::from_millis(50);
 const NO_FRAME: Duration = Duration::from_millis(16);
 /// Steps of a drag or a scroll before it turns back.
 const TURN: usize = 40;
+/// A frame of something continuous sends at least this.
+const MOVED_BYTES: u64 = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -301,6 +303,7 @@ impl App {
                 self.open_diff(root, DIFF_FILES[0].to_owned(), None, DiffMode::All, None);
             }
             Action::FoldSection | Action::Spinner => self.open_tools(ToolsTab::Changes),
+            Action::ScrollTerminal => self.interact_terminal(0),
             // Each one leaves the other session shown.
             Action::SwitchTab if repeat == 0 => self.interact_terminal(0),
             Action::HideSidebar | Action::ShowSidebar => {
@@ -398,7 +401,7 @@ impl App {
                 }
             }
             Action::DragDivider => {
-                let at = self.interact_center(|id| matches!(id, WidgetId::MosaicGutter(_)));
+                let at = self.interact_gutter().map(center);
                 self.interact_check(at.is_some());
                 if let Some(at) = at {
                     if let Some(run) = self.interact() {
@@ -438,16 +441,18 @@ impl App {
                 }
             }
             Action::ScrollViewer => {
-                self.interact_wheel(|id| id == WidgetId::ViewerText, if up { -1.0 } else { 1.0 });
+                let area = self.active_tab().map(|t| t.view.layout().area);
+                self.interact_wheel(area, if up { -1.0 } else { 1.0 });
             }
             Action::ScrollTerminal => {
-                let terminal = run.terminals.first().copied();
-                let body = |id| terminal.is_some_and(|t| id == WidgetId::Pane(t, PanePart::Body));
-                self.interact_wheel(body, if up { 1.0 } else { -1.0 });
+                let id = self.tabs.active_id();
+                let pane = self.mosaic.panes.iter().find(|p| Some(p.id) == id);
+                let area = pane.map(|p| p.content);
+                self.interact_wheel(area, if up { 1.0 } else { -1.0 });
             }
             Action::DragDivider => {
                 let by = 3.0 * there_and_back(step + 1) as f64;
-                let vertical = self.interact_gutter_is_vertical();
+                let vertical = self.interact_gutter().is_none_or(|g| g.h > g.w);
                 let (dx, dy) = if vertical { (by, 0.0) } else { (0.0, by) };
                 self.pointer_moved(PhysicalPosition::new(
                     f64::from(origin[0]) + dx,
@@ -458,17 +463,18 @@ impl App {
         }
     }
 
-    /// Whether the first divider stands between two windows side by side.
-    fn interact_gutter_is_vertical(&self) -> bool {
-        self.ui_state
-            .hits()
-            .iter()
-            .find(|hit| matches!(hit.id, WidgetId::MosaicGutter(_)))
-            .is_none_or(|hit| hit.rect.h > hit.rect.w)
+    /// The first divider; it stands between two windows side by side when it
+    /// is taller than wide.
+    fn interact_gutter(&self) -> Option<Rect> {
+        let mut hits = self.ui_state.hits().iter();
+        let hit = hits.find(|hit| matches!(hit.id, WidgetId::MosaicGutter(_)))?;
+        Some(hit.rect)
     }
 
-    fn interact_wheel(&mut self, over: impl Fn(WidgetId) -> bool, lines: f32) {
-        let at = self.interact_center(over);
+    /// The wheel over the middle of `area`, that of the focused window: the
+    /// others do not scroll.
+    fn interact_wheel(&mut self, area: Option<Rect>, lines: f32) {
+        let at = area.map(center);
         self.interact_check(at.is_some());
         if let Some(at) = at {
             self.pointer.position = at;
@@ -528,6 +534,7 @@ impl App {
         let cpu = run.cpu.sample(true);
         let gpu_pct = run.usage.sample().gpu_pct.map(f64::from);
         run.step_at = None;
+        let (run_before, run_frames) = (run.before.work, run.frames);
         let gpu_ms = self.renderer.as_mut().and_then(Renderer::take_gpu_ms);
         let work = self
             .renderer
@@ -535,6 +542,16 @@ impl App {
             .map(Renderer::work)
             .unwrap_or_default();
         let shaped = self.text_cache.shaped_glyphs();
+        if matches!(
+            action,
+            Action::ScrollViewer | Action::ScrollTerminal | Action::DragDivider
+        ) {
+            // Frames that send nothing to the GPU moved nothing.
+            let sent = work
+                .uploaded_bytes
+                .saturating_sub(run_before.uploaded_bytes);
+            self.interact_check(sent > u64::from(run_frames) * MOVED_BYTES);
+        }
         let size = self.renderer.as_ref().map(Renderer::surface_size);
         let hz = 1.0 / self.frame_interval.as_secs_f64();
         let Some(run) = self.interact() else {
@@ -597,7 +614,7 @@ impl App {
     }
 }
 
-fn center(rect: crate::ui::layout::Rect) -> PhysicalPosition<f64> {
+fn center(rect: Rect) -> PhysicalPosition<f64> {
     PhysicalPosition::new(
         f64::from(rect.x + rect.w / 2.0),
         f64::from(rect.y + rect.h / 2.0),
