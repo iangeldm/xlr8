@@ -827,16 +827,13 @@ fn run_simple(repo: &Path, op: &ScmOp) -> Result<(), ScmError> {
             }
         }
         ScmOp::DiscardAll => discard(repo, None),
-        ScmOp::UnstageAll => {
-            if has_head(repo) {
-                git(repo, &["reset", "-q"])
-            } else {
-                git(
-                    repo,
-                    &["rm", "--cached", "-r", "-q", "--ignore-unmatch", "."],
-                )
-            }
-        }
+        ScmOp::UnstageAll => match git(repo, &["reset", "-q"]) {
+            Err(_) if !has_head(repo) => git(
+                repo,
+                &["rm", "--cached", "-r", "-q", "--ignore-unmatch", "."],
+            ),
+            result => result,
+        },
     }
 }
 
@@ -1115,6 +1112,8 @@ mod tests {
         let a = || vec![PathBuf::from("a.txt")];
         assert_eq!(count(ScmOp::Stage(a())), 1);
         assert_eq!(count(ScmOp::Unstage(a())), 1);
+        assert_eq!(count(ScmOp::StageAll), 1);
+        assert_eq!(count(ScmOp::UnstageAll), 1);
         let hunk = |action| {
             let staged: &[&str] = match action {
                 HunkAction::Unstage => &["diff", "--cached"],

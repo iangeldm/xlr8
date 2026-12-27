@@ -754,7 +754,13 @@ fn job_sides(job: &DiffJob) -> Result<(Side, Side), OpenError> {
     let (root, path) = (&job.repo_root, &job.path);
     let old_path = job.old_path.as_deref();
     let Some((new, _)) = &job.new_text else {
-        return sides(root, path, old_path, job.mode);
+        // Empty, it may be a side that is not text.
+        let old = job.old_text.as_ref().filter(|old| !old.is_empty());
+        let new = old.and_then(|_| new_side(root, path, job.mode));
+        return match old.zip(new) {
+            Some((old, new)) => Ok((Some(old.as_bytes().to_vec()), new?)),
+            None => sides(root, path, old_path, job.mode),
+        };
     };
     let old = match &job.old_text {
         // A side without the file has no text.
@@ -850,6 +856,15 @@ fn old_side(
         _ => format!("HEAD:{}", old_path.unwrap_or(path)),
     };
     git_side(repo_root, &spec)
+}
+
+/// The new side of the modes whose old one may be known already.
+fn new_side(repo_root: &Path, path: &str, mode: DiffMode) -> Option<Result<Side, OpenError>> {
+    match mode {
+        DiffMode::All | DiffMode::Unstaged => Some(work_side(repo_root, path)),
+        DiffMode::Staged => Some(git_side(repo_root, &format!(":{path}"))),
+        DiffMode::Commit { .. } | DiffMode::Stash { .. } => None,
+    }
 }
 
 fn sides(
@@ -1383,6 +1398,24 @@ mod tests {
         assert_eq!(kinds(&edited(Some("a\n"), "b\n")), "-+");
         assert_eq!(kinds(&edited(Some(""), "b\n")), "+");
         assert_eq!(kinds(&edited(Some("a\n"), "")), "-");
+
+        // Without the editor, the new side is read all the same.
+        let known = |mode, old: &str| {
+            let mut job = DiffJob::of(&repo, "f.txt", None, mode);
+            job.old_text = Some(Arc::from(old));
+            super::load(&job).diff.expect("diff")
+        };
+        let staged = known(DiffMode::Staged, "a\n");
+        assert_eq!(
+            (&*staged.old_text, &*staged.new_text),
+            ("a\n", &*staged_text)
+        );
+        assert!(
+            known(DiffMode::Unstaged, "a\n")
+                .new_text
+                .contains("line twenty")
+        );
+        assert_eq!(&*known(DiffMode::Staged, "").old_text, numbered(40));
 
         // The rename compares with the old path.
         let renamed = load(&repo, "new.txt", Some("old.txt"), DiffMode::All).expect("diff");
