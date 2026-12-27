@@ -239,7 +239,8 @@ impl App {
     /// Runs after every `present`: records the first frame and drives
     /// `--bench typing`.
     pub(super) fn after_present(&mut self, event_loop: &ActiveEventLoop) {
-        self.usage_monitor.note_frame();
+        let own = std::mem::take(&mut self.usage_frame);
+        self.usage_monitor.note_frame(own);
         // The browser's native view follows the panel drawn (SPEC 14).
         self.sync_webview();
         let now = Instant::now();

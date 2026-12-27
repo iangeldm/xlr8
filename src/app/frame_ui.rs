@@ -145,6 +145,7 @@ impl App {
     /// Requests a redraw, at most one per refresh interval: immediately if
     /// the last frame is old enough, otherwise deferred to the next slot.
     pub(super) fn schedule_redraw(&mut self) {
+        self.usage_frame = false;
         let Some(window) = &self.window else {
             return;
         };

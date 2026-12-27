@@ -43,7 +43,7 @@ use crate::shell::integration::{build_command, new_nonce};
 use crate::shell::profiles::{Profile, detect_all, merge, resolve_startup};
 use crate::suggest::SuggestionEngine;
 use crate::tabs::{Tab, TabManager};
-use crate::ui::anim::AnimKey;
+use crate::ui::anim::{self, AnimKey, MotionKind};
 #[cfg(windows)]
 use crate::ui::chrome;
 use crate::ui::completion_popup::CompletionPopup;
@@ -633,6 +633,8 @@ pub struct App {
     usage_monitor: crate::usage::UsageMonitor,
     /// Latest resource usage snapshot (`None` when disabled or before first sample).
     app_usage: Option<crate::usage::AppUsage>,
+    /// The next frame is only for `app_usage`.
+    usage_frame: bool,
 }
 
 /// Horizontal drag-to-reorder state for the top bar tab strip.
@@ -1121,6 +1123,7 @@ impl App {
             main_render_gen: 0,
             usage_monitor,
             app_usage: None,
+            usage_frame: false,
             notify_worker: None,
             notify_limit: crate::notifications::RateLimit::default(),
             ports_enabled: Arc::new(std::sync::atomic::AtomicBool::new(detect_ports)),
@@ -2374,17 +2377,16 @@ impl ApplicationHandler<UserEvent> for App {
         let ui_at = self
             .ui_state
             .next_frame_at(now, self.frame_interval)
-            .map(|at| {
-                if self.ui_state.anims.is_active(now) {
-                    (shown + self.frame_interval).min(at)
-                } else {
-                    at
-                }
-            });
+            .map(
+                |at| match self.ui_state.anims.pace(now, self.frame_interval) {
+                    Some(pace) => (shown + pace).min(at),
+                    None => at,
+                },
+            );
         let toast_anim_at = self
             .toasts
             .is_animating(now)
-            .then_some(shown + self.frame_interval);
+            .then_some(shown + anim::pace(MotionKind::Fade, self.frame_interval));
         // config.json page: validate 150 ms after the last edit.
         let mut validate_at = None;
         if let Some(json) = self.settings_ui.as_mut().and_then(|s| s.json.as_mut()) {

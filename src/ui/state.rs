@@ -539,8 +539,8 @@ impl UiState {
     /// tooltip delay). Returns `None` when idle so the app uses 0 % CPU.
     pub fn next_frame_at(&mut self, now: Instant, frame_interval: Duration) -> Option<Instant> {
         self.anims.prune(now);
-        if self.anims.is_active(now) {
-            return Some(now + frame_interval);
+        if let Some(pace) = self.anims.pace(now, frame_interval) {
+            return Some(now + pace);
         }
         if let (Some(hovered), Some(since)) = (self.hovered, self.hover_since)
             && self.pressed.is_none()
@@ -693,7 +693,7 @@ mod tests {
     fn animation_wakeup_is_fixed_to_the_last_frame() {
         let mut ui = UiState::default();
         let shown = Instant::now();
-        let interval = Duration::from_millis(16);
+        let interval = Duration::from_millis(20);
         ui.anims
             .set_target(AnimKey::TooltipFade, 1.0, FADE_ANIM_DURATION, shown);
         // Asked again on a later wakeup, the deadline does not move.

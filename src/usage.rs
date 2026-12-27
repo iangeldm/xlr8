@@ -4,7 +4,8 @@
 //! background thread is spawned and zero syscalls are made. When enabled, a
 //! dedicated `app-usage` thread samples the current process every ~1.5 s and
 //! posts [`UserEvent::AppUsageUpdated`] to the event loop without ever
-//! blocking the UI thread.
+//! blocking the UI thread. With nothing else drawn since the last sample, it
+//! only posts changes worth a frame, and not often (SPEC 43).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,6 +20,12 @@ use crate::event::UserEvent;
 const WARMUP_INTERVAL: Duration = Duration::from_millis(300);
 /// Steady-state sampling interval.
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(1500);
+
+/// With the application at rest: the time between two posts, and what has to
+/// change (points of CPU or GPU, bytes of memory).
+const REST_INTERVAL: Duration = Duration::from_secs(5);
+const REST_PCT: f32 = 1.0;
+const REST_BYTES: u64 = 5 * 1024 * 1024;
 
 /// A point-in-time snapshot of this process's resource consumption.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -56,6 +63,14 @@ impl AppUsage {
         self.cpu_text() == other.cpu_text()
             && self.gpu_text() == other.gpu_text()
             && self.ram_text() == other.ram_text()
+    }
+
+    /// Whether it changed enough since `other` to draw a frame for it.
+    fn worth_a_frame(&self, other: &Self) -> bool {
+        let gpu = |usage: &Self| usage.gpu_pct.unwrap_or(0.0);
+        (self.cpu_pct - other.cpu_pct).abs() >= REST_PCT
+            || (gpu(self) - gpu(other)).abs() >= REST_PCT
+            || self.ram_bytes.abs_diff(other.ram_bytes) >= REST_BYTES
     }
 
     /// Detailed tooltip for hovering the status bar usage cluster.
@@ -109,15 +124,54 @@ fn format_bytes_detailed(bytes: u64) -> String {
     }
 }
 
+/// Decides which samples are posted.
+struct Posts {
+    last: AppUsage,
+    at: Instant,
+}
+
+impl Posts {
+    /// Whether to post `usage`; `resting` if nothing but the meter was drawn
+    /// since the sample before.
+    fn take(&mut self, usage: AppUsage, resting: bool, now: Instant) -> bool {
+        let post = if resting {
+            now.duration_since(self.at) >= REST_INTERVAL && usage.worth_a_frame(&self.last)
+        } else {
+            !usage.same_display(&self.last)
+        };
+        if post {
+            *self = Self {
+                last: usage,
+                at: now,
+            };
+        }
+        post
+    }
+}
+
+/// Frames presented by the UI.
+#[derive(Debug, Default)]
+struct Frames {
+    /// When unchanged between samples, the app submitted no GPU work so
+    /// expensive PDH queries can be skipped at rest (SPEC 20).
+    all: AtomicU64,
+    /// Those drawn for something else than the meter.
+    others: AtomicU64,
+}
+
+impl Frames {
+    fn read(&self) -> (u64, u64) {
+        let read = |count: &AtomicU64| count.load(Ordering::Relaxed);
+        (read(&self.all), read(&self.others))
+    }
+}
+
 /// Owns the optional background `app-usage` sampler thread.
 #[derive(Default)]
 pub struct UsageMonitor {
     /// Dropping this sender wakes the sampler thread immediately so it exits.
     stop_tx: Option<Sender<()>>,
-    /// Monotonic count of frames presented by the UI; when unchanged between
-    /// samples, the app submitted no GPU work so expensive PDH queries can be
-    /// skipped at rest (SPEC 20).
-    frames: Arc<AtomicU64>,
+    frames: Arc<Frames>,
 }
 
 impl UsageMonitor {
@@ -125,9 +179,13 @@ impl UsageMonitor {
         Self::default()
     }
 
-    /// Records that a GPU frame was presented (lock-free atomic increment).
-    pub fn note_frame(&self) {
-        self.frames.fetch_add(1, Ordering::Relaxed);
+    /// Records that a GPU frame was presented (lock-free atomic increment);
+    /// `own` if it was only to show the usage.
+    pub fn note_frame(&self, own: bool) {
+        self.frames.all.fetch_add(1, Ordering::Relaxed);
+        if !own {
+            self.frames.others.fetch_add(1, Ordering::Relaxed);
+        }
     }
 
     /// Starts or stops the background sampler thread to match `enabled`.
@@ -141,11 +199,14 @@ impl UsageMonitor {
                     .name("app-usage".to_owned())
                     .spawn(move || {
                         let mut sampler = platform::Sampler::new();
-                        let mut last_frames = frames.load(Ordering::Relaxed);
+                        let mut last_frames = frames.read();
                         // Emit initial RAM reading right away (CPU/GPU baseline established).
-                        let mut last_sent = sampler.sample(true);
+                        let mut posts = Posts {
+                            last: sampler.sample(true),
+                            at: Instant::now(),
+                        };
                         if proxy
-                            .send_event(UserEvent::AppUsageUpdated(last_sent))
+                            .send_event(UserEvent::AppUsageUpdated(posts.last))
                             .is_err()
                         {
                             return;
@@ -160,18 +221,17 @@ impl UsageMonitor {
                             };
                             match rx.recv_timeout(wait) {
                                 Err(RecvTimeoutError::Timeout) => {
-                                    let curr_frames = frames.load(Ordering::Relaxed);
-                                    let gpu_active = curr_frames != last_frames;
+                                    let curr_frames = frames.read();
+                                    let gpu_active = curr_frames.0 != last_frames.0;
+                                    let resting = curr_frames.1 == last_frames.1;
                                     last_frames = curr_frames;
                                     let snap = sampler.sample(gpu_active);
-                                    if !snap.same_display(&last_sent) {
-                                        last_sent = snap;
-                                        if proxy
+                                    if posts.take(snap, resting, Instant::now())
+                                        && proxy
                                             .send_event(UserEvent::AppUsageUpdated(snap))
                                             .is_err()
-                                        {
-                                            break;
-                                        }
+                                    {
+                                        break;
                                     }
                                 }
                                 Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
@@ -742,6 +802,45 @@ mod tests {
         assert_eq!(format_bytes(42 * 1024), "42 KB");
         assert_eq!(format_bytes(64 * 1024 * 1024), "64 MB");
         assert_eq!(format_bytes(1536 * 1024 * 1024), "1.5 GB");
+    }
+
+    #[test]
+    fn at_rest_only_a_real_change_is_posted_and_not_often() {
+        let (t0, mb) = (Instant::now(), 1024 * 1024_u64);
+        let usage = |cpu_pct, gpu, ram| AppUsage {
+            cpu_pct,
+            gpu_pct: Some(gpu),
+            ram_bytes: ram * mb,
+        };
+        let last = usage(0.5, 0.0, 200);
+        let posts = || Posts { last, at: t0 };
+        let later = t0 + Duration::from_secs(60);
+        for small in [usage(1.4, 0.9, 204), usage(0.0, 0.0, 196)] {
+            assert!(!posts().take(small, true, later));
+            // Something else is drawn: it follows along.
+            assert!(posts().take(small, false, t0));
+        }
+        for big in [
+            usage(1.5, 0.0, 200),
+            usage(0.5, 1.0, 200),
+            usage(0.5, 0.0, 205),
+        ] {
+            let mut posts = posts();
+            assert!(!posts.take(big, true, t0 + REST_INTERVAL - SAMPLE_INTERVAL));
+            assert!(posts.take(big, true, t0 + REST_INTERVAL));
+            // The next one waits again.
+            assert!(!posts.take(last, true, t0 + REST_INTERVAL + SAMPLE_INTERVAL));
+            assert!(posts.take(last, true, t0 + REST_INTERVAL * 2));
+        }
+    }
+
+    #[test]
+    fn the_frames_of_the_meter_are_not_activity() {
+        let monitor = UsageMonitor::new();
+        monitor.note_frame(true);
+        assert_eq!(monitor.frames.read(), (1, 0));
+        monitor.note_frame(false);
+        assert_eq!(monitor.frames.read(), (2, 1));
     }
 
     #[test]

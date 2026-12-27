@@ -406,7 +406,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-18
   - Commit: `feat(scm): stage several hunks without waiting`
 
-- [ ] **Paso 12: Quitar fotogramas y trabajo de más**
+- [x] **Paso 12: Quitar fotogramas y trabajo de más**
   - Archivos: `src/ui/anim.rs`, `src/ui/state.rs`, `src/usage.rs` y los que señale la tabla de causas.
   - Hacer: fundidos a 60 fps, medidor en reposo y las correcciones del punto 2 que tengan una causa medida. Un commit por corrección si son varias, con su antes y después en el mensaje.
   - Comprobar: `--bench interact` de las acciones afectadas.
@@ -579,3 +579,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: paso 9. Tampoco la barra de estado anuncia estas acciones: la lista ya las muestra, y su spinner pedía fotogramas.
 - 2026-12-26: paso 10. Un aviso lleva un solo enlace: con otro mensaje ya escrito, **Restore Message** ocupa el de **Show Output**. Un commit que no llegó a ejecutarse por un fallo anterior también devuelve su mensaje.
 - 2026-12-26: paso 11. Los hunks pulsados se guardan en cada diff (`DiffView::pressed`) en vez de uno solo en la aplicación (`hunk_to_stage`). Al llegar un diff nuevo se buscan por su contenido y su posición.
+- 2026-12-26: paso 12. Con los fundidos a 60 fps solo quedan por encima del límite cruzar filas (85 y 69 ms), el spinner (34 ms de GPU) y lo continuo por fotograma: dependen de redibujar la ventana entera y pasan al paso 13. Medido con una build sin LTO, una ronda; las cifras finales son del paso 16.

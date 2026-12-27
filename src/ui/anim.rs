@@ -2,7 +2,7 @@
 //! and the motion tokens of the design system (SPEC 12).
 //!
 //! Animations are strictly demand-driven: once all transitions reach their
-//! target, [`AnimationMap::is_active`] returns `false` and the event loop
+//! target, [`AnimationMap::pace`] returns `None` and the event loop
 //! schedules zero wakeups. `ui.animations` is applied here, in one place:
 //! `"off"` settles every animation at once and `"reduced"` keeps only short
 //! fades.
@@ -23,6 +23,10 @@ pub const SLOW: Duration = Duration::from_millis(240);
 /// Smooth cursor slide.
 // Smooth cursor (SPEC 12 step 13).
 pub const CURSOR: Duration = Duration::from_millis(80);
+/// Between the frames of a fade. A change of opacity looks the same at 60 Hz;
+/// only what moves follows the monitor (SPEC 43).
+const FADE_FRAME: Duration = Duration::from_micros(16_667);
+
 /// Easing curve of an animation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Easing {
@@ -108,6 +112,7 @@ struct Anim {
     start: Instant,
     duration: Duration,
     easing: Easing,
+    kind: MotionKind,
 }
 
 impl Anim {
@@ -136,6 +141,15 @@ pub fn ease_out_cubic(t: f32) -> f32 {
 pub fn ease_in_cubic(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * t
+}
+
+/// Time between the frames of a `kind` animation on a monitor that shows one
+/// every `frame_interval`.
+pub fn pace(kind: MotionKind, frame_interval: Duration) -> Duration {
+    match kind {
+        MotionKind::Fade => frame_interval.max(FADE_FRAME),
+        MotionKind::Move => frame_interval,
+    }
 }
 
 /// Duration `ui.animations` allows for a `kind` animation of `duration`.
@@ -190,6 +204,7 @@ impl AnimationMap {
                 start: now,
                 duration,
                 easing,
+                kind,
             },
         );
     }
@@ -275,6 +290,7 @@ impl AnimationMap {
                 start: now,
                 duration: Duration::ZERO,
                 easing: Easing::OutCubic,
+                kind: key.kind(),
             },
         );
     }
@@ -291,8 +307,15 @@ impl AnimationMap {
     }
 
     /// `true` only while at least one transition is still in progress.
+    #[cfg(test)]
     pub fn is_active(&self, now: Instant) -> bool {
         self.items.values().any(|a| !a.is_done(now))
+    }
+
+    /// Time between frames that the transitions in progress need.
+    pub fn pace(&self, now: Instant, frame_interval: Duration) -> Option<Duration> {
+        let active = self.items.values().filter(|a| !a.is_done(now));
+        active.map(|a| pace(a.kind, frame_interval)).min()
     }
 
     /// `true` while the specific animation `key` is still in progress.
@@ -322,6 +345,22 @@ mod tests {
         let end = t0 + dur;
         assert!(!map.is_active(end));
         assert_eq!(map.value(AnimKey::TooltipFade, 0.0, end), 1.0);
+    }
+
+    #[test]
+    fn fades_go_at_60_and_moves_with_the_monitor() {
+        let (t0, fast) = (Instant::now(), Duration::from_micros(6_060));
+        let slow = Duration::from_millis(33);
+        let mut map = AnimationMap::default();
+        assert_eq!(map.pace(t0, fast), None);
+        map.set_target(AnimKey::TooltipFade, 1.0, BASE, t0);
+        assert_eq!(map.pace(t0, fast), Some(FADE_FRAME));
+        assert_eq!(map.pace(t0, slow), Some(slow));
+        // The one that needs more frames decides.
+        map.set_target(AnimKey::SidebarWidth, 200.0, FAST, t0);
+        assert_eq!(map.pace(t0, fast), Some(fast));
+        assert_eq!(map.pace(t0 + FAST, fast), Some(FADE_FRAME));
+        assert_eq!(map.pace(t0 + BASE, fast), None);
     }
 
     /// Every key, for the mode tests.

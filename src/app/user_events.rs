@@ -928,7 +928,9 @@ impl App {
             let changed = self.app_usage.is_none_or(|prev| !prev.same_display(&usage));
             self.app_usage = Some(usage);
             if changed && self.settings_ui.is_none() {
+                let alone = self.redraw_at.is_none();
                 self.schedule_redraw();
+                self.usage_frame = alone;
             }
         }
     }
