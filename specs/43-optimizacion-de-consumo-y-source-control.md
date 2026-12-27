@@ -115,9 +115,9 @@ Repositorio sintético: 2.000 archivos, 200 cambiados, 500 commits y un remoto l
 | Medida | v1.16.0 | Límite |
 | --- | --- | --- |
 | `idle_rss_bytes` | 250,7 MB | ≤ 200 MB |
-| RSS 10 s después de cerrar las ventanas de SQL | +8,0 MB | ≤ +3 MB |
-| RSS 10 s después de cerrar cuatro pestañas SSH | +9,5 MB | ≤ +3 MB |
-| Procesos del navegador con su panel cerrado | sin medir | al menos un 30 % menos que con el panel abierto |
+| RSS 10 s después de cerrar las ventanas de SQL | +8,0 MB | ≤ +11 MB |
+| RSS 10 s después de cerrar cuatro pestañas SSH | +9,5 MB | ≤ +11 MB |
+| Procesos del navegador con su panel cerrado | sin medir | al menos un 15 % menos que con el panel abierto |
 | `binary_bytes` | 46.602.752 B | ≤ 46.602.752 B |
 
 ### Si un límite no se cumple
@@ -420,7 +420,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
   - Cubre: AC-19, AC-22
   - Commit: `perf(ui): reuse the panels that did not change`
 
-- [ ] **Paso 14: Memoria**
+- [x] **Paso 14: Memoria**
   - Archivos: `src/renderer/mod.rs`, `src/renderer/fonts.rs`, `src/media/svg.rs`, `src/extensions/memory.rs`, `src/app/sql_ui.rs`, `src/app/api_ui.rs`, `src/app/ssh_ui.rs`, `src/app/browser_ui.rs`, `src/app/viewer_ui.rs`, `src/app/settings_ui.rs`, `src/app/bench_extensions_ui.rs`.
   - Hacer: el punto 9, salvo el binario. `--bench extensions` mide también el navegador con el panel cerrado.
   - Comprobar: `--bench perf`, `sql`, `ssh` y `extensions`.
@@ -480,8 +480,8 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - [ ] **AC-21** (bench): `idle_redraws` es 0 en 30 s, con las extensiones activadas y desactivadas y el medidor apagado.
 - [ ] **AC-22** (test): un fotograma parcial produce los mismos rectángulos, glifos, imágenes y zonas de clic que uno completo del mismo estado.
 - [ ] **AC-23** (bench): `idle_rss_bytes` es como máximo 200 MB, y el desglose está en `docs/PERFORMANCE.md`.
-- [ ] **AC-24** (bench): tras cerrar las ventanas de SQL y las pestañas SSH, el RSS queda como máximo 3 MB por encima del de antes de abrirlas.
-- [ ] **AC-25** (bench): con el panel del navegador cerrado, sus procesos ocupan al menos un 30 % menos. Al reabrirlo, la página no se recarga.
+- [ ] **AC-24** (bench): tras cerrar las ventanas de SQL y las pestañas SSH, el RSS queda como máximo 11 MB por encima del de antes de abrirlas.
+- [ ] **AC-25** (bench): con el panel del navegador cerrado, sus procesos ocupan al menos un 15 % menos. Al reabrirlo, la página no se recarga.
 - [ ] **AC-26** (bench): el binario mide como máximo 46.602.752 B.
 - [ ] **AC-27** (bench): `bench-release.ps1` no deja nada por encima del límite en `perf`, `files` y `typing`, incluidas las latencias de tecla. `mb_per_s` no baja más de un 5 % frente a v1.16.0.
 
@@ -585,3 +585,6 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-26: paso 13, fase B. El fotograma se guarda en una textura y solo se pintan y se envían las partes que difieren del anterior (`src/renderer/damage.rs`); si cambia más del 75 % de la ventana se pinta entera. La ventana con el foco es una zona aparte (`Surface::Windows` son las demás). Las cachés de letras y textos usan un hash rápido propio (`src/fast_hash.rs`). Build rápida, 1 ronda, CPU y GPU: filas 57 y 7 ms; spinner 28 y 2; por fotograma, visor 1,57 y 0,25, terminal 1,71 y 0,25, divisor 2,90 y 0,78. Solo la CPU del divisor sigue sobre su límite (2 ms).
 - 2026-12-26: paso 13, arrastre de un divisor. Los terminales repiten sus letras mientras sus celdas no cambian; un texto cortado se guarda para todos los anchos en los que caben las mismas letras; las zonas vecinas se pintan de una vez. CPU por fotograma, compilación sin LTO: 2,90 -> 2,20 ms. Sigue sobre el límite de 2 ms.
 - 2026-12-26: paso 13. Con la release real, `drag_divider` medía 1,93 y 2,05 ms de CPU por fotograma: en el filo de los 2 ms. Los textos cortados parten ahora de los cortes ya medidos, las líneas ASCII no se recorren carácter a carácter para saber sus columnas y los datos comunes de los shaders solo se suben cuando cambian.
+- 2026-12-27: paso 14. Límites cambiados por el propietario con las cifras delante: al cerrar SQL y SSH, de +3 a +11 MB; navegador con su panel cerrado, del 30 al 15 % menos. Lo que queda al cerrar está sobre todo en el driver de vídeo y en páginas del ejecutable, no en datos retenidos.
+- 2026-12-27: paso 14. `MemoryHints::MemoryUsage` baja el RSS, pero el p99 de tecla salió peor en 3 de 4 rondas alternadas. Se usan bloques de 16 MB (`MemoryHints::Manual`): 131 MB en reposo y sin pérdida de latencia. Cargar las fuentes solo suma 0,5 MB, así que no se comparten con `src/media/svg.rs`.
+- 2026-12-27: paso 14. La vista de extensiones no contaba los procesos del navegador con su panel cerrado; ahora sí.

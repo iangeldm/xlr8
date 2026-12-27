@@ -211,7 +211,8 @@ impl App {
     /// The part of the usage that is in the windows and the panels.
     pub(super) fn extensions_known(&self) -> Known {
         let mut known = Known {
-            page_open: self.browser.open,
+            // Behind its closed panel it still has its processes.
+            page_open: self.browser.open || self.web.is_some(),
             ..Known::default()
         };
         let remote = self.remote.as_ref().is_some_and(|r| r.client.is_some());

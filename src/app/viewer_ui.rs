@@ -9,10 +9,10 @@ use winit::event::{ElementState, KeyEvent, MouseScrollDelta};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
 use super::files_ui::{EditorRequest, FileMenu, FileMenuAction, MenuReturnFocus};
-use super::{App, Prompt};
+use super::{App, LARGE_TEXT, Prompt};
 use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::event::{TabId, UserEvent};
-use crate::extensions::ExtensionId;
+use crate::extensions::{ExtensionId, memory};
 use crate::files::code_buffer::{EditOptions, Encoding, ExternalFileState, comment_style_at};
 use crate::files::document::{Document, OpenError};
 use crate::files::highlight::{HighlightRequest, HighlightWorker, StyledSpan};
@@ -667,6 +667,9 @@ impl App {
         }
         let id = tab.id.0;
         let old = std::mem::take(&mut tab.view);
+        if old.text_bytes() > LARGE_TEXT {
+            memory::give_back_soon();
+        }
         self.forget_highlights(old);
         self.ui_state.anims.remove(AnimKey::ViewerScroll(id));
         self.viewer_dragging = false;
@@ -2460,6 +2463,9 @@ impl App {
             became_empty = ed.tabs.is_empty();
         }
         if let Some(mut view) = removed {
+            if view.text_bytes() > LARGE_TEXT {
+                memory::give_back_soon();
+            }
             if Self::other_views(&mut self.tabs, &view.path, 0)
                 .next()
                 .is_none()

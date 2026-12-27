@@ -621,6 +621,7 @@ impl App {
         let Some(page) = page else {
             if let Some(web) = &mut self.web {
                 web.set_visible(false);
+                web.set_panel_open(false);
             }
             return;
         };
@@ -668,6 +669,7 @@ impl App {
             return;
         }
         if let Some(web) = &mut self.web {
+            web.set_panel_open(true);
             web.set_bounds(page);
             web.set_visible(!covered);
         }

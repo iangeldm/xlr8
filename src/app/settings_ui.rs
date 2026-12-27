@@ -13,7 +13,7 @@ use crate::clipboard::{ClipboardKind, PasteTarget};
 use crate::config::{ConfigWarning, LayoutMode, Settings, theme};
 use crate::editor::render::compute_editor_height_px;
 use crate::event::UserEvent;
-use crate::extensions::ExtensionId;
+use crate::extensions::{ExtensionId, memory};
 use crate::input::Mods;
 use crate::input::mouse::MouseButton;
 use crate::ui::settings::fields::SettingsPage;
@@ -205,6 +205,7 @@ impl App {
         if self.settings_ui.take().is_some() {
             self.ui_state.focused = None;
             self.schedule_redraw();
+            memory::give_back_soon();
         }
         true
     }

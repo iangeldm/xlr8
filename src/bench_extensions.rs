@@ -4,6 +4,8 @@
 use std::io::{self, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde::Serialize;
 
@@ -23,6 +25,8 @@ pub struct ExtensionsBench {
     pub sql: SqlBench,
     /// A local page.
     pub page: String,
+    /// Requests it has answered.
+    pub page_requests: Arc<AtomicUsize>,
     /// A folder with [`RUST_FILE`] and [`SCRIPT_FILE`], in the data folder.
     pub project: PathBuf,
 }
@@ -53,6 +57,10 @@ pub struct ExtensionReport {
     pub on_unused: Sample,
     /// `null` if it could not be used: [`Self::missing`] says why.
     pub in_use: Option<Sample>,
+    /// The browser, with its panel closed.
+    pub panel_closed: Option<Sample>,
+    /// Whether the page was asked for again when the panel opened.
+    pub page_reloaded: Option<bool>,
     pub off_again: Sample,
     /// After each cycle.
     pub cycles_rss_bytes: Vec<u64>,
@@ -68,7 +76,7 @@ pub struct ExtensionsBenchReport {
 }
 
 /// Serves the page on a free local port.
-fn serve_page() -> io::Result<String> {
+fn serve_page(requests: Arc<AtomicUsize>) -> io::Result<String> {
     const PAGE: &str = "<!doctype html><title>Bench</title><h1>Bench</h1><p>A local page.</p>";
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let url = format!("http://{}/", listener.local_addr()?);
@@ -77,6 +85,7 @@ fn serve_page() -> io::Result<String> {
         .spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 if read_request(&mut stream).is_some() {
+                    requests.fetch_add(1, Ordering::Relaxed);
                     let _ = write!(
                         stream,
                         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
@@ -105,11 +114,13 @@ pub fn prepare() -> io::Result<ExtensionsBench> {
     let api = bench_api::prepare()?;
     let project = api.data_dir.join("project");
     write_project(&project)?;
+    let page_requests = Arc::default();
     Ok(ExtensionsBench {
         api,
         #[cfg(feature = "sql")]
         sql: bench_sql::prepare()?,
-        page: serve_page()?,
+        page: serve_page(Arc::clone(&page_requests))?,
+        page_requests,
         project,
     })
 }

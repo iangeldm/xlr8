@@ -85,6 +85,9 @@ pub struct CellMetrics {
     pub strikeout_pos: f32,
 }
 
+/// Video memory asked for at once, in bytes.
+const GPU_BLOCK: u64 = 16 * 1024 * 1024;
+
 /// Uniforms shared by the cell passes (`Globals` in the shaders).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
@@ -355,6 +358,12 @@ impl Renderer {
                     // Large images keep more of their pixels (SPEC 23).
                     max_texture_dimension_2d: adapter.limits().max_texture_dimension_2d,
                     ..Default::default()
+                },
+                // Blocks the size of a terminal, not of a game: half the memory at
+                // rest. `MemoryUsage` saves as much, but the slowest keys take longer
+                // (SPEC 43).
+                memory_hints: wgpu::MemoryHints::Manual {
+                    suballocated_device_memory_block_size: GPU_BLOCK..2 * GPU_BLOCK,
                 },
                 ..Default::default()
             }))?;

@@ -239,6 +239,14 @@ impl TabView {
         }
     }
 
+    /// Bytes of the texts of its files, or of its diff.
+    pub fn text_bytes(&self) -> usize {
+        let model = self.diff().and_then(|diff| diff.model.as_ref());
+        let sides = model.map_or(0, |m| m.old_text.len() + m.new_text.len());
+        let files = self.file_views().iter().map(FileView::text_bytes);
+        sides + files.sum::<usize>()
+    }
+
     /// Every text view of the tab: an editor's files, or an endpoint
     /// window's body and response.
     pub fn text_views_mut(&mut self) -> Vec<&mut FileView> {
@@ -1163,6 +1171,12 @@ impl FileView {
             };
         }
         self.bracket_pair.pair
+    }
+
+    pub fn text_bytes(&self) -> usize {
+        let edited = |b: &CodeBuffer| b.lines.iter().map(String::len).sum();
+        let read = self.doc.as_ref().map_or(0, |doc| doc.text.len());
+        read + self.buffer.as_ref().map_or(0, edited)
     }
 
     pub fn new(path: PathBuf, relative: String, request: u64) -> Self {

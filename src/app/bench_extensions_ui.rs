@@ -3,6 +3,7 @@
 //! and then does it all again [`CYCLES`] times.
 
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use winit::event_loop::ActiveEventLoop;
@@ -18,6 +19,7 @@ use crate::event::TabId;
 use crate::extensions::{ExtensionId, ExtensionSet, threads, usage};
 use crate::lsp::protocol::{LspLanguage, ServerState};
 use crate::ui::api::window::Run;
+use crate::ui::sidebar::ToolsTab;
 use crate::ui::viewer::TabView;
 use crate::utilities::UtilityKind;
 
@@ -25,6 +27,8 @@ use crate::utilities::UtilityKind;
 const FIRST_SETTLE: Duration = Duration::from_secs(8);
 /// Between a change and its sample.
 const SETTLE: Duration = Duration::from_secs(2);
+/// WebView2 gives its memory back little by little.
+const PANEL_SETTLE: Duration = Duration::from_secs(10);
 /// What each sample looks at.
 const WINDOW: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(20);
@@ -37,6 +41,10 @@ enum Stage {
     Off,
     On,
     InUse,
+    /// The browser, with its panel closed.
+    PanelClosed,
+    /// And open again.
+    Reopened,
     OffAgain,
 }
 
@@ -80,6 +88,8 @@ pub(super) struct ExtensionsRun {
     client: Option<Client>,
     /// The utilities opened so far.
     opened: usize,
+    /// What the page had answered when its panel closed.
+    page_requests: usize,
 }
 
 impl ExtensionsRun {
@@ -98,6 +108,7 @@ impl ExtensionsRun {
             report: Vec::new(),
             client: None,
             opened: 0,
+            page_requests: 0,
         }
     }
 
@@ -170,6 +181,23 @@ impl App {
                     }
                     Stage::InUse => {
                         run.last().in_use = Some(sample);
+                        if id == ExtensionId::Browser {
+                            run.page_requests = run.data.page_requests.load(Ordering::Relaxed);
+                            self.close_browser_panel();
+                            (Phase::Settle(Stage::PanelClosed), PANEL_SETTLE)
+                        } else {
+                            self.bench_extension_end(id, run);
+                            (Phase::Ending, POLL)
+                        }
+                    }
+                    Stage::PanelClosed => {
+                        run.last().panel_closed = Some(sample);
+                        self.open_tools(ToolsTab::Browser);
+                        (Phase::Settle(Stage::Reopened), SETTLE)
+                    }
+                    Stage::Reopened => {
+                        let requests = run.data.page_requests.load(Ordering::Relaxed);
+                        run.last().page_reloaded = Some(requests != run.page_requests);
                         self.bench_extension_end(id, run);
                         (Phase::Ending, POLL)
                     }

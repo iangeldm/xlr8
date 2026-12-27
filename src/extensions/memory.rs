@@ -1,7 +1,8 @@
-//! Gives the memory that an extension freed back to the system (SPEC 42).
-//! The allocator keeps it otherwise, a little more each time the extension
-//! is turned on and off.
+//! Gives the memory that an extension, or a large window, freed back to the
+//! system (SPEC 42, SPEC 43). The allocator keeps it otherwise, a little more
+//! each time.
 
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::{ExtensionId, threads};
@@ -11,6 +12,61 @@ const POLL: Duration = Duration::from_millis(250);
 const QUIET: Duration = Duration::from_secs(1);
 /// What a thread of an extension may take to end; its memory stays with it.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// Between two times, however much closes.
+const EVERY: Duration = Duration::from_secs(10);
+
+static CLOSED: Mutex<Closed> = Mutex::new(Closed {
+    waiting: false,
+    last: None,
+});
+
+/// What closed since the memory was given back.
+struct Closed {
+    /// There is a thread about to do it.
+    waiting: bool,
+    last: Option<Instant>,
+}
+
+impl Closed {
+    /// Something closed: how long to wait before giving its memory back.
+    /// `None` when it is going to be done already.
+    fn ask(&mut self, now: Instant) -> Option<Duration> {
+        if std::mem::replace(&mut self.waiting, true) {
+            return None;
+        }
+        let next = self.last.map_or(now, |last| last + EVERY);
+        Some(next.saturating_duration_since(now).max(QUIET))
+    }
+
+    fn start(&mut self, now: Instant) {
+        self.waiting = false;
+        self.last = Some(now);
+    }
+}
+
+fn closed() -> std::sync::MutexGuard<'static, Closed> {
+    CLOSED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// After something large closed. At most once every [`EVERY`], in a thread
+/// of its own.
+pub fn give_back_soon() {
+    let Some(wait) = closed().ask(Instant::now()) else {
+        return;
+    };
+    let spawned = threads::spawn_plain("give-back", move || {
+        std::thread::sleep(wait);
+        // What closes from here on asks again.
+        closed().start(Instant::now());
+        let start = Instant::now();
+        give_back();
+        log::debug!("memory given back in {:?}", start.elapsed());
+    });
+    if let Err(err) = spawned {
+        closed().waiting = false;
+        log::warn!("cannot give the memory back: {err}");
+    }
+}
 
 /// Once the threads of `id` end and the app settles. It walks the whole heap,
 /// so it has a thread of its own.
@@ -70,6 +126,25 @@ fn give_back() {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_closes_give_back_once_every_ten_seconds() {
+        let mut closed = Closed {
+            waiting: false,
+            last: None,
+        };
+        let t0 = Instant::now();
+        assert_eq!(closed.ask(t0), Some(QUIET));
+        // More of them while it waits.
+        assert_eq!(closed.ask(t0), None);
+        let t1 = t0 + QUIET;
+        closed.start(t1);
+        // One right after waits for the rest of the time: it is not lost.
+        let soon = t1 + Duration::from_secs(4);
+        assert_eq!(closed.ask(soon), Some(Duration::from_secs(6)));
+        closed.start(t1 + EVERY);
+        assert_eq!(closed.ask(t1 + EVERY * 3), Some(QUIET));
+    }
 
     #[test]
     fn memory_in_use_survives() {

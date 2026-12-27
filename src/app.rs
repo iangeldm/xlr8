@@ -25,7 +25,7 @@ use crate::config::{ConfigWarning, LayoutMode, Settings};
 use crate::editor::highlight::CommandIndex;
 use crate::editor::{format_for_pty, guard_after_resize};
 use crate::event::{TabId, UserEvent};
-use crate::extensions::{ExtensionId, ExtensionSet, migrate};
+use crate::extensions::{ExtensionId, ExtensionSet, memory, migrate};
 use crate::git::{ActionRefresh, GitWorker, RefreshScope};
 use crate::history::stats::{ActiveTimer, Stats};
 use crate::history::store::{HistoryStore, StoreEvent};
@@ -669,6 +669,9 @@ struct SidebarTabDrag {
 
 /// How long a copy button shows its check mark (SPEC 12).
 const COPY_FEEDBACK: Duration = Duration::from_millis(1_200);
+/// Bytes of the texts of a window whose memory is given back to the system
+/// when it closes (SPEC 43).
+const LARGE_TEXT: usize = 1024 * 1024;
 /// Maximum time a pending `Tab` completion waits for `suggest-worker` before
 /// being discarded (SPEC 20).
 const PENDING_TAB_TIMEOUT: Duration = Duration::from_secs(2);
@@ -1500,11 +1503,31 @@ impl App {
 
     /// Closes `id`, kills its child process immediately, and exits the event
     /// loop if it was the last tab.
+    /// Whether what `tab`, already closed, had is worth giving back to the
+    /// system: a large text, or the last window of an extension (SPEC 43).
+    fn frees_memory(&self, tab: &Tab) -> bool {
+        use crate::ui::viewer::TabView;
+        let same = |other: &Tab| match &tab.view {
+            #[cfg(feature = "sql")]
+            TabView::Sql(_) => matches!(other.view, TabView::Sql(_)),
+            TabView::Api(_) => matches!(other.view, TabView::Api(_)),
+            _ => other.profile.ssh.is_some(),
+        };
+        match &tab.view {
+            TabView::File(_) | TabView::Diff(_) => tab.view.text_bytes() > LARGE_TEXT,
+            TabView::Terminal if tab.profile.ssh.is_none() => false,
+            _ => !self.tabs.tabs().iter().any(same),
+        }
+    }
+
     fn close_tab(&mut self, id: TabId, event_loop: &ActiveEventLoop) {
         let index = self.tabs.index_of(id).unwrap_or_default();
         let Some((mut tab, mut active_changed)) = self.tabs.close(id) else {
             return;
         };
+        if self.frees_memory(&tab) {
+            memory::give_back_soon();
+        }
         // Its task's state goes with it.
         if tab.task.take().is_some() {
             self.project_refresh_rows();

@@ -60,6 +60,7 @@ mod imp {
         view: WebView,
         _context: WebContext,
         visible: bool,
+        panel_open: bool,
         bounds: Option<[i32; 4]>,
     }
 
@@ -132,6 +133,7 @@ mod imp {
                 view,
                 _context: context,
                 visible: true,
+                panel_open: true,
                 bounds: None,
             })
         }
@@ -160,6 +162,24 @@ mod imp {
             self.visible = visible;
             if let Err(err) = self.view.set_visible(visible) {
                 log::warn!("browser: set_visible: {err}");
+            }
+        }
+
+        /// With its panel closed the page stays, with less memory.
+        pub fn set_panel_open(&mut self, open: bool) {
+            if std::mem::replace(&mut self.panel_open, open) == open {
+                return;
+            }
+            #[cfg(windows)]
+            {
+                use wry::{MemoryUsageLevel, WebViewExtWindows};
+                let level = match open {
+                    true => MemoryUsageLevel::Normal,
+                    false => MemoryUsageLevel::Low,
+                };
+                if let Err(err) = self.view.set_memory_usage_level(level) {
+                    log::warn!("browser: memory usage level: {err}");
+                }
             }
         }
 
@@ -250,6 +270,7 @@ mod imp {
         }
         pub fn set_bounds(&mut self, _r: Rect) {}
         pub fn set_visible(&mut self, _visible: bool) {}
+        pub fn set_panel_open(&mut self, _open: bool) {}
         pub fn load(&self, _url: &str) {}
         pub fn reload(&self) {}
         pub fn back(&self) {}
