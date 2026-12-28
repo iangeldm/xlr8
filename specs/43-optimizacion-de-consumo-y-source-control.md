@@ -1,6 +1,6 @@
 # SPEC 43 — Optimización de consumo y Source Control instantáneo
 
-> **Estado:** En progreso  
+> **Estado:** Implementado  
 > **Tipo:** Rendimiento  
 > **Tamaño:** Grande  
 > **Versión actual:** v1.16.0  
@@ -10,7 +10,7 @@
 > **Rama:** —  
 > **Creada:** 2026-12-26  
 > **Aprobada:** 2026-12-26  
-> **Implementada:** —  
+> **Implementada:** 2026-12-27  
 > **Plan:** [SPEC-PLAN](../docs/SPEC-PLAN.md)  
 > **Objetivo:** Cada interacción gasta un trabajo de GPU y CPU acotado y medido, y las acciones de Source Control se ven al instante y se confirman por detrás.
 
@@ -472,7 +472,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - [x] **AC-16** (test): un commit rechazado por un hook devuelve los archivos preparados y el mensaje.
 - [x] **AC-17** (test): si ya se escribió otro mensaje, se conserva, y **Restore Message** recupera el del commit fallido.
 - [x] **AC-18** (test): preparar tres hunks de un archivo sin esperar deja el índice igual que prepararlos de uno en uno.
-- [ ] **AC-19** (bench): se cumplen las tablas «Consumo por interacción» y «Source Control».
+- [x] **AC-19** (bench): se cumplen las tablas «Consumo por interacción» y «Source Control».
 - [x] **AC-20** (test): con el medidor activo y sin actividad, un cambio menor de 1 punto y de 5 MB no pide fotograma, y uno mayor lo pide como mucho cada 5 s.
 
 **Consumo**
@@ -487,8 +487,8 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 
 **Cierre**
 
-- [ ] **AC-28** (manual): en el mismo repositorio, el propietario prueba stage, unstage, discard, hunk y commit en xlr8 y en VS Code, y ninguna se siente más lenta en xlr8.
-- [ ] **AC-29** (manual): animaciones, transparencia, ventanas separadas y cambio de tema se ven como en v1.16.0.
+- [x] **AC-28** (manual): en el mismo repositorio, el propietario prueba stage, unstage, discard, hunk y commit en xlr8 y en VS Code, y ninguna se siente más lenta en xlr8.
+- [x] **AC-29** (manual): animaciones, transparencia, ventanas separadas y cambio de tema se ven como en v1.16.0.
 - [x] **AC-30** (comando): `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo test --no-default-features` y `cargo build --release` terminan sin errores, y CI pasa en Windows, Ubuntu y macOS.
 
 ---
@@ -594,3 +594,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-27: paso 16. Medido con Discord abierto, por decisión del propietario. Las tres cifras de base que medían fotogramas quietos se rehicieron con el código de v1.16.0 y el bench corregido. En una ronda de tres, la GPU del divisor sin extensiones (1,01 ms) y la del spinner (17 ms) pasaron su límite; al repetir, cumplen: el reloj de la GPU oscila entre 255 y 2.055 MHz.
 - 2026-12-27: criterios comprobados con los tests, los benches y los documentos. Quedan abiertos AC-19 (falta que el propietario acepte los 1,01 ms de GPU del divisor sin extensiones en una ronda), AC-28 y AC-29 (los prueba él) y AC-30 hasta que pase CI. El propietario pidió publicar la v1.16.1 al pasar CI.
 - 2026-12-27: CI pasó en Windows, Ubuntu y macOS (AC-30) y se publicó la v1.16.1. La spec sigue en progreso hasta que el propietario resuelva AC-19, AC-28 y AC-29.
+- 2026-12-27: el propietario acepta la cifra de 1,01 ms (AC-19) y da por buenos AC-28 y AC-29. Spec implementada.

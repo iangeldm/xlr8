@@ -11,7 +11,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`.
 | 40 | [Editor inteligente y edición en los diffs](#40--editor-inteligente-y-edición-en-los-diffs) | v1.15.0 | Minor | Implementado |
 | 41 | [Revisión de código](#41--revisión-de-código) | v1.15.1 | Patch | Implementado |
 | 42 | [Extensiones](#42--extensiones) | v1.16.0 | Minor | Implementado |
-| 43 | [Optimización de consumo](#43--optimización-de-consumo) | v1.16.1 | Patch | En progreso |
+| 43 | [Optimización de consumo](#43--optimización-de-consumo) | v1.16.1 | Patch | Implementado |
 | 44 | [Auditoría de seguridad](#44--auditoría-de-seguridad) | v1.16.2 | Patch | Pendiente |
 
 Criterio de versión: patch si solo corrige o mejora por dentro, minor si añade funciones compatibles, major si rompe la compatibilidad. Si una spec acaba añadiendo una función o una opción de configuración, pasa a minor y se corren las siguientes.
@@ -83,7 +83,7 @@ En reposo, desactivar extensiones no baja la memoria ni el arranque, porque casi
 
 ## 43 · Optimización de consumo
 
-Publicada en la v1.16.1 ([SPEC 43](../specs/43-optimizacion-de-consumo-y-source-control.md)); cifras en [`PERFORMANCE.md`](PERFORMANCE.md). Para cerrarla faltan las comprobaciones a mano del propietario: Source Control frente a VS Code y el aspecto.
+Publicada en la v1.16.1 ([SPEC 43](../specs/43-optimizacion-de-consumo-y-source-control.md)); cifras en [`PERFORMANCE.md`](PERFORMANCE.md).
 
 | Pendiente | Motivo |
 | --------- | ------ |
