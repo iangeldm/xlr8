@@ -489,7 +489,7 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 
 - [ ] **AC-28** (manual): en el mismo repositorio, el propietario prueba stage, unstage, discard, hunk y commit en xlr8 y en VS Code, y ninguna se siente más lenta en xlr8.
 - [ ] **AC-29** (manual): animaciones, transparencia, ventanas separadas y cambio de tema se ven como en v1.16.0.
-- [ ] **AC-30** (comando): `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo test --no-default-features` y `cargo build --release` terminan sin errores, y CI pasa en Windows, Ubuntu y macOS.
+- [x] **AC-30** (comando): `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, `cargo test --no-default-features` y `cargo build --release` terminan sin errores, y CI pasa en Windows, Ubuntu y macOS.
 
 ---
 
@@ -593,3 +593,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-27: paso 16. Con la release real, 8 acciones de Source Control pasaban su límite de confirmación (stage de un archivo 393 ms, hunks 483-533, discard 572). El propietario eligió optimizar: tras una acción propia solo se cuentan las líneas de los archivos tocados, y al preparar o quitar archivos enteros valen las ya conocidas si `status` confirma que solo cambiaron de lado. Si algo más cambió por fuera, se lee todo. Stage y Unstage pasan a `RefreshScope::Index`.
 - 2026-12-27: paso 16. Medido con Discord abierto, por decisión del propietario. Las tres cifras de base que medían fotogramas quietos se rehicieron con el código de v1.16.0 y el bench corregido. En una ronda de tres, la GPU del divisor sin extensiones (1,01 ms) y la del spinner (17 ms) pasaron su límite; al repetir, cumplen: el reloj de la GPU oscila entre 255 y 2.055 MHz.
 - 2026-12-27: criterios comprobados con los tests, los benches y los documentos. Quedan abiertos AC-19 (falta que el propietario acepte los 1,01 ms de GPU del divisor sin extensiones en una ronda), AC-28 y AC-29 (los prueba él) y AC-30 hasta que pase CI. El propietario pidió publicar la v1.16.1 al pasar CI.
+- 2026-12-27: CI pasó en Windows, Ubuntu y macOS (AC-30) y se publicó la v1.16.1. La spec sigue en progreso hasta que el propietario resuelva AC-19, AC-28 y AC-29.
