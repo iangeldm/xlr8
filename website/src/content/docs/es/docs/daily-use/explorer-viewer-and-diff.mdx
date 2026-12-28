@@ -29,6 +29,8 @@ Arrastra archivos o carpetas desde el sistema y suéltalos sobre el árbol: se *
 El panel **Changes** lista los archivos modificados frente a `HEAD` agrupados en **Staged** y **Unstaged**, con el conteo de líneas `+N −M` por archivo y el resumen total (`N files · +A −D`):
 
 - Se actualiza mediante `git status --porcelain=v2` y `git diff --numstat` en el hilo `git-worker` (timeout de 5 s).
+- **Preparar, quitar, descartar y confirmar se ven al momento**, y git trabaja por detrás. Si falla, la lista vuelve a como estaba y un aviso dice por qué. Un commit que falla devuelve su mensaje.
+- No hay que esperar entre acciones: prepara varios hunks seguidos o haz un commit durante un push. Si una falla, las que esperaban detrás no se ejecutan.
 - Pulsar `Ctrl+Shift+X` (`Cmd+Shift+X` en macOS) abre el panel **Changes** y carga automáticamente el diff del primer archivo modificado.
 - **Caja de mensaje de commit:** admite selección por arrastre con auto-scroll vertical, doble clic por palabra, triple clic por línea y menú contextual por clic derecho / `Shift+F10` (**Cut**, **Copy**, **Paste**, **Select All**, **Undo**, **Redo**).
 

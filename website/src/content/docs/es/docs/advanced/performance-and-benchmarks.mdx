@@ -72,3 +72,18 @@ Medido frente a v1.10.0 con los dos binarios release alternados: el binario crec
 ## v1.12.0: perfiles SSH
 
 Medido contra v1.11.0 alternando los dos binarios release: el arranque, la memoria en reposo y los hilos de las pestañas locales no cambian, tampoco la latencia de teclado ni el throughput. El binario crece 480 KB, por encima de los 300 KB previstos. Con un `ssh` falso en Windows (`xlr8 --bench ssh`): el menú de perfiles con 200 hosts abre en 15 ms y cuatro pestañas SSH imprimiendo mantienen los fotogramas en 2,6 ms (p99). Conectar con la integración tarda ahí 3,3 s, casi todo por la creación de procesos de Git Bash, y cerrar cuatro pestañas SSH deja unos 9 MB hasta que el asignador los devuelve. No se han medido hosts Linux reales.
+
+## v1.16.1: consumo y Source Control
+
+Medido frente al código de v1.16.0 en el equipo de referencia, a 165 Hz. Solo se dibuja la parte de la ventana que cambia, y git lee solo lo que una acción puede cambiar. Se reproduce con `xlr8 --bench interact`, `--bench scm` y `--bench perf`.
+
+| Métrica                                       | v1.16.0 | v1.16.1     |
+| --------------------------------------------- | ------- | ----------- |
+| Memoria en reposo, 1 pestaña                  | 246 MB  | **128 MB**  |
+| CPU al pasar el ratón por 10 archivos         | 157 ms  | **46 ms**   |
+| CPU por fotograma al desplazar un archivo     | 2,05 ms | **1,18 ms** |
+| CPU por fotograma al arrastrar un divisor     | 2,35 ms | **1,61 ms** |
+| Preparar un archivo, confirmado por git (p95) | 2010 ms | **205 ms**  |
+| Commit, confirmado por git (p95)              | 2250 ms | **510 ms**  |
+
+El panel muestra cada acción en menos de 6 ms; esos tiempos son lo que tarda git por detrás, en un repositorio con 2000 archivos y 200 cambiados. La velocidad de salida no cambia, y el arranque tampoco.

@@ -29,6 +29,8 @@ Drag files or folders from your system and drop them on the tree: they are **cop
 The **Changes** panel lists files modified relative to `HEAD`, grouped into **Staged** and **Unstaged**, with per-file `+N −M` line counts and a total summary (`N files · +A −D`):
 
 - Powered by `git status --porcelain=v2` and `git diff --numstat` on the `git-worker` thread (5 s timeout).
+- **Stage, unstage, discard and commit show at once**, and git does the work behind. If it fails, the list goes back to how it was and a notice says why. A failed commit gives its message back.
+- You do not have to wait between actions: stage several hunks in a row, or commit during a push. If one fails, the ones waiting behind it do not run.
 - Pressing `Ctrl+Shift+X` (`Cmd+Shift+X` on macOS) opens the **Changes** panel and automatically loads the diff for the first modified file.
 - **Commit message box:** supports drag selection with vertical auto-scroll, double-click word selection, triple-click line selection, and a right-click / `Shift+F10` context menu (**Cut**, **Copy**, **Paste**, **Select All**, **Undo**, **Redo**).
 

@@ -71,3 +71,18 @@ Measured against v1.10.0 with both release binaries alternated: the binary grows
 ## v1.12.0: SSH profiles
 
 Measured against v1.11.0 with both release binaries alternated: startup, idle memory and threads of local tabs do not change, and neither do typing latency or throughput. The binary grows 480 KB, above the 300 KB planned. With a fake `ssh` on Windows (`xlr8 --bench ssh`): the profile menu with 200 hosts opens in 15 ms and four SSH tabs printing keep frames at 2.6 ms (p99). Connecting with the integration takes 3.3 s there, most of it Git Bash process creation, and closing four SSH tabs leaves about 9 MB until the allocator returns it. Real Linux hosts have not been measured.
+
+## v1.16.1: resource usage and Source Control
+
+Measured against the code of v1.16.0 on the reference machine, at 165 Hz. Only the part of the window that changes is drawn, and git reads only what an action can change. Reproduce it with `xlr8 --bench interact`, `--bench scm` and `--bench perf`.
+
+| Metric                                 | v1.16.0  | v1.16.1     |
+| -------------------------------------- | -------- | ----------- |
+| Memory at rest, 1 tab                  | 246 MB   | **128 MB**  |
+| CPU to move the mouse over 10 files    | 157 ms   | **46 ms**   |
+| CPU per frame, scrolling a file        | 2.05 ms  | **1.18 ms** |
+| CPU per frame, dragging a divider      | 2.35 ms  | **1.61 ms** |
+| Staging a file, confirmed by git (p95) | 2,010 ms | **205 ms**  |
+| Commit, confirmed by git (p95)         | 2,250 ms | **510 ms**  |
+
+The panel shows each action in under 6 ms; those times are what git takes behind, in a repository with 2,000 files and 200 changed. Output throughput does not change, and startup neither.

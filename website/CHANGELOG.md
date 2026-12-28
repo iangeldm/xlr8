@@ -7,6 +7,7 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ### Added
 
+- Notas de versión de `v1.16.1` en inglés y español, y docs de Source Control y de sus cifras.
 - Notas de versión de `v1.16.0` en inglés y español, página de Extensiones y avisos en las docs de cada función opcional.
 - Notas de versión de `v1.15.3` en inglés y español, y docs de los emojis en el editor.
 - Notas de versión de `v1.15.2` en inglés y español, y docs de Windows-1252 y de los archivos que la IA no recibe.
