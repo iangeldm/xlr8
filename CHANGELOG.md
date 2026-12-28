@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-27
+
+xlr8 takes half the memory at rest, draws only what changes, and Source Control answers at once ([SPEC 43](specs/43-optimizacion-de-consumo-y-source-control.md)). No new options, and it looks the same. Measured on Windows ([figures](docs/PERFORMANCE.md)); the [manual tests](docs/manual-tests.md) on Linux and macOS are still pending.
+
+### Changed
+
+- **Stage, unstage, discard and commit show in the list as you click**, and git does the work behind. If it fails, the list goes back and one notice says why. A failed commit gives its message back, and **Restore Message** recovers it if you had already written another.
+- **Git confirms sooner.** Staging a file went from 2.0 s to 0.2 s and a commit from 2.3 s to 0.5 s, in a repository with 200 changed files.
+- **You do not have to wait between actions.** Several hunks can be staged one after another, and a push or a fetch no longer holds the rest. If an action fails, the ones waiting behind it do not run.
+- Commit & Push are two actions: if the push fails, the commit stays.
+- The graph keeps its rows, scroll and open commits while it is read again.
+- **Memory at rest: from 246 to 128 MB.** Closing the SQL windows, the SSH tabs, a large file or Settings gives memory back to the system, and so does hiding the browser on Windows, without loading its page again.
+- **Less GPU and CPU.** Only the part of the window that changes is drawn: moving the mouse over the files takes a third of the CPU, and scrolling and dragging a divider about a third less.
+- At rest, the usage meter of the status bar no longer counts its own work.
+
+### Fixed
+
+- Sync pushes only when something is left to push.
+- The details of the browser extension count its processes with the panel hidden.
+
 ## [1.16.0] - 2026-12-26
 
 Nine features are now optional ([SPEC 42](specs/42-extensiones.md)): turn on the ones you use. Built and tested on Windows; the [manual tests](docs/manual-tests.md) on Linux and macOS are still pending.
@@ -1198,7 +1218,8 @@ Completes SPEC 12 (design system and visual polish): work left out of the v0.13.
 - Spec-driven workflow: `/spec` and `/spec-impl` skills in `.claude/skills/`, `specs/` folder.
 - `specs/01-mvp-terminal-una-pestana.md` (Borrador) and `docs/ROADMAP.md`.
 
-[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.16.0...HEAD
+[Unreleased]: https://github.com/iangeldm/xlr8/compare/v1.16.1...HEAD
+[1.16.1]: https://github.com/iangeldm/xlr8/compare/v1.16.0...v1.16.1
 [1.16.0]: https://github.com/iangeldm/xlr8/compare/v1.15.3...v1.16.0
 [1.15.3]: https://github.com/iangeldm/xlr8/compare/v1.15.2...v1.15.3
 [1.15.2]: https://github.com/iangeldm/xlr8/compare/v1.15.1...v1.15.2

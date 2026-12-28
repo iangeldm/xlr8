@@ -1,6 +1,6 @@
 # Roadmap
 
-Specs pendientes de xlr8 después de v1.16.0. El prompt de cada una para `/spec` está en [`SPEC-PLAN.md`](SPEC-PLAN.md). Lo ya publicado está en [`CHANGELOG.md`](../CHANGELOG.md) y en [`specs/`](../specs/); las ideas descartadas de este archivo siguen en el historial de git.
+Specs pendientes de xlr8 después de v1.16.1. El prompt de cada una para `/spec` está en [`SPEC-PLAN.md`](SPEC-PLAN.md). Lo ya publicado está en [`CHANGELOG.md`](../CHANGELOG.md) y en [`specs/`](../specs/); las ideas descartadas de este archivo siguen en el historial de git.
 
 Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`.
 
@@ -11,7 +11,7 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`.
 | 40 | [Editor inteligente y edición en los diffs](#40--editor-inteligente-y-edición-en-los-diffs) | v1.15.0 | Minor | Implementado |
 | 41 | [Revisión de código](#41--revisión-de-código) | v1.15.1 | Patch | Implementado |
 | 42 | [Extensiones](#42--extensiones) | v1.16.0 | Minor | Implementado |
-| 43 | [Optimización de consumo](#43--optimización-de-consumo) | v1.16.1 | Patch | Pendiente |
+| 43 | [Optimización de consumo](#43--optimización-de-consumo) | v1.16.1 | Patch | En progreso |
 | 44 | [Auditoría de seguridad](#44--auditoría-de-seguridad) | v1.16.2 | Patch | Pendiente |
 
 Criterio de versión: patch si solo corrige o mejora por dentro, minor si añade funciones compatibles, major si rompe la compatibilidad. Si una spec acaba añadiendo una función o una opción de configuración, pasa a minor y se corren las siguientes.
@@ -83,14 +83,12 @@ En reposo, desactivar extensiones no baja la memoria ni el arranque, porque casi
 
 ## 43 · Optimización de consumo
 
-Encontrar la causa de los picos al hacer clic y usar algunas funciones (GPU al 20 % y CPU al 10 %) y bajar el consumo sin que se note en funciones, diseño ni uso. Va después de la 42 para medir con las extensiones activadas y desactivadas.
+Publicada en la v1.16.1 ([SPEC 43](../specs/43-optimizacion-de-consumo-y-source-control.md)); cifras en [`PERFORMANCE.md`](PERFORMANCE.md). Para cerrarla faltan las comprobaciones a mano del propietario: Source Control frente a VS Code y el aspecto.
 
-| Pendiente de specs anteriores | Notas |
-| ----------------------------- | ----- |
-| Memoria en reposo | 245 MB de RSS en v1.13.0. |
-| Redibujado completo de la UI | Cada frame redibuja todas las superficies, también al teclear. |
-| Memoria tras cerrar SQL y SSH, y binario | Límites sin cumplir en las SPEC 36 y 37 (`docs/PERFORMANCE.md`). |
-| Mediciones pendientes | `--bench files`, `context_menu_open` y la VRAM de imágenes en `--bench perf`, y repetir `idle_cpu_pct` y la exportación de SQL con la máquina libre. |
+| Pendiente | Motivo |
+| --------- | ------ |
+| Pruebas a mano en Linux y macOS | Sin máquina de prueba; están en [`manual-tests.md`](manual-tests.md). |
+| Entre 9 y 11 MB tras cerrar SQL, y 8 MB tras cerrar SSH | Están sobre todo en el driver de vídeo y en páginas del ejecutable. |
 
 ## 44 · Auditoría de seguridad
 

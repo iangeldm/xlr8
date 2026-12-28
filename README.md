@@ -38,11 +38,11 @@
 
 | System                          | Installer                                                                                             | Without installing                                                                                                                                                                                                      |
 | ------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Windows (x86_64)                | [`.msi`](https://github.com/iangeldm/xlr8/releases/download/v1.16.0/xlr8-v1.16.0-windows-x86_64.msi)  | [`.zip`](https://github.com/iangeldm/xlr8/releases/download/v1.16.0/xlr8-v1.16.0-windows-x86_64.zip)                                                                                                                    |
-| macOS (Apple Silicon and Intel) | [`.dmg`](https://github.com/iangeldm/xlr8/releases/download/v1.16.0/xlr8-v1.16.0-macos-universal.dmg) | —                                                                                                                                                                                                                       |
-| Linux (x86_64)                  | [`.deb`](https://github.com/iangeldm/xlr8/releases/download/v1.16.0/xlr8_1.16.0_amd64.deb)            | [`.AppImage`](https://github.com/iangeldm/xlr8/releases/download/v1.16.0/xlr8-v1.16.0-linux-x86_64.AppImage) · [`.tar.gz`](https://github.com/iangeldm/xlr8/releases/download/v1.16.0/xlr8-v1.16.0-linux-x86_64.tar.gz) |
+| Windows (x86_64)                | [`.msi`](https://github.com/iangeldm/xlr8/releases/download/v1.16.1/xlr8-v1.16.1-windows-x86_64.msi)  | [`.zip`](https://github.com/iangeldm/xlr8/releases/download/v1.16.1/xlr8-v1.16.1-windows-x86_64.zip)                                                                                                                    |
+| macOS (Apple Silicon and Intel) | [`.dmg`](https://github.com/iangeldm/xlr8/releases/download/v1.16.1/xlr8-v1.16.1-macos-universal.dmg) | —                                                                                                                                                                                                                       |
+| Linux (x86_64)                  | [`.deb`](https://github.com/iangeldm/xlr8/releases/download/v1.16.1/xlr8_1.16.1_amd64.deb)            | [`.AppImage`](https://github.com/iangeldm/xlr8/releases/download/v1.16.1/xlr8-v1.16.1-linux-x86_64.AppImage) · [`.tar.gz`](https://github.com/iangeldm/xlr8/releases/download/v1.16.1/xlr8-v1.16.1-linux-x86_64.tar.gz) |
 
-The links are for `v1.16.0`. [All the versions](https://github.com/iangeldm/xlr8/releases) come with
+The links are for `v1.16.1`. [All the versions](https://github.com/iangeldm/xlr8/releases) come with
 `SHA256SUMS.txt` to verify the files.
 
 ## Features
@@ -111,6 +111,9 @@ xlr8 opens sooner. Windows Terminal uses less memory and takes the big dump
 faster; most of that time is ConPTY, which both go through. Alacritty and
 WezTerm haven't been measured yet.
 
+That comparison is of `v1.0.0`. Since `v1.16.1` xlr8 takes 122 MiB at rest;
+Windows Terminal was not measured again.
+
 Full methodology, historical baselines, and terminal comparisons live in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Stack
@@ -124,12 +127,12 @@ for the rendering (Vulkan, Metal and Direct3D 12), `winit` for the windows,
 
 ### Windows (`x86_64`)
 
-- **MSI Installer (recommended):** download `xlr8-v1.16.0-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
-- **Portable ZIP:** download `xlr8-v1.16.0-windows-x86_64.zip`, extract, and run `xlr8.exe`.
+- **MSI Installer (recommended):** download `xlr8-v1.16.1-windows-x86_64.msi` — installs to `Program Files\xlr8`, adds a Start Menu shortcut, optionally adds `xlr8` to `PATH`, and includes a clean uninstaller.
+- **Portable ZIP:** download `xlr8-v1.16.1-windows-x86_64.zip`, extract, and run `xlr8.exe`.
 
 ### macOS (Apple Silicon & Intel — Universal)
 
-1. Download `xlr8-v1.16.0-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
+1. Download `xlr8-v1.16.1-macos-universal.dmg` and drag **xlr8.app** into **Applications**.
 2. Because xlr8 is not yet notarized with an Apple Developer ID, clear the Gatekeeper quarantine flag before opening the first time:
    ```bash
    xattr -cr /Applications/xlr8.app
@@ -142,17 +145,17 @@ Prebuilt Linux releases include the built-in browser panel and require `libwebki
 
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./xlr8_1.16.0_amd64.deb
+  sudo apt install ./xlr8_1.16.1_amd64.deb
   ```
 - **AppImage:**
   ```bash
-  chmod +x xlr8-v1.16.0-linux-x86_64.AppImage
-  ./xlr8-v1.16.0-linux-x86_64.AppImage
+  chmod +x xlr8-v1.16.1-linux-x86_64.AppImage
+  ./xlr8-v1.16.1-linux-x86_64.AppImage
   ```
 - **Tarball (`.tar.gz`):**
   ```bash
-  tar -xzf xlr8-v1.16.0-linux-x86_64.tar.gz
-  ./xlr8-v1.16.0-linux-x86_64/xlr8
+  tar -xzf xlr8-v1.16.1-linux-x86_64.tar.gz
+  ./xlr8-v1.16.1-linux-x86_64/xlr8
   ```
 
 ### Build from Source
