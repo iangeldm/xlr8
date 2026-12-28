@@ -698,6 +698,8 @@ mod tests {
 
     use super::super::test_app::TestApp;
     use super::*;
+    use crate::session::TermSession;
+    use crate::tabs::Tab;
     use crate::ui::dock::DockSide;
     use crate::ui::sidebar::ToolsTab;
 
@@ -748,7 +750,25 @@ mod tests {
         );
         app.renderer = renderer.ok();
         app.window = Some(window);
+        quiet_terminal(app);
         app.renderer.is_some()
+    }
+
+    /// A terminal with no shell in place of the one of the app: a shell
+    /// writes when it likes, also between two frames that must be the same.
+    fn quiet_terminal(app: &mut App) {
+        let shell = app.tabs.active().expect("a tab");
+        let (old, profile, cwd) = (shell.id, shell.profile.clone(), shell.cwd.clone());
+        let id = app.tabs.allocate_id();
+        let size = app.current_term_size();
+        let session = TermSession::detached(id, size, app.proxy.clone(), &app.settings.config);
+        let mut parser: Processor = Processor::new();
+        parser.advance(&mut *session.term().lock(), b"some output\r\n$ ");
+        app.tabs.insert_at(0, Tab::new(id, session, profile, cwd));
+        app.tabs.activate_id(id);
+        if let Some((mut tab, _)) = app.tabs.close(old) {
+            tab.session.kill();
+        }
     }
 
     /// Everything a frame drew, and where it takes the pointer.

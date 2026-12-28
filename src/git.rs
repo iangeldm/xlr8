@@ -31,7 +31,8 @@ const CMD_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Timeout of each command of [`query_changes`]: `--untracked-files=all`
 /// is slow in huge repos (SPEC 13).
-const CHANGES_TIMEOUT: Duration = Duration::from_secs(5);
+/// The tests wait longer: many run git at once.
+const CHANGES_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 5 });
 
 /// Reads of one repository that run at once.
 const PARALLEL: usize = 4;

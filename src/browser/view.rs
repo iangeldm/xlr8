@@ -167,11 +167,12 @@ mod imp {
 
         /// With its panel closed the page stays, with less memory.
         pub fn set_panel_open(&mut self, open: bool) {
-            if std::mem::replace(&mut self.panel_open, open) == open {
-                return;
-            }
+            let changed = std::mem::replace(&mut self.panel_open, open) != open;
+            // Only WebView2 can be asked for it.
+            #[cfg(not(windows))]
+            let _ = changed;
             #[cfg(windows)]
-            {
+            if changed {
                 use wry::{MemoryUsageLevel, WebViewExtWindows};
                 let level = match open {
                     true => MemoryUsageLevel::Normal,

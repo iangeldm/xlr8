@@ -451,39 +451,39 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 
 **Medición**
 
-- [ ] **AC-1** (bench): `--bench interact` y `--bench scm` escriben un informe con todas las acciones de «Límites», sin `null` en la máquina de referencia.
-- [ ] **AC-2** (manual): `docs/PERFORMANCE.md` tiene, por cada corrección de consumo, su causa y su cifra antes y después.
-- [ ] **AC-3** (bench): `docs/PERFORMANCE.md` tiene `interact` con las extensiones activadas y desactivadas.
+- [x] **AC-1** (bench): `--bench interact` y `--bench scm` escriben un informe con todas las acciones de «Límites», sin `null` en la máquina de referencia.
+- [x] **AC-2** (manual): `docs/PERFORMANCE.md` tiene, por cada corrección de consumo, su causa y su cifra antes y después.
+- [x] **AC-3** (bench): `docs/PERFORMANCE.md` tiene `interact` con las extensiones activadas y desactivadas.
 
 **Source Control**
 
-- [ ] **AC-4** (test): sin el lanzador, un hook de `pre-commit`, un filtro `clean` y `ssh` se encuentran igual que con él. Si el ejecutable directo no existe, se usa `git`.
-- [ ] **AC-5** (test): cada acción lanza como máximo los procesos de su tabla, contados en Git Output.
-- [ ] **AC-6** (test): con tres pestañas en carpetas del mismo repositorio, un refresco lanza un solo `status` y las tres reciben su estado.
-- [ ] **AC-7** (test): un stage no recarga el grafo ni los diffs de otros archivos. Un amend sí recarga el grafo, sin dejarlo vacío mientras tanto.
-- [ ] **AC-8** (test): con un push en curso, un stage termina antes que el push.
-- [ ] **AC-9** (test): si falla un stage con un commit en cola detrás, el commit no se ejecuta y `HEAD` no cambia.
-- [ ] **AC-10** (test): en Commit & Push con un push que falla, el commit queda hecho, el mensaje no vuelve y el aviso nombra solo el push.
-- [ ] **AC-11** (test): cada `OptimisticOp`, aplicada a un repositorio de prueba, da las mismas filas y estados que git tras la operación real. Los `+N −M` y la detección de renombrados quedan fuera de esta comparación.
-- [ ] **AC-12** (test): aplicar dos veces la misma operación da el mismo resultado que aplicarla una.
-- [ ] **AC-13** (test): tras pulsar Stage, Unstage o Discard, `App.changes` ya muestra el cambio antes de que git responda.
-- [ ] **AC-14** (test): si git falla en stage, unstage o discard, la lista vuelve a la última respuesta de git y sale un solo aviso con **Show Output**.
-- [ ] **AC-15** (test): una lectura pedida antes de que termine la operación no devuelve la fila a su sitio anterior.
-- [ ] **AC-16** (test): un commit rechazado por un hook devuelve los archivos preparados y el mensaje.
-- [ ] **AC-17** (test): si ya se escribió otro mensaje, se conserva, y **Restore Message** recupera el del commit fallido.
-- [ ] **AC-18** (test): preparar tres hunks de un archivo sin esperar deja el índice igual que prepararlos de uno en uno.
+- [x] **AC-4** (test): sin el lanzador, un hook de `pre-commit`, un filtro `clean` y `ssh` se encuentran igual que con él. Si el ejecutable directo no existe, se usa `git`.
+- [x] **AC-5** (test): cada acción lanza como máximo los procesos de su tabla, contados en Git Output.
+- [x] **AC-6** (test): con tres pestañas en carpetas del mismo repositorio, un refresco lanza un solo `status` y las tres reciben su estado.
+- [x] **AC-7** (test): un stage no recarga el grafo ni los diffs de otros archivos. Un amend sí recarga el grafo, sin dejarlo vacío mientras tanto.
+- [x] **AC-8** (test): con un push en curso, un stage termina antes que el push.
+- [x] **AC-9** (test): si falla un stage con un commit en cola detrás, el commit no se ejecuta y `HEAD` no cambia.
+- [x] **AC-10** (test): en Commit & Push con un push que falla, el commit queda hecho, el mensaje no vuelve y el aviso nombra solo el push.
+- [x] **AC-11** (test): cada `OptimisticOp`, aplicada a un repositorio de prueba, da las mismas filas y estados que git tras la operación real. Los `+N −M` y la detección de renombrados quedan fuera de esta comparación.
+- [x] **AC-12** (test): aplicar dos veces la misma operación da el mismo resultado que aplicarla una.
+- [x] **AC-13** (test): tras pulsar Stage, Unstage o Discard, `App.changes` ya muestra el cambio antes de que git responda.
+- [x] **AC-14** (test): si git falla en stage, unstage o discard, la lista vuelve a la última respuesta de git y sale un solo aviso con **Show Output**.
+- [x] **AC-15** (test): una lectura pedida antes de que termine la operación no devuelve la fila a su sitio anterior.
+- [x] **AC-16** (test): un commit rechazado por un hook devuelve los archivos preparados y el mensaje.
+- [x] **AC-17** (test): si ya se escribió otro mensaje, se conserva, y **Restore Message** recupera el del commit fallido.
+- [x] **AC-18** (test): preparar tres hunks de un archivo sin esperar deja el índice igual que prepararlos de uno en uno.
 - [ ] **AC-19** (bench): se cumplen las tablas «Consumo por interacción» y «Source Control».
-- [ ] **AC-20** (test): con el medidor activo y sin actividad, un cambio menor de 1 punto y de 5 MB no pide fotograma, y uno mayor lo pide como mucho cada 5 s.
+- [x] **AC-20** (test): con el medidor activo y sin actividad, un cambio menor de 1 punto y de 5 MB no pide fotograma, y uno mayor lo pide como mucho cada 5 s.
 
 **Consumo**
 
-- [ ] **AC-21** (bench): `idle_redraws` es 0 en 30 s, con las extensiones activadas y desactivadas y el medidor apagado.
-- [ ] **AC-22** (test): un fotograma parcial produce los mismos rectángulos, glifos, imágenes y zonas de clic que uno completo del mismo estado.
-- [ ] **AC-23** (bench): `idle_rss_bytes` es como máximo 200 MB, y el desglose está en `docs/PERFORMANCE.md`.
-- [ ] **AC-24** (bench): tras cerrar las ventanas de SQL y las pestañas SSH, el RSS queda como máximo 11 MB por encima del de antes de abrirlas.
-- [ ] **AC-25** (bench): con el panel del navegador cerrado, sus procesos ocupan al menos un 15 % menos. Al reabrirlo, la página no se recarga.
-- [ ] **AC-26** (bench): el binario mide como máximo 46.602.752 B.
-- [ ] **AC-27** (bench): `bench-release.ps1` no deja nada por encima del límite en `perf`, `files` y `typing`, incluidas las latencias de tecla. `mb_per_s` no baja más de un 5 % frente a v1.16.0.
+- [x] **AC-21** (bench): `idle_redraws` es 0 en 30 s, con las extensiones activadas y desactivadas y el medidor apagado.
+- [x] **AC-22** (test): un fotograma parcial produce los mismos rectángulos, glifos, imágenes y zonas de clic que uno completo del mismo estado.
+- [x] **AC-23** (bench): `idle_rss_bytes` es como máximo 200 MB, y el desglose está en `docs/PERFORMANCE.md`.
+- [x] **AC-24** (bench): tras cerrar las ventanas de SQL y las pestañas SSH, el RSS queda como máximo 11 MB por encima del de antes de abrirlas.
+- [x] **AC-25** (bench): con el panel del navegador cerrado, sus procesos ocupan al menos un 15 % menos. Al reabrirlo, la página no se recarga.
+- [x] **AC-26** (bench): el binario mide como máximo 46.602.752 B.
+- [x] **AC-27** (bench): `bench-release.ps1` no deja nada por encima del límite en `perf`, `files` y `typing`, incluidas las latencias de tecla. `mb_per_s` no baja más de un 5 % frente a v1.16.0.
 
 **Cierre**
 
@@ -592,3 +592,4 @@ Cada paso deja la aplicación funcionando y es un commit. En cada uno: `cargo fm
 - 2026-12-27: revisión final, hecha antes del paso 16 para no medir dos veces. Corregido: la fila de búsqueda y la del aviso de pegado no se repintaban con el redibujado parcial (test `the_search_row_comes_and_goes_with_its_pixels`); Sync no subía los commits si el push va a otro remoto; un fallo de la cola de red borraba la marca de fallo de `Index`; la marca de copiado podía quedarse; dos comentarios estaban en otra función.
 - 2026-12-27: paso 16. Con la release real, 8 acciones de Source Control pasaban su límite de confirmación (stage de un archivo 393 ms, hunks 483-533, discard 572). El propietario eligió optimizar: tras una acción propia solo se cuentan las líneas de los archivos tocados, y al preparar o quitar archivos enteros valen las ya conocidas si `status` confirma que solo cambiaron de lado. Si algo más cambió por fuera, se lee todo. Stage y Unstage pasan a `RefreshScope::Index`.
 - 2026-12-27: paso 16. Medido con Discord abierto, por decisión del propietario. Las tres cifras de base que medían fotogramas quietos se rehicieron con el código de v1.16.0 y el bench corregido. En una ronda de tres, la GPU del divisor sin extensiones (1,01 ms) y la del spinner (17 ms) pasaron su límite; al repetir, cumplen: el reloj de la GPU oscila entre 255 y 2.055 MHz.
+- 2026-12-27: criterios comprobados con los tests, los benches y los documentos. Quedan abiertos AC-19 (falta que el propietario acepte los 1,01 ms de GPU del divisor sin extensiones en una ronda), AC-28 y AC-29 (los prueba él) y AC-30 hasta que pase CI. El propietario pidió publicar la v1.16.1 al pasar CI.
