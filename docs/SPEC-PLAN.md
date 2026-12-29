@@ -10,7 +10,7 @@ Prompts listos para pegar en `/spec`, en orden. `/spec` asigna el número según
 | 41 | [Revisión de código](#41--revisión-de-código) | v1.15.1 | Implementado |
 | 42 | [Extensiones](#42--extensiones) | v1.16.0 | Implementado |
 | [43](../specs/43-optimizacion-de-consumo-y-source-control.md) | [Optimización de consumo y rendimiento](#43--optimización-de-consumo-y-rendimiento) | v1.16.1 | Implementado |
-| 44 | [Rediseño web y benchmarks](#44--rediseño-web-y-benchmarks) | Web | Pendiente |
+| [44](../specs/44-rediseno-web-y-benchmarks.md) | [Rediseño web y benchmarks](#44--rediseño-web-y-benchmarks) | Web v0.6.0 | Aprobado |
 | 45 | [Auditoría de seguridad](#45--auditoría-de-seguridad) | v1.16.2 | Pendiente |
 
 ## 38 · Fixes pendientes
