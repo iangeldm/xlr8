@@ -42,8 +42,8 @@
   --color-xlr8-blue: #61a4ff;
   --color-xlr8-accent: #61a4ff;
   --color-xlr8-accent-hover: #7db4ff;
-  /* White on this blue is 2.5:1. The app uses it; a page cannot */
-  --color-xlr8-on-accent: #000000;
+  /* White, as in the app. On this blue it is 2.5:1: only for main buttons */
+  --color-xlr8-on-accent: #ffffff;
   --color-xlr8-accent-soft: #0e0e0e;
 
   --color-xlr8-fg: #f5f5f5;
