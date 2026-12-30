@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact"
-import { useEffect, useRef, useState } from "preact/hooks"
+import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { Locale } from "@/libs/i18n"
 import {
   type MenuRow,
@@ -9,8 +9,8 @@ import {
 } from "./terminal-demo/AppMenu"
 import ClaudeCodeSession from "./terminal-demo/ClaudeCodeSession"
 import CodexSession from "./terminal-demo/CodexSession"
+import DiffWindow from "./terminal-demo/DiffWindow"
 import {
-  DiffWindow,
   EditorWindow,
   PaneFrame,
   TerminalHeader,
@@ -43,10 +43,14 @@ import {
 } from "./terminal-demo/tokens"
 import {
   BRANCH,
-  type Change,
   type Commit,
-  INITIAL_CHANGES,
-  INITIAL_COMMITS
+  type DiffMode,
+  type FileState,
+  INITIAL_COMMITS,
+  type Repo,
+  changesOf,
+  fileOf,
+  initialRepo
 } from "./terminal-demo/workspace"
 
 /*
@@ -84,7 +88,7 @@ interface Group {
   name: string
   /** Its windows besides the terminals: the code editor and the diff. */
   file: { files: string[]; active: string } | null
-  diff: string | null
+  diff: { path: string; mode: DiffMode } | null
   /** The terminal each one was opened from. */
   owner: Partial<Record<"file" | "diff", string>>
   focused: PaneKey
@@ -259,7 +263,8 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
   const [counter, setCounter] = useState(0)
 
   /* Repository */
-  const [changes, setChanges] = useState<Change[]>(INITIAL_CHANGES)
+  const [repo, setRepo] = useState<Repo>(initialRepo)
+  const changes = useMemo(() => changesOf(repo), [repo])
   const [commits, setCommits] = useState<Commit[]>(INITIAL_COMMITS)
   const [ahead, setAhead] = useState(2)
 
@@ -280,6 +285,20 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     groupTabs[0] ??
     null
   const serverTabId = Object.keys(servers).find((id) => servers[id]) ?? null
+
+  const setFile = (path: string, file: FileState) =>
+    setRepo((prev) => ({ ...prev, [path]: file }))
+
+  /** The state of git in the folder of a terminal. */
+  const gitOf = (tab: DemoTab) =>
+    tab.branch === BRANCH
+      ? {
+          dirty: changes.length > 0,
+          ahead,
+          added: changes.reduce((sum, c) => sum + c.added, 0),
+          deleted: changes.reduce((sum, c) => sum + c.removed, 0)
+        }
+      : tab
 
   const tabLabel = (tab: DemoTab): { title: string; brand: BrandName } => {
     if (tab.kind === "claude") return { title: "Claude Code", brand: "claude" }
@@ -403,11 +422,13 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     showPane("file")
   }
 
-  const openDiff = (path: string) => {
+  const openDiff = (path: string, view?: DiffMode) => {
     if (!group) return
+    const own = changes.filter((c) => c.path === path)
+    const mode = view ?? (own.some((c) => !c.staged) ? "unstaged" : "staged")
     updateGroup(group.id, (g) => ({
       ...g,
-      diff: path,
+      diff: { path, mode },
       owner: { ...g.owner, diff: focusedTab?.id },
       focused: "diff"
     }))
@@ -716,11 +737,12 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     })
   )
 
+  const focusedGit = focusedTab && gitOf(focusedTab)
   const topTitle =
     focusedKey === "file" && group?.file
       ? group.file.active.slice(group.file.active.lastIndexOf("/") + 1)
       : focusedKey === "diff" && group?.diff
-        ? group.diff.slice(group.diff.lastIndexOf("/") + 1)
+        ? group.diff.path.slice(group.diff.path.lastIndexOf("/") + 1)
         : focusedTab
           ? tabLabel(focusedTab).title
           : "xlr8"
@@ -741,7 +763,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         ? [
             {
               kind: "diff" as const,
-              path: g.diff,
+              path: g.diff.path,
               active: isShown && g.focused === "diff"
             }
           ]
@@ -758,7 +780,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         id: x.id,
         ...tabLabel(x),
         branch: x.branch,
-        dirty: x.dirty,
+        dirty: gitOf(x).dirty,
         dot: activity(x),
         active: isShown && g.focused === `t:${x.id}`,
         windows: windows.filter((w) => ownerOf(w.kind) === x.id)
@@ -843,7 +865,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
 
   const activePath =
     focusedKey === "diff"
-      ? (group?.diff ?? null)
+      ? (group?.diff?.path ?? null)
       : focusedKey === "file"
         ? (group?.file?.active ?? null)
         : null
@@ -861,8 +883,9 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         setTab={setToolsTab}
         onHeaderMenu={openPanelMenu("tools")}
         branch={BRANCH}
+        repo={repo}
+        setRepo={setRepo}
         changes={changes}
-        setChanges={setChanges}
         commits={commits}
         setCommits={setCommits}
         ahead={ahead}
@@ -870,6 +893,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         openDiff={openDiff}
         openFile={openFile}
         activePath={activePath}
+        activeMode={focusedKey === "diff" ? (group?.diff?.mode ?? null) : null}
         serversCount={serverTabId ? 1 : 0}
         browser={
           <BrowserPanel
@@ -919,6 +943,10 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           es={es}
           files={file.files}
           active={file.active}
+          text={fileOf(repo, file.active).work ?? ""}
+          onEdit={(work) =>
+            setFile(file.active, { ...fileOf(repo, file.active), work })
+          }
           hasDiff={changes.some((c) => c.path === file.active)}
           multiple={multiple}
           maximized={isMax}
@@ -936,34 +964,22 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
       )
     }
     if (key === "diff" && group.diff) {
-      const change = changes.find((c) => c.path === group.diff)
-      if (!change) {
-        return (
-          <div
-            class="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-[13px]"
-            style={{ color: t.muted }}
-          >
-            <span>
-              {es ? "Sin cambios en este archivo" : "No changes in this file"}
-            </span>
-            <button
-              type="button"
-              onClick={() => closePane("diff")}
-              class="underline"
-            >
-              {es ? "Cerrar" : "Close"}
-            </button>
-          </div>
-        )
-      }
+      const { path, mode } = group.diff
       return (
         <DiffWindow
-          key={change.path}
+          key={path}
           t={t}
-          change={change}
+          es={es}
+          path={path}
+          file={fileOf(repo, path)}
+          mode={mode}
+          onMode={(next) =>
+            updateGroup(group.id, (g) => ({ ...g, diff: { path, mode: next } }))
+          }
+          onChange={(file) => setFile(path, file)}
           multiple={multiple}
           maximized={isMax}
-          onShowFile={() => openFile(change.path)}
+          onShowFile={() => openFile(path)}
           onMaximize={() => toggleMax(key)}
           onClose={() => closePane(key)}
         />
@@ -1206,7 +1222,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
             )}
 
             {/* Status line: shell, folder; git at the right */}
-            {focusedTab && (
+            {focusedTab && focusedGit && (
               <div
                 class="flex h-7 shrink-0 items-center gap-4 px-3 text-[12px]"
                 style={{ color: t.muted }}
@@ -1245,26 +1261,21 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
                   >
                     {focusedTab.branch}
                   </span>
-                  {(focusedTab.branch === BRANCH ? ahead : focusedTab.ahead) >
-                    0 && (
-                    <span>
-                      ↑{focusedTab.branch === BRANCH ? ahead : focusedTab.ahead}
-                    </span>
-                  )}
-                  {focusedTab.dirty && (
+                  {focusedGit.ahead > 0 && <span>↑{focusedGit.ahead}</span>}
+                  {focusedGit.dirty && (
                     <span
                       class="mx-0.5 h-1.5 w-1.5 rounded-full"
                       style={{ background: t.warning }}
                     />
                   )}
-                  {focusedTab.added > 0 && (
+                  {focusedGit.added > 0 && (
                     <span style={{ color: t.success }}>
-                      +{focusedTab.added}
+                      +{focusedGit.added}
                     </span>
                   )}
-                  {focusedTab.deleted > 0 && (
+                  {focusedGit.deleted > 0 && (
                     <span style={{ color: t.error }}>
-                      −{focusedTab.deleted}
+                      −{focusedGit.deleted}
                     </span>
                   )}
                 </span>

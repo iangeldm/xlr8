@@ -4,6 +4,7 @@
  * commit graph. Icons follow `src/ui/files/file_icons.rs`.
  */
 import { release } from "@/libs/benchmarks"
+import { countRows, diffRows } from "./diff"
 
 export { iconFor } from "@/libs/file-icons"
 
@@ -14,23 +15,26 @@ export interface TreeNode {
   path: string
   dir?: boolean
   children?: TreeNode[]
-  git?: GitBadge
 }
 
-export interface DiffRow {
-  kind: "ctx" | "add" | "del" | "fold"
-  /** Line number on the new side (old side for deletions). */
-  n?: number
-  text: string
+/** A file in the last commit, in the index and on disk; `null` if not there. */
+export interface FileState {
+  head: string | null
+  index: string | null
+  work: string | null
 }
 
+export type Repo = Record<string, FileState>
+
+export type DiffMode = "all" | "unstaged" | "staged"
+
+/** A row of Source Control. A file can be in both sections. */
 export interface Change {
   path: string
   badge: GitBadge
   added: number
   removed: number
   staged: boolean
-  rows: DiffRow[]
 }
 
 export interface Commit {
@@ -98,7 +102,7 @@ export const FILE_TREE: TreeNode[] = [
         path: "src/renderer",
         dir: true,
         children: [
-          { name: "atlas.rs", path: "src/renderer/atlas.rs", git: "M" },
+          { name: "atlas.rs", path: "src/renderer/atlas.rs" },
           { name: "mod.rs", path: "src/renderer/mod.rs" }
         ]
       },
@@ -107,114 +111,20 @@ export const FILE_TREE: TreeNode[] = [
         path: "src/ui",
         dir: true,
         children: [
-          { name: "design.rs", path: "src/ui/design.rs", git: "M" },
+          { name: "design.rs", path: "src/ui/design.rs" },
           { name: "mosaic.rs", path: "src/ui/mosaic.rs" },
           { name: "topbar.rs", path: "src/ui/topbar.rs" }
         ]
       },
-      { name: "glyph_cache.rs", path: "src/glyph_cache.rs", git: "U" },
+      { name: "glyph_cache.rs", path: "src/glyph_cache.rs" },
       { name: "main.rs", path: "src/main.rs" }
     ]
   },
   { name: ".gitignore", path: ".gitignore" },
   { name: "Cargo.lock", path: "Cargo.lock" },
   { name: "Cargo.toml", path: "Cargo.toml" },
-  { name: "config.json", path: "config.json", git: "M" },
+  { name: "config.json", path: "config.json" },
   { name: "README.md", path: "README.md" }
-]
-
-export const INITIAL_CHANGES: Change[] = [
-  {
-    path: "src/renderer/atlas.rs",
-    badge: "M",
-    added: 2,
-    removed: 1,
-    staged: true,
-    rows: [
-      { kind: "fold", text: "⋯ 80 unchanged lines" },
-      { kind: "ctx", n: 81, text: "impl GlyphAtlas {" },
-      {
-        kind: "ctx",
-        n: 82,
-        text: "    /// Shapes one visible row, reusing the cache."
-      },
-      {
-        kind: "ctx",
-        n: 83,
-        text: "    pub fn shape_visible_row(&mut self, row: usize) {"
-      },
-      {
-        kind: "del",
-        n: 84,
-        text: "        let glyphs = self.shaper.shape_row(row, self.size);"
-      },
-      {
-        kind: "add",
-        n: 84,
-        text: "        let key = self.row_hash(row, self.size);"
-      },
-      {
-        kind: "add",
-        n: 85,
-        text: "        let glyphs = self.cache.get_or_insert(key, || self.shaper.shape_row(row));"
-      },
-      { kind: "ctx", n: 86, text: "        self.upload(glyphs);" },
-      { kind: "ctx", n: 87, text: "    }" }
-    ]
-  },
-  {
-    path: "src/ui/design.rs",
-    badge: "M",
-    added: 3,
-    removed: 1,
-    staged: false,
-    rows: [
-      { kind: "fold", text: "⋯ 161 unchanged lines" },
-      { kind: "ctx", n: 162, text: "/// Chrome heights." },
-      { kind: "ctx", n: 163, text: "pub const TITLEBAR_H: f32 = 40.0;" },
-      { kind: "ctx", n: 164, text: "pub const STATUSBAR_H: f32 = 28.0;" },
-      { kind: "del", n: 165, text: "pub const ROW_H: f32 = 30.0;" },
-      { kind: "add", n: 165, text: "pub const ROW_H: f32 = 32.0;" },
-      { kind: "add", n: 166, text: "/// Window header of the mosaic." },
-      { kind: "add", n: 167, text: "pub const PANE_HEADER_H: f32 = 30.0;" },
-      { kind: "ctx", n: 168, text: "pub const ROW_COMPACT_H: f32 = 28.0;" }
-    ]
-  },
-  {
-    path: "config.json",
-    badge: "M",
-    added: 1,
-    removed: 1,
-    staged: false,
-    rows: [
-      { kind: "ctx", n: 1, text: "{" },
-      { kind: "ctx", n: 2, text: '  "font": {' },
-      { kind: "ctx", n: 3, text: '    "family": "Geist Mono",' },
-      { kind: "del", n: 4, text: '    "size": 16' },
-      { kind: "add", n: 4, text: '    "size": 17' },
-      { kind: "ctx", n: 5, text: "  }," },
-      { kind: "ctx", n: 6, text: '  "theme": "xlr8 Dark"' }
-    ]
-  },
-  {
-    path: "src/glyph_cache.rs",
-    badge: "U",
-    added: 6,
-    removed: 0,
-    staged: false,
-    rows: [
-      {
-        kind: "add",
-        n: 1,
-        text: "//! Row shaping cache keyed by content hash."
-      },
-      { kind: "add", n: 2, text: "" },
-      { kind: "add", n: 3, text: "pub struct GlyphCache {" },
-      { kind: "add", n: 4, text: "    rows: HashMap<u64, ShapedRow>," },
-      { kind: "add", n: 5, text: "    budget: usize," },
-      { kind: "add", n: 6, text: "}" }
-    ]
-  }
 ]
 
 export const INITIAL_COMMITS: Commit[] = [
@@ -260,7 +170,7 @@ export const INITIAL_COMMITS: Commit[] = [
 ]
 
 /* Contents the editor shows. */
-export const FILE_CONTENTS: Record<string, string> = {
+const FILE_CONTENTS: Record<string, string> = {
   "Cargo.toml": `[package]
 name = "xlr8"
 version = "${release.version}"
@@ -325,6 +235,11 @@ pub const RADIUS_SM: f32 = 4.0;
 pub const RADIUS_MD: f32 = 6.0;
 pub const RADIUS_LG: f32 = 10.0;
 
+/// Type sizes.
+pub const BODY: f32 = 14.0;
+pub const LABEL: f32 = 13.0;
+pub const CAPTION: f32 = 12.0;
+
 /// Chrome heights.
 pub const TITLEBAR_H: f32 = 40.0;
 pub const STATUSBAR_H: f32 = 28.0;
@@ -352,6 +267,87 @@ A terminal for daily work and AI agents, drawn by the GPU.
 - Claude Code, Codex and Gemini with their logos and stats`
 }
 
-export function contentOf(path: string): string {
-  return FILE_CONTENTS[path] ?? `// ${path}\n`
+/** What the last commit has instead of the contents above. */
+const COMMITTED: Record<string, Array<[now: string, then: string]>> = {
+  "src/renderer/atlas.rs": [
+    [
+      `        let key = self.row_hash(row, self.size);
+        let glyphs = self.cache.get_or_insert(key, || self.shaper.shape_row(row));`,
+      "        let glyphs = self.shaper.shape_row(row, self.size);"
+    ]
+  ],
+  "src/ui/design.rs": [
+    ["RADIUS_LG: f32 = 10.0", "RADIUS_LG: f32 = 12.0"],
+    [
+      `ROW_H: f32 = 32.0;
+/// Window header of the mosaic.
+pub const PANE_HEADER_H: f32 = 30.0;`,
+      "ROW_H: f32 = 30.0;"
+    ]
+  ],
+  "config.json": [['"size": 17', '"size": 16']]
+}
+
+/** The repository as the demo starts: one file staged and three not. */
+export function initialRepo(): Repo {
+  const repo: Repo = {}
+  for (const [path, work] of Object.entries(FILE_CONTENTS)) {
+    const head = (COMMITTED[path] ?? []).reduce(
+      (text, [now, then]) => text.replace(now, then),
+      work
+    )
+    repo[path] = { head, index: head, work }
+  }
+  repo["src/renderer/atlas.rs"].index = FILE_CONTENTS["src/renderer/atlas.rs"]
+  repo["src/glyph_cache.rs"].head = null
+  repo["src/glyph_cache.rs"].index = null
+  return repo
+}
+
+export function fileOf(repo: Repo, path: string): FileState {
+  const text = `// ${path}`
+  return repo[path] ?? { head: text, index: text, work: text }
+}
+
+/** The two sides that a view of the diff compares. */
+export function sidesOf(
+  { head, index, work }: FileState,
+  mode: DiffMode
+): [before: string | null, after: string | null] {
+  if (mode === "staged") return [head, index]
+  return [mode === "all" ? head : index, work]
+}
+
+export function changesOf(repo: Repo): Change[] {
+  return Object.entries(repo).flatMap(([path, file]) =>
+    (["staged", "unstaged"] as const).flatMap((mode) => {
+      const [before, after] = sidesOf(file, mode)
+      if (before === after) return []
+      const staged = mode === "staged"
+      const badge: GitBadge =
+        before === null ? (staged ? "A" : "U") : after === null ? "D" : "M"
+      return [{ path, badge, staged, ...countRows(diffRows(before, after)) }]
+    })
+  )
+}
+
+export const stageFile = (f: FileState): FileState => ({ ...f, index: f.work })
+export const unstageFile = (f: FileState): FileState => ({
+  ...f,
+  index: f.head
+})
+export const discardFile = (f: FileState): FileState => ({
+  ...f,
+  work: f.index
+})
+
+/** What a commit leaves: the index, or everything when nothing is staged. */
+export function commitRepo(repo: Repo): Repo {
+  const anyStaged = Object.values(repo).some((f) => f.head !== f.index)
+  return Object.fromEntries(
+    Object.entries(repo).map(([path, f]) => {
+      const head = anyStaged ? f.index : f.work
+      return [path, { ...f, head, index: head }]
+    })
+  )
 }

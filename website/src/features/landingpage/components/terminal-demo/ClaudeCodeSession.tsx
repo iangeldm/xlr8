@@ -107,7 +107,7 @@ function initialItems(es: boolean): Item[] {
       kind: "tool",
       name: "Read",
       arg: "src/renderer/atlas.rs",
-      result: "Read 142 lines"
+      result: "Read 21 lines"
     },
     {
       kind: "tool",
@@ -116,22 +116,22 @@ function initialItems(es: boolean): Item[] {
       result: "Updated src/renderer/atlas.rs with 2 additions and 1 removal",
       diff: [
         {
-          n: 83,
+          n: 13,
           kind: "ctx",
           text: "pub fn shape_visible_row(&mut self, row: usize) {"
         },
         {
-          n: 84,
+          n: 14,
           kind: "del",
           text: "    let glyphs = self.shaper.shape_row(row, self.size);"
         },
         {
-          n: 84,
+          n: 14,
           kind: "add",
           text: "    let key = self.row_hash(row, self.size);"
         },
         {
-          n: 85,
+          n: 15,
           kind: "add",
           text: "    let glyphs = self.cache.get_or_insert(key, || self.shaper.shape_row(row));"
         }

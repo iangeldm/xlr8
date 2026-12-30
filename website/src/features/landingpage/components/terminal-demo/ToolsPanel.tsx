@@ -6,11 +6,19 @@ import { type DemoTokens, withAlpha } from "./tokens"
 import {
   type Change,
   type Commit,
+  type DiffMode,
   FILE_TREE,
+  type FileState,
   type GitBadge,
   REPO,
+  type Repo,
   type TreeNode,
-  iconFor
+  commitRepo,
+  discardFile,
+  fileOf,
+  iconFor,
+  stageFile,
+  unstageFile
 } from "./workspace"
 
 /*
@@ -41,15 +49,18 @@ export interface ToolsPanelProps {
   setTab: (tab: ToolsTab) => void
   onHeaderMenu: (e: MouseEvent) => void
   branch: string
+  repo: Repo
+  setRepo: (fn: (prev: Repo) => Repo) => void
   changes: Change[]
-  setChanges: (fn: (prev: Change[]) => Change[]) => void
   commits: Commit[]
   setCommits: (fn: (prev: Commit[]) => Commit[]) => void
   ahead: number
   setAhead: (fn: (n: number) => number) => void
-  openDiff: (path: string) => void
+  openDiff: (path: string, mode: DiffMode) => void
   openFile: (path: string) => void
   activePath: string | null
+  /** The view of the active diff. */
+  activeMode: DiffMode | null
   serversCount: number
   browser: ComponentChildren
 }
@@ -179,13 +190,15 @@ function SourceControl({
   es,
   branch,
   changes,
-  setChanges,
+  setRepo,
   commits,
   setCommits,
   ahead,
   setAhead,
   openDiff,
+  openFile,
   activePath,
+  activeMode,
   filter
 }: ToolsPanelProps & { filter: string }) {
   const [message, setMessage] = useState("")
@@ -242,8 +255,7 @@ function SourceControl({
       setRequired(true)
       return
     }
-    const anyStaged = changes.some((c) => c.staged)
-    setChanges((prev) => prev.filter((c) => (anyStaged ? !c.staged : false)))
+    setRepo(commitRepo)
     setCommits((prev) => [
       {
         hash: Math.random().toString(16).slice(2, 9),
@@ -260,12 +272,16 @@ function SourceControl({
     setRequired(false)
   }
 
-  const stage = (path: string, value: boolean) =>
-    setChanges((prev) =>
-      prev.map((c) => (c.path === path ? { ...c, staged: value } : c))
-    )
-  const discard = (path: string) =>
-    setChanges((prev) => prev.filter((c) => c.path !== path))
+  const change = (list: Change[], fn: (file: FileState) => FileState) =>
+    setRepo((prev) => ({
+      ...prev,
+      ...Object.fromEntries(
+        list.map(({ path }) => [path, fn(fileOf(prev, path))])
+      )
+    }))
+  const isActive = (c: Change) =>
+    activePath === c.path &&
+    (activeMode === "all" || activeMode === (c.staged ? "staged" : "unstaged"))
 
   const mainLabel = nothing
     ? ahead > 0
@@ -438,11 +454,7 @@ function SourceControl({
                 open={open.staged}
                 onToggle={() => setOpen((o) => ({ ...o, staged: !o.staged }))}
                 actions={[
-                  [
-                    "minus",
-                    "Unstage All",
-                    () => staged.forEach((c) => stage(c.path, false))
-                  ]
+                  ["minus", "Unstage All", () => change(staged, unstageFile)]
                 ]}
               >
                 {staged.map((c) => (
@@ -450,10 +462,14 @@ function SourceControl({
                     key={c.path}
                     t={t}
                     change={c}
-                    active={activePath === c.path}
-                    onOpen={() => openDiff(c.path)}
+                    active={isActive(c)}
+                    onOpen={() => openDiff(c.path, "staged")}
                     actions={[
-                      ["minus", "Unstage Changes", () => stage(c.path, false)]
+                      [
+                        "minus",
+                        "Unstage Changes",
+                        () => change([c], unstageFile)
+                      ]
                     ]}
                   />
                 ))}
@@ -470,13 +486,9 @@ function SourceControl({
                   [
                     "rotate-ccw",
                     "Discard All",
-                    () => unstaged.forEach((c) => discard(c.path))
+                    () => change(unstaged, discardFile)
                   ],
-                  [
-                    "plus",
-                    "Stage All",
-                    () => unstaged.forEach((c) => stage(c.path, true))
-                  ]
+                  ["plus", "Stage All", () => change(unstaged, stageFile)]
                 ]}
               >
                 {unstaged.map((c) => (
@@ -484,12 +496,16 @@ function SourceControl({
                     key={c.path}
                     t={t}
                     change={c}
-                    active={activePath === c.path}
-                    onOpen={() => openDiff(c.path)}
+                    active={isActive(c)}
+                    onOpen={() => openDiff(c.path, "unstaged")}
                     actions={[
-                      ["file", "Open File", () => openDiff(c.path)],
-                      ["rotate-ccw", "Discard Changes", () => discard(c.path)],
-                      ["plus", "Stage Changes", () => stage(c.path, true)]
+                      ["file", "Open File", () => openFile(c.path)],
+                      [
+                        "rotate-ccw",
+                        "Discard Changes",
+                        () => change([c], discardFile)
+                      ],
+                      ["plus", "Stage Changes", () => change([c], stageFile)]
                     ]}
                   />
                 ))}
@@ -837,6 +853,7 @@ function worstBadge(
 function FilesTree({
   t,
   es,
+  repo,
   changes,
   openFile,
   activePath,
@@ -857,6 +874,8 @@ function FilesTree({
       a.dir === b.dir ? a.name.localeCompare(b.name) : a.dir ? -1 : 1
     )
     for (const node of sorted) {
+      // A new file that was discarded is not there any more.
+      if (repo[node.path]?.work === null) continue
       const matches = !q || node.path.toLowerCase().includes(q)
       if (node.dir) {
         const open = q ? true : expanded.has(node.path)

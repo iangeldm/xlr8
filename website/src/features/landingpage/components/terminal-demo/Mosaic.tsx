@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact"
 import { useState } from "preact/hooks"
+import CodeArea, { type Caret } from "./CodeArea"
 import {
   BrandLogo,
   type BrandName,
@@ -9,7 +10,7 @@ import {
 } from "./icons"
 import { HighlightedLine, SYNTAX_DARK, SYNTAX_LIGHT } from "./syntax"
 import { type DemoTokens, withAlpha } from "./tokens"
-import { type Change, contentOf, iconFor, languageOf } from "./workspace"
+import { iconFor, languageOf } from "./workspace"
 
 /*
  * The mosaic (v0.17.0): the group's windows tiled like a tiling window
@@ -170,6 +171,8 @@ export function EditorWindow({
   es,
   files,
   active,
+  text,
+  onEdit,
   hasDiff,
   multiple,
   maximized,
@@ -183,6 +186,9 @@ export function EditorWindow({
   es: boolean
   files: string[]
   active: string
+  /** The active file. */
+  text: string
+  onEdit: (text: string) => void
   hasDiff: boolean
   multiple: boolean
   maximized: boolean
@@ -192,9 +198,9 @@ export function EditorWindow({
   onMaximize: () => void
   onClose: () => void
 }) {
-  const [line, setLine] = useState(1)
+  const [caret, setCaret] = useState<Caret>({ line: 0, column: 0 })
   const palette = t.light ? SYNTAX_LIGHT : SYNTAX_DARK
-  const lines = contentOf(active).split("\n")
+  const lines = text.split("\n")
   return (
     <>
       <div
@@ -248,38 +254,53 @@ export function EditorWindow({
         />
       </div>
       <div class="min-h-0 flex-1 overflow-auto py-1 font-mono text-[12.5px] leading-5">
-        {lines.map((text, i) => (
-          <div
-            key={i}
-            onClick={() => setLine(i + 1)}
-            class="flex w-max min-w-full cursor-text whitespace-pre"
-            style={{
-              background: line === i + 1 ? t.elevated : "transparent"
-            }}
-          >
-            <span
-              class="w-10 shrink-0 pr-3 text-right tabular-nums select-none"
-              style={{ color: line === i + 1 ? t.fg : t.ansi.brightBlack }}
+        <CodeArea
+          key={active}
+          t={t}
+          label={es ? `Editar ${active}` : `Edit ${active}`}
+          text={text}
+          start={0}
+          gutter={40}
+          onEdit={(next, at) => {
+            setCaret(at)
+            onEdit(next)
+          }}
+          onCaret={setCaret}
+        >
+          {lines.map((content, i) => (
+            <div
+              key={i}
+              class="flex h-5 w-max min-w-full whitespace-pre"
+              style={{
+                background: caret.line === i ? t.elevated : "transparent"
+              }}
             >
-              {i + 1}
-            </span>
-            <span class="pr-4">
-              <HighlightedLine
-                path={active}
-                text={text}
-                palette={palette}
-                fg={t.fg}
-              />
-            </span>
-          </div>
-        ))}
+              <span
+                class="w-10 shrink-0 pr-3 text-right tabular-nums select-none"
+                style={{ color: caret.line === i ? t.fg : t.ansi.brightBlack }}
+              >
+                {i + 1}
+              </span>
+              <span class="pr-4">
+                <HighlightedLine
+                  path={active}
+                  text={content}
+                  palette={palette}
+                  fg={t.fg}
+                />
+              </span>
+            </div>
+          ))}
+        </CodeArea>
       </div>
       {/* Status footer */}
       <div
         class="flex h-6 shrink-0 items-center justify-end gap-3 px-3 font-mono text-[11px] whitespace-nowrap"
         style={{ color: t.muted }}
       >
-        <span>Ln {line}, Col 1</span>
+        <span>
+          Ln {caret.line + 1}, Col {caret.column + 1}
+        </span>
         <span class="hidden @[360px]:inline">Spaces: 4</span>
         <span class="hidden @[300px]:inline">LF</span>
         <span class="hidden @[420px]:inline">UTF-8</span>
@@ -344,171 +365,5 @@ function EditorTab({
         />
       </button>
     </div>
-  )
-}
-
-/* ---------- Diff window ---------- */
-
-export function DiffWindow({
-  t,
-  change,
-  multiple,
-  maximized,
-  onShowFile,
-  onMaximize,
-  onClose
-}: {
-  t: DemoTokens
-  change: Change
-  multiple: boolean
-  maximized: boolean
-  onShowFile: () => void
-  onMaximize: () => void
-  onClose: () => void
-}) {
-  const [sideBySide, setSideBySide] = useState(false)
-  const [unfolded, setUnfolded] = useState(false)
-  const palette = t.light ? SYNTAX_LIGHT : SYNTAX_DARK
-  const slash = change.path.lastIndexOf("/")
-  const name = change.path.slice(slash + 1)
-  const mode = change.staged ? "Staged" : "Unstaged"
-  const rows = change.rows.filter((r) => !(unfolded && r.kind === "fold"))
-  const addBg = withAlpha(t.success, 0.14)
-  const delBg = withAlpha(t.error, 0.14)
-
-  const cell = (text: string, kind: string, n?: number) => (
-    <div
-      class="flex w-max min-w-full whitespace-pre"
-      style={{
-        background:
-          kind === "add" ? addBg : kind === "del" ? delBg : "transparent"
-      }}
-    >
-      <span
-        class="w-9 shrink-0 pr-2 text-right tabular-nums select-none"
-        style={{ color: t.ansi.brightBlack }}
-      >
-        {n ?? ""}
-      </span>
-      <span
-        class="w-4 shrink-0 select-none"
-        style={{
-          color: kind === "add" ? t.success : kind === "del" ? t.error : t.muted
-        }}
-      >
-        {kind === "add" ? "+" : kind === "del" ? "−" : " "}
-      </span>
-      <span class="pr-4">
-        <HighlightedLine
-          path={change.path}
-          text={text}
-          palette={palette}
-          fg={t.fg}
-        />
-      </span>
-    </div>
-  )
-
-  return (
-    <>
-      <div
-        class="flex h-[30px] shrink-0 items-center gap-2 border-b pr-1 pl-2.5"
-        style={{ borderColor: t.border }}
-      >
-        <FileIcon
-          src={iconFor(name, false, false, t.light)}
-          size={14}
-        />
-        <span class="shrink-0 text-[13px] font-semibold">{name}</span>
-        <span
-          class="hidden min-w-0 truncate text-[12px] @[380px]:inline"
-          style={{ color: t.muted }}
-        >
-          {change.path.slice(0, Math.max(0, slash))}
-        </span>
-        <span class="flex-1" />
-        <span class="hidden items-center gap-2 text-[12px] @[460px]:flex">
-          {["All", "Unstaged", "Staged"].map((m) => (
-            <span
-              key={m}
-              style={{ color: m === mode ? t.fg : t.muted }}
-            >
-              {m}
-            </span>
-          ))}
-        </span>
-        <button
-          type="button"
-          onClick={() => setSideBySide((s) => !s)}
-          class="hidden shrink-0 text-[12px] hover:underline @[320px]:inline"
-          style={{ color: t.muted }}
-          title={`Show ${sideBySide ? "inline" : "side by side"} (Alt+V)`}
-        >
-          {sideBySide ? "Inline" : "Side by side"}
-        </button>
-        <HeaderButton
-          t={t}
-          icon="file-code"
-          label="Show file"
-          onClick={onShowFile}
-        />
-        <HeaderButton
-          t={t}
-          icon="copy"
-          label="Copy path"
-        />
-        {(multiple || maximized) && (
-          <HeaderButton
-            t={t}
-            icon="monitor"
-            label={maximized ? "Restore" : "Maximize"}
-            active={maximized}
-            onClick={onMaximize}
-          />
-        )}
-        <HeaderButton
-          t={t}
-          icon="close"
-          label="Close (Esc)"
-          onClick={onClose}
-        />
-      </div>
-      <div class="min-h-0 flex-1 overflow-auto py-1 font-mono text-[12.5px] leading-5">
-        {rows.map((row, i) => {
-          if (row.kind === "fold") {
-            return (
-              <button
-                key={i}
-                type="button"
-                onClick={() => setUnfolded(true)}
-                class="block w-full py-0.5 pl-[52px] text-left text-[12px] hover:underline"
-                style={{ color: t.muted, background: t.elevated }}
-              >
-                {row.text}
-              </button>
-            )
-          }
-          if (!sideBySide)
-            return <div key={i}>{cell(row.text, row.kind, row.n)}</div>
-          return (
-            <div
-              key={i}
-              class="grid grid-cols-2"
-            >
-              <div class="min-w-0 overflow-hidden">
-                {row.kind === "add"
-                  ? cell("", "empty")
-                  : cell(row.text, row.kind === "del" ? "del" : "ctx", row.n)}
-              </div>
-              <div class="min-w-0 overflow-hidden">
-                {row.kind === "del"
-                  ? cell("", "empty")
-                  : cell(row.text, row.kind === "add" ? "add" : "ctx", row.n)}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </>
   )
 }
