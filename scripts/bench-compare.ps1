@@ -25,8 +25,9 @@
     find their profile written and their files in the disk cache.
 
     -Quick tries the programs: one round, 10 MB, 5 s at rest, nothing saved.
-    Keep the machine idle, and do not touch the windows. The long run takes
-    about an hour.
+    Keep the machine idle, plugged in and in its performance mode, and do not
+    touch the windows. The long run takes one to two hours. Windows can empty
+    %TEMP% halfway: another folder in -Apps is safer.
 
 .EXAMPLE
     .\scripts\bench-compare.ps1 -Quick
@@ -536,13 +537,20 @@ function Set-Grid {
     $Program.Size = [Xlr8Bench.Win]::Size($Window)
 }
 
+# Percentage of the base speed. A laptop that saves power goes down to half of
+# it, and the rounds before and after cannot be compared: it is in the log.
+function Get-CpuSpeed {
+    $all = Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'" -ErrorAction SilentlyContinue
+    if ($all) { return [int]$all.PercentProcessorPerformance }
+}
+
 # Opens the program once. Returns its figures, the grid and what went wrong.
 function Invoke-Program {
     param([string]$Id, $Program, [string]$Dump, [switch]$WarmUp)
 
     $dir = Join-Path $work ("run-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Force $dir | Out-Null
-    $result = @{ Figures = @{}; Grid = ""; Note = "" }
+    $result = @{ Figures = @{}; Grid = ""; Note = ""; CpuSpeed = $null }
     $launch = & $Program.Prepare $dir $Dump
 
     $info = [Diagnostics.ProcessStartInfo]::new($Program.Exe)
@@ -564,7 +572,8 @@ function Invoke-Program {
     }
 
     $since = [DateTime]::UtcNow
-    $process = [Diagnostics.Process]::Start($info)
+    try { $process = [Diagnostics.Process]::Start($info) }
+    catch { $result.Note = "could not be opened"; return $result }
     # Read and dropped: some write their log there.
     $process.BeginOutputReadLine()
     $process.BeginErrorReadLine()
@@ -606,7 +615,12 @@ function Invoke-Program {
         $result.Grid = Get-Grid $dir
         $tree.Start()
         [IO.File]::WriteAllText((Join-Path $dir "go"), "")
-        $done = Wait-File (Join-Path $dir "dump.json") $dumpSecs { Start-Sleep -Milliseconds 500; $tree.Sample($true) }
+        $clock.Restart()
+        $done = Wait-File (Join-Path $dir "dump.json") $dumpSecs {
+            Start-Sleep -Milliseconds 500
+            $tree.Sample($true)
+            if (-not $result.CpuSpeed -and $clock.Elapsed.TotalSeconds -gt 5) { $result.CpuSpeed = Get-CpuSpeed }
+        }
         if (-not $done) { $result.Note = "more than $dumpSecs s to print the file"; return $result }
         $tree.Sample($true)
         $report = Get-Content -Raw (Join-Path $dir "dump.json") | ConvertFrom-Json
@@ -740,23 +754,32 @@ try {
             "$_ $(Format-Figure $_ $run.Figures[$_])"
         }
         Write-Host "    $($shown -join ', ')"
+        if ($run.CpuSpeed) { Write-Host "    the processor ran at $($run.CpuSpeed) % of its base speed" }
         return $run
     }
 
-    for ($round = 0; $round -lt $Rounds; $round++) {
-        for ($i = 0; $i -lt $ready.Count; $i++) {
-            # Each round starts with the next one.
-            $id = $ready[($i + $round) % $ready.Count]
-            $runs[$id] += Invoke-Round $id "round $($round + 1) of $Rounds"
+    # Each round starts with the next program, so that a change in the speed of
+    # the machine does not fall on the same one every time.
+    function Invoke-Rounds {
+        param([string[]]$Ids, [string]$Label)
+        for ($round = 0; $round -lt $Rounds; $round++) {
+            for ($i = 0; $i -lt $Ids.Count; $i++) {
+                $id = $Ids[($i + $round) % $Ids.Count]
+                $runs[$id] += Invoke-Round $id "$Label $($round + 1) of $Rounds"
+            }
         }
     }
+
+    Invoke-Rounds $ready "round"
     if ($Rounds -gt 1) {
-        foreach ($id in $ready) {
-            $unsteady = @(Get-Unsteady $runs[$id])
-            if (-not $unsteady.Count) { continue }
-            Write-Host "${id}: again, $($unsteady -join ', ') changed more than $spreadPct %"
-            $runs[$id] = @(for ($round = 0; $round -lt $Rounds; $round++) { Invoke-Round $id "again, $($round + 1) of $Rounds" })
-        }
+        $again = @(foreach ($id in $ready) {
+                $unsteady = @(Get-Unsteady $runs[$id])
+                if (-not $unsteady.Count) { continue }
+                Write-Host "${id}: again, $($unsteady -join ', ') changed more than $spreadPct %"
+                $id
+            })
+        foreach ($id in $again) { $runs[$id] = @() }
+        Invoke-Rounds $again "again, round"
     }
 
     $report = [ordered]@{

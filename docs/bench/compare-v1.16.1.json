@@ -1,0 +1,380 @@
+{
+  "date": "2026-12-29",
+  "machine": {
+    "cpu": "AMD Ryzen 7 7435HS",
+    "ram_gb": 24,
+    "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+    "driver": "32.0.16.2124",
+    "display": "1920x1080, 60 Hz",
+    "os": "Windows 11 Home Single Language 10.0.26300"
+  },
+  "rounds": 3,
+  "apps": {
+    "xlr8": {
+      "version": "1.16.1",
+      "grid": "120x30",
+      "figures": {
+        "startup_ms": {
+          "median": 1747.0,
+          "min": 1721.0,
+          "max": 1819.0,
+          "runs": 3
+        },
+        "idle_memory_bytes": {
+          "median": 81997824,
+          "min": 81514496,
+          "max": 82853888,
+          "runs": 3
+        },
+        "idle_cpu_pct": {
+          "median": 0.31,
+          "min": 0.0,
+          "max": 0.41,
+          "runs": 3
+        },
+        "idle_gpu_pct": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "runs": 3
+        },
+        "dump_seconds": {
+          "median": 128.05,
+          "min": 117.39,
+          "max": 162.46,
+          "runs": 3
+        },
+        "dump_cpu_seconds": {
+          "median": 147.62,
+          "min": 140.89,
+          "max": 189.14,
+          "runs": 3
+        },
+        "dump_gpu_pct": {
+          "median": 27.69,
+          "min": 25.15,
+          "max": 29.28,
+          "runs": 3
+        },
+        "dump_memory_peak_bytes": {
+          "median": 123695104,
+          "min": 121761792,
+          "max": 124207104,
+          "runs": 3
+        },
+        "install_bytes": {
+          "median": 46181986,
+          "min": 46181986,
+          "max": 46181986,
+          "runs": 3
+        }
+      },
+      "note": null
+    },
+    "windows-terminal": {
+      "version": "1.25.3551.0",
+      "grid": "120x30",
+      "figures": {
+        "startup_ms": {
+          "median": 1425.0,
+          "min": 1368.0,
+          "max": 1427.0,
+          "runs": 3
+        },
+        "idle_memory_bytes": {
+          "median": 28950528,
+          "min": 28782592,
+          "max": 29257728,
+          "runs": 3
+        },
+        "idle_cpu_pct": {
+          "median": 0.15,
+          "min": 0.1,
+          "max": 0.2,
+          "runs": 3
+        },
+        "idle_gpu_pct": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.01,
+          "runs": 3
+        },
+        "dump_seconds": {
+          "median": 143.62,
+          "min": 141.09,
+          "max": 147.41,
+          "runs": 3
+        },
+        "dump_cpu_seconds": {
+          "median": 130.8,
+          "min": 128.94,
+          "max": 131.98,
+          "runs": 3
+        },
+        "dump_gpu_pct": {
+          "median": 7.2,
+          "min": 7.02,
+          "max": 7.25,
+          "runs": 3
+        },
+        "dump_memory_peak_bytes": {
+          "median": 39223296,
+          "min": 39059456,
+          "max": 39481344,
+          "runs": 3
+        },
+        "install_bytes": {
+          "median": 34874395,
+          "min": 34874395,
+          "max": 34874395,
+          "runs": 3
+        }
+      },
+      "note": null
+    },
+    "alacritty": {
+      "version": "0.17.0",
+      "grid": "120x30",
+      "figures": {
+        "startup_ms": {
+          "median": 1212.0,
+          "min": 1211.0,
+          "max": 1301.0,
+          "runs": 3
+        },
+        "idle_memory_bytes": {
+          "median": 47857664,
+          "min": 47816704,
+          "max": 47894528,
+          "runs": 3
+        },
+        "idle_cpu_pct": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "runs": 3
+        },
+        "idle_gpu_pct": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "runs": 3
+        },
+        "dump_seconds": {
+          "median": 127.1,
+          "min": 124.42,
+          "max": 127.57,
+          "runs": 3
+        },
+        "dump_cpu_seconds": {
+          "median": 162.22,
+          "min": 161.67,
+          "max": 165.16,
+          "runs": 3
+        },
+        "dump_gpu_pct": {
+          "median": 2.26,
+          "min": 2.22,
+          "max": 2.26,
+          "runs": 3
+        },
+        "dump_memory_peak_bytes": {
+          "median": 87617536,
+          "min": 87126016,
+          "max": 87629824,
+          "runs": 3
+        },
+        "install_bytes": {
+          "median": 6003200,
+          "min": 6003200,
+          "max": 6003200,
+          "runs": 3
+        }
+      },
+      "note": null
+    },
+    "wezterm": {
+      "version": "20240203-110809-5046fc22",
+      "grid": "120x30",
+      "figures": {
+        "startup_ms": {
+          "median": 1272.0,
+          "min": 1092.0,
+          "max": 1292.0,
+          "runs": 3
+        },
+        "idle_memory_bytes": {
+          "median": 45228032,
+          "min": 45084672,
+          "max": 45338624,
+          "runs": 3
+        },
+        "idle_cpu_pct": {
+          "median": 0.41,
+          "min": 0.1,
+          "max": 0.46,
+          "runs": 3
+        },
+        "idle_gpu_pct": {
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0,
+          "runs": 3
+        },
+        "dump_seconds": {
+          "median": 168.84,
+          "min": 115.69,
+          "max": 172.1,
+          "runs": 3
+        },
+        "dump_cpu_seconds": {
+          "median": 315.03,
+          "min": 223.89,
+          "max": 317.59,
+          "runs": 3
+        },
+        "dump_gpu_pct": {
+          "median": 10.6,
+          "min": 10.51,
+          "max": 11.11,
+          "runs": 3
+        },
+        "dump_memory_peak_bytes": {
+          "median": 115367936,
+          "min": 112631808,
+          "max": 115802112,
+          "runs": 3
+        },
+        "install_bytes": {
+          "median": 188427264,
+          "min": 188427264,
+          "max": 188427264,
+          "runs": 3
+        }
+      },
+      "note": null
+    },
+    "warp": {
+      "version": "0.2026.12.16.08.18",
+      "grid": "124x47",
+      "figures": {
+        "startup_ms": {
+          "median": 5641.0,
+          "min": 5478.0,
+          "max": 6947.0,
+          "runs": 3
+        },
+        "idle_memory_bytes": {
+          "median": 337010688,
+          "min": 336314368,
+          "max": 337690624,
+          "runs": 3
+        },
+        "idle_cpu_pct": {
+          "median": 15.44,
+          "min": 14.98,
+          "max": 16.65,
+          "runs": 3
+        },
+        "idle_gpu_pct": {
+          "median": 0.39,
+          "min": 0.39,
+          "max": 0.4,
+          "runs": 3
+        },
+        "dump_seconds": {
+          "median": 104.24,
+          "min": 103.5,
+          "max": 146.71,
+          "runs": 3
+        },
+        "dump_cpu_seconds": {
+          "median": 111.88,
+          "min": 111.84,
+          "max": 175.39,
+          "runs": 3
+        },
+        "dump_gpu_pct": {
+          "median": 13.53,
+          "min": 12.58,
+          "max": 13.6,
+          "runs": 3
+        },
+        "dump_memory_peak_bytes": {
+          "median": 470765568,
+          "min": 470212608,
+          "max": 493547520,
+          "runs": 3
+        },
+        "install_bytes": {
+          "median": 418545692,
+          "min": 418545692,
+          "max": 418545692,
+          "runs": 3
+        }
+      },
+      "note": null
+    },
+    "vscode": {
+      "version": "1.151.1",
+      "grid": "108x13",
+      "figures": {
+        "startup_ms": {
+          "median": 10372.0,
+          "min": 9700.0,
+          "max": 12836.0,
+          "runs": 3
+        },
+        "idle_memory_bytes": {
+          "median": 1098760192,
+          "min": 1071747072,
+          "max": 1362116608,
+          "runs": 3
+        },
+        "idle_cpu_pct": {
+          "median": 15.34,
+          "min": 15.07,
+          "max": 18.98,
+          "runs": 3
+        },
+        "idle_gpu_pct": {
+          "median": 0.17,
+          "min": 0.16,
+          "max": 0.27,
+          "runs": 3
+        },
+        "dump_seconds": {
+          "median": 139.0,
+          "min": 137.81,
+          "max": 192.53,
+          "runs": 3
+        },
+        "dump_cpu_seconds": {
+          "median": 537.44,
+          "min": 530.94,
+          "max": 717.88,
+          "runs": 3
+        },
+        "dump_gpu_pct": {
+          "median": 9.5,
+          "min": 9.27,
+          "max": 10.38,
+          "runs": 3
+        },
+        "dump_memory_peak_bytes": {
+          "median": 2960281600,
+          "min": 2604929024,
+          "max": 3000471552,
+          "runs": 3
+        },
+        "install_bytes": {
+          "median": 1013099983,
+          "min": 1013099983,
+          "max": 1013099983,
+          "runs": 3
+        }
+      },
+      "note": null
+    }
+  }
+}
