@@ -282,7 +282,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Cubre: AC-1, AC-3, AC-4
   - Commit: `docs(performance): compare v1.16.1 with five other programs`
 
-- [ ] **Paso 3: Datos de la web**
+- [x] **Paso 3: Datos de la web**
   - Archivos: `scripts/bench-web.mjs` (nuevo), `website/src/config/benchmarks.json` (nuevo), `website/src/libs/benchmarks.ts` (nuevo).
   - Hacer: el punto 2.
   - Comprobar: `node scripts/bench-web.mjs --check` pasa, y falla al cambiar una cifra a mano.
