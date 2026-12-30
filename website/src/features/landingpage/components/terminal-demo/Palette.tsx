@@ -66,9 +66,8 @@ export default function Palette({
   const list = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    setMode(opened)
     field.current?.focus({ preventScroll: true })
-  }, [opened])
+  }, [])
 
   const all: Item[] =
     mode === "files"

@@ -1,5 +1,6 @@
 import { getReleaseFigure, release } from "@/libs/benchmarks"
 import type { Locale } from "@/libs/i18n"
+import type { Change } from "./workspace"
 
 /* Command blocks of a shell session and the demo's fake command runner. */
 
@@ -214,7 +215,50 @@ function cargo(
   ]
 }
 
-export function runCommand(raw: string, locale: Locale): ShellAction {
+/** What `git status` reads in the folder of a terminal. */
+export interface GitState {
+  branch: string
+  ahead: number
+  changes: Pick<Change, "path" | "badge" | "staged">[]
+}
+
+/** The output of `git status -sb`. */
+function statusLines({ branch, ahead, changes }: GitState): Line[] {
+  const files = new Map<string, { index: string; work: string }>()
+  for (const { path, badge, staged } of changes) {
+    const file = files.get(path) ?? { index: " ", work: " " }
+    if (staged) file.index = badge
+    else if (badge === "U") Object.assign(file, { index: "?", work: "?" })
+    else file.work = badge
+    files.set(path, file)
+  }
+  return [
+    [
+      { text: "## " },
+      { text: branch, tone: "green" },
+      { text: "..." },
+      { text: `origin/${branch}`, tone: "red" },
+      ...(ahead > 0
+        ? ([
+            { text: " [ahead " },
+            { text: String(ahead), tone: "green" },
+            { text: "]" }
+          ] satisfies Line)
+        : [])
+    ],
+    ...[...files].map(([path, { index, work }]): Line => [
+      { text: index, tone: index === "?" ? "red" : "green" },
+      { text: work, tone: "red" },
+      { text: ` ${path}` }
+    ])
+  ]
+}
+
+export function runCommand(
+  raw: string,
+  locale: Locale,
+  git: GitState
+): ShellAction {
   const es = locale === "es"
   const lower = raw.trim().toLowerCase()
 
@@ -315,19 +359,7 @@ export function runCommand(raw: string, locale: Locale): ShellAction {
       kind: "block",
       exitCode: 0,
       durationMs: 11,
-      lines: [
-        [
-          { text: "## " },
-          { text: "main", tone: "green" },
-          { text: "..." },
-          { text: "origin/main", tone: "red" },
-          { text: " [ahead " },
-          { text: "1", tone: "green" },
-          { text: "]" }
-        ],
-        [{ text: " M", tone: "red" }, { text: " src/ui/design.rs" }],
-        [{ text: " M", tone: "red" }, { text: " config.json" }]
-      ]
+      lines: statusLines(git)
     }
   }
 

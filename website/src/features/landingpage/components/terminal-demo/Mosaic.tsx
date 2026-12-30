@@ -333,7 +333,7 @@ function EditorTab({
       tabIndex={0}
       onClick={onSelect}
       onKeyDown={(e) => {
-        if (e.key === "Enter") onSelect()
+        if (e.key === "Enter" && e.target === e.currentTarget) onSelect()
       }}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}

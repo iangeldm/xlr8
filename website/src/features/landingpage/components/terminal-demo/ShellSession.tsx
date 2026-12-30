@@ -4,6 +4,7 @@ import type { Locale } from "@/libs/i18n"
 import {
   type CommandBlock,
   DEMO_COMMANDS,
+  type GitState,
   KNOWN_PROGRAMS,
   type Line,
   type ShellAction,
@@ -40,7 +41,7 @@ export default function ShellSession({
   locale,
   t,
   cwd,
-  branch,
+  git,
   initialBlocks,
   bootServer = false,
   browserHit,
@@ -52,7 +53,7 @@ export default function ShellSession({
   locale: Locale
   t: DemoTokens
   cwd: string
-  branch: string
+  git: GitState
   initialBlocks: CommandBlock[]
   bootServer?: boolean
   browserHit: BrowserHit | null
@@ -63,6 +64,7 @@ export default function ShellSession({
   onServer?: (running: boolean) => void
 }) {
   const es = locale === "es"
+  const { branch } = git
   const [blocks, setBlocks] = useState<CommandBlock[]>(() => {
     if (!bootServer) return initialBlocks
     const startedAt = Date.now() - 192_000
@@ -175,7 +177,7 @@ export default function ShellSession({
     setHistory((prev) => [cmd, ...prev.filter((h) => h !== cmd)].slice(0, 30))
     setHistoryIdx(-1)
     setInput("")
-    const action = runCommand(cmd, locale)
+    const action = runCommand(cmd, locale, git)
     const base = {
       id: newId("blk"),
       command: cmd,

@@ -26,6 +26,7 @@ export function PopupMenu({
   label,
   rows,
   at,
+  trigger,
   onClose
 }: {
   t: DemoTokens
@@ -33,6 +34,8 @@ export function PopupMenu({
   rows: MenuRow[]
   /** Its corner, from the one of the demo. */
   at: { x: number; y: number }
+  /** The button that opens it, which closes it on its own. */
+  trigger?: HTMLElement | null
   onClose: () => void
 }) {
   const menu = useRef<HTMLDivElement>(null)
@@ -41,7 +44,9 @@ export function PopupMenu({
   useEffect(() => {
     buttons.current[0]?.focus({ preventScroll: true })
     const press = (e: PointerEvent) => {
-      if (!menu.current?.contains(e.target as Node)) onClose()
+      const target = e.target as Node
+      if (!menu.current?.contains(target) && !trigger?.contains(target))
+        onClose()
     }
     // After the press that opened it.
     const id = window.setTimeout(

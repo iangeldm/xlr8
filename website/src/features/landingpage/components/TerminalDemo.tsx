@@ -36,6 +36,7 @@ import {
 } from "./terminal-demo/chrome"
 import {
   type CommandBlock,
+  type GitState,
   type ShellAction,
   benchLines,
   newId
@@ -107,6 +108,11 @@ interface Group {
 
 /** The folder of the project that the panels show. */
 const PROJECT = "~/dev/xlr8"
+
+/** What changed in the folder of the terminals on `main`. */
+const OTHER_FOLDER_CHANGES: GitState["changes"] = [
+  { path: "app/page.tsx", badge: "M", staged: false }
+]
 
 const PWSH_BLOCKS: CommandBlock[] = [
   {
@@ -264,7 +270,11 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     y: number
   } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
-  const [palette, setPalette] = useState<PaletteMode | null>(null)
+  const [palette, setPalette] = useState<{
+    mode: PaletteMode
+    /** A new one each time it opens, so it starts empty. */
+    id: string
+  } | null>(null)
   const beforePalette = useRef<HTMLElement | null>(null)
   const Palette = useLazy(() => import("./terminal-demo/Palette"), !!palette)
 
@@ -326,6 +336,14 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           deleted: changes.reduce((sum, c) => sum + c.removed, 0)
         }
       : tab
+
+  /** The same for `git status`. Only the folder of the demo has real files. */
+  const shellGit = (tab: DemoTab): GitState => ({
+    branch: tab.branch,
+    ahead: gitOf(tab).ahead,
+    changes:
+      tab.branch === BRANCH ? changes : tab.dirty ? OTHER_FOLDER_CHANGES : []
+  })
 
   const tabLabel = (tab: DemoTab): { title: string; brand: BrandName } => {
     if (tab.kind === "claude") return { title: "Claude Code", brand: "claude" }
@@ -527,9 +545,19 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     setCover(null)
   }
 
+  /** The demo takes the focus when what had it inside goes away. */
+  const keepFocus = () => {
+    const root = rootRef.current
+    if (!root?.contains(document.activeElement)) return
+    window.setTimeout(() => {
+      if (document.activeElement === document.body)
+        root.focus({ preventScroll: true })
+    }, 0)
+  }
+
   const openPalette = (mode: PaletteMode) => {
     if (!palette) beforePalette.current = document.activeElement as HTMLElement
-    setPalette(mode)
+    setPalette({ mode, id: newId("palette") })
   }
 
   const closePalette = () => {
@@ -1188,7 +1216,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
                 locale={locale}
                 t={t}
                 cwd={tab.cwd}
-                branch={tab.branch}
+                git={shellGit(tab)}
                 initialBlocks={tab.blocks ?? []}
                 bootServer={tab.bootServer}
                 browserHit={serverTabId === tab.id ? browserHit : null}
@@ -1443,6 +1471,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           label={es ? "Menú de xlr8" : "xlr8 menu"}
           rows={appRows()}
           at={{ x: 78, y: 38 }}
+          trigger={menuButton.current}
           onClose={() => {
             setAppMenu(false)
             menuButton.current?.focus({ preventScroll: true })
@@ -1455,14 +1484,18 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           label={es ? "Menú del panel" : "Panel menu"}
           rows={panelRows(panelMenu.panel)}
           at={panelMenu}
-          onClose={() => setPanelMenu(null)}
+          onClose={() => {
+            setPanelMenu(null)
+            keepFocus()
+          }}
         />
       )}
       {palette && Palette && (
         <Palette
           t={t}
           es={es}
-          mode={palette}
+          key={palette.id}
+          mode={palette.mode}
           files={filesOf(repo)}
           actions={paletteActions()}
           onOpenFile={openFile}
@@ -1474,7 +1507,10 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           t={t}
           es={es}
           notice={notice}
-          onClose={() => setNotice(null)}
+          onClose={() => {
+            setNotice(null)
+            keepFocus()
+          }}
         />
       )}
     </div>
