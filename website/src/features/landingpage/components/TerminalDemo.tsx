@@ -16,11 +16,16 @@ import {
   TerminalHeader,
   tile
 } from "./terminal-demo/Mosaic"
+import type { PaletteAction, PaletteMode } from "./terminal-demo/Palette"
+import type { Section } from "./terminal-demo/ProjectPanel"
 import SessionsPanel, {
   type SessionGroup,
   type SessionWindow
 } from "./terminal-demo/SessionsPanel"
-import ShellSession, { type BrowserHit } from "./terminal-demo/ShellSession"
+import ShellSession, {
+  type BrowserHit,
+  type RunRequest
+} from "./terminal-demo/ShellSession"
 import ToolsPanel, { type ToolsTab } from "./terminal-demo/ToolsPanel"
 import {
   BrowserPanel,
@@ -32,9 +37,11 @@ import {
 import {
   type CommandBlock,
   type ShellAction,
-  benchLines
+  benchLines,
+  newId
 } from "./terminal-demo/commands"
 import { BrandLogo, type BrandName, LucideIcon } from "./terminal-demo/icons"
+import { useLazy } from "./terminal-demo/lazy"
 import { BarButton } from "./terminal-demo/parts"
 import {
   DARK_TOKENS,
@@ -49,8 +56,11 @@ import {
   INITIAL_COMMITS,
   type Repo,
   changesOf,
+  envOf,
   fileOf,
-  initialRepo
+  filesOf,
+  initialRepo,
+  missingEnv
 } from "./terminal-demo/workspace"
 
 /*
@@ -59,7 +69,8 @@ import {
  * layout: the top bar (`xlr8`, which opens the menu of the app, and what is
  * in use), the Sessions panel with its groups, the mosaic of the shown
  * group's windows (terminals, the code editor, the diff), the status line
- * under it and the tools panel (Files, Source Control, Browser). Under 768 px
+ * under it and the tools panel (Files, Source Control, Project, Browser). The
+ * quick search opens with its shortcuts or from the menu. Under 768 px
  * the panels are hidden: the menu opens each one in the place of the mosaic.
  */
 
@@ -93,6 +104,9 @@ interface Group {
   owner: Partial<Record<"file" | "diff", string>>
   focused: PaneKey
 }
+
+/** The folder of the project that the panels show. */
+const PROJECT = "~/dev/xlr8"
 
 const PWSH_BLOCKS: CommandBlock[] = [
   {
@@ -250,6 +264,9 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     y: number
   } | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [palette, setPalette] = useState<PaletteMode | null>(null)
+  const beforePalette = useRef<HTMLElement | null>(null)
+  const Palette = useLazy(() => import("./terminal-demo/Palette"), !!palette)
 
   /* Sessions, groups and the mosaic */
   const [tabs, setTabs] = useState<DemoTab[]>(INITIAL_TABS)
@@ -261,12 +278,22 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     "tab-pnpm": true
   })
   const [counter, setCounter] = useState(0)
+  /** What the Project tab runs, and in which terminal. */
+  const [run, setRun] = useState<(RunRequest & { tab: string }) | null>(null)
 
   /* Repository */
   const [repo, setRepo] = useState<Repo>(initialRepo)
   const changes = useMemo(() => changesOf(repo), [repo])
   const [commits, setCommits] = useState<Commit[]>(INITIAL_COMMITS)
   const [ahead, setAhead] = useState(2)
+
+  /* Project */
+  const env = useMemo(() => envOf(repo), [repo])
+  const [folded, setFolded] = useState<Partial<Record<Section, boolean>>>({})
+  const ProjectPanel = useLazy(
+    () => import("./terminal-demo/ProjectPanel"),
+    toolsTab === "project"
+  )
 
   /* Browser */
   const [browserPath, setBrowserPath] = useState("/")
@@ -381,7 +408,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         id,
         group: target,
         kind: "shell",
-        cwd: "~/dev/xlr8",
+        cwd: PROJECT,
         branch: BRANCH,
         dirty: true,
         ahead: 2,
@@ -393,6 +420,17 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     setShownGroup(target)
     updateGroup(target, (g) => ({ ...g, focused: `t:${id}` }))
     showPane(`t:${id}`)
+    return id
+  }
+
+  /** Runs in the focused terminal if it can, or in another of the project. */
+  const runInTerminal = (command: string) => {
+    if (command === "pnpm dev" && serverTabId) return showSession(serverTabId)
+    const free = (tab: DemoTab | null) =>
+      tab?.kind === "shell" && tab.cwd === PROJECT && !servers[tab.id]
+    const target = free(focusedTab) ? focusedTab : tabs.find(free)
+    if (target) showSession(target.id)
+    setRun({ id: newId("run"), tab: target?.id ?? newTerminal(), command })
   }
 
   const newGroup = () => {
@@ -489,6 +527,30 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     setCover(null)
   }
 
+  const openPalette = (mode: PaletteMode) => {
+    if (!palette) beforePalette.current = document.activeElement as HTMLElement
+    setPalette(mode)
+  }
+
+  const closePalette = () => {
+    setPalette(null)
+    const before = beforePalette.current
+    const back = before?.isConnected ? before : rootRef.current
+    back?.focus({ preventScroll: true })
+  }
+
+  /** Its shortcuts work with the focus in the demo: the page keeps its own. */
+  const onShortcut = (e: KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "p")
+      return
+    e.preventDefault()
+    setAppMenu(false)
+    openPalette(e.shiftKey ? "actions" : "files")
+  }
+
+  const appOnly = (name: string, doc: string) => () =>
+    setNotice({ kind: "app-only", name, doc })
+
   /* The rows and the order of `src/app/app_menu.rs`. */
   const appRows = (): MenuRow[] => {
     const panelRow = (
@@ -537,12 +599,13 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
       {
         label: "Extensions",
         icon: "blocks",
-        run: () =>
-          setNotice({
-            kind: "app-only",
-            name: "Extensions",
-            doc: "extensions"
-          })
+        run: appOnly("Extensions", "extensions")
+      },
+      {
+        label: "Command Palette",
+        icon: "search",
+        shortcut: "Ctrl+Shift+P",
+        run: () => openPalette("actions")
       },
       {
         label: "New Terminal",
@@ -561,6 +624,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
       panelRow("Tools Panel", "panel-right", "Ctrl+Alt+B", "tools"),
       tabRow("Files", "files", "files", "Ctrl+Shift+E"),
       tabRow("Source Control", "git-branch", "scm", "Ctrl+Shift+X"),
+      tabRow("Project", "folder-cog", "project", "Ctrl+Shift+J"),
       tabRow("Browser", "globe", "browser"),
       {
         label: "Stats",
@@ -572,8 +636,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
       {
         label: "Remote",
         icon: "smartphone",
-        run: () =>
-          setNotice({ kind: "app-only", name: "Remote", doc: "remote" })
+        run: appOnly("Remote", "remote")
       },
       {
         label: "Check for Updates",
@@ -592,6 +655,66 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         group: true,
         run: () => setClosed(true)
       }
+    ]
+  }
+
+  /** The actions of the palette, with the names the app gives them. */
+  const paletteActions = (): PaletteAction[] => {
+    const names: Record<string, string> = {
+      Sessions: "Toggle Sessions",
+      "Tools Panel": "Toggle Tools Panel",
+      Project: "Project: Open Panel"
+    }
+    const outside = [
+      "About xlr8",
+      "Command Palette",
+      "Check for Updates",
+      "Documentation",
+      "Exit xlr8"
+    ]
+    return [
+      {
+        label: "Quick Open",
+        icon: "file",
+        shortcut: "Ctrl+P",
+        run: () => openPalette("files")
+      },
+      ...appRows()
+        .filter((row) => !outside.includes(row.label))
+        .map(({ label, icon, shortcut, run }) => ({
+          label: names[label] ?? label,
+          icon,
+          shortcut,
+          run
+        })),
+      {
+        label: "API: Open Panel",
+        icon: "send",
+        run: appOnly("API", "api-client")
+      },
+      {
+        label: "SQL: Open Panel",
+        icon: "database",
+        run: appOnly("SQL", "sql-client")
+      },
+      {
+        label: "New Tab: SSH: demo-server",
+        category: "Profile",
+        icon: "server",
+        run: appOnly("SSH", "ssh")
+      },
+      ...["xlr8 Dark", "xlr8 Light"].map((theme, i) => ({
+        label: theme,
+        category: "Theme",
+        icon: "settings" as const,
+        run: () => setLightTheme(i === 1)
+      })),
+      ...tabs.map((tab, i) => ({
+        label: tabLabel(tab).title,
+        category: `Tab ${i + 1}`,
+        icon: "square-terminal" as const,
+        run: () => showSession(tab.id)
+      }))
     ]
   }
 
@@ -895,6 +1018,29 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         activePath={activePath}
         activeMode={focusedKey === "diff" ? (group?.diff?.mode ?? null) : null}
         serversCount={serverTabId ? 1 : 0}
+        alerts={missingEnv(env).length > 0 ? 1 : 0}
+        project={
+          ProjectPanel && (
+            <ProjectPanel
+              t={t}
+              es={es}
+              env={env}
+              serving={Boolean(serverTabId)}
+              folded={folded}
+              onFold={(section) =>
+                setFolded((f) => ({ ...f, [section]: !f[section] }))
+              }
+              onRun={runInTerminal}
+              onOpenEnv={() => openFile(".env")}
+              onOpenBrowser={() => openTools("browser")}
+              onShowServer={() => serverTabId && showSession(serverTabId)}
+              onKillServer={() =>
+                serverTabId &&
+                setRun({ id: newId("run"), tab: serverTabId, command: null })
+              }
+            />
+          )
+        }
         browser={
           <BrowserPanel
             t={t}
@@ -1046,6 +1192,8 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
                 initialBlocks={tab.blocks ?? []}
                 bootServer={tab.bootServer}
                 browserHit={serverTabId === tab.id ? browserHit : null}
+                request={run?.tab === tab.id ? run : null}
+                onRequestTaken={() => setRun(null)}
                 onAction={onShellAction}
                 onServer={(on) => setServers((s) => ({ ...s, [tab.id]: on }))}
               />
@@ -1060,6 +1208,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     <div
       ref={rootRef}
       tabIndex={-1}
+      onKeyDown={onShortcut}
       class={`relative overflow-hidden rounded-[10px] border outline-none ${
         resizing ? "cursor-col-resize select-none" : ""
       }`}
@@ -1307,6 +1456,17 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           rows={panelRows(panelMenu.panel)}
           at={panelMenu}
           onClose={() => setPanelMenu(null)}
+        />
+      )}
+      {palette && Palette && (
+        <Palette
+          t={t}
+          es={es}
+          mode={palette}
+          files={filesOf(repo)}
+          actions={paletteActions()}
+          onOpenFile={openFile}
+          onClose={closePalette}
         />
       )}
       {notice && (

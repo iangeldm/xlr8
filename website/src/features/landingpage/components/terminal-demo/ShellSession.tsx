@@ -24,6 +24,13 @@ import { type DemoTokens, formatDuration, nowHHMM, withAlpha } from "./tokens"
  * `Direct input` strip.
  */
 
+/** Something another part of the window asks of a terminal. */
+export interface RunRequest {
+  id: string
+  /** `null` stops what runs. */
+  command: string | null
+}
+
 export interface BrowserHit {
   id: number
   path: string
@@ -37,6 +44,8 @@ export default function ShellSession({
   initialBlocks,
   bootServer = false,
   browserHit,
+  request,
+  onRequestTaken,
   onAction,
   onServer
 }: {
@@ -47,6 +56,8 @@ export default function ShellSession({
   initialBlocks: CommandBlock[]
   bootServer?: boolean
   browserHit: BrowserHit | null
+  request: RunRequest | null
+  onRequestTaken: () => void
   /** Navigation the window handles (views, panels, other sessions). */
   onAction: (action: ShellAction) => void
   onServer?: (running: boolean) => void
@@ -134,7 +145,7 @@ export default function ShellSession({
     return match ? match.slice(typed.length) : ""
   }, [input])
 
-  const interrupt = () => {
+  const stop = () => {
     if (!running) return
     setBlocks((prev) =>
       prev.map((b) =>
@@ -148,6 +159,10 @@ export default function ShellSession({
           : b
       )
     )
+  }
+
+  const interrupt = () => {
+    stop()
     window.setTimeout(
       () => editorRef.current?.focus({ preventScroll: true }),
       0
@@ -201,6 +216,13 @@ export default function ShellSession({
     }
     onAction(action)
   }
+
+  useEffect(() => {
+    if (!request) return
+    if (request.command === null) stop()
+    else execute(request.command)
+    onRequestTaken()
+  }, [request?.id])
 
   const copy = async (key: string, text: string) => {
     await copyToClipboard(text)

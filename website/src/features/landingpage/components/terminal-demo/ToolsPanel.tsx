@@ -22,16 +22,17 @@ import {
 } from "./workspace"
 
 /*
- * The tools panel: Files, Source Control and the built-in browser as tabs of
- * one side panel, docked at the right by default. What moves or closes it is
- * in the right-click menu of its header.
+ * The tools panel: Files, Source Control, Project and the built-in browser as
+ * tabs of one side panel, docked at the right by default. What moves or closes
+ * it is in the right-click menu of its header.
  */
 
-export type ToolsTab = "files" | "scm" | "browser"
+export type ToolsTab = "files" | "scm" | "project" | "browser"
 
 const TAB_META: Record<ToolsTab, { title: string; icon: IconName }> = {
   files: { title: "Files", icon: "files" },
   scm: { title: "Source Control", icon: "git-branch" },
+  project: { title: "Project", icon: "folder-cog" },
   browser: { title: "Browser", icon: "globe" }
 }
 
@@ -62,6 +63,9 @@ export interface ToolsPanelProps {
   /** The view of the active diff. */
   activeMode: DiffMode | null
   serversCount: number
+  /** The Project tab, with how many alerts it has. */
+  project: ComponentChildren
+  alerts: number
   browser: ComponentChildren
 }
 
@@ -90,13 +94,14 @@ export default function ToolsPanel(props: ToolsPanelProps) {
                 (key === "scm" && props.changes.length > 0) ||
                 (key === "browser" && props.serversCount > 0)
               }
+              alerts={key === "project" ? props.alerts : 0}
               onClick={() => setTab(key)}
             />
           ))}
         </div>
       </div>
 
-      {tab !== "browser" && (
+      {(tab === "files" || tab === "scm") && (
         <div class="px-2 pt-2">
           <SearchField
             t={t}
@@ -129,6 +134,7 @@ export default function ToolsPanel(props: ToolsPanelProps) {
             filter={filter}
           />
         )}
+        {tab === "project" && props.project}
         {tab === "browser" && props.browser}
       </div>
     </div>
@@ -141,6 +147,7 @@ function ToolsTabButton({
   icon,
   selected,
   dot,
+  alerts,
   onClick
 }: {
   t: DemoTokens
@@ -148,6 +155,7 @@ function ToolsTabButton({
   icon: IconName
   selected: boolean
   dot: boolean
+  alerts: number
   onClick: () => void
 }) {
   const [hover, setHover] = useState(false)
@@ -176,6 +184,14 @@ function ToolsTabButton({
           class="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full"
           style={{ background: t.accent }}
         />
+      )}
+      {alerts > 0 && (
+        <span
+          class="absolute top-0 right-0 text-[10px] leading-3 font-semibold tabular-nums"
+          style={{ color: t.error }}
+        >
+          {alerts}
+        </span>
       )}
     </button>
   )

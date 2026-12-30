@@ -324,7 +324,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Cubre: AC-11, AC-12, AC-15
   - Commit: `feat(website): stage hunks and edit files in the demo`
 
-- [ ] **Paso 9: Project y paleta de la demo**
+- [x] **Paso 9: Project y paleta de la demo**
   - Archivos: `terminal-demo/ProjectPanel.tsx` (nuevo), `terminal-demo/Palette.tsx` (nuevo), `TerminalDemo.tsx`, `ToolsPanel.tsx`, `ShellSession.tsx`.
   - Hacer: las cinco secciones de Project, la paleta con sus dos modos, los avisos de lo que solo está en la aplicación y la carga con `import()`.
   - Comprobar: `Ctrl+P` fuera de la demo sigue abriendo la impresión del navegador.
@@ -440,3 +440,4 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 - 2026-12-29: paso 1. Diferencias que no cambian el resultado: cada programa se abre una vez antes de medir, sin contar; un porcentaje solo se repite si varía más de un 25 % y más de 0,5 puntos; en VS Code se ajustan también `terminal.integrated.hideOnStartup` y `enablePersistentSessions`, para que haya un solo terminal; en Warp se apaga `restore_session` durante la medición. Warp abre siempre una pestaña vacía propia junto a la de la sonda, y no se puede evitar: sus dos shells cuentan y se explica en la nota. `-Only` elige programas.
 - 2026-12-29: paso 2. Se midió tres veces. Las dos primeras no se publican: el portátil estaba en su modo silencioso y cambiaba de velocidad, y la segunda se cortó cuando algo vació `%TEMP%` y borró los programas. Se publica la tercera, en modo rendimiento y decidida antes de ver sus cifras. La velocidad siguió cambiando, y el informe lo dice. `bench-compare.ps1` cambia en este paso: las repeticiones también rotan entre programas, el registro anota la velocidad del procesador y un programa que no abre queda con su motivo.
 - 2026-12-30: paso 8. La demo guarda de cada archivo su texto en el último commit, en el índice y en disco; los cambios, las insignias y los `+N −M` se calculan de ahí, en vez de tener una lista escrita. `design.rs` tiene unas líneas más para que sus dos hunks queden separados.
+- 2026-12-30: paso 9. Al cargar Project y la paleta aparte, el código propio de la demo queda en varios archivos: su peso inicial es la suma de todos, 38,2 KB.

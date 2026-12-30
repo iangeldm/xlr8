@@ -85,7 +85,13 @@ export const DEMO_COMMANDS = [
   "cat Cargo.toml",
   "claude",
   "codex",
+  "cargo build",
+  "cargo check",
+  "cargo test",
+  "cargo clippy",
   "pnpm dev",
+  "pnpm build",
+  "pnpm lint",
   "stats",
   "browser",
   "settings",
@@ -159,6 +165,55 @@ export function requestLines(path: string, firstVisit: boolean): Line[] {
   return lines
 }
 
+/** What the tasks of the project print, and how long they take. */
+const TASK_OUTPUT: Record<string, [ms: number, lines: Line[]]> = {
+  "cargo build": cargo("Compiling", "dev", 6_240),
+  "cargo build --release": cargo("Compiling", "release", 94_300),
+  "cargo check": cargo("Checking", "dev", 2_310),
+  "cargo clippy": cargo("Checking", "dev", 3_080),
+  "cargo test": cargo("Compiling", "test", 8_450, [
+    [],
+    [
+      { text: "test result: " },
+      { text: "ok", tone: "green" },
+      { text: ". 148 passed; 0 failed; finished in 1.41s" }
+    ]
+  ]),
+  "pnpm build": [
+    12_600,
+    [
+      L("> next build", "dim"),
+      [{ text: " ✓", tone: "green" }, { text: " Compiled successfully" }]
+    ]
+  ],
+  "pnpm lint": [
+    2_900,
+    [L("> next lint", "dim"), L("✔ No ESLint warnings or errors", "green")]
+  ]
+}
+
+function cargo(
+  verb: string,
+  profile: string,
+  ms: number,
+  more: Line[] = []
+): [number, Line[]] {
+  return [
+    ms,
+    [
+      [
+        { text: verb.padStart(12), tone: "green", bold: true },
+        { text: ` xlr8 v${release.version}` }
+      ],
+      [
+        { text: "    Finished", tone: "green", bold: true },
+        { text: ` \`${profile}\` profile in ${(ms / 1000).toFixed(2)}s` }
+      ],
+      ...more
+    ]
+  ]
+}
+
 export function runCommand(raw: string, locale: Locale): ShellAction {
   const es = locale === "es"
   const lower = raw.trim().toLowerCase()
@@ -173,6 +228,12 @@ export function runCommand(raw: string, locale: Locale): ShellAction {
   if (lower === "claude") return { kind: "session", mode: "claude" }
   if (lower === "codex") return { kind: "session", mode: "codex" }
   if (lower === "pnpm dev" || lower === "npm run dev") return { kind: "server" }
+
+  const task = TASK_OUTPUT[lower]
+  if (task) {
+    const [durationMs, lines] = task
+    return { kind: "block", exitCode: 0, durationMs, lines }
+  }
 
   if (lower === "help") {
     const row = (cmd: string, desc: string): Line => [

@@ -120,6 +120,7 @@ export const FILE_TREE: TreeNode[] = [
       { name: "main.rs", path: "src/main.rs" }
     ]
   },
+  { name: ".env", path: ".env" },
   { name: ".gitignore", path: ".gitignore" },
   { name: "Cargo.lock", path: "Cargo.lock" },
   { name: "Cargo.toml", path: "Cargo.toml" },
@@ -171,6 +172,9 @@ export const INITIAL_COMMITS: Commit[] = [
 
 /* Contents the editor shows. */
 const FILE_CONTENTS: Record<string, string> = {
+  ".env": `DATABASE_URL=postgres://demo:demo@localhost:5432/demo
+API_KEY=sk-demo-0000
+LOG_LEVEL=debug`,
   "Cargo.toml": `[package]
 name = "xlr8"
 version = "${release.version}"
@@ -320,14 +324,51 @@ export function sidesOf(
 
 export function changesOf(repo: Repo): Change[] {
   return Object.entries(repo).flatMap(([path, file]) =>
-    (["staged", "unstaged"] as const).flatMap((mode) => {
-      const [before, after] = sidesOf(file, mode)
-      if (before === after) return []
-      const staged = mode === "staged"
-      const badge: GitBadge =
-        before === null ? (staged ? "A" : "U") : after === null ? "D" : "M"
-      return [{ path, badge, staged, ...countRows(diffRows(before, after)) }]
-    })
+    // `.env` is in `.gitignore`.
+    (path === ".env" ? [] : (["staged", "unstaged"] as const)).flatMap(
+      (mode) => {
+        const [before, after] = sidesOf(file, mode)
+        if (before === after) return []
+        const staged = mode === "staged"
+        const badge: GitBadge =
+          before === null ? (staged ? "A" : "U") : after === null ? "D" : "M"
+        return [{ path, badge, staged, ...countRows(diffRows(before, after)) }]
+      }
+    )
+  )
+}
+
+/** The variables that `.env.example` names. */
+const ENV_NAMES = ["DATABASE_URL", "API_KEY", "LOG_LEVEL", "SENTRY_DSN"]
+
+export interface EnvEntry {
+  name: string
+  /** `null` when `.env` does not have it. */
+  value: string | null
+}
+
+export function envOf(repo: Repo): EnvEntry[] {
+  const lines = (repo[".env"]?.work ?? "").split("\n")
+  return ENV_NAMES.map((name) => ({
+    name,
+    value:
+      lines
+        .find((line) => line.startsWith(`${name}=`))
+        ?.slice(name.length + 1) ?? null
+  }))
+}
+
+export const missingEnv = (env: EnvEntry[]): string[] =>
+  env.filter((entry) => entry.value === null).map((entry) => entry.name)
+
+/** The files of the project, for the quick search. */
+export function filesOf(repo: Repo, nodes = FILE_TREE): string[] {
+  return nodes.flatMap((node) =>
+    node.dir
+      ? filesOf(repo, node.children ?? [])
+      : repo[node.path]?.work === null
+        ? []
+        : [node.path]
   )
 }
 

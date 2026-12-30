@@ -2,6 +2,14 @@ import type { JSX } from "preact"
 
 /* Lucide icons used by xlr8's interface (`src/ui/icons.rs`). */
 export type IconName =
+  | "folder-cog"
+  | "eye"
+  | "eye-off"
+  | "play"
+  | "triangle-alert"
+  | "database"
+  | "send"
+  | "server"
   | "square-terminal"
   | "terminal"
   | "list-tree"
@@ -43,6 +51,90 @@ export type IconName =
   | "power"
 
 const PATHS: Record<IconName, JSX.Element> = {
+  "folder-cog": (
+    <>
+      <circle
+        cx="18"
+        cy="18"
+        r="3"
+      />
+      <path d="M10.3 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.98a2 2 0 0 1 1.69.9l.66 1.2A2 2 0 0 0 12 6h8a2 2 0 0 1 2 2v3.3" />
+      <path d="m14.305 19.53.923-.382" />
+      <path d="m15.228 16.852-.923-.383" />
+      <path d="m16.852 15.228-.383-.923" />
+      <path d="m16.852 20.772-.383.924" />
+      <path d="m19.148 15.228.383-.923" />
+      <path d="m19.53 21.696-.382-.924" />
+      <path d="m20.772 16.852.924-.383" />
+      <path d="m20.772 19.148.924.383" />
+    </>
+  ),
+  eye: (
+    <>
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <circle
+        cx="12"
+        cy="12"
+        r="3"
+      />
+    </>
+  ),
+  "eye-off": (
+    <>
+      <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+      <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+      <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+      <path d="m2 2 20 20" />
+    </>
+  ),
+  play: (
+    <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />
+  ),
+  "triangle-alert": (
+    <>
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </>
+  ),
+  database: (
+    <>
+      <ellipse
+        cx="12"
+        cy="5"
+        rx="9"
+        ry="3"
+      />
+      <path d="M3 5V19A9 3 0 0 0 21 19V5" />
+      <path d="M3 12A9 3 0 0 0 21 12" />
+    </>
+  ),
+  send: (
+    <>
+      <path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" />
+      <path d="m21.854 2.147-10.94 10.939" />
+    </>
+  ),
+  server: (
+    <>
+      <rect
+        width="20"
+        height="8"
+        x="2"
+        y="2"
+        rx="2"
+      />
+      <rect
+        width="20"
+        height="8"
+        x="2"
+        y="14"
+        rx="2"
+      />
+      <path d="M6 6h.01" />
+      <path d="M6 18h.01" />
+    </>
+  ),
   "square-terminal": (
     <>
       <path d="m7 11 2-2-2-2" />
