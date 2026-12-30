@@ -37,7 +37,7 @@ const copy =
       }
 ---
 
-<section class="border-t border-xlr8-border/60 bg-black py-28 sm:py-36">
+<section class="bg-xlr8-bg py-28 sm:py-36">
   <div
     data-gsap="reveal"
     class="mx-auto max-w-3xl px-4 text-center sm:px-6"
@@ -54,7 +54,7 @@ const copy =
           <li>
             <a
               href={main.url}
-              class="inline-flex items-center gap-2 rounded-full bg-xlr8-blue px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-xlr8-accent-hover"
+              class="inline-flex items-center gap-2 rounded-md bg-xlr8-blue px-6 py-3 text-sm font-semibold text-xlr8-on-accent transition-colors hover:bg-xlr8-accent-hover"
             >
               <svg
                 width="15"
@@ -72,9 +72,7 @@ const copy =
                 <path d="M5 21h14" />
               </svg>
               <span>{PLATFORM_LABELS[platform]}</span>
-              <span class="font-mono text-xs font-normal opacity-70">
-                {main.format}
-              </span>
+              <span class="font-mono text-xs font-normal">{main.format}</span>
             </a>
           </li>
         )
@@ -87,7 +85,7 @@ const copy =
         href={RELEASE_PAGE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        class="underline decoration-xlr8-border underline-offset-4 transition-colors hover:text-white"
+        class="underline decoration-xlr8-dim underline-offset-4 transition-colors hover:text-xlr8-fg"
       >
         {copy.allDownloads}
       </a>
@@ -98,7 +96,7 @@ const copy =
         href={githubUrl}
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-flex items-center gap-2 rounded-full border border-xlr8-border bg-[#0a0a0a] px-5 py-2.5 text-sm font-medium text-xlr8-fg transition-colors hover:border-xlr8-blue hover:text-white"
+        class="inline-flex items-center gap-2 rounded-md bg-xlr8-elevated px-5 py-2.5 text-sm font-medium text-xlr8-fg transition-colors hover:bg-xlr8-border"
       >
         <svg
           width="14"
@@ -118,7 +116,7 @@ const copy =
 
       <a
         href={docsHref}
-        class="inline-flex items-center gap-1.5 rounded-full border border-xlr8-border bg-[#0a0a0a] px-5 py-2.5 text-sm font-medium text-xlr8-fg transition-colors hover:border-xlr8-blue hover:text-white"
+        class="inline-flex items-center gap-1.5 rounded-md bg-xlr8-elevated px-5 py-2.5 text-sm font-medium text-xlr8-fg transition-colors hover:bg-xlr8-border"
       >
         <span>{copy.docsCta}</span>
         <span aria-hidden="true">→</span>

@@ -497,38 +497,22 @@ const depthStyleMap: Record<
   {
     opacity: string
     blur: string
-    surface: string
-    border: string
-    shadow: string
-    radius: string
     iconScale: string
   }
 > = {
   near: {
     opacity: "opacity-[0.82]",
     blur: "",
-    surface: "bg-[#0d0d0f]/95",
-    border: "border-[#2a2a2e]",
-    shadow: "shadow-[0_18px_42px_rgba(0,0,0,0.78)]",
-    radius: "rounded-[14px]",
     iconScale: "h-[52%] w-[52%]"
   },
   mid: {
     opacity: "opacity-[0.64]",
     blur: "blur-[0.25px]",
-    surface: "bg-[#0b0b0e]/90",
-    border: "border-[#26262b]",
-    shadow: "shadow-[0_12px_28px_rgba(0,0,0,0.65)]",
-    radius: "rounded-[12px]",
     iconScale: "h-[50%] w-[50%]"
   },
   far: {
     opacity: "opacity-[0.44]",
     blur: "blur-[0.75px]",
-    surface: "bg-[#09090c]/82",
-    border: "border-[#222228]",
-    shadow: "shadow-[0_6px_16px_rgba(0,0,0,0.5)]",
-    radius: "rounded-[10px]",
     iconScale: "h-[48%] w-[48%]"
   }
 }
@@ -562,11 +546,7 @@ const depthStyleMap: Record<
           data-float-rot={tile.floatRot}
           data-base-rot={tile.rotate}
           class:list={[
-            "hero-mosaic-card flex items-center justify-center border",
-            style.surface,
-            style.border,
-            style.shadow,
-            style.radius,
+            "hero-mosaic-card flex items-center justify-center rounded-[10px] bg-xlr8-elevated",
             style.opacity,
             style.blur
           ]}

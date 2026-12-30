@@ -14,16 +14,17 @@ interface ThemePreset {
   green: string
 }
 
+/** The two of xlr8 have the colors of assets/themes/xlr8-{dark,light}.json. */
 const PRESETS: ThemePreset[] = [
   {
     id: "xlr8-dark",
     name: "xlr8 Dark",
     bg: "#000000",
-    surface: "#0d0d0d",
-    border: "#262626",
-    fg: "#ffffff",
-    muted: "#9ca3af",
-    accent: "#519afd",
+    surface: "#0e0e0e",
+    border: "#202020",
+    fg: "#f5f5f5",
+    muted: "#a3a3a3",
+    accent: "#61a4ff",
     green: "#3fb950"
   },
   {
@@ -74,18 +75,18 @@ const PRESETS: ThemePreset[] = [
     id: "xlr8-light",
     name: "xlr8 Light",
     bg: "#ffffff",
-    surface: "#f5f5f5",
-    border: "#e5e5e5",
-    fg: "#171717",
-    muted: "#6b7280",
-    accent: "#2563eb",
-    green: "#16a34a"
+    surface: "#f0f0f0",
+    border: "#dbdbdb",
+    fg: "#0a0a0a",
+    muted: "#5c5c5c",
+    accent: "#61a4ff",
+    green: "#1a7f37"
   }
 ]
 
 const ACCENT_SWATCHES = {
   en: [
-    { label: "Blue", hex: "#519afd" },
+    { label: "Blue", hex: "#61a4ff" },
     { label: "Violet", hex: "#bc8cff" },
     { label: "Emerald", hex: "#3fb950" },
     { label: "Amber", hex: "#f69220" },
@@ -93,7 +94,7 @@ const ACCENT_SWATCHES = {
     { label: "Cyan", hex: "#39c5cf" }
   ],
   es: [
-    { label: "Azul", hex: "#519afd" },
+    { label: "Azul", hex: "#61a4ff" },
     { label: "Violeta", hex: "#bc8cff" },
     { label: "Esmeralda", hex: "#3fb950" },
     { label: "Ámbar", hex: "#f69220" },
@@ -181,7 +182,7 @@ export default function ThemePlayground({ locale = "en" }: Props) {
   return (
     <div class="space-y-8">
       {/* Clean inline studio controls — no heavy boxes */}
-      <div class="flex flex-wrap items-center justify-between gap-6 border-y border-xlr8-border/60 py-5">
+      <div class="flex flex-wrap items-center justify-between gap-6">
         {/* Theme selector pills */}
         <div class="flex flex-wrap items-center gap-1.5">
           {PRESETS.map((p) => {
@@ -194,14 +195,14 @@ export default function ThemePlayground({ locale = "en" }: Props) {
                   setPresetId(p.id)
                   setCustomAccent(null)
                 }}
-                class={`inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs transition-colors ${
+                class={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-xs transition-colors ${
                   active
-                    ? "bg-xlr8-blue font-semibold text-white"
-                    : "text-xlr8-muted hover:bg-[#121212] hover:text-white"
+                    ? "bg-xlr8-elevated font-medium text-xlr8-fg"
+                    : "text-xlr8-muted hover:text-xlr8-fg"
                 }`}
               >
                 <span
-                  class="h-2.5 w-2.5 rounded-full ring-1 ring-white/20"
+                  class="h-2.5 w-2.5 rounded-full ring-1 ring-xlr8-fg/20"
                   style={{ backgroundColor: p.bg }}
                   aria-hidden="true"
                 />
@@ -229,7 +230,7 @@ export default function ThemePlayground({ locale = "en" }: Props) {
                   onClick={() => setCustomAccent(sw.hex)}
                   class={`h-4 w-4 rounded-full transition-transform hover:scale-125 ${
                     selected
-                      ? "scale-125 ring-2 ring-white ring-offset-2 ring-offset-black"
+                      ? "scale-125 ring-2 ring-xlr8-fg ring-offset-2 ring-offset-xlr8-bg"
                       : ""
                   }`}
                   style={{ backgroundColor: sw.hex }}
@@ -238,20 +239,15 @@ export default function ThemePlayground({ locale = "en" }: Props) {
             })}
           </div>
 
-          <span
-            class="hidden h-4 w-px bg-xlr8-border sm:inline-block"
-            aria-hidden="true"
-          />
-
           <div class="flex items-center gap-1 font-mono text-[11px]">
             {copy.positions.map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setSidebarPos(opt.id)}
-                class={`rounded-full px-2.5 py-1 transition-colors ${
+                class={`rounded-md px-2.5 py-1 transition-colors ${
                   sidebarPos === opt.id
-                    ? "bg-[#1c1c1c] text-white"
+                    ? "bg-xlr8-elevated text-xlr8-fg"
                     : "text-xlr8-dim hover:text-xlr8-fg"
                 }`}
               >
@@ -266,9 +262,9 @@ export default function ThemePlayground({ locale = "en" }: Props) {
                 key={sz}
                 type="button"
                 onClick={() => setFontSize(sz)}
-                class={`rounded-full px-2 py-1 tabular-nums transition-colors ${
+                class={`rounded-md px-2 py-1 tabular-nums transition-colors ${
                   fontSize === sz
-                    ? "bg-[#1c1c1c] text-white"
+                    ? "bg-xlr8-elevated text-xlr8-fg"
                     : "text-xlr8-dim hover:text-xlr8-fg"
                 }`}
               >
@@ -283,7 +279,7 @@ export default function ThemePlayground({ locale = "en" }: Props) {
       <div class="grid gap-8 lg:grid-cols-12 lg:items-stretch">
         {/* Live themed xlr8 miniature window */}
         <div
-          class="flex flex-col overflow-hidden rounded-[12px] border transition-colors duration-300 lg:col-span-8"
+          class="flex flex-col overflow-hidden rounded-[10px] border transition-colors duration-300 lg:col-span-8"
           style={{
             backgroundColor: preset.bg,
             borderColor: preset.border,
@@ -291,10 +287,7 @@ export default function ThemePlayground({ locale = "en" }: Props) {
           }}
         >
           {/* Titlebar */}
-          <div
-            class="flex h-10 items-center justify-between border-b px-3.5 transition-colors duration-300"
-            style={{ borderColor: preset.border }}
-          >
+          <div class="flex h-10 items-center justify-between px-3.5">
             <div class="flex items-center gap-2">
               <span class="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
               <span class="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
@@ -317,13 +310,7 @@ export default function ThemePlayground({ locale = "en" }: Props) {
           {/* Workspace body */}
           <div class="flex min-h-[280px] flex-1">
             {sidebarPos === "left" && (
-              <div
-                class="hidden w-40 shrink-0 border-r p-3 font-mono text-xs transition-colors duration-300 sm:block"
-                style={{
-                  backgroundColor: preset.surface,
-                  borderColor: preset.border
-                }}
-              >
+              <div class="hidden w-40 shrink-0 p-3 font-mono text-xs sm:block">
                 <div
                   class="mb-2 text-[10px] tracking-wider uppercase"
                   style={{ color: preset.muted }}
@@ -331,10 +318,10 @@ export default function ThemePlayground({ locale = "en" }: Props) {
                   Sessions
                 </div>
                 <div
-                  class="rounded px-2 py-1.5 font-medium"
+                  class="rounded-md px-2 py-1.5 font-medium transition-colors duration-300"
                   style={{
-                    backgroundColor: `${activeAccent}1f`,
-                    color: activeAccent
+                    backgroundColor: preset.surface,
+                    color: preset.fg
                   }}
                 >
                   Claude Code
@@ -373,11 +360,8 @@ export default function ThemePlayground({ locale = "en" }: Props) {
               </div>
 
               <div
-                class="mt-6 rounded-[8px] border px-3.5 py-2.5 transition-colors duration-300"
-                style={{
-                  borderColor: preset.border,
-                  backgroundColor: preset.surface
-                }}
+                class="mt-6 rounded-[10px] px-3.5 py-2.5 transition-colors duration-300"
+                style={{ backgroundColor: preset.surface }}
               >
                 <div class="flex items-center gap-2">
                   <span
@@ -396,13 +380,7 @@ export default function ThemePlayground({ locale = "en" }: Props) {
             </div>
 
             {sidebarPos === "right" && (
-              <div
-                class="hidden w-40 shrink-0 border-l p-3 font-mono text-xs transition-colors duration-300 sm:block"
-                style={{
-                  backgroundColor: preset.surface,
-                  borderColor: preset.border
-                }}
-              >
+              <div class="hidden w-40 shrink-0 p-3 font-mono text-xs sm:block">
                 <div
                   class="mb-2 text-[10px] tracking-wider uppercase"
                   style={{ color: preset.muted }}
@@ -410,10 +388,10 @@ export default function ThemePlayground({ locale = "en" }: Props) {
                   Sessions
                 </div>
                 <div
-                  class="rounded px-2 py-1.5 font-medium"
+                  class="rounded-md px-2 py-1.5 font-medium transition-colors duration-300"
                   style={{
-                    backgroundColor: `${activeAccent}1f`,
-                    color: activeAccent
+                    backgroundColor: preset.surface,
+                    color: preset.fg
                   }}
                 >
                   Claude Code
@@ -436,10 +414,10 @@ export default function ThemePlayground({ locale = "en" }: Props) {
         </div>
 
         {/* Live generated config.json — clean borderless code column */}
-        <div class="flex flex-col justify-between border-t border-xlr8-border/60 pt-6 lg:col-span-4 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-8">
+        <div class="flex flex-col justify-between rounded-[10px] bg-xlr8-elevated p-5 lg:col-span-4">
           <div>
             <div class="flex items-center justify-between font-mono text-xs">
-              <span class="text-white">config.json</span>
+              <span class="text-xlr8-fg">config.json</span>
               <button
                 type="button"
                 onClick={handleCopy}

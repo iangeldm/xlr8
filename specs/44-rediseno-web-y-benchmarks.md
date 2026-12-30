@@ -296,7 +296,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Cubre: AC-6, AC-7
   - Commit: `style(website): use the palette of the app`
 
-- [ ] **Paso 5: Landing**
+- [x] **Paso 5: Landing**
   - Archivos: `HeroSection.astro`, `HeroLogoMosaic.astro`, `CustomizeSection.astro`, `PortableSection.astro`, `ClosingSection.astro`, `ThemePlayground.tsx`, `ExportFlowDemo.tsx`, en `website/src/features/landingpage/`.
   - Hacer: las reglas del punto 4. El tema xlr8 Dark y el claro de `ThemePlayground` toman los colores de sus JSON. Textos, orden y animaciones no cambian.
   - Comprobar: comparar con las capturas del paso 1.

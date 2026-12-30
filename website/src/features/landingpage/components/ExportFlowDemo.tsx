@@ -96,15 +96,15 @@ export default function ExportFlowDemo({ locale = "en" }: Props) {
         <div class="lg:col-span-4">
           <div class="flex items-center justify-between font-mono text-xs text-xlr8-dim">
             <span>{copy.currentMachine}</span>
-            <span class="text-white">Windows</span>
+            <span class="text-xlr8-fg">Windows</span>
           </div>
-          <div class="mt-4 divide-y divide-xlr8-border/60 border-y border-xlr8-border/60">
+          <div class="mt-4 rounded-[10px] bg-xlr8-elevated px-5 py-3">
             {copy.bundleItems.map((item) => (
               <div
                 key={item.name}
-                class="flex items-center justify-between py-3 font-mono text-xs"
+                class="flex items-center justify-between gap-3 py-2 font-mono text-xs"
               >
-                <span class="text-white">{item.name}</span>
+                <span class="text-xlr8-fg">{item.name}</span>
                 <span class="text-xlr8-dim">{item.detail}</span>
               </div>
             ))}
@@ -114,7 +114,7 @@ export default function ExportFlowDemo({ locale = "en" }: Props) {
         {/* Animated Transfer Bridge */}
         <div class="flex flex-col items-center justify-center gap-4 lg:col-span-4">
           <div class="relative flex w-full items-center justify-center py-2">
-            <div class="h-px w-full bg-xlr8-border" />
+            <div class="absolute inset-x-0 h-px bg-xlr8-border" />
             <div
               class={`absolute left-0 h-[2px] bg-xlr8-blue transition-all duration-700 ease-out ${
                 stage === "exporting"
@@ -127,13 +127,13 @@ export default function ExportFlowDemo({ locale = "en" }: Props) {
             <button
               type="button"
               onClick={() => triggerTransfer()}
-              class="relative z-10 inline-flex items-center gap-2 rounded-full border border-xlr8-blue bg-black px-4 py-2 font-mono text-xs text-white transition-transform hover:scale-105 active:scale-95"
+              class="relative z-10 inline-flex items-center gap-2 rounded-md bg-xlr8-elevated px-4 py-2 font-mono text-xs whitespace-nowrap text-xlr8-fg transition-transform hover:scale-105 active:scale-95"
             >
               <span
                 class={`h-2 w-2 rounded-full ${
                   stage === "exporting"
                     ? "animate-ping bg-xlr8-blue"
-                    : "bg-[#3fb950]"
+                    : "bg-xlr8-success"
                 }`}
               />
               <span>xlr8-bundle.json</span>
@@ -160,10 +160,10 @@ export default function ExportFlowDemo({ locale = "en" }: Props) {
                   key={os}
                   type="button"
                   onClick={() => triggerTransfer(os)}
-                  class={`rounded-full px-2.5 py-0.5 text-[11px] transition-colors ${
+                  class={`rounded-md px-2.5 py-0.5 text-[11px] transition-colors ${
                     targetOs === os
-                      ? "bg-xlr8-blue font-semibold text-white"
-                      : "text-xlr8-muted hover:text-white"
+                      ? "bg-xlr8-elevated font-medium text-xlr8-fg"
+                      : "text-xlr8-muted hover:text-xlr8-fg"
                   }`}
                 >
                   {os}
@@ -173,16 +173,16 @@ export default function ExportFlowDemo({ locale = "en" }: Props) {
           </div>
 
           <div
-            class={`mt-4 rounded-[10px] border p-5 font-mono text-xs transition-all duration-500 ${
-              stage === "synced"
-                ? "border-xlr8-blue/60 bg-[#0a0a0a] opacity-100"
-                : "border-xlr8-border bg-black opacity-50"
+            class={`mt-4 rounded-[10px] bg-xlr8-elevated p-5 font-mono text-xs transition-all duration-500 ${
+              stage === "synced" ? "opacity-100" : "opacity-50"
             }`}
           >
             <div class="flex items-center justify-between">
-              <span class="text-white">xlr8 · {targetOs}</span>
+              <span class="text-xlr8-fg">xlr8 · {targetOs}</span>
               <span
-                class={stage === "synced" ? "text-[#3fb950]" : "text-xlr8-blue"}
+                class={
+                  stage === "synced" ? "text-xlr8-success" : "text-xlr8-blue"
+                }
               >
                 {stage === "synced" ? copy.identical : copy.importing}
               </span>
@@ -199,7 +199,7 @@ export default function ExportFlowDemo({ locale = "en" }: Props) {
       </div>
 
       {/* Single clean CLI strip */}
-      <div class="flex flex-wrap items-center justify-between gap-4 border-t border-xlr8-border/60 pt-6 font-mono text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-4 rounded-[10px] bg-xlr8-elevated px-5 py-4 font-mono text-xs">
         <div class="flex flex-wrap items-center gap-3 text-xlr8-muted">
           <span>
             <span class="text-xlr8-blue">$</span> xlr8 export --out

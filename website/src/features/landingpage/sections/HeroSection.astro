@@ -52,7 +52,7 @@ const copy =
 
 <section
   id="demo"
-  class="relative overflow-hidden bg-black pt-12 pb-20 sm:pt-20 sm:pb-28"
+  class="relative overflow-hidden bg-xlr8-bg pt-12 pb-20 sm:pt-20 sm:pb-28"
 >
   <HeroLogoMosaic />
 
@@ -82,7 +82,7 @@ const copy =
           href={installHref}
           data-downloads={JSON.stringify(downloads)}
           data-label-template={copy.downloadFor}
-          class="inline-flex items-center gap-2 rounded-full bg-xlr8-blue px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-xlr8-accent-hover"
+          class="inline-flex items-center gap-2 rounded-md bg-xlr8-blue px-5 py-2.5 text-sm font-semibold text-xlr8-on-accent transition-colors hover:bg-xlr8-accent-hover"
         >
           <svg
             width="15"
@@ -104,7 +104,7 @@ const copy =
 
         <a
           href={installHref}
-          class="inline-flex items-center gap-1.5 rounded-full border border-xlr8-border bg-[#0a0a0a] px-5 py-2.5 text-sm font-medium text-xlr8-fg transition-colors hover:border-xlr8-blue hover:text-white"
+          class="inline-flex items-center gap-1.5 rounded-md bg-xlr8-elevated px-5 py-2.5 text-sm font-medium text-xlr8-fg transition-colors hover:bg-xlr8-border"
         >
           <span>{copy.otherPlatforms}</span>
           <span aria-hidden="true">→</span>
