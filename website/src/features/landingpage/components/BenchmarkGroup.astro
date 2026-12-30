@@ -41,13 +41,16 @@ const copy =
     {metric.hint}. {copy.lower}.
   </p>
 
-  <ol class="mt-4 space-y-3">
+  <ol
+    data-gsap="bars"
+    class="mt-4 space-y-3 text-[13px]"
+  >
     {rankApps(metric.id).map((app) => {
       const own = app.id === "xlr8"
       const range = app.figure && formatRange(metric.id, app.figure, locale)
       return (
         <li>
-          <div class="flex items-baseline gap-2 text-[13px]">
+          <div class="flex items-baseline gap-2">
             <span
               class:list={[
                 own ? "font-semibold text-xlr8-fg" : "text-xlr8-muted"
@@ -77,18 +80,14 @@ const copy =
           </div>
           {app.figure && (
             <div
+              data-bar
               aria-hidden="true"
-              class="mt-1.5 h-1"
-            >
-              <div
-                data-gsap="bar"
-                class:list={[
-                  "h-full min-w-px rounded-full",
-                  own ? "bg-xlr8-blue" : "bg-xlr8-dim/60"
-                ]}
-                style={`width: ${app.percent.toFixed(1)}%`}
-              />
-            </div>
+              class:list={[
+                "mt-1.5 h-1 min-w-px rounded-full",
+                own ? "bg-xlr8-blue" : "bg-xlr8-dim/60"
+              ]}
+              style={`width: ${app.percent.toFixed(1)}%`}
+            />
           )}
         </li>
       )

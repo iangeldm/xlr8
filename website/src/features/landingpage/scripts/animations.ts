@@ -177,21 +177,14 @@ export function initLandingAnimations(): void {
     )
   })
 
-  // Animated horizontal performance bars
-  $$<HTMLElement>('[data-gsap="bar"]').forEach((bar) => {
-    gsap.fromTo(
-      bar,
-      { scaleX: 0, transformOrigin: "left center" },
-      {
-        scaleX: 1,
-        duration: 0.85,
-        ease: "power3.out",
-        scrollTrigger: {
-          trigger: bar,
-          start: "top 88%",
-          once: true
-        }
-      }
-    )
+  // Bars of the benchmarks: one trigger for each group
+  $$<HTMLElement>('[data-gsap="bars"]').forEach((group) => {
+    gsap.from($$<HTMLElement>("[data-bar]", group), {
+      scaleX: 0,
+      transformOrigin: "left center",
+      duration: 0.85,
+      ease: "power3.out",
+      scrollTrigger: { trigger: group, start: "top 88%", once: true }
+    })
   })
 }
