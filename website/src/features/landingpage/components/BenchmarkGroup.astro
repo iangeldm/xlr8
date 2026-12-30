@@ -1,0 +1,97 @@
+---
+import {
+  type Metric,
+  formatMetric,
+  formatRange,
+  rankApps
+} from "@/libs/benchmarks"
+import type { Locale } from "@/libs/i18n"
+
+/* One metric of the comparison: a bar for each program, best to worst. */
+
+interface Props {
+  metric: Metric
+  locale: Locale
+}
+
+const { metric, locale } = Astro.props
+
+const copy =
+  locale === "es"
+    ? {
+        lower: "Menos es mejor",
+        best: "Mejor",
+        noData: "Sin datos",
+        editor: "editor"
+      }
+    : {
+        lower: "Lower is better",
+        best: "Best",
+        noData: "No data",
+        editor: "editor"
+      }
+---
+
+<div class="rounded-[10px] bg-xlr8-elevated p-5">
+  <h4 class="text-base font-semibold text-xlr8-fg">
+    {metric.name}
+    <span class="font-normal text-xlr8-muted">({metric.unit})</span>
+  </h4>
+  <p class="mt-0.5 text-[13px] text-xlr8-muted">
+    {metric.hint}. {copy.lower}.
+  </p>
+
+  <ol class="mt-4 space-y-3">
+    {rankApps(metric.id).map((app) => {
+      const own = app.id === "xlr8"
+      const range = app.figure && formatRange(metric.id, app.figure, locale)
+      return (
+        <li>
+          <div class="flex items-baseline gap-2 text-[13px]">
+            <span
+              class:list={[
+                own ? "font-semibold text-xlr8-fg" : "text-xlr8-muted"
+              ]}
+            >
+              {app.name}
+            </span>
+            {app.id === "vscode" && (
+              <span class="text-[12px] text-xlr8-dim">{copy.editor}</span>
+            )}
+            {app.best && (
+              <span class="text-[12px] font-medium text-xlr8-blue">
+                {copy.best}
+              </span>
+            )}
+            <span
+              title={range ?? undefined}
+              class:list={[
+                "ml-auto font-mono tabular-nums",
+                own ? "text-xlr8-fg" : "text-xlr8-muted"
+              ]}
+            >
+              {app.figure
+                ? formatMetric(metric.id, app.figure.median, locale)
+                : copy.noData}
+            </span>
+          </div>
+          {app.figure && (
+            <div
+              aria-hidden="true"
+              class="mt-1.5 h-1"
+            >
+              <div
+                data-gsap="bar"
+                class:list={[
+                  "h-full min-w-px rounded-full",
+                  own ? "bg-xlr8-blue" : "bg-xlr8-dim/60"
+                ]}
+                style={`width: ${app.percent.toFixed(1)}%`}
+              />
+            </div>
+          )}
+        </li>
+      )
+    })}
+  </ol>
+</div>

@@ -1,4 +1,14 @@
 ---
+import BenchmarkGroup from "@/features/landingpage/components/BenchmarkGroup.astro"
+import {
+  APPS,
+  compare,
+  formatDate,
+  formatMilliseconds,
+  getMetrics,
+  getReleaseFigure,
+  getReleaseMetrics
+} from "@/libs/benchmarks"
 import type { Locale } from "@/libs/i18n"
 
 interface Props {
@@ -6,91 +16,57 @@ interface Props {
 }
 
 const { locale = "en" } = Astro.props
+const { machine, rounds, date } = compare
 
 const copy =
   locale === "es"
     ? {
         sectionId: "velocidad",
         headline: "Hecha en Rust. Rápida por defecto.",
-        body: "Sin Electron ni Chromium. Abre al instante, dibuja en GPU y no consume batería cuando no escribes.",
-        metrics: [
-          {
-            target: 1.74,
-            decimals: 2,
-            suffix: " ms",
-            label: "p99 por frame volcando 100 MB"
-          },
-          {
-            target: 1.75,
-            decimals: 2,
-            suffix: " ms",
-            label: "de la tecla a la pantalla"
-          },
-          {
-            target: 15.5,
-            decimals: 1,
-            suffix: " MiB",
-            label: "binario nativo en Rust"
-          }
-        ],
-        detailsTitle: "Más medidas de v0.21.0",
-        details: [
-          { label: "Tab en una carpeta de 500 entradas", value: "1.1 ms" },
-          { label: "Abrir un archivo de 10 000 líneas", value: "9.77 ms" },
-          { label: "Árbol de un repo de 50 000 archivos", value: "35.2 ms" },
-          { label: "Guardar la sesión (100 líneas nuevas)", value: "1.26 ms" }
-        ],
-        hardware: "Reproducible con xlr8 --bench perf",
-        budgetTitle: "Presupuesto de frame (volcado real de 100 MB)",
-        lowerBetter: "Menor es mejor",
-        limit144: "Monitor de 144 Hz",
-        limit60: "Monitor de 60 Hz"
+        body: "Sin Electron ni Chromium. xlr8 dibuja con la GPU solo lo que cambió y se queda quieta cuando no escribes.",
+        compareTitle: "Junto a otras terminales y VS Code",
+        compareBody:
+          "Seis programas en el mismo equipo, medidos igual y desde fuera. Cuando los rangos de varios se solapan con el del primero, todos llevan «Mejor».",
+        ownTitle: "Medido dentro de xlr8",
+        ownBody:
+          "Los demás programas no permiten medir esto, así que no hay comparación.",
+        methodTitle: "Cómo se midió",
+        method: `${formatDate(date, locale)}, ${machine.cpu}, ${machine.ram_gb} GB de RAM, ${machine.gpu} y ${machine.os}. Cada cifra es la mediana de ${rounds} rondas, con perfiles nuevos y PowerShell 7.`,
+        speed:
+          "El procesador cambió de velocidad durante la sesión: en los 100 MB de texto, las diferencias pequeñas no dicen nada.",
+        missing:
+          "Ghostty y Kitty no están porque no tienen versión oficial para Windows.",
+        link: "Tablas, rangos y método completo",
+        href: "/es/docs/advanced/performance-and-benchmarks"
       }
     : {
         sectionId: "speed",
         headline: "Built in Rust. Fast by default.",
-        body: "No Electron, no Chromium. Opens instantly, renders on the GPU, and draws zero CPU when you aren't typing.",
-        metrics: [
-          {
-            target: 1.74,
-            decimals: 2,
-            suffix: " ms",
-            label: "p99 per frame dumping 100 MB"
-          },
-          {
-            target: 1.75,
-            decimals: 2,
-            suffix: " ms",
-            label: "from keypress to screen"
-          },
-          {
-            target: 15.5,
-            decimals: 1,
-            suffix: " MiB",
-            label: "native Rust binary"
-          }
-        ],
-        detailsTitle: "More from v0.21.0",
-        details: [
-          { label: "Tab in a 500-entry folder", value: "1.1 ms" },
-          { label: "Open a 10,000-line file", value: "9.77 ms" },
-          { label: "Tree of a 50,000-file repo", value: "35.2 ms" },
-          { label: "Save the session (100 new lines)", value: "1.26 ms" }
-        ],
-        hardware: "Reproducible with xlr8 --bench perf",
-        budgetTitle: "Frame budget (real 100 MB dump)",
-        lowerBetter: "Lower is better",
-        limit144: "144 Hz monitor",
-        limit60: "60 Hz monitor"
+        body: "No Electron, no Chromium. xlr8 draws only what changed, on the GPU, and stays quiet when you aren't typing.",
+        compareTitle: "Next to other terminals and VS Code",
+        compareBody:
+          "Six programs on the same computer, measured the same way and from outside. When the ranges of several overlap with the first one, they are all marked “Best”.",
+        ownTitle: "Measured inside xlr8",
+        ownBody:
+          "The other programs do not allow measuring this, so there is no comparison.",
+        methodTitle: "How it was measured",
+        method: `${formatDate(date, locale)}, ${machine.cpu}, ${machine.ram_gb} GB of RAM, ${machine.gpu} and ${machine.os}. Each figure is the median of ${rounds} rounds, with new profiles and PowerShell 7.`,
+        speed:
+          "The processor changed its speed during the session: in the 100 MB of text, small differences say nothing.",
+        missing:
+          "Ghostty and Kitty are missing because they have no official version for Windows.",
+        link: "Tables, ranges and the full method",
+        href: "/docs/advanced/performance-and-benchmarks"
       }
+
+const own = getReleaseMetrics(locale).filter((metric) => metric.featured)
 ---
 
 <section
   id={copy.sectionId}
-  class="border-t border-xlr8-border/60 bg-black py-24 sm:py-32"
+  class="bg-xlr8-bg py-24 sm:py-32"
 >
   <div class="mx-auto max-w-6xl px-4 sm:px-6">
-    {/* Editorial headline — no boxes */}
     <div
       data-gsap="reveal"
       class="max-w-2xl"
@@ -103,102 +79,60 @@ const copy =
       </p>
     </div>
 
-    {/* Monumental typographic figures with hairline dividers */}
-    <div
-      data-gsap="stagger-group"
-      class="mt-16 grid divide-y divide-xlr8-border/60 border-y border-xlr8-border/60 sm:grid-cols-3 sm:divide-x sm:divide-y-0"
-    >
-      {copy.metrics.map((m) => (
-        <div
-          data-gsap="stagger-item"
-          class="py-8 sm:px-8 sm:first:pl-0 sm:last:pr-0"
-        >
-          <div
-            data-gsap="counter"
-            data-target={String(m.target)}
-            data-decimals={String(m.decimals)}
-            data-suffix={m.suffix}
-            class="font-pixel text-4xl text-xlr8-blue tabular-nums sm:text-5xl lg:text-6xl"
-          >
-            {`${m.target.toFixed(m.decimals)}${m.suffix}`}
-          </div>
-          <div class="mt-2.5 text-sm text-xlr8-muted">{m.label}</div>
-        </div>
+    <h3 class="mt-16 text-xl font-semibold text-xlr8-fg">
+      {copy.compareTitle}
+    </h3>
+    <p class="mt-2 max-w-2xl text-sm leading-relaxed text-xlr8-muted">
+      {copy.compareBody}
+    </p>
+    <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {getMetrics(locale).map((metric) => (
+        <BenchmarkGroup
+          metric={metric}
+          locale={locale}
+        />
       ))}
     </div>
 
-    {/* Frame budget against common refresh rates */}
-    <div
-      data-gsap="reveal"
-      class="mt-14 max-w-3xl"
-    >
-      <div class="mb-5 flex items-baseline justify-between font-mono text-xs text-xlr8-dim">
-        <span>{copy.budgetTitle}</span>
-        <span>{copy.lowerBetter}</span>
-      </div>
-
-      <div class="space-y-5 font-mono text-xs">
-        <div>
-          <div class="mb-2 flex items-baseline justify-between">
-            <span class="text-white">xlr8 p99</span>
-            <span class="text-xlr8-blue tabular-nums">1.74 ms</span>
-          </div>
-          <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#121212]">
-            <div
-              data-gsap="bar"
-              class="h-full rounded-full bg-xlr8-blue"
-              style="width: 10.4%"
-            />
-          </div>
+    <h3 class="mt-16 text-xl font-semibold text-xlr8-fg">{copy.ownTitle}</h3>
+    <p class="mt-2 max-w-2xl text-sm leading-relaxed text-xlr8-muted">
+      {copy.ownBody}
+    </p>
+    <dl class="mt-6 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+      {own.map(({ key, name, p99 }) => (
+        <div class="flex flex-col-reverse justify-end gap-2">
+          <dt class="text-sm text-xlr8-muted">{name}</dt>
+          <dd class="font-pixel text-3xl text-xlr8-blue tabular-nums sm:text-4xl">
+            {formatMilliseconds(getReleaseFigure(key).median, locale)}
+            {p99 && (
+              <span class="ml-1 font-mono text-[13px] text-xlr8-muted">
+                p99 {formatMilliseconds(getReleaseFigure(p99).median, locale)}
+              </span>
+            )}
+          </dd>
         </div>
+      ))}
+    </dl>
 
-        <div>
-          <div class="mb-2 flex items-baseline justify-between text-xlr8-muted">
-            <span>{copy.limit144}</span>
-            <span class="tabular-nums">6.94 ms</span>
-          </div>
-          <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#121212]">
-            <div
-              data-gsap="bar"
-              class="h-full rounded-full bg-[#383838]"
-              style="width: 41.6%"
-            />
-          </div>
-        </div>
-
-        <div>
-          <div class="mb-2 flex items-baseline justify-between text-xlr8-dim">
-            <span>{copy.limit60}</span>
-            <span class="tabular-nums">16.67 ms</span>
-          </div>
-          <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#121212]">
-            <div
-              data-gsap="bar"
-              class="h-full rounded-full bg-[#242424]"
-              style="width: 100%"
-            />
-          </div>
-        </div>
-      </div>
-    </div>
-
-    {/* A few more figures, in two hairline columns */}
-    <div
-      data-gsap="reveal"
-      class="mt-14 max-w-3xl"
-    >
-      <div class="mb-3 flex items-baseline justify-between font-mono text-xs text-xlr8-dim">
-        <span>{copy.detailsTitle}</span>
-        <span>{copy.hardware}</span>
-      </div>
-      <dl class="grid border-t border-xlr8-border/60 sm:grid-cols-2 sm:gap-x-10">
-        {copy.details.map((d) => (
-          <div class="flex items-baseline justify-between gap-4 border-b border-xlr8-border/60 py-3">
-            <dt class="text-sm text-xlr8-muted">{d.label}</dt>
-            <dd class="font-mono text-sm text-white tabular-nums">{d.value}</dd>
-          </div>
-        ))}
-      </dl>
+    <h3 class="mt-16 text-xl font-semibold text-xlr8-fg">{copy.methodTitle}</h3>
+    <div class="mt-2 max-w-2xl space-y-2 text-sm leading-relaxed text-xlr8-muted">
+      <p>{copy.method}</p>
+      <p>
+        {APPS.map(({ id, name }) => `${name} ${compare.apps[id].version}`).join(
+          " · "
+        )}
+      </p>
+      <p>
+        {copy.speed} {copy.missing}
+      </p>
+      <p>
+        <a
+          href={copy.href}
+          class="text-xlr8-blue underline underline-offset-4 hover:text-xlr8-accent-hover"
+        >
+          {copy.link}
+        </a>
+      </p>
     </div>
   </div>
 </section>

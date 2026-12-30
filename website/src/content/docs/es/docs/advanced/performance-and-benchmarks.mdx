@@ -4,13 +4,14 @@ description: Arquitectura del motor gráfico wgpu de xlr8, caracteres de dibujo 
 ---
 
 import { Aside } from "@astrojs/starlight/components"
+import BenchmarkTable from "@/components/BenchmarkTable.astro"
 
 En xlr8, cuando una funcionalidad y el rendimiento entran en conflicto, **el rendimiento gana**. Ningún trabajo bloqueante corre en el hilo del bucle de eventos: la lectura PTY, Git, búsqueda de archivos, resaltado de sintaxis, diffs, historial, estadísticas de IA, guardado de sesiones y sondeo de puertos viven en hilos propios.
 
 ## Arquitectura de renderizado GPU
 
 - **Pipeline `wgpu` instanciado:** el renderizado se compone de pases instanciados mediante shaders WGSL propios (`bg.wgsl`, `deco.wgsl`, `glyph.wgsl`, `ui_rect.wgsl`, `ui_glyph.wgsl`) compartiendo un único atlas de glifos empaquetado con `etagere`.
-- **Redibujado solo de líneas sucias (_damage tracking_):** únicamente se reconstruyen las filas que cambiaron. En un prompt inactivo, el consumo de CPU medido durante 10 s es **0.0 ms**.
+- **Redibujado solo de líneas sucias (_damage tracking_):** únicamente se reconstruyen las filas que cambiaron. En un prompt inactivo no se dibuja nada.
 - **Color completo y tipografía:** Truecolor (24 bits), 256 y 16 colores; negrita, cursiva, atenuado (_dim_), inverso, oculto, tachado, cinco estilos de subrayado (incluyendo colores `SGR 58`), caracteres anchos CJK, marcas combinatorias, _font fallback_ (incluidos símbolos Nerd Font si están instalados), emojis monocromos y corrección gamma de peso de texto según su color.
 - **Caracteres de dibujo sin huecos (`font.builtin_box_drawing`):** los rangos de dibujo de caja (`U+2500–257F`), bloques (`U+2580–259F`), sextantes y mosaicos (`U+1FB00–1FB8B`), octantes (`U+1CD00–1CDE5`), Braille (`U+2800–28FF`) y Powerline (`U+E0B0–E0BF`) se dibujan por código exactamente al tamaño de la celda física, garantizando bordes nítidos incluso a escalados de 125 % o 150 %.
 - **Present mode configurable:** puedes forzar el modo de presentación con `XLR8_PRESENT_MODE=mailbox`, `fifo` o `immediate`.
@@ -46,24 +47,49 @@ xlr8 --bench session
   historial.
 </Aside>
 
-## Presupuestos y métricas de referencia
+## Junto a otras terminales y VS Code
 
-Resultados de referencia de v0.21.0 en compilación _release_ (`lto = true`, `codegen-units = 1`, `strip = true`). Las cifras exactas varían según el equipo; puedes reproducirlas en el tuyo con `xlr8 --bench perf` y los demás submodos de `--bench`:
+Seis programas en un mismo equipo, con el mismo método para todos. Cada celda tiene la mediana de las rondas y, debajo, el rango de la menor a la mayor.
 
-| Métrica                                                    | Presupuesto / Objetivo              | Resultado medido                                                     |
-| ---------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------- |
-| CPU en reposo (10 s)                                       | 0 ms                                | **0.0 ms**                                                           |
-| Carga inicial de configuración                             | `< 5 ms`                            | **0.41 – 0.54 ms**                                                   |
-| Hot reload de `config.json` (incluyendo debounce de 25 ms) | `< 100 ms`                          | **31 – 43 ms**                                                       |
-| Frame p99 durante volcado de 100 MB (`--bench`)            | `< 8 ms`                            | **1.74 ms**                                                          |
-| Latencia tecla → pantalla en editor (`--bench typing`)     | `< 5 ms`                            | **1.75 ms** (media) / **3.13 ms** (p99)                              |
-| Sobrecarga de integración de shell por prompt              | `< 5 ms`                            | **+1.2 a +2.7 ms** (PowerShell / Git Bash)                           |
-| Snapshot incremental de sesión (100 líneas nuevas)         | `< 5 ms`                            | **1.26 ms**                                                          |
-| Lock máximo sobre `Term` durante snapshot                  | `< 2 ms`                            | **1.44 ms**                                                          |
-| Frame p99 guardando sesión cada 1 s                        | `< 8 ms`                            | **2.55 ms**                                                          |
-| Búsqueda literal sobre 10 000 líneas de scrollback         | `< 50 ms`                           | **~17 ms**                                                           |
-| Impacto del escáner de puertos en lectura PTY              | `≥ 97 %` del throughput sin escáner | **Por debajo del ruido** (`memmem` SIMD salta líneas sin host local) |
-| Tamaño del binario release (Windows x64, v0.21.0)          | —                                   | **15.5 MiB** (incluye ~200 gramáticas `two-face`, logos y `wry`)     |
+<BenchmarkTable
+  of="comparison"
+  locale="es"
+/>
+
+- **100 MB de texto: no hay un orden.** Todos los rangos se solapan con el menor. El procesador cambió de velocidad durante la sesión y tres rondas no lo compensan: mira los rangos, no las medianas.
+- **xlr8 no es la más ligera ni la primera en abrir.** Windows Terminal, Alacritty y WezTerm ocupan menos memoria y abren entre 0,3 y 0,5 s antes.
+- **En reposo,** los cuatro programas ligeros usan menos del 0,5 % de un núcleo. A ese nivel las diferencias son ruido.
+- **xlr8 es la que más usa la GPU mientras pasa el texto:** dibuja hasta un fotograma por cada refresco de la pantalla.
+- **VS Code es un editor,** con mucho más que una terminal dentro. **Warp** abre siempre una pestaña vacía propia, y su shell también cuenta.
+- **Ghostty y Kitty** no están porque no tienen versión oficial para Windows.
+
+### Cómo se midió
+
+<BenchmarkTable
+  of="setup"
+  locale="es"
+/>
+
+- Una ventana con una pestaña de PowerShell 7 (`-NoLogo -NoProfile`), un perfil nuevo y los ajustes de fábrica. Warp y VS Code no dejan fijar el tamaño de su rejilla.
+- Todo se mide desde fuera: a ningún programa se le piden sus propias cifras. El orden de los programas cambia en cada ronda.
+- **El arranque** va del lanzamiento a la primera línea de la shell, así que incluye arrancar PowerShell. No es el primer fotograma.
+- **La memoria** es la privada de todos los procesos del programa. Sumar la que comparten la contaría varias veces, y por eso es menor que la de la tabla de v1.16.1 de más abajo.
+
+Para volver a medirlo, desde un clon del repositorio en Windows:
+
+```powershell
+.\scripts\bench-compare.ps1 -Quick           # cada programa una vez, sin guardar
+.\scripts\bench-compare.ps1 -Apps <carpeta>  # de una a dos horas
+```
+
+## Dentro de xlr8
+
+Cifras de v1.16.1 que solo xlr8 puede medir de sí misma, en el mismo equipo. Varían según la máquina; obtén las tuyas con `xlr8 --bench perf` y los demás submodos.
+
+<BenchmarkTable
+  of="release"
+  locale="es"
+/>
 
 ## v1.11.0: búsqueda en el proyecto, splits y utilidades
 

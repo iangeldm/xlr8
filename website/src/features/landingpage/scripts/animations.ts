@@ -194,26 +194,4 @@ export function initLandingAnimations(): void {
       }
     )
   })
-
-  // Animated KPI counters
-  $$<HTMLElement>('[data-gsap="counter"]').forEach((el) => {
-    const target = Number(el.dataset.target ?? "0")
-    const decimals = Number(el.dataset.decimals ?? "0")
-    const suffix = el.dataset.suffix ?? ""
-    const state = { val: 0 }
-
-    gsap.to(state, {
-      val: target,
-      duration: 1.0,
-      ease: "power3.out",
-      scrollTrigger: {
-        trigger: el,
-        start: "top 88%",
-        once: true
-      },
-      onUpdate: () => {
-        el.textContent = `${state.val.toFixed(decimals)}${suffix}`
-      }
-    })
-  })
 }

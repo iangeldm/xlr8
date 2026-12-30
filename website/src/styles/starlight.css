@@ -285,6 +285,7 @@ starlight-toc a[aria-current="true"] {
 
 .sl-markdown-content h3 {
   color: var(--xlr8-fg);
+  font-size: 1.15rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }

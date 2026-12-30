@@ -1,0 +1,176 @@
+---
+import {
+  APPS,
+  compare,
+  formatDate,
+  formatMetric,
+  formatMilliseconds,
+  formatRange,
+  getMetrics,
+  getReleaseFigure,
+  getReleaseMetrics
+} from "@/libs/benchmarks"
+import type { Locale } from "@/libs/i18n"
+
+/* The benchmark tables of the documentation. */
+
+interface Props {
+  /** The comparison, what it was measured with, or the figures of xlr8 alone. */
+  of: "comparison" | "setup" | "release"
+  locale: Locale
+}
+
+const { of, locale } = Astro.props
+const { machine } = compare
+
+const copy =
+  locale === "es"
+    ? {
+        lower: "Menos es mejor",
+        noData: "Sin datos",
+        program: "Programa",
+        version: "Versión",
+        grid: "Rejilla",
+        date: "Fecha",
+        cpu: "Procesador y memoria",
+        gpu: "GPU",
+        display: "Pantalla",
+        os: "Sistema",
+        rounds: "Rondas",
+        metric: "Métrica",
+        median: "Mediana",
+        range: "Rango"
+      }
+    : {
+        lower: "Lower is better",
+        noData: "No data",
+        program: "Program",
+        version: "Version",
+        grid: "Grid",
+        date: "Date",
+        cpu: "Processor and memory",
+        gpu: "GPU",
+        display: "Display",
+        os: "System",
+        rounds: "Rounds",
+        metric: "Metric",
+        median: "Median",
+        range: "Range"
+      }
+
+const setup = [
+  [copy.date, formatDate(compare.date, locale)],
+  [copy.cpu, `${machine.cpu}, ${machine.ram_gb} GB`],
+  [copy.gpu, `${machine.gpu}, ${machine.driver}`],
+  [copy.display, machine.display],
+  [copy.os, machine.os],
+  [copy.rounds, String(compare.rounds)]
+]
+---
+
+{of === "comparison" && (
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">{copy.lower}</th>
+        {APPS.map((app) => (
+          <th scope="col">{app.name}</th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {getMetrics(locale).map((metric) => (
+        <tr>
+          <th scope="row">
+            {metric.name} ({metric.unit})
+          </th>
+          {APPS.map(({ id }) => {
+            const figure = compare.apps[id].figures[metric.id]
+            const range = figure && formatRange(metric.id, figure, locale)
+            return (
+              <td>
+                {figure
+                  ? formatMetric(metric.id, figure.median, locale)
+                  : copy.noData}
+                {range && <small>{range}</small>}
+              </td>
+            )
+          })}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+)}
+
+{of === "setup" && (
+  <Fragment>
+    <table>
+      <tbody>
+        {setup.map(([name, value]) => (
+          <tr>
+            <th scope="row">{name}</th>
+            <td>{value}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">{copy.program}</th>
+          <th scope="col">{copy.version}</th>
+          <th scope="col">{copy.grid}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {APPS.map(({ id, name }) => (
+          <tr>
+            <th scope="row">{name}</th>
+            <td>{compare.apps[id].version}</td>
+            <td>{compare.apps[id].grid.replace("x", " × ")}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Fragment>
+)}
+
+{of === "release" && (
+  <table>
+    <thead>
+      <tr>
+        <th scope="col">{copy.metric}</th>
+        <th scope="col">{copy.median}</th>
+        <th scope="col">{copy.range}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {getReleaseMetrics(locale)
+        .flatMap(({ key, name, p99 }) => [
+          [key, name],
+          ...(p99 ? [[p99, `${name}, p99`]] : [])
+        ])
+        .map(([key, name]) => {
+          const { median, min, max } = getReleaseFigure(key)
+          return (
+            <tr>
+              <th scope="row">{name}</th>
+              <td>{formatMilliseconds(median, locale)}</td>
+              <td>
+                {min === max
+                  ? "—"
+                  : `${formatMilliseconds(min, locale)} – ${formatMilliseconds(max, locale)}`}
+              </td>
+            </tr>
+          )
+        })}
+    </tbody>
+  </table>
+)}
+
+<style>
+  small {
+    display: block;
+    white-space: nowrap;
+  }
+</style>

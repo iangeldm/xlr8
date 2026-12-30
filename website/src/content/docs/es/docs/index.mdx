@@ -18,7 +18,7 @@ import { Aside, Card, CardGrid } from "@astrojs/starlight/components"
 
 ## Principios de diseño
 
-1. **Velocidad primero:** renderizado en GPU mediante `wgpu`, atlas de glifos con `cosmic-text`, `swash` y `etagere`, latencia mínima de tecla a píxel y **0 % de CPU en reposo** (nada se anima cuando estás quieto).
+1. **Velocidad primero:** renderizado en GPU mediante `wgpu`, atlas de glifos con `cosmic-text`, `swash` y `etagere`, latencia mínima de tecla a píxel y **nada que dibujar en reposo** (ninguna animación corre cuando paras).
 2. **El contenido es el protagonista:** la interfaz en negro puro (`#000000`) y grises neutros enmarca tu salida de terminal, código y TUIs sin competir visualmente con ellos.
 3. **Muestra lo que está corriendo:** cada sesión muestra el logo oficial en color de la herramienta o agente que ejecuta (Claude Code, Codex CLI, Gemini CLI, OpenCode, Cursor, Amp, Qwen, pnpm, Node, Bun, Python, Rust, Go, Docker, PowerShell, Bash y más).
 4. **Todo en una sola app nativa:** sin Electron, sin DOM ni runtime web para la interfaz. Un único binario de Rust compilado con `lto = true`.

@@ -331,7 +331,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Cubre: AC-10, AC-13, AC-14, AC-15
   - Commit: `feat(website): add Project and the palette to the demo`
 
-- [ ] **Paso 10: Sección de benchmarks y documentación**
+- [x] **Paso 10: Sección de benchmarks y documentación**
   - Archivos: `website/src/features/landingpage/sections/SpeedSection.astro`, `website/src/features/landingpage/components/BenchmarkGroup.astro` (nuevo), `website/src/components/BenchmarkTable.astro` (nuevo), los dos `performance-and-benchmarks.mdx`.
   - Hacer: el punto 3. Buscar en las páginas publicadas las cifras de v0.21 y sustituirlas.
   - Comprobar: la sección sin JavaScript y con `prefers-reduced-motion`. Lighthouse de `/`, `/es`, `/blog` y `/docs`.
@@ -441,3 +441,4 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 - 2026-12-29: paso 2. Se midió tres veces. Las dos primeras no se publican: el portátil estaba en su modo silencioso y cambiaba de velocidad, y la segunda se cortó cuando algo vació `%TEMP%` y borró los programas. Se publica la tercera, en modo rendimiento y decidida antes de ver sus cifras. La velocidad siguió cambiando, y el informe lo dice. `bench-compare.ps1` cambia en este paso: las repeticiones también rotan entre programas, el registro anota la velocidad del procesador y un programa que no abre queda con su motivo.
 - 2026-12-30: paso 8. La demo guarda de cada archivo su texto en el último commit, en el índice y en disco; los cambios, las insignias y los `+N −M` se calculan de ahí, en vez de tener una lista escrita. `design.rs` tiene unas líneas más para que sus dos hunks queden separados.
 - 2026-12-30: paso 9. Al cargar Project y la paleta aparte, el código propio de la demo queda en varios archivos: su peso inicial es la suma de todos, 38,2 KB.
+- 2026-12-30: paso 10. La tabla de presupuestos de v0.21.0 de la documentación se retira: las medidas que siguen existiendo en v1.16.1 pasan a la tabla nueva, y las que no se volvieron a medir (carga de `config.json`, recarga, snapshot de sesión, búsqueda y otras) ya no se publican. También se quitan «0 % de CPU en reposo» de la portada de la documentación y «35 ms» de `ThemePlayground`. Los `h3` de la documentación salían más grandes que los `h2` y se corrigen.

@@ -242,3 +242,116 @@ export function getReleaseFigure(key: string): Figure {
   if (!figure) throw new Error(`benchmarks.json has no "${key}"`)
   return figure
 }
+
+export interface ReleaseMetric {
+  /** Its key in the report, always in milliseconds. */
+  key: string
+  name: string
+  /** The key of its 99th percentile, when it goes with the mean. */
+  p99?: string
+  /** Shown in the landing page. */
+  featured: boolean
+}
+
+const RELEASE_METRICS: readonly {
+  key: string
+  p99?: string
+  featured?: boolean
+  text: Record<Locale, string>
+}[] = [
+  {
+    key: "typing.key_to_present_editor_ms_mean",
+    p99: "typing.key_to_present_editor_ms_p99",
+    featured: true,
+    text: {
+      en: "From the key to the screen, in the editor",
+      es: "De la tecla a la pantalla, en el editor"
+    }
+  },
+  {
+    key: "throughput.frame_p99_ms",
+    featured: true,
+    text: {
+      en: "p99 per frame, printing 100 MB",
+      es: "p99 por fotograma, imprimiendo 100 MB"
+    }
+  },
+  {
+    key: "perf.first_frame_ms",
+    featured: true,
+    text: { en: "First frame", es: "Primer fotograma" }
+  },
+  {
+    key: "files.open_10k_lines_ms",
+    featured: true,
+    text: {
+      en: "Opening a 10,000-line file",
+      es: "Abrir un archivo de 10.000 líneas"
+    }
+  },
+  {
+    key: "files.tree_first_rows_ms",
+    featured: true,
+    text: {
+      en: "First rows of a 50,000-file repository",
+      es: "Primeras filas de un repo de 50.000 archivos"
+    }
+  },
+  {
+    key: "scm.actions.stage_file.settled_p95_ms",
+    featured: true,
+    text: {
+      en: "Staging a file, confirmed by git (p95)",
+      es: "Preparar un archivo, confirmado por git (p95)"
+    }
+  },
+  {
+    key: "perf.tab_uncached_ms",
+    text: {
+      en: "Tab in a folder it has not read",
+      es: "Tab en una carpeta que no ha leído"
+    }
+  },
+  {
+    key: "files.scroll_frame_p99_ms",
+    text: {
+      en: "p99 per frame, scrolling a file",
+      es: "p99 por fotograma, al desplazar un archivo"
+    }
+  },
+  {
+    key: "files.index_50k_ms",
+    text: {
+      en: "Indexing 50,000 files",
+      es: "Indexar 50.000 archivos"
+    }
+  },
+  {
+    key: "files.diff_large_ms",
+    text: { en: "A large diff", es: "Un diff grande" }
+  }
+]
+
+/** What only xlr8 can measure of itself. */
+export function getReleaseMetrics(locale: Locale): ReleaseMetric[] {
+  return RELEASE_METRICS.map(({ key, p99, featured = false, text }) => ({
+    key,
+    p99,
+    featured,
+    name: text[locale]
+  }))
+}
+
+/** "1.26 ms", with fewer decimals the larger it is. */
+export function formatMilliseconds(value: number, locale: Locale): string {
+  const digits = value < 10 ? 2 : value < 100 ? 1 : 0
+  return `${formatNumber(value, digits, locale)} ms`
+}
+
+/** "December 29, 2026" from "2026-12-29". */
+export function formatDate(date: string, locale: Locale): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString(
+    locale === "es" ? "es-ES" : "en-US",
+    { dateStyle: "long", timeZone: "UTC" }
+  )
+}

@@ -303,7 +303,7 @@ export default function ThemePlayground({ locale = "en" }: Props) {
               class="font-mono text-[11px]"
               style={{ color: activeAccent }}
             >
-              hot-reload · 35 ms
+              hot-reload
             </span>
           </div>
 
