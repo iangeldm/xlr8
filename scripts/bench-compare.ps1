@@ -628,6 +628,7 @@ function Invoke-Program {
         $result.Figures.dump_seconds = $report.seconds
         $result.Figures.dump_cpu_seconds = $tree.CpuSeconds()
         if ($tree.HasGpu) { $result.Figures.dump_gpu_pct = $tree.GpuPct() }
+        else { $result.Note = "Windows has no GPU counter for it" }
         $result.Figures.dump_memory_peak_bytes = $tree.MemoryPeak
         return $result
     }
@@ -703,7 +704,8 @@ function Get-Machine {
 # --- Run ---------------------------------------------------------------------
 
 $names = @{ alacritty = "Alacritty"; wezterm = "WezTerm"; "wezterm-gui" = "WezTerm"; warp = "Warp"; Code = "VS Code" }
-$open = @(Get-Process -Name @($names.Keys) -ErrorAction SilentlyContinue | ForEach-Object { $names[$_.Name] } | Sort-Object -Unique)
+$open = @(Get-Process -Name (@($names.Keys) + "Alacritty-*") -ErrorAction SilentlyContinue |
+        ForEach-Object { if ($_.Name -like "Alacritty-*") { "Alacritty" } else { $names[$_.Name] } } | Sort-Object -Unique)
 if ($open.Count) { throw "Close $($open -join ', ') first: this script does not close what it did not open." }
 
 [Xlr8Bench.Win]::StayAwake()
@@ -812,11 +814,16 @@ try {
     } | Format-Table -AutoSize | Out-String -Width 220 | Write-Host
 
     if (-not $Quick) {
-        if (-not $OutJson) {
-            $OutJson = Join-Path $PSScriptRoot "../docs/bench/compare-v$((Get-Item $Xlr8Exe).VersionInfo.ProductVersion).json"
+        if (-not $OutJson -and $Only.Count -lt $programs.Count) {
+            Write-Host "Not saved: it does not have every program. Pass -OutJson to keep it."
         }
-        $report | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8NoBOM $OutJson
-        Write-Host "Saved $OutJson"
+        else {
+            if (-not $OutJson) {
+                $OutJson = Join-Path $PSScriptRoot "../docs/bench/compare-v$((Get-Item $Xlr8Exe).VersionInfo.ProductVersion).json"
+            }
+            $report | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8NoBOM $OutJson
+            Write-Host "Saved $OutJson"
+        }
     }
 }
 finally {

@@ -27,6 +27,16 @@ const RELEASE_FIGURES = [
   "scm.actions.stage_file.settled_p95_ms"
 ]
 
+// The website compares these six.
+const PROGRAMS = [
+  "xlr8",
+  "windows-terminal",
+  "alacritty",
+  "wezterm",
+  "warp",
+  "vscode"
+]
+
 const read = (name) => JSON.parse(readFileSync(new URL(name, bench), "utf8"))
 
 const [version] = readdirSync(bench)
@@ -36,6 +46,9 @@ const [version] = readdirSync(bench)
 if (!version) fail("docs/bench has no compare-vX.Y.Z.json")
 
 const compare = read(`compare-v${version}.json`)
+const absent = PROGRAMS.filter((id) => !compare.apps[id]?.figures)
+if (absent.length) fail(`compare-v${version}.json lacks ${absent.join(", ")}`)
+
 const report = read(`v${version}.json`)
 const missing = RELEASE_FIGURES.filter((key) => !report.figures[key])
 if (missing.length) fail(`v${version}.json lacks ${missing.join(", ")}`)
