@@ -12,11 +12,12 @@ Estados: `Pendiente` → `Borrador` → `Aprobado` → `Implementado`.
 | 41 | [Revisión de código](#41--revisión-de-código) | v1.15.1 | Patch | Implementado |
 | 42 | [Extensiones](#42--extensiones) | v1.16.0 | Minor | Implementado |
 | 43 | [Optimización de consumo](#43--optimización-de-consumo) | v1.16.1 | Patch | Implementado |
-| 44 | [Auditoría de seguridad](#44--auditoría-de-seguridad) | v1.16.2 | Patch | Pendiente |
+| 44 | [Rediseño web y benchmarks](../specs/44-rediseno-web-y-benchmarks.md) | Web v0.6.0 | Minor | Implementado |
+| 45 | [Auditoría de seguridad](#45--auditoría-de-seguridad) | v1.16.2 | Patch | Pendiente |
 
 Criterio de versión: patch si solo corrige o mejora por dentro, minor si añade funciones compatibles, major si rompe la compatibilidad. Si una spec acaba añadiendo una función o una opción de configuración, pasa a minor y se corren las siguientes.
 
-Con la 44 se da por terminado el proyecto. Después, solo correcciones, actualización de dependencias y lo que se decida añadir.
+Con la 45 se da por terminado el proyecto. Después, solo correcciones, actualización de dependencias y lo que se decida añadir.
 
 ## 38 · Fixes pendientes
 
@@ -90,6 +91,6 @@ Publicada en la v1.16.1 ([SPEC 43](../specs/43-optimizacion-de-consumo-y-source-
 | Pruebas a mano en Linux y macOS | Sin máquina de prueba; están en [`manual-tests.md`](manual-tests.md). |
 | Entre 9 y 11 MB tras cerrar SQL, y 8 MB tras cerrar SSH | Están sobre todo en el driver de vídeo y en páginas del ejecutable. |
 
-## 44 · Auditoría de seguridad
+## 45 · Auditoría de seguridad
 
 Auditoría de todo el proyecto con la skill [`security-audit`](https://github.com/cloudflare/security-audit-skill) de Cloudflare y corrección de lo que encuentre. Prioridad: Remote, porque quien entre puede ejecutar comandos en el PC. Va al final para cubrir todo lo anterior.

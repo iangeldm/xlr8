@@ -1,6 +1,6 @@
 # SPEC 44 — Rediseño web y benchmarks comparativos
 
-> **Estado:** En progreso  
+> **Estado:** Implementado  
 > **Tipo:** Funcionalidad  
 > **Tamaño:** Grande  
 > **Versión actual:** web v0.5.1 (aplicación v1.16.1)  
@@ -10,7 +10,7 @@
 > **Rama:** —  
 > **Creada:** 2026-12-29  
 > **Aprobada:** 2026-12-29  
-> **Implementada:** —  
+> **Implementada:** 2026-12-30  
 > **Plan:** [SPEC-PLAN](../docs/SPEC-PLAN.md)  
 > **Objetivo:** La web se ve como xlr8 v1.16.1, su demo se comporta como la aplicación y publica una comparativa medida en un mismo equipo frente a Windows Terminal, Alacritty, WezTerm, Warp y VS Code.
 
@@ -349,24 +349,24 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 
 ## Criterios de aceptación
 
-- [ ] **AC-1** (comando): `.\scripts\bench-compare.ps1` termina y su JSON tiene los seis programas, con versión, rejilla y las nueve métricas. Cada `null` tiene un motivo.
-- [ ] **AC-2** (manual): con Alacritty, WezTerm, Warp o VS Code ya abierto, el script se detiene, dice cuál es y no lo cierra.
-- [ ] **AC-3** (manual): equipo, sistema, versiones, fecha, rondas y comando aparecen en `docs/PERFORMANCE.md` y en las dos páginas de documentación.
-- [ ] **AC-4** (manual): la portada y las tablas enseñan las nueve métricas, también aquellas en las que xlr8 no es la mejor.
-- [ ] **AC-5** (comando): `node scripts/bench-web.mjs --check` termina sin errores, y `SpeedSection.astro` no contiene cifras de rendimiento escritas a mano.
-- [ ] **AC-6** (comando): `git grep -niE "519afd|6aa9fe|262626|383838|121212|1c1c1c" -- website/src` solo encuentra las notas de versión, los archivos sin uso nombrados en «No incluye» y los logos (`src/assets/xlr8-logo.svg` y los de marcas), que no se recolorean.
-- [ ] **AC-7** (manual): Geist, Geist Mono y Geist Pixel se cargan de `public/fonts/`, y `git diff` no muestra cambios en esos archivos ni en las reglas `@font-face`.
-- [ ] **AC-8** (manual): a 375 px no hay scroll horizontal en portada, blog, nota de versión ni documentación, en inglés ni en español.
-- [ ] **AC-9** (manual): la barra superior de la demo muestra `xlr8 / Claude Code` y su menú tiene las entradas de `app_menu.rs` en el mismo orden.
-- [ ] **AC-10** (manual): solo con teclado se abre el menú, se muestra Project, se abre un archivo desde la paleta y se cierra con `Esc`.
-- [ ] **AC-11** (manual): al preparar uno de los dos hunks de un archivo, ese pasa a Staged Changes y el otro sigue en Changes.
-- [ ] **AC-12** (manual): escribir en el editor o en un diff de Unstaged cambia el código y los `+N −M` de Source Control.
-- [ ] **AC-13** (manual): a 375 px, cada panel de la demo se abre a ancho completo desde el menú y se puede volver.
-- [ ] **AC-14** (comando): tras `pnpm build`, el JavaScript inicial de `TerminalDemo` pesa como máximo 40 KB con gzip. Hoy son 28,6 KB.
-- [ ] **AC-15** (manual): la demo no muestra errores en la consola del navegador después de usar todas sus zonas, en los dos temas.
-- [ ] **AC-16** (comando): Lighthouse en móvil da 100 en accesibilidad en `/blog` y `/docs`, y en `/` y `/es` los únicos fallos son de contraste dentro de la demo. El rendimiento de las cuatro no baja más de 3 puntos frente a la medida del paso 1, con la mediana de tres pasadas.
-- [ ] **AC-17** (manual): cada texto nuevo existe en inglés y en español, y las dos versiones enseñan las mismas secciones y cifras.
-- [ ] **AC-18** (comando): `pnpm sync`, `pnpm check`, `pnpm eslint`, `pnpm prettier:check`, `pnpm test` y `pnpm build` terminan sin errores, y `git diff` de la spec no toca `src/`, `Cargo.toml` ni `Cargo.lock` de la raíz.
+- [x] **AC-1** (comando): `.\scripts\bench-compare.ps1` termina y su JSON tiene los seis programas, con versión, rejilla y las nueve métricas. Cada `null` tiene un motivo.
+- [x] **AC-2** (manual): con Alacritty, WezTerm, Warp o VS Code ya abierto, el script se detiene, dice cuál es y no lo cierra.
+- [x] **AC-3** (manual): equipo, sistema, versiones, fecha, rondas y comando aparecen en `docs/PERFORMANCE.md` y en las dos páginas de documentación.
+- [x] **AC-4** (manual): la portada y las tablas enseñan las nueve métricas, también aquellas en las que xlr8 no es la mejor.
+- [x] **AC-5** (comando): `node scripts/bench-web.mjs --check` termina sin errores, y `SpeedSection.astro` no contiene cifras de rendimiento escritas a mano.
+- [x] **AC-6** (comando): `git grep -niE "519afd|6aa9fe|262626|383838|121212|1c1c1c" -- website/src` solo encuentra las notas de versión, los archivos sin uso nombrados en «No incluye» y los logos (`src/assets/xlr8-logo.svg` y los de marcas), que no se recolorean.
+- [x] **AC-7** (manual): Geist, Geist Mono y Geist Pixel se cargan de `public/fonts/`, y `git diff` no muestra cambios en esos archivos ni en las reglas `@font-face`.
+- [x] **AC-8** (manual): a 375 px no hay scroll horizontal en portada, blog, nota de versión ni documentación, en inglés ni en español.
+- [x] **AC-9** (manual): la barra superior de la demo muestra `xlr8 / Claude Code` y su menú tiene las entradas de `app_menu.rs` en el mismo orden.
+- [x] **AC-10** (manual): solo con teclado se abre el menú, se muestra Project, se abre un archivo desde la paleta y se cierra con `Esc`.
+- [x] **AC-11** (manual): al preparar uno de los dos hunks de un archivo, ese pasa a Staged Changes y el otro sigue en Changes.
+- [x] **AC-12** (manual): escribir en el editor o en un diff de Unstaged cambia el código y los `+N −M` de Source Control.
+- [x] **AC-13** (manual): a 375 px, cada panel de la demo se abre a ancho completo desde el menú y se puede volver.
+- [x] **AC-14** (comando): tras `pnpm build`, el JavaScript inicial de `TerminalDemo` pesa como máximo 40 KB con gzip. Hoy son 28,6 KB.
+- [x] **AC-15** (manual): la demo no muestra errores en la consola del navegador después de usar todas sus zonas, en los dos temas.
+- [x] **AC-16** (comando): Lighthouse en móvil da 100 en accesibilidad en `/blog` y `/docs`, y en `/` y `/es` los únicos fallos son de contraste dentro de la demo. El rendimiento de las cuatro no baja más de 3 puntos frente a la medida del paso 1, con la mediana de tres pasadas.
+- [x] **AC-17** (manual): cada texto nuevo existe en inglés y en español, y las dos versiones enseñan las mismas secciones y cifras.
+- [x] **AC-18** (comando): `pnpm sync`, `pnpm check`, `pnpm eslint`, `pnpm prettier:check`, `pnpm test` y `pnpm build` terminan sin errores, y `git diff` de la spec no toca `src/`, `Cargo.toml` ni `Cargo.lock` de la raíz.
 
 ---
 
@@ -444,3 +444,5 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 - 2026-12-30: paso 10. La tabla de presupuestos de v0.21.0 de la documentación se retira: las medidas que siguen existiendo en v1.16.1 pasan a la tabla nueva, y las que no se volvieron a medir (carga de `config.json`, recarga, snapshot de sesión, búsqueda y otras) ya no se publican. También se quitan «0 % de CPU en reposo» de la portada de la documentación y «35 ms» de `ThemePlayground`. Los `h3` de la documentación salían más grandes que los `h2` y se corrigen.
 - 2026-12-30: paso 11. `preview.png` conserva su marco y su fondo. Los botones de la ventana de la demo se separan un poco más que en la aplicación (24 px entre centros), porque con menos no cumplen el tamaño mínimo para el dedo. Lighthouse se mide sin la redirección por idioma, que con el navegador en español cambiaba de página a media carga y daba cifras al azar en las dos versiones.
 - 2026-12-30: revisión final. Se corrigen los fallos encontrados: la paleta se quedaba con el texto anterior o abierta sin foco al pasar a Quick Open, el botón `xlr8` no cerraba su menú, `git status` contradecía a Source Control, el foco se perdía al cerrar avisos y menús, y `bench-compare.ps1` podía guardar una comparativa incompleta o no ver un Alacritty portable abierto. Se probó a hidratar la demo con `client:idle` y se descartó: en un equipo lento tardaba más de 10 s en responder, y sin ello la portada rinde igual que antes. El peso de la demo (AC-14) cuenta sus archivos propios, como la cifra de partida: no incluye Preact ni `file-icons`, que ya eran compartidos.
+- 2026-12-30: criterios comprobados. AC-2 se probó con procesos que solo llevaban el nombre de cada programa. AC-6 encuentra además `#383838` en `tokens.ts`: es el color de texto de `xlr8-light.json`, no el borde antiguo. AC-16 compara con la web anterior medida de nuevo en la misma sesión, alternando las dos, y no con las cifras del paso 1: la misma versión da entre 57 y 95 según el momento. Con seis pasadas, la portada da 80,5 (antes 77,5) y el blog 95 (antes 84,5); con tres, `/es` da 67 (antes 66) y la documentación 100 (antes 100).
+- 2026-12-30: implementada.

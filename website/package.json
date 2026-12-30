@@ -1,7 +1,7 @@
 {
   "name": "xlr8-website",
   "type": "module",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "private": true,
   "description": "Landing page oficial de xlr8 — la terminal todo en uno, acelerada por GPU y hecha en Rust para desarrollo diario y agentes de IA.",
   "license": "MIT",

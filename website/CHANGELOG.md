@@ -5,6 +5,23 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
+### Added
+
+- Comparativa medida de xlr8 con Windows Terminal, Alacritty, WezTerm, Warp y VS Code en la portada y en las docs, en inglés y español.
+- Demo: menú de la aplicación, paneles movibles, panel Project, paleta (`Ctrl+P` y `Ctrl+Shift+P`), preparar y descartar hunks, y edición en el editor y en los diffs.
+
+### Changed
+
+- Portada, blog y docs con los colores, radios y tipografías de xlr8 v1.16.1.
+- Las cifras de rendimiento salen de `src/config/benchmarks.json`, que genera `scripts/bench-web.mjs`.
+- `preview.png` y `opengraph-image.png` nuevas.
+
+### Fixed
+
+- Accesibilidad: contraste, tamaño de los botones de la demo y nombre del enlace a GitHub.
+
 ### Added
 
 - Notas de versión de `v1.16.1` en inglés y español, y docs de Source Control y de sus cifras.

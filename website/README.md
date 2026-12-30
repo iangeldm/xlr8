@@ -81,6 +81,7 @@ El sitio queda disponible en `http://localhost:4321`.
 | `pnpm sync`           | Sincroniza los tipos generados de Astro   |
 | `pnpm check`          | `astro check`: tipos y archivos `.astro`  |
 | `pnpm eslint`         | Lint sobre todo el proyecto               |
+| `pnpm test`           | Pruebas de la lógica de la demo           |
 | `pnpm prettier`       | Formatea el código                        |
 | `pnpm prettier:check` | Verifica el formateo sin escribir         |
 
@@ -98,10 +99,11 @@ website/
 ├── src/
 │   ├── components/seo/       BaseHead.astro y JsonLd.astro
 │   ├── config/site.ts        SITE: identidad, enlaces y configuración SEO
+│   ├── config/benchmarks.json  Cifras medidas; las escribe ../scripts/bench-web.mjs
 │   ├── features/
 │   │   ├── documentation/    components/ y sections/ de la documentación
 │   │   └── landingpage/      components/ y sections/ de la landing page
-│   │       └── components/terminal-demo/  Demo interactiva de xlr8 (mosaico, Source Control, agentes)
+│   │       └── components/terminal-demo/  Demo interactiva de xlr8 (mosaico, Source Control, Project, agentes)
 │   ├── layouts/Layout.astro  Layout raíz, metadatos y JSON-LD
 │   ├── libs/                 dom.ts, clipboard.ts, storage.ts y seo.ts
 │   ├── pages/                Rutas públicas, manifest, robots.txt y sitemap.xml
