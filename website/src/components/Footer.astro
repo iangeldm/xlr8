@@ -1,6 +1,7 @@
 ---
 import { getCollection } from "astro:content"
 import VerlunSignature from "@/components/VerlunSignature.astro"
+import { RELEASE_VERSION } from "@/config/release"
 import { SITE } from "@/config/site"
 import { type Locale, getLocaleFromUrl, localizePath } from "@/libs/i18n"
 
@@ -24,7 +25,7 @@ const blogHref = localizePath("/blog", locale)
 const blogEntries = (await getCollection("blog"))
   .filter((entry) => entry.id.startsWith(`${locale}/`))
   .sort((a, b) => b.data.order - a.data.order)
-const latestTag = blogEntries[0]?.data.tag ?? "v0.16.0"
+const latestTag = blogEntries[0]?.data.tag ?? `v${RELEASE_VERSION}`
 
 const copy =
   locale === "es"
@@ -72,7 +73,7 @@ const copy =
       }
 ---
 
-<footer class="border-t border-xlr8-border/80 bg-black">
+<footer class="bg-xlr8-bg">
   {/* Top Band: Brand + Multi-Column Navigation */}
   <div class="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
     <div class="grid gap-12 lg:grid-cols-12 lg:gap-8">
@@ -82,7 +83,7 @@ const copy =
           href={homeHref}
           class="group inline-flex items-center gap-3.5 transition-opacity hover:opacity-90"
         >
-          <span class="flex h-11 w-11 items-center justify-center rounded-[10px] border border-xlr8-border bg-[#0a0a0a] transition-colors duration-150 group-hover:border-xlr8-blue/70">
+          <span class="flex h-11 w-11 items-center justify-center rounded-[10px] bg-xlr8-elevated transition-colors duration-150 group-hover:bg-xlr8-border">
             <img
               src="/icon.svg"
               alt={copy.logoAlt}
@@ -109,12 +110,14 @@ const copy =
       >
         {/* Product Column */}
         <div>
-          <h2 class="text-sm font-semibold text-white">{copy.productTitle}</h2>
+          <h2 class="text-sm font-semibold text-xlr8-fg">
+            {copy.productTitle}
+          </h2>
           <ul class="mt-4 space-y-2.5 text-sm text-xlr8-muted">
             <li>
               <a
                 href={docsHref}
-                class="transition-colors duration-150 hover:text-white"
+                class="transition-colors duration-150 hover:text-xlr8-fg"
               >
                 {copy.docs}
               </a>
@@ -122,7 +125,7 @@ const copy =
             <li>
               <a
                 href={quickStartHref}
-                class="transition-colors duration-150 hover:text-white"
+                class="transition-colors duration-150 hover:text-xlr8-fg"
               >
                 {copy.quickStart}
               </a>
@@ -130,7 +133,7 @@ const copy =
             <li>
               <a
                 href={blogHref}
-                class="transition-colors duration-150 hover:text-white"
+                class="transition-colors duration-150 hover:text-xlr8-fg"
               >
                 {copy.blog}
               </a>
@@ -140,7 +143,7 @@ const copy =
                 href={`${githubUrl}/releases`}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="transition-colors duration-150 hover:text-white"
+                class="transition-colors duration-150 hover:text-xlr8-fg"
               >
                 {copy.releases}
               </a>
@@ -150,14 +153,16 @@ const copy =
 
         {/* Project Column */}
         <div>
-          <h2 class="text-sm font-semibold text-white">{copy.projectTitle}</h2>
+          <h2 class="text-sm font-semibold text-xlr8-fg">
+            {copy.projectTitle}
+          </h2>
           <ul class="mt-4 space-y-2.5 text-sm text-xlr8-muted">
             <li>
               <a
                 href={githubUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="transition-colors duration-150 hover:text-white"
+                class="transition-colors duration-150 hover:text-xlr8-fg"
               >
                 {copy.repository}
               </a>
@@ -167,7 +172,7 @@ const copy =
                 href={`${githubUrl}/issues`}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="transition-colors duration-150 hover:text-white"
+                class="transition-colors duration-150 hover:text-xlr8-fg"
               >
                 {copy.reportIssue}
               </a>
@@ -177,7 +182,7 @@ const copy =
                 href={`${githubUrl}/security`}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="transition-colors duration-150 hover:text-white"
+                class="transition-colors duration-150 hover:text-xlr8-fg"
               >
                 {copy.security}
               </a>
@@ -187,7 +192,7 @@ const copy =
                 href={coffeeUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="transition-colors duration-150 hover:text-white"
+                class="transition-colors duration-150 hover:text-xlr8-fg"
               >
                 {copy.coffee}
               </a>
@@ -197,14 +202,16 @@ const copy =
 
         {/* Links / Social Column */}
         <div class="col-span-2 sm:col-span-1">
-          <h2 class="text-sm font-semibold text-white">{copy.connectTitle}</h2>
+          <h2 class="text-sm font-semibold text-xlr8-fg">
+            {copy.connectTitle}
+          </h2>
           <ul class="mt-4 space-y-2.5 text-sm text-xlr8-muted">
             <li>
               <a
                 href={githubUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-2 transition-colors duration-150 hover:text-white"
+                class="inline-flex items-center gap-2 transition-colors duration-150 hover:text-xlr8-fg"
               >
                 <svg
                   width="15"
@@ -224,7 +231,7 @@ const copy =
                 href={githubProfileUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-2 transition-colors duration-150 hover:text-white"
+                class="inline-flex items-center gap-2 transition-colors duration-150 hover:text-xlr8-fg"
               >
                 <svg
                   width="15"
@@ -249,7 +256,7 @@ const copy =
                 href={`${githubUrl}/blob/main/LICENSE`}
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-2 transition-colors duration-150 hover:text-white"
+                class="inline-flex items-center gap-2 transition-colors duration-150 hover:text-xlr8-fg"
               >
                 <svg
                   width="15"
@@ -288,7 +295,7 @@ const copy =
   </div>
 
   {/* Bottom Legal & Author Bar */}
-  <div class="border-t border-xlr8-border/60">
+  <div>
     <div class="mx-auto flex max-w-6xl flex-col items-start justify-between gap-3 px-4 py-6 font-mono text-xs text-xlr8-dim sm:flex-row sm:items-center sm:px-6">
       <p class="tabular-nums">
         © {year} {SITE.info.legalName} · xlr8. {copy.licenseMeta} · {latestTag}
@@ -300,7 +307,7 @@ const copy =
           href={portfolioUrl}
           target="_blank"
           rel="noopener noreferrer"
-          class="font-sans font-semibold text-white transition-colors duration-150 hover:text-xlr8-blue"
+          class="font-sans font-semibold text-xlr8-fg transition-colors duration-150 hover:text-xlr8-blue"
         >
           Angel De La Torre
         </a>

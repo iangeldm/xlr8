@@ -29,30 +29,34 @@
   --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-pixel: "Geist Pixel", "Geist Mono", ui-monospace, monospace;
 
-  /* Exact xlr8 v0.16 Dark palette (assets/themes/xlr8-dark.json) */
+  /* Palette of xlr8 Dark (assets/themes/xlr8-dark.json): one grey for every
+     surface that stands out, and one for the lines */
   --color-xlr8-bg: #000000;
-  --color-xlr8-surface: #0a0a0a;
-  --color-xlr8-elevated: #121212;
-  --color-xlr8-overlay: #171717;
-  --color-xlr8-hover: #1c1c1c;
-  --color-xlr8-border: #262626;
-  --color-xlr8-border-strong: #383838;
+  --color-xlr8-surface: #000000;
+  --color-xlr8-elevated: #0e0e0e;
+  --color-xlr8-overlay: #0e0e0e;
+  --color-xlr8-hover: #0e0e0e;
+  --color-xlr8-border: #202020;
+  --color-xlr8-border-strong: #202020;
 
-  --color-xlr8-blue: #519afd;
-  --color-xlr8-accent: #519afd;
-  --color-xlr8-accent-hover: #6aa9fe;
-  --color-xlr8-accent-soft: #1c1c1c;
+  --color-xlr8-blue: #61a4ff;
+  --color-xlr8-accent: #61a4ff;
+  --color-xlr8-accent-hover: #7db4ff;
+  /* White on this blue is 2.5:1. The app uses it; a page cannot */
+  --color-xlr8-on-accent: #000000;
+  --color-xlr8-accent-soft: #0e0e0e;
 
-  --color-xlr8-fg: #e5e5e5;
-  --color-xlr8-fg-strong: #ffffff;
-  --color-xlr8-muted: #ababab;
-  --color-xlr8-dim: #737373;
+  --color-xlr8-fg: #f5f5f5;
+  --color-xlr8-fg-strong: #f5f5f5;
+  --color-xlr8-muted: #a3a3a3;
+  --color-xlr8-dim: #8f8f8f;
 
   --color-xlr8-success: #3fb950;
   --color-xlr8-error: #f85149;
   --color-xlr8-warning: #d29922;
   --color-xlr8-cyan: #39c5cf;
   --color-xlr8-magenta: #bc8cff;
+  --color-xlr8-selection: #1d314d;
 }
 
 @layer base {
@@ -73,8 +77,8 @@
   }
 
   ::selection {
-    background-color: #3d3d3d;
-    color: #ffffff;
+    background-color: var(--color-xlr8-selection);
+    color: var(--color-xlr8-fg);
   }
 
   :focus-visible {
@@ -92,16 +96,16 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #000000;
+    background: var(--color-xlr8-bg);
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #262626;
+    background: var(--color-xlr8-border);
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #519afd;
+    background: var(--color-xlr8-blue);
   }
 }
 
@@ -121,9 +125,8 @@
   font-family: var(--font-mono);
   font-size: 0.7rem;
   line-height: 1.2;
-  color: #d4d4d4;
-  background-color: #000000;
-  border: 1px solid #262626;
+  color: var(--color-xlr8-fg);
+  background-color: var(--color-xlr8-elevated);
   border-radius: 4px;
 }
 

@@ -289,7 +289,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Cubre: AC-5
   - Commit: `feat(website): take the benchmark figures from the reports`
 
-- [ ] **Paso 4: Tokens y piezas comunes**
+- [x] **Paso 4: Tokens y piezas comunes**
   - Archivos: `website/src/styles/global.css`, `website/src/components/Navbar.astro`, `website/src/components/Footer.astro`.
   - Hacer: la tabla del punto 4, con `on-accent`, y sus reglas en la cabecera y el pie. `latestTag` del pie deja de tener `v0.16.0` como valor de reserva y usa `RELEASE_VERSION`.
   - Comprobar: portada y blog en 375, 768 y 1440 px, sin textos ilegibles.
