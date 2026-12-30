@@ -58,7 +58,7 @@ const copy =
     align-items: center;
     gap: 0.5rem;
     text-decoration: none;
-    color: #ffffff;
+    color: var(--xlr8-fg);
     font-weight: 400;
     white-space: nowrap;
   }
@@ -74,7 +74,7 @@ const copy =
     font-synthesis-weight: none;
     font-size: 1.125rem;
     letter-spacing: -0.02em;
-    color: #519afd;
+    color: var(--xlr8-blue);
   }
 
   .xlr8-sl-badge {
@@ -82,34 +82,31 @@ const copy =
     font-size: 0.68rem;
     line-height: 1;
     padding: 0.24rem 0.5rem;
-    border-radius: 999px;
-    border: 1px solid rgba(81, 154, 253, 0.45);
-    color: #519afd;
-    background-color: rgba(81, 154, 253, 0.08);
+    border-radius: 4px;
+    color: var(--xlr8-muted);
+    background-color: var(--xlr8-elevated);
   }
 
   .xlr8-sl-links {
     display: none;
     align-items: center;
     gap: 0.25rem;
-    padding-left: 0.85rem;
-    border-left: 1px solid #262626;
   }
 
   .xlr8-sl-links a {
     font-size: 0.84rem;
-    color: #ababab;
+    color: var(--xlr8-muted);
     text-decoration: none;
     padding: 0.3rem 0.7rem;
-    border-radius: 999px;
+    border-radius: 6px;
     transition:
       color 150ms ease,
       background-color 150ms ease;
   }
 
   .xlr8-sl-links a:hover {
-    color: #ffffff;
-    background-color: #121212;
+    color: var(--xlr8-fg);
+    background-color: var(--xlr8-elevated);
   }
 
   @media (min-width: 50rem) {

@@ -49,22 +49,22 @@ const tracks = [23, 55, 71, 87, 119] as const
       >
         <stop
           offset="0%"
-          stop-color="#262626"
+          stop-color="var(--color-xlr8-border)"
           stop-opacity="0"
         />
         <stop
           offset="35%"
-          stop-color="#262626"
+          stop-color="var(--color-xlr8-border)"
           stop-opacity="0.7"
         />
         <stop
           offset="82%"
-          stop-color="#519AFD"
+          stop-color="var(--color-xlr8-blue)"
           stop-opacity="0.24"
         />
         <stop
           offset="100%"
-          stop-color="#519AFD"
+          stop-color="var(--color-xlr8-blue)"
           stop-opacity="0"
         />
       </linearGradient>
@@ -95,7 +95,7 @@ const tracks = [23, 55, 71, 87, 119] as const
           width={bar.w}
           height={bar.h}
           rx="1.5"
-          fill="#262626"
+          fill="var(--color-xlr8-border)"
           fill-opacity={bar.opacity * 2.4}
         />
       ))}
@@ -111,7 +111,7 @@ const tracks = [23, 55, 71, 87, 119] as const
           width={bar.w}
           height={bar.h}
           rx="1.5"
-          fill="#519AFD"
+          fill="var(--color-xlr8-blue)"
           fill-opacity={bar.opacity}
         />
       ))}
@@ -125,7 +125,7 @@ const tracks = [23, 55, 71, 87, 119] as const
       width="64"
       height="10"
       rx="1.5"
-      fill="#E5E5E5"
+      fill="var(--color-xlr8-fg)"
       fill-opacity="0.88"
     />
   </svg>

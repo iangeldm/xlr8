@@ -303,7 +303,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Cubre: AC-6, AC-7, AC-8
   - Commit: `style(website): draw the landing like the app`
 
-- [ ] **Paso 6: Blog y documentación**
+- [x] **Paso 6: Blog y documentación**
   - Archivos: `website/src/styles/starlight.css`, `website/src/features/blog/`, `website/src/features/documentation/components/StarlightSiteTitle.astro`.
   - Hacer: los mismos valores y reglas. Barra lateral, buscador, bloques de código, avisos, tablas y paginación sin bordes, salvo las filas de las tablas.
   - Comprobar: una nota de versión, el índice del blog y tres páginas de documentación, en los dos idiomas.

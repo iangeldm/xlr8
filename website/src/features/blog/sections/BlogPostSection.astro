@@ -71,7 +71,7 @@ const copy =
 
 <article
   id="blog-article"
-  class="bg-black py-14 sm:py-20 lg:py-24"
+  class="bg-xlr8-bg py-14 sm:py-20 lg:py-24"
 >
   <div class="mx-auto max-w-5xl px-4 sm:px-6">
     {/* Top Navigation Bar */}
@@ -81,7 +81,7 @@ const copy =
     >
       <a
         href={blogIndexHref}
-        class="group inline-flex items-center gap-2 font-mono text-xs text-xlr8-muted transition-colors duration-150 hover:text-white"
+        class="group inline-flex items-center gap-2 font-mono text-xs text-xlr8-muted transition-colors duration-150 hover:text-xlr8-fg"
       >
         <span
           class="transition-transform duration-150 group-hover:-translate-x-0.5"
@@ -96,7 +96,7 @@ const copy =
         href={entry.data.compareUrl}
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-flex items-center gap-1.5 rounded-full border border-xlr8-border bg-black px-3 py-1 font-mono text-[11px] text-xlr8-muted transition-colors duration-150 hover:border-xlr8-blue/80 hover:text-white"
+        class="inline-flex items-center gap-1.5 rounded-md bg-xlr8-elevated px-3 py-1 font-mono text-[11px] text-xlr8-fg transition-colors duration-150 hover:bg-xlr8-border"
       >
         <span>{copy.diffOnGitHub}</span>
         <span aria-hidden="true">↗</span>
@@ -109,7 +109,7 @@ const copy =
         data-blog-gsap="post-header"
         class="flex flex-wrap items-center gap-x-3 gap-y-2 font-mono text-xs text-xlr8-dim"
       >
-        <span class="rounded-full border border-xlr8-blue/60 bg-black px-2.5 py-0.5 font-semibold text-xlr8-blue tabular-nums">
+        <span class="rounded-[4px] bg-xlr8-elevated px-2.5 py-0.5 font-semibold text-xlr8-blue tabular-nums">
           {entry.data.tag}
         </span>
         <time
@@ -145,17 +145,11 @@ const copy =
         class="mt-6 flex flex-wrap gap-1.5"
       >
         {entry.data.tags.map((tag) => (
-          <span class="rounded-full border border-xlr8-border bg-black px-2.5 py-0.5 font-mono text-[11px] text-xlr8-dim">
+          <span class="rounded-[4px] bg-xlr8-elevated px-2.5 py-0.5 font-mono text-[11px] text-xlr8-muted">
             {tag}
           </span>
         ))}
       </div>
-
-      <div
-        data-blog-gsap="rule"
-        class="mt-9 h-px w-full bg-xlr8-border/80"
-        aria-hidden="true"
-      />
     </header>
 
     {/* Body + Sticky Outline Rail */}
@@ -172,11 +166,11 @@ const copy =
         {/* Bottom Release Footer Meta */}
         <div
           data-blog-gsap="post-reveal"
-          class="mt-14 flex flex-wrap items-center justify-between gap-4 rounded-[12px] border border-xlr8-border bg-black px-5 py-4"
+          class="mt-14 flex flex-wrap items-center justify-between gap-4 rounded-[10px] bg-xlr8-elevated px-5 py-4"
         >
           <div class="font-mono text-xs text-xlr8-dim">
             Release{" "}
-            <span class="text-white tabular-nums">{entry.data.tag}</span>
+            <span class="text-xlr8-fg tabular-nums">{entry.data.tag}</span>
             {" · "}
             <time datetime={entry.data.date}>{formattedDate}</time>
           </div>
@@ -204,7 +198,7 @@ const copy =
                   `/blog/${getBlogSlug(prevEntry.id)}`,
                   locale
                 )}
-                class="group flex h-full flex-col justify-between rounded-[12px] border border-xlr8-border bg-black p-4 transition-colors duration-150 hover:border-xlr8-blue/80 sm:p-5"
+                class="group flex h-full flex-col justify-between rounded-[10px] bg-xlr8-elevated p-4 transition-colors duration-150 hover:bg-xlr8-border sm:p-5"
               >
                 <span class="font-mono text-[11px] text-xlr8-dim">
                   {copy.prevRelease}
@@ -213,7 +207,7 @@ const copy =
                   <div class="font-pixel text-sm text-xlr8-blue tabular-nums">
                     {prevEntry.data.tag}
                   </div>
-                  <div class="mt-1 text-sm leading-snug font-medium text-white transition-colors group-hover:text-xlr8-blue">
+                  <div class="mt-1 text-sm leading-snug font-medium text-xlr8-fg">
                     {prevEntry.data.title}
                   </div>
                 </div>
@@ -228,7 +222,7 @@ const copy =
                   `/blog/${getBlogSlug(nextEntry.id)}`,
                   locale
                 )}
-                class="group flex h-full flex-col justify-between rounded-[12px] border border-xlr8-border bg-black p-4 transition-colors duration-150 hover:border-xlr8-blue/80 sm:p-5 sm:text-right"
+                class="group flex h-full flex-col justify-between rounded-[10px] bg-xlr8-elevated p-4 transition-colors duration-150 hover:bg-xlr8-border sm:p-5 sm:text-right"
               >
                 <span class="font-mono text-[11px] text-xlr8-dim">
                   {copy.nextRelease}
@@ -237,7 +231,7 @@ const copy =
                   <div class="font-pixel text-sm text-xlr8-blue tabular-nums">
                     {nextEntry.data.tag}
                   </div>
-                  <div class="mt-1 text-sm leading-snug font-medium text-white transition-colors group-hover:text-xlr8-blue">
+                  <div class="mt-1 text-sm leading-snug font-medium text-xlr8-fg">
                     {nextEntry.data.title}
                   </div>
                 </div>
@@ -254,14 +248,14 @@ const copy =
         class="sticky top-24 hidden lg:block"
       >
         {tocHeadings.length > 0 && (
-          <div class="rounded-[12px] border border-xlr8-border bg-black p-4">
+          <div class="rounded-[10px] bg-xlr8-elevated p-4">
             <div class="font-mono text-[11px] tracking-wide text-xlr8-dim">
               {copy.inThisVersion}
             </div>
             <nav
               id="blog-toc"
               aria-label={copy.sectionsAria}
-              class="mt-3 flex flex-col gap-2 border-l border-xlr8-border/80 pl-3"
+              class="mt-3 flex flex-col gap-2"
             >
               {tocHeadings.map((heading) => (
                 <a
@@ -270,7 +264,7 @@ const copy =
                   class={`block text-xs leading-snug transition-colors duration-150 ${
                     heading.depth === 3
                       ? "pl-2.5 text-[11.5px] text-xlr8-dim hover:text-xlr8-fg"
-                      : "text-xlr8-muted hover:text-white"
+                      : "text-xlr8-muted hover:text-xlr8-fg"
                   }`}
                 >
                   {heading.text}
@@ -280,20 +274,20 @@ const copy =
           </div>
         )}
 
-        <div class="mt-3.5 rounded-[12px] border border-xlr8-border bg-black p-4 font-mono text-[11px]">
+        <div class="mt-3.5 rounded-[10px] bg-xlr8-elevated p-4 font-mono text-[11px]">
           <div class="flex items-center justify-between gap-2 py-1">
             <span class="text-xlr8-dim">{copy.versionLabel}</span>
             <span class="text-xlr8-blue tabular-nums">{entry.data.tag}</span>
           </div>
-          <div class="flex items-center justify-between gap-2 border-t border-xlr8-border/60 py-1.5">
+          <div class="flex items-center justify-between gap-2 py-1">
             <span class="text-xlr8-dim">{copy.dateLabel}</span>
             <span class="text-xlr8-fg tabular-nums">{formattedDate}</span>
           </div>
-          <div class="flex items-center justify-between gap-2 border-t border-xlr8-border/60 py-1.5">
+          <div class="flex items-center justify-between gap-2 py-1">
             <span class="text-xlr8-dim">{copy.areaLabel}</span>
             <span class="text-xlr8-fg">{entry.data.category}</span>
           </div>
-          <div class="flex items-center justify-between gap-2 border-t border-xlr8-border/60 pt-1.5">
+          <div class="flex items-center justify-between gap-2 py-1">
             <span class="text-xlr8-dim">{copy.readingLabel}</span>
             <span class="text-xlr8-fg tabular-nums">{readMinutes} min</span>
           </div>
@@ -366,7 +360,7 @@ const copy =
 
 <style is:global>
   .xlr8-prose {
-    color: #d6d6d6;
+    color: #cccccc;
     font-size: 1rem;
     line-height: 1.8;
     letter-spacing: -0.005em;
@@ -377,16 +371,14 @@ const copy =
   }
 
   .xlr8-prose > p:first-child {
-    color: #e8e8e8;
+    color: var(--color-xlr8-fg);
     font-size: 1.045rem;
     line-height: 1.78;
   }
 
   .xlr8-prose h2 {
-    margin-top: 2.75rem;
+    margin-top: 3.5rem;
     margin-bottom: 0.9rem;
-    padding-top: 1.75rem;
-    border-top: 1px solid rgba(38, 38, 38, 0.75);
     font-family: var(--font-pixel);
     font-size: 1.35rem;
     line-height: 1.25;
@@ -403,7 +395,7 @@ const copy =
     font-weight: 600;
     line-height: 1.35;
     letter-spacing: -0.01em;
-    color: #ffffff;
+    color: var(--color-xlr8-fg);
     scroll-margin-top: 6rem;
   }
 
@@ -447,19 +439,23 @@ const copy =
   }
 
   .xlr8-prose strong {
-    color: #ffffff;
+    color: var(--color-xlr8-fg);
     font-weight: 600;
   }
 
   .xlr8-prose em {
-    color: #e5e5e5;
+    color: var(--color-xlr8-fg);
     font-style: italic;
   }
 
   .xlr8-prose a {
     color: var(--color-xlr8-blue);
     text-decoration: underline;
-    text-decoration-color: rgba(81, 154, 253, 0.4);
+    text-decoration-color: color-mix(
+      in srgb,
+      var(--color-xlr8-blue) 40%,
+      transparent
+    );
     text-underline-offset: 4px;
     transition: text-decoration-color 150ms ease;
   }
@@ -471,10 +467,10 @@ const copy =
   .xlr8-prose code {
     font-family: var(--font-mono);
     font-size: 0.84em;
-    color: #f0f0f0;
-    background-color: #000000;
-    border: 1px solid #262626;
-    border-radius: 5px;
+    color: var(--color-xlr8-fg);
+    background-color: var(--color-xlr8-elevated);
+    border-radius: 4px;
+    overflow-wrap: anywhere;
     padding: 0.1rem 0.38rem;
   }
 
@@ -482,9 +478,8 @@ const copy =
     margin-top: 1.5rem;
     margin-bottom: 1.5rem;
     padding: 1.1rem 1.25rem;
-    background-color: #000000 !important;
-    border: 1px solid #262626;
-    border-radius: 12px;
+    background-color: var(--color-xlr8-elevated) !important;
+    border-radius: 10px;
     overflow-x: auto;
     font-family: var(--font-mono);
     font-size: 0.84rem;
@@ -493,19 +488,17 @@ const copy =
 
   .xlr8-prose pre code {
     background-color: transparent;
-    border: none;
     padding: 0;
     font-size: inherit;
-    color: #e5e5e5;
+    color: var(--color-xlr8-fg);
   }
 
   .xlr8-prose blockquote {
     margin-top: 1.5rem;
     margin-bottom: 1.5rem;
     padding: 1rem 1.25rem;
-    background-color: #000000;
-    border: 1px solid #262626;
-    border-radius: 12px;
+    background-color: var(--color-xlr8-elevated);
+    border-radius: 10px;
     color: #cccccc;
     font-size: 0.95rem;
     line-height: 1.7;
@@ -521,10 +514,6 @@ const copy =
     margin-bottom: 1.5rem;
     border-collapse: separate;
     border-spacing: 0;
-    background-color: #000000;
-    border: 1px solid #262626;
-    border-radius: 12px;
-    overflow: hidden;
     font-size: 0.875rem;
   }
 
@@ -536,17 +525,19 @@ const copy =
     font-weight: 500;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #737373;
-    border-bottom: 1px solid #262626;
-    background-color: #000000;
+    color: var(--color-xlr8-dim);
+    border-bottom: 1px solid var(--color-xlr8-border);
   }
 
   .xlr8-prose tbody td {
     padding: 0.72rem 1rem;
-    color: #d6d6d6;
-    border-bottom: 1px solid rgba(38, 38, 38, 0.6);
+    border-bottom: 1px solid var(--color-xlr8-border);
     vertical-align: top;
     font-variant-numeric: tabular-nums;
+  }
+
+  .xlr8-prose :is(th, td):first-child {
+    padding-left: 0;
   }
 
   .xlr8-prose tbody tr:last-child td {
@@ -556,6 +547,5 @@ const copy =
   .xlr8-prose hr {
     margin: 2.25rem 0;
     border: 0;
-    border-top: 1px solid rgba(38, 38, 38, 0.75);
   }
 </style>

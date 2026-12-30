@@ -31,7 +31,7 @@ const copy =
 
 <section
   data-blog-overview
-  class="bg-black py-16 sm:py-24"
+  class="bg-xlr8-bg py-16 sm:py-24"
 >
   <div class="mx-auto max-w-4xl px-4 sm:px-6">
     {/* Minimal Editorial Header + Pure Geometric Visual */}
@@ -54,24 +54,17 @@ const copy =
       <BlogHeaderVisual />
     </header>
 
-    {/* Architectural Divider Hairline */}
-    <div
-      data-blog-gsap="rule"
-      class="h-px w-full bg-xlr8-border/80"
-      aria-hidden="true"
-    />
-
     {/* Release Entries */}
-    <div class="mt-10 space-y-4">
+    <div class="space-y-4">
       {entries.map((entry, index) => (
         <a
           href={localizePath(`/blog/${getBlogSlug(entry.id)}`, locale)}
           data-blog-card
-          class="group block rounded-[14px] border border-xlr8-border bg-black p-6 transition-colors duration-200 hover:border-xlr8-blue/70 sm:p-7"
+          class="group block rounded-[10px] bg-xlr8-elevated p-6 transition-colors duration-200 hover:bg-xlr8-border sm:p-7"
         >
           <div class="grid gap-5 sm:grid-cols-12 sm:items-start sm:gap-6">
             {/* Prominent Version Column */}
-            <div class="flex items-baseline justify-between gap-3 sm:col-span-3 sm:flex-col sm:justify-start sm:gap-1.5 sm:border-r sm:border-xlr8-border/70 sm:pr-5">
+            <div class="flex items-baseline justify-between gap-3 sm:col-span-3 sm:flex-col sm:justify-start sm:gap-1.5 sm:pr-5">
               <div class="flex items-center gap-2.5">
                 <span class="font-pixel text-2xl tracking-tight text-xlr8-blue tabular-nums sm:text-3xl">
                   {entry.data.tag}
@@ -85,7 +78,7 @@ const copy =
                   {formatReleaseDate(entry.data.date, locale)}
                 </time>
                 {index === 0 && (
-                  <span class="rounded-full bg-xlr8-blue/15 px-2 py-0.5 text-[10px] font-medium text-xlr8-blue">
+                  <span class="rounded-[4px] bg-xlr8-blue px-2 py-0.5 text-[10px] font-medium text-xlr8-on-accent">
                     {copy.latest}
                   </span>
                 )}
@@ -94,7 +87,7 @@ const copy =
 
             {/* Post Content Column */}
             <div class="sm:col-span-9">
-              <h2 class="text-lg leading-snug font-semibold text-white transition-colors group-hover:text-xlr8-blue sm:text-xl">
+              <h2 class="text-lg leading-snug font-semibold text-xlr8-fg transition-colors group-hover:text-xlr8-blue sm:text-xl">
                 {entry.data.title}
               </h2>
 
@@ -105,7 +98,7 @@ const copy =
               <div class="mt-5 flex flex-wrap items-center justify-between gap-3">
                 <div class="flex flex-wrap gap-1.5">
                   {entry.data.tags.map((tag) => (
-                    <span class="rounded-full border border-xlr8-border/80 bg-black px-2.5 py-0.5 font-mono text-[10.5px] text-xlr8-dim">
+                    <span class="rounded-[4px] bg-xlr8-border px-2.5 py-0.5 font-mono text-[10.5px] text-xlr8-muted transition-colors group-hover:bg-xlr8-bg">
                       {tag}
                     </span>
                   ))}

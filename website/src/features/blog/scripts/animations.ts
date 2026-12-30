@@ -128,21 +128,6 @@ export function initBlogOverviewAnimations(): void {
     )
   }
 
-  const rules = $$<HTMLElement>('[data-blog-gsap="rule"]', section)
-  if (rules.length > 0) {
-    gsap.fromTo(
-      rules,
-      { scaleX: 0, transformOrigin: "left center" },
-      {
-        scaleX: 1,
-        duration: 0.7,
-        delay: 0.14,
-        ease: "power3.out",
-        clearProps: "transform"
-      }
-    )
-  }
-
   const cards = $$<HTMLElement>("[data-blog-card]", section)
   const initialCards = cards.slice(0, INITIAL_STAGGER_COUNT)
   if (initialCards.length > 0) {
@@ -216,21 +201,6 @@ export function initBlogPostAnimations(): void {
         stagger: 0.055,
         ease: "power3.out",
         clearProps: "transform,opacity"
-      }
-    )
-  }
-
-  const rules = $$<HTMLElement>('[data-blog-gsap="rule"]', article)
-  if (rules.length > 0) {
-    gsap.fromTo(
-      rules,
-      { scaleX: 0, transformOrigin: "left center" },
-      {
-        scaleX: 1,
-        duration: 0.65,
-        delay: 0.16,
-        ease: "power3.out",
-        clearProps: "transform"
       }
     )
   }
