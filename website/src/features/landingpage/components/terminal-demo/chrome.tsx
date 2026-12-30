@@ -91,8 +91,9 @@ export function TrafficLights({
       glyph: "zoom"
     }
   ]
+  // Their centers are 24 px apart, the least for a target of this size.
   return (
-    <div class="group/lights flex h-full w-[78px] shrink-0 items-center gap-2 pl-[13px]">
+    <div class="group/lights flex h-full w-[78px] shrink-0 items-center gap-3 pl-[11px]">
       {lights.map((light) => (
         <button
           key={light.glyph}

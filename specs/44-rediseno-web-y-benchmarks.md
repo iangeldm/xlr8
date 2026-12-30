@@ -338,7 +338,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Cubre: AC-3, AC-4, AC-5, AC-14, AC-16, AC-17
   - Commit: `feat(website): compare xlr8 with other terminals and VS Code`
 
-- [ ] **Paso 11: Imágenes y revisión final**
+- [x] **Paso 11: Imágenes y revisión final**
   - Archivos: `website/public/preview.png`, `website/public/opengraph-image.png`, y los que corrija la revisión.
   - Hacer: imágenes nuevas desde la portada en inglés, la de Open Graph de 1200 × 630. Capturas de portada, blog, nota de versión y documentación en 375, 768 y 1440 px, en los dos idiomas, y corregir lo que se vea mal. Las capturas de revisión no se guardan en el repositorio.
   - Comprobar: la lista completa de criterios.
@@ -442,3 +442,4 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 - 2026-12-30: paso 8. La demo guarda de cada archivo su texto en el último commit, en el índice y en disco; los cambios, las insignias y los `+N −M` se calculan de ahí, en vez de tener una lista escrita. `design.rs` tiene unas líneas más para que sus dos hunks queden separados.
 - 2026-12-30: paso 9. Al cargar Project y la paleta aparte, el código propio de la demo queda en varios archivos: su peso inicial es la suma de todos, 38,2 KB.
 - 2026-12-30: paso 10. La tabla de presupuestos de v0.21.0 de la documentación se retira: las medidas que siguen existiendo en v1.16.1 pasan a la tabla nueva, y las que no se volvieron a medir (carga de `config.json`, recarga, snapshot de sesión, búsqueda y otras) ya no se publican. También se quitan «0 % de CPU en reposo» de la portada de la documentación y «35 ms» de `ThemePlayground`. Los `h3` de la documentación salían más grandes que los `h2` y se corrigen.
+- 2026-12-30: paso 11. `preview.png` conserva su marco y su fondo. Los botones de la ventana de la demo se separan un poco más que en la aplicación (24 px entre centros), porque con menos no cumplen el tamaño mínimo para el dedo. Lighthouse se mide sin la redirección por idioma, que con el navegador en español cambiaba de página a media carga y daba cifras al azar en las dos versiones.
