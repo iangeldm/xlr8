@@ -1,13 +1,14 @@
 ---
-import BenchmarkGroup from "@/features/landingpage/components/BenchmarkGroup.astro"
 import {
   APPS,
   compare,
   formatDate,
   formatMilliseconds,
+  formatShort,
   getMetrics,
   getReleaseFigure,
-  getReleaseMetrics
+  getReleaseMetrics,
+  isTied
 } from "@/libs/benchmarks"
 import type { Locale } from "@/libs/i18n"
 
@@ -16,7 +17,7 @@ interface Props {
 }
 
 const { locale = "en" } = Astro.props
-const { machine, rounds, date } = compare
+const date = formatDate(compare.date, locale)
 
 const copy =
   locale === "es"
@@ -24,38 +25,22 @@ const copy =
         sectionId: "velocidad",
         headline: "Hecha en Rust. Rápida por defecto.",
         body: "Sin Electron ni Chromium. xlr8 dibuja con la GPU solo lo que cambió y se queda quieta cuando no escribes.",
-        compareTitle: "Junto a otras terminales y VS Code",
-        compareBody:
-          "Seis programas en el mismo equipo, medidos igual y desde fuera. Cuando los rangos de varios se solapan con el del primero, todos llevan «Mejor».",
-        ownTitle: "Medido dentro de xlr8",
-        ownBody:
-          "Los demás programas no permiten medir esto, así que no hay comparación.",
-        methodTitle: "Cómo se midió",
-        method: `${formatDate(date, locale)}, ${machine.cpu}, ${machine.ram_gb} GB de RAM, ${machine.gpu} y ${machine.os}. Cada cifra es la mediana de ${rounds} rondas, con perfiles nuevos y PowerShell 7.`,
-        speed:
-          "El procesador cambió de velocidad durante la sesión: en los 100 MB de texto, las diferencias pequeñas no dicen nada.",
-        missing:
-          "Ghostty y Kitty no están porque no tienen versión oficial para Windows.",
-        link: "Tablas, rangos y método completo",
+        lower: "Menos es mejor",
+        tied: "Empate",
+        noData: "Sin datos",
+        method: `Mismo equipo, mediana de ${compare.rounds} rondas, ${date}.`,
+        link: "Método, versiones y rangos",
         href: "/es/docs/advanced/performance-and-benchmarks"
       }
     : {
         sectionId: "speed",
         headline: "Built in Rust. Fast by default.",
         body: "No Electron, no Chromium. xlr8 draws only what changed, on the GPU, and stays quiet when you aren't typing.",
-        compareTitle: "Next to other terminals and VS Code",
-        compareBody:
-          "Six programs on the same computer, measured the same way and from outside. When the ranges of several overlap with the first one, they are all marked “Best”.",
-        ownTitle: "Measured inside xlr8",
-        ownBody:
-          "The other programs do not allow measuring this, so there is no comparison.",
-        methodTitle: "How it was measured",
-        method: `${formatDate(date, locale)}, ${machine.cpu}, ${machine.ram_gb} GB of RAM, ${machine.gpu} and ${machine.os}. Each figure is the median of ${rounds} rounds, with new profiles and PowerShell 7.`,
-        speed:
-          "The processor changed its speed during the session: in the 100 MB of text, small differences say nothing.",
-        missing:
-          "Ghostty and Kitty are missing because they have no official version for Windows.",
-        link: "Tables, ranges and the full method",
+        lower: "Lower is better",
+        tied: "Tie",
+        noData: "No data",
+        method: `Same computer, median of ${compare.rounds} rounds, ${date}.`,
+        link: "Method, versions and ranges",
         href: "/docs/advanced/performance-and-benchmarks"
       }
 
@@ -79,60 +64,87 @@ const own = getReleaseMetrics(locale).filter((metric) => metric.featured)
       </p>
     </div>
 
-    <h3 class="mt-16 text-xl font-semibold text-xlr8-fg">
-      {copy.compareTitle}
-    </h3>
-    <p class="mt-2 max-w-2xl text-sm leading-relaxed text-xlr8-muted">
-      {copy.compareBody}
-    </p>
-    <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {getMetrics(locale).map((metric) => (
-        <BenchmarkGroup
-          metric={metric}
-          locale={locale}
-        />
-      ))}
-    </div>
+    <table class="mt-14 w-full table-fixed border-collapse text-left">
+      <colgroup>
+        <col class="w-[31%] sm:w-[40%]" />
+        {APPS.map(() => (
+          <col />
+        ))}
+      </colgroup>
+      <thead>
+        <tr class="text-[13px] sm:text-base">
+          <th
+            scope="col"
+            class="pb-3 pr-3 font-normal text-xlr8-muted"
+          >
+            {copy.lower}
+          </th>
+          {APPS.map(({ id, name }) => (
+            <th
+              scope="col"
+              class:list={[
+                "pb-3 font-medium",
+                id === "xlr8" ? "text-xlr8-fg" : "text-xlr8-muted"
+              ]}
+            >
+              {name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {getMetrics(locale).map((metric) => (
+          <tr class="border-t border-xlr8-border">
+            <th
+              scope="row"
+              class="py-5 pr-3 text-[13px] font-normal text-xlr8-fg sm:text-base"
+            >
+              {metric.name}
+              {isTied(metric.id) && (
+                <span class="block text-[13px] text-xlr8-muted">
+                  {copy.tied}
+                </span>
+              )}
+            </th>
+            {APPS.map(({ id }) => {
+              const figure = compare.apps[id].figures[metric.id]
+              return (
+                <td
+                  class:list={[
+                    "py-5 font-pixel text-[15px] whitespace-nowrap tabular-nums sm:text-3xl",
+                    id === "xlr8" ? "text-xlr8-blue" : "text-xlr8-muted"
+                  ]}
+                >
+                  {figure
+                    ? formatShort(metric.id, figure.median, locale)
+                    : copy.noData}
+                </td>
+              )
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
 
-    <h3 class="mt-16 text-xl font-semibold text-xlr8-fg">{copy.ownTitle}</h3>
-    <p class="mt-2 max-w-2xl text-sm leading-relaxed text-xlr8-muted">
-      {copy.ownBody}
-    </p>
-    <dl class="mt-6 grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
-      {own.map(({ key, name, p99 }) => (
-        <div class="flex flex-col-reverse justify-end gap-2">
-          <dt class="text-sm text-xlr8-muted">{name}</dt>
-          <dd class="font-pixel text-3xl text-xlr8-blue tabular-nums sm:text-4xl">
+    <dl class="mt-10 grid gap-x-10 gap-y-3 text-sm sm:grid-cols-3">
+      {own.map(({ key, name }) => (
+        <div class="flex items-baseline gap-2">
+          <dd class="order-first font-mono whitespace-nowrap text-xlr8-fg tabular-nums">
             {formatMilliseconds(getReleaseFigure(key).median, locale)}
-            {p99 && (
-              <span class="ml-1 font-mono text-[13px] text-xlr8-muted">
-                p99 {formatMilliseconds(getReleaseFigure(p99).median, locale)}
-              </span>
-            )}
           </dd>
+          <dt class="text-xlr8-muted">{name}</dt>
         </div>
       ))}
     </dl>
 
-    <h3 class="mt-16 text-xl font-semibold text-xlr8-fg">{copy.methodTitle}</h3>
-    <div class="mt-2 max-w-2xl space-y-2 text-sm leading-relaxed text-xlr8-muted">
-      <p>{copy.method}</p>
-      <p>
-        {APPS.map(({ id, name }) => `${name} ${compare.apps[id].version}`).join(
-          " · "
-        )}
-      </p>
-      <p>
-        {copy.speed} {copy.missing}
-      </p>
-      <p>
-        <a
-          href={copy.href}
-          class="text-xlr8-blue underline underline-offset-4 hover:text-xlr8-accent-hover"
-        >
-          {copy.link}
-        </a>
-      </p>
-    </div>
+    <p class="mt-10 text-sm text-xlr8-muted">
+      {copy.method}{" "}
+      <a
+        href={copy.href}
+        class="text-xlr8-blue underline underline-offset-4 hover:text-xlr8-accent-hover"
+      >
+        {copy.link}
+      </a>
+    </p>
   </div>
 </section>

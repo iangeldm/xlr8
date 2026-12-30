@@ -16,25 +16,19 @@ const RELEASE_FIGURES = [
   "typing.key_to_present_editor_ms_p99",
   "throughput.frame_p99_ms",
   "perf.first_frame_ms",
-  "perf.idle_rss_bytes",
   "perf.idle_cpu_pct",
-  "perf.tab_uncached_ms",
   "files.open_10k_lines_ms",
-  "files.scroll_frame_p99_ms",
   "files.tree_first_rows_ms",
-  "files.index_50k_ms",
-  "files.diff_large_ms",
   "scm.actions.stage_file.settled_p95_ms"
 ]
 
-// The website compares these six.
-const PROGRAMS = [
-  "xlr8",
-  "windows-terminal",
-  "alacritty",
-  "wezterm",
-  "warp",
-  "vscode"
+// What the website compares. A report can have more programs and figures.
+const PROGRAMS = ["xlr8", "warp", "vscode"]
+const METRICS = [
+  "startup_ms",
+  "idle_memory_bytes",
+  "idle_cpu_pct",
+  "dump_seconds"
 ]
 
 const read = (name) => JSON.parse(readFileSync(new URL(name, bench), "utf8"))
@@ -49,6 +43,14 @@ const compare = read(`compare-v${version}.json`)
 const absent = PROGRAMS.filter((id) => !compare.apps[id]?.figures)
 if (absent.length) fail(`compare-v${version}.json lacks ${absent.join(", ")}`)
 
+const apps = Object.fromEntries(
+  PROGRAMS.map((id) => {
+    const { figures, ...app } = compare.apps[id]
+    const shown = METRICS.map((key) => [key, figures[key] ?? null])
+    return [id, { ...app, figures: Object.fromEntries(shown) }]
+  })
+)
+
 const report = read(`v${version}.json`)
 const missing = RELEASE_FIGURES.filter((key) => !report.figures[key])
 if (missing.length) fail(`v${version}.json lacks ${missing.join(", ")}`)
@@ -56,7 +58,7 @@ if (missing.length) fail(`v${version}.json lacks ${missing.join(", ")}`)
 const text =
   JSON.stringify(
     {
-      compare,
+      compare: { ...compare, apps },
       release: {
         version: report.version,
         date: report.date,

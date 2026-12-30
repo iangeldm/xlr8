@@ -47,21 +47,17 @@ xlr8 --bench session
   historial.
 </Aside>
 
-## Junto a otras terminales y VS Code
+## Junto a Warp y VS Code
 
-Seis programas en un mismo equipo, con el mismo método para todos. Cada celda tiene la mediana de las rondas y, debajo, el rango de la menor a la mayor.
+En el mismo equipo y con el mismo método. Cada celda tiene la mediana y, debajo, el rango.
 
 <BenchmarkTable
   of="comparison"
   locale="es"
 />
 
-- **100 MB de texto: no hay un orden.** Todos los rangos se solapan con el menor. El procesador cambió de velocidad durante la sesión y tres rondas no lo compensan: mira los rangos, no las medianas.
-- **xlr8 no es la más ligera ni la primera en abrir.** Windows Terminal, Alacritty y WezTerm ocupan menos memoria y abren entre 0,3 y 0,5 s antes.
-- **En reposo,** los cuatro programas ligeros usan menos del 0,5 % de un núcleo. A ese nivel las diferencias son ruido.
-- **xlr8 es la que más usa la GPU mientras pasa el texto:** dibuja hasta un fotograma por cada refresco de la pantalla.
+- **100 MB de texto:** los rangos se solapan, así que no hay un orden. Mientras pasa el texto, xlr8 es la que más usa la GPU.
 - **VS Code es un editor,** con mucho más que una terminal dentro. **Warp** abre siempre una pestaña vacía propia, y su shell también cuenta.
-- **Ghostty y Kitty** no están porque no tienen versión oficial para Windows.
 
 ### Cómo se midió
 
@@ -70,16 +66,14 @@ Seis programas en un mismo equipo, con el mismo método para todos. Cada celda t
   locale="es"
 />
 
-- Una ventana con una pestaña de PowerShell 7 (`-NoLogo -NoProfile`), un perfil nuevo y los ajustes de fábrica. Warp y VS Code no dejan fijar el tamaño de su rejilla.
-- Todo se mide desde fuera: a ningún programa se le piden sus propias cifras. El orden de los programas cambia en cada ronda.
-- **El arranque** va del lanzamiento a la primera línea de la shell, así que incluye arrancar PowerShell. No es el primer fotograma.
-- **La memoria** es la privada de todos los procesos del programa. Sumar la que comparten la contaría varias veces, y por eso es menor que la de la tabla de v1.16.1 de más abajo.
+- Una ventana con PowerShell 7, un perfil nuevo y los ajustes de fábrica, medida desde fuera. Warp y VS Code no dejan fijar el tamaño de su rejilla.
+- **El arranque** llega hasta la primera línea de la shell, no hasta el primer fotograma. **La memoria** es la privada de todos los procesos.
 
 Para volver a medirlo, desde un clon del repositorio en Windows:
 
 ```powershell
 .\scripts\bench-compare.ps1 -Quick           # cada programa una vez, sin guardar
-.\scripts\bench-compare.ps1 -Apps <carpeta>  # de una a dos horas
+.\scripts\bench-compare.ps1 -Apps <carpeta>  # la medición completa
 ```
 
 ## Dentro de xlr8

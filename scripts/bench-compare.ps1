@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Measures xlr8, Windows Terminal, Alacritty, WezTerm, Warp and VS Code in the
-    same way, and saves the figures to docs/bench/compare-vX.Y.Z.json.
+    Measures xlr8, Warp and VS Code in the same way, and saves the figures to
+    docs/bench/compare-vX.Y.Z.json.
 
 .DESCRIPTION
     Every program opens one window with PowerShell 7 running bench-probe.ps1.
@@ -14,11 +14,8 @@
     tab of its own at every launch, and runs the probe inside the shell of the
     second one: both shells count, since that is how it works.
 
-    Programs, in -Apps (Warp is the one installed):
+    xlr8 and Warp are the ones installed. VS Code goes in -Apps:
 
-        windows-terminal\   Microsoft.WindowsTerminal_…_x64.zip
-        alacritty\          Alacritty-…-portable.exe
-        wezterm\            WezTerm-windows-….zip
         vscode\             VSCode-win32-x64-….zip
 
     Each one opens once before the rounds, not measured, so that all of them
@@ -26,12 +23,12 @@
 
     -Quick tries the programs: one round, 10 MB, 5 s at rest, nothing saved.
     Keep the machine idle, plugged in and in its performance mode, and do not
-    touch the windows. The long run takes one to two hours. Windows can empty
+    touch the windows: the long run is slow. Windows can empty
     %TEMP% halfway: another folder in -Apps is safer.
 
 .EXAMPLE
     .\scripts\bench-compare.ps1 -Quick
-    .\scripts\bench-compare.ps1 -Quick -Only xlr8,alacritty
+    .\scripts\bench-compare.ps1 -Quick -Only xlr8,warp
     .\scripts\bench-compare.ps1
 #>
 #Requires -Version 7
@@ -41,8 +38,8 @@ param(
     [string]$Xlr8Exe = (Join-Path $env:ProgramFiles "xlr8\xlr8.exe"),
     [int]$Rounds = 3,
     [switch]$Quick,
-    [ValidateSet("xlr8", "windows-terminal", "alacritty", "wezterm", "warp", "vscode")]
-    [string[]]$Only = @("xlr8", "windows-terminal", "alacritty", "wezterm", "warp", "vscode"),
+    [ValidateSet("xlr8", "warp", "vscode")]
+    [string[]]$Only = @("xlr8", "warp", "vscode"),
     [string]$OutJson = ""
 )
 
@@ -386,39 +383,6 @@ function Get-Programs {
             }
         }
     }
-    $programs["windows-terminal"] = @{
-        Exe = Find-Exe (Join-Path $Apps "windows-terminal") "WindowsTerminal.exe"
-        Skip = @("settings", ".portable")
-        Prepare = {
-            param($Dir, $Dump)
-            $folder = Split-Path $programs["windows-terminal"].Exe
-            New-Item -ItemType File -Force (Join-Path $folder ".portable") | Out-Null
-            Write-Json (Join-Path $folder "settings\settings.json") @{ initialCols = $columns; initialRows = $lines }
-            @{ Args = @("-w", "new", $pwshExe) + (Get-ProbeArgs $Dir $Dump) }
-        }
-    }
-    $programs["alacritty"] = @{
-        Exe = Find-Exe (Join-Path $Apps "alacritty") "alacritty*.exe"
-        Skip = @()
-        Prepare = {
-            param($Dir, $Dump)
-            $file = Join-Path $profiles "alacritty.toml"
-            New-Item -ItemType Directory -Force $profiles | Out-Null
-            "[window]`ndimensions = { columns = $columns, lines = $lines }" | Set-Content -Encoding utf8NoBOM $file
-            @{ Args = @("--config-file", $file, "-e", $pwshExe) + (Get-ProbeArgs $Dir $Dump) }
-        }
-    }
-    $programs["wezterm"] = @{
-        Exe = Find-Exe (Join-Path $Apps "wezterm") "wezterm-gui.exe"
-        Skip = @()
-        Prepare = {
-            param($Dir, $Dump)
-            $file = Join-Path $profiles "wezterm.lua"
-            New-Item -ItemType Directory -Force $profiles | Out-Null
-            "return { initial_cols = $columns, initial_rows = $lines }" | Set-Content -Encoding utf8NoBOM $file
-            @{ Args = @("--config-file", $file, "start", "--always-new-process", "--", $pwshExe) + (Get-ProbeArgs $Dir $Dump) }
-        }
-    }
     $programs["warp"] = @{
         Exe = @(
             (Join-Path $env:LOCALAPPDATA "Programs\Warp\warp.exe"), (Join-Path $env:ProgramFiles "Warp\warp.exe")
@@ -474,10 +438,6 @@ function Get-Programs {
         $one.Install = Get-InstallBytes (Split-Path $one.Exe) $one.Skip
         $info = (Get-Item $one.Exe).VersionInfo
         $one.Version = switch ($id) {
-            # Their files say another number, or none.
-            "windows-terminal" { (Split-Path -Leaf (Split-Path $one.Exe)) -replace "^terminal-", "" }
-            "alacritty" { ((& $one.Exe --version | Out-String).Trim() -split " ")[1] }
-            "wezterm" { ((& (Join-Path (Split-Path $one.Exe) "wezterm.exe") --version | Out-String).Trim() -split " ")[1] }
             "warp" { $info.ProductVersion -replace "^v|\.stable_\d+$", "" }
             default { "$($info.ProductVersion)".Trim() }
         }
@@ -703,9 +663,8 @@ function Get-Machine {
 
 # --- Run ---------------------------------------------------------------------
 
-$names = @{ alacritty = "Alacritty"; wezterm = "WezTerm"; "wezterm-gui" = "WezTerm"; warp = "Warp"; Code = "VS Code" }
-$open = @(Get-Process -Name (@($names.Keys) + "Alacritty-*") -ErrorAction SilentlyContinue |
-        ForEach-Object { if ($_.Name -like "Alacritty-*") { "Alacritty" } else { $names[$_.Name] } } | Sort-Object -Unique)
+$names = @{ warp = "Warp"; Code = "VS Code" }
+$open = @(Get-Process -Name @($names.Keys) -ErrorAction SilentlyContinue | ForEach-Object { $names[$_.Name] } | Sort-Object -Unique)
 if ($open.Count) { throw "Close $($open -join ', ') first: this script does not close what it did not open." }
 
 [Xlr8Bench.Win]::StayAwake()

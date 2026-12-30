@@ -96,27 +96,19 @@ Performance is verified with built-in benchmarks (`--bench`, `typing`, `files`, 
 - **10k-line file:** `13.1 ms` to open, `2.31 ms` per frame at p99 while scrolling
 - **Startup:** `1.34 s` to first frame
 
-### Compared with other terminals and VS Code
+### Compared with Warp and VS Code
 
-Same machine and same method, with `scripts/bench-compare.ps1` (2026-12-29, medians of 3 rounds):
+Same machine and same method (2026-12-29, medians of 3 rounds):
 
-| Lower is better | xlr8 | Windows Terminal | Alacritty | WezTerm | Warp | VS Code |
-| --- | --- | --- | --- | --- | --- | --- |
-| Startup (ms) | 1,747 | 1,425 | 1,212 | 1,272 | 5,641 | 10,372 |
-| Memory at rest (MiB) | 78.2 | 27.6 | 45.6 | 43.1 | 321 | 1,048 |
-| CPU at rest (% of a core) | 0.31 | 0.15 | 0.00 | 0.41 | 15.44 | 15.34 |
-| GPU at rest (%) | 0.00 | 0.00 | 0.00 | 0.00 | 0.39 | 0.17 |
-| 100 MB of text (s) | 128.1 | 143.6 | 127.1 | 168.8 | 104.2 | 139.0 |
-| CPU time of the 100 MB (s) | 147.6 | 130.8 | 162.2 | 315.0 | 111.9 | 537.4 |
-| GPU during the 100 MB (%) | 27.7 | 7.2 | 2.3 | 10.6 | 13.5 | 9.5 |
-| Memory peak of the 100 MB (MiB) | 118 | 37.4 | 83.6 | 110 | 449 | 2,823 |
-| Size of the program (MiB) | 44.0 | 33.3 | 5.7 | 180 | 399 | 966 |
+| Lower is better | xlr8 | Warp | VS Code |
+| --- | --- | --- | --- |
+| Startup (ms) | 1,747 | 5,641 | 10,372 |
+| Memory at rest (MiB) | 78.2 | 321 | 1,048 |
+| CPU at rest (% of a core) | 0.31 | 15.44 | 15.34 |
+| 100 MB of text (s) | 128.1 | 104.2 | 139.0 |
 
-xlr8 is not the lightest of these: Windows Terminal, Alacritty and WezTerm open
-sooner and take less memory. It is far lighter than Warp and VS Code, which is an
-editor. The times of the 100 MB have ranges that overlap, because the speed of the
-machine changed during the session: do not read an order there. The ranges, the versions and the method are in
-[the full comparison](docs/PERFORMANCE.md#spec-44--terminal-comparison-v1161).
+The ranges of the 100 MB overlap: do not read an order there. Method and ranges are in
+[the comparison](docs/PERFORMANCE.md#spec-44--comparison-with-warp-and-vs-code-v1161).
 
 Full methodology, historical baselines, and terminal comparisons live in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 

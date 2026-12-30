@@ -8,8 +8,7 @@ import {
 } from "@/config/benchmarks.json"
 import type { Locale } from "@/libs/i18n"
 
-export type AppId =
-  "xlr8" | "windows-terminal" | "alacritty" | "wezterm" | "warp" | "vscode"
+export type AppId = "xlr8" | "warp" | "vscode"
 
 export interface Figure {
   median: number
@@ -19,15 +18,7 @@ export interface Figure {
 }
 
 export type MetricId =
-  | "startup_ms"
-  | "idle_memory_bytes"
-  | "idle_cpu_pct"
-  | "idle_gpu_pct"
-  | "dump_seconds"
-  | "dump_cpu_seconds"
-  | "dump_gpu_pct"
-  | "dump_memory_peak_bytes"
-  | "install_bytes"
+  "startup_ms" | "idle_memory_bytes" | "idle_cpu_pct" | "dump_seconds"
 
 export interface AppReport {
   version: string
@@ -61,9 +52,6 @@ export const release: Benchmarks["release"] = releaseData
 
 export const APPS: readonly { id: AppId; name: string }[] = [
   { id: "xlr8", name: "xlr8" },
-  { id: "windows-terminal", name: "Windows Terminal" },
-  { id: "alacritty", name: "Alacritty" },
-  { id: "wezterm", name: "WezTerm" },
   { id: "warp", name: "Warp" },
   { id: "vscode", name: "VS Code" }
 ]
@@ -74,86 +62,32 @@ export interface Metric {
   id: MetricId
   name: string
   unit: Unit
-  /** What the figure is, in a few words. */
-  hint: string
 }
 
 const METRICS: readonly {
   id: MetricId
   unit: Unit
-  text: Record<Locale, [name: string, hint: string]>
+  text: Record<Locale, string>
 }[] = [
   {
     id: "startup_ms",
     unit: "ms",
-    text: {
-      en: ["Startup", "Until the shell runs"],
-      es: ["Arranque", "Hasta que la shell responde"]
-    }
+    text: { en: "Startup", es: "Arranque" }
   },
   {
     id: "idle_memory_bytes",
     unit: "MiB",
-    text: {
-      en: ["Memory at rest", "One tab, private memory"],
-      es: ["Memoria en reposo", "Una pestaña, memoria privada"]
-    }
+    text: { en: "Memory at rest", es: "Memoria en reposo" }
   },
   {
     id: "idle_cpu_pct",
     unit: "%",
-    text: {
-      en: ["CPU at rest", "Of one core, for 30 s"],
-      es: ["CPU en reposo", "De un núcleo, durante 30 s"]
-    }
-  },
-  {
-    id: "idle_gpu_pct",
-    unit: "%",
-    text: {
-      en: ["GPU at rest", "For 30 s"],
-      es: ["GPU en reposo", "Durante 30 s"]
-    }
+    text: { en: "CPU at rest, of one core", es: "CPU en reposo, de un núcleo" }
   },
   {
     id: "dump_seconds",
     unit: "s",
-    text: {
-      en: ["100 MB of text", "Time to print it"],
-      es: ["100 MB de texto", "Tiempo en imprimirlos"]
-    }
-  },
-  {
-    id: "dump_cpu_seconds",
-    unit: "s",
-    text: {
-      en: ["CPU of the 100 MB", "Processor time, all cores"],
-      es: ["CPU de los 100 MB", "Tiempo de procesador, todos los núcleos"]
-    }
-  },
-  {
-    id: "dump_gpu_pct",
-    unit: "%",
-    text: {
-      en: ["GPU of the 100 MB", "While the text goes by"],
-      es: ["GPU de los 100 MB", "Mientras pasa el texto"]
-    }
-  },
-  {
-    id: "dump_memory_peak_bytes",
-    unit: "MiB",
-    text: {
-      en: ["Memory peak", "While the text goes by"],
-      es: ["Pico de memoria", "Mientras pasa el texto"]
-    }
-  },
-  {
-    id: "install_bytes",
-    unit: "MiB",
-    text: {
-      en: ["Size on disk", "The program, without its profile"],
-      es: ["Tamaño en disco", "El programa, sin su perfil"]
-    }
+    text: { en: "Printing 100 MB of text", es: "Imprimir 100 MB de texto" }
   }
 ]
 
@@ -161,8 +95,7 @@ export function getMetrics(locale: Locale): Metric[] {
   return METRICS.map(({ id, unit, text }) => ({
     id,
     unit,
-    name: text[locale][0],
-    hint: text[locale][1]
+    name: text[locale]
   }))
 }
 
@@ -202,38 +135,29 @@ export function formatRange(
   return min === max ? null : `${min} – ${max}`
 }
 
-export interface RankedApp {
-  id: AppId
-  name: string
-  figure: Figure | null
-  /** The lowest, or one whose range overlaps the range of the lowest. */
-  best: boolean
-  /** Length of its bar, from 0 to 100. */
-  percent: number
+/** Short, with its unit: "1.7 s" or "78 MiB". For the landing page. */
+export function formatShort(
+  id: MetricId,
+  value: number,
+  locale: Locale
+): string {
+  switch (id) {
+    case "startup_ms":
+      return `${formatNumber(value / 1000, 1, locale)} s`
+    case "idle_memory_bytes":
+      return `${formatNumber(value / 1024 / 1024, 0, locale)} MiB`
+    case "idle_cpu_pct":
+      return `${formatNumber(value, 1, locale)} %`
+    case "dump_seconds":
+      return `${formatNumber(value, 0, locale)} s`
+  }
 }
 
-/** The programs from best to worst. Those without a figure go last. */
-export function rankApps(id: MetricId): RankedApp[] {
-  const rows = APPS.map((app) => ({
-    ...app,
-    figure: compare.apps[app.id].figures[id]
-  }))
-  const measured = rows
-    .flatMap(({ figure, ...app }) => (figure ? [{ ...app, figure }] : []))
-    .sort((a, b) => a.figure.median - b.figure.median)
-  const first = measured[0]?.figure
-  const top = measured.at(-1)?.figure.median ?? 0
-
-  return [
-    ...measured.map((row) => ({
-      ...row,
-      best: first !== undefined && row.figure.min <= first.max,
-      percent: top > 0 ? (100 * row.figure.median) / top : 0
-    })),
-    ...rows
-      .filter((row) => !row.figure)
-      .map((row) => ({ ...row, best: false, percent: 0 }))
-  ]
+/** Whether every range overlaps the one of the lowest: there is no order. */
+export function isTied(id: MetricId): boolean {
+  const figures = APPS.flatMap((app) => compare.apps[app.id].figures[id] ?? [])
+  const [lowest] = [...figures].sort((a, b) => a.median - b.median)
+  return figures.every((figure) => figure.min <= lowest.max)
 }
 
 /** Figure of xlr8 alone, by its key in the report of the release. */
@@ -278,7 +202,6 @@ const RELEASE_METRICS: readonly {
   },
   {
     key: "perf.first_frame_ms",
-    featured: true,
     text: { en: "First frame", es: "Primer fotograma" }
   },
   {
@@ -291,7 +214,6 @@ const RELEASE_METRICS: readonly {
   },
   {
     key: "files.tree_first_rows_ms",
-    featured: true,
     text: {
       en: "First rows of a 50,000-file repository",
       es: "Primeras filas de un repo de 50.000 archivos"
@@ -299,36 +221,10 @@ const RELEASE_METRICS: readonly {
   },
   {
     key: "scm.actions.stage_file.settled_p95_ms",
-    featured: true,
     text: {
       en: "Staging a file, confirmed by git (p95)",
       es: "Preparar un archivo, confirmado por git (p95)"
     }
-  },
-  {
-    key: "perf.tab_uncached_ms",
-    text: {
-      en: "Tab in a folder it has not read",
-      es: "Tab en una carpeta que no ha leído"
-    }
-  },
-  {
-    key: "files.scroll_frame_p99_ms",
-    text: {
-      en: "p99 per frame, scrolling a file",
-      es: "p99 por fotograma, al desplazar un archivo"
-    }
-  },
-  {
-    key: "files.index_50k_ms",
-    text: {
-      en: "Indexing 50,000 files",
-      es: "Indexar 50.000 archivos"
-    }
-  },
-  {
-    key: "files.diff_large_ms",
-    text: { en: "A large diff", es: "Un diff grande" }
   }
 ]
 

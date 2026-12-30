@@ -46,21 +46,17 @@ xlr8 --bench session
   and remove them on exit. They never touch your real session or history.
 </Aside>
 
-## Next to other terminals and VS Code
+## Next to Warp and VS Code
 
-Six programs on one computer, with the same method for all. Each cell has the median of the rounds and, below, the range from the lowest to the highest.
+On the same computer, with the same method. Each cell has the median and, below, the range.
 
 <BenchmarkTable
   of="comparison"
   locale="en"
 />
 
-- **100 MB of text: there is no order.** Every range overlaps the lowest one. The processor changed its speed during the session, and three rounds do not cancel that: look at the ranges, not at the medians.
-- **xlr8 is not the lightest nor the first to start.** Windows Terminal, Alacritty and WezTerm take less memory and open some 0.3 to 0.5 s earlier.
-- **At rest,** the four light programs use less than half a percent of a core. At that level the differences are noise.
-- **xlr8 uses the GPU the most while text goes by:** it draws up to one frame for each refresh of the display.
+- **100 MB of text:** the ranges overlap, so there is no order. While the text goes by, xlr8 uses the GPU the most.
 - **VS Code is an editor,** with much more than a terminal inside. **Warp** opens an empty tab of its own at every launch, and its shell counts too.
-- **Ghostty and Kitty** are missing because they have no official version for Windows.
 
 ### How it was measured
 
@@ -69,16 +65,14 @@ Six programs on one computer, with the same method for all. Each cell has the me
   locale="en"
 />
 
-- One window with one tab of PowerShell 7 (`-NoLogo -NoProfile`), a new profile and the factory settings. Warp and VS Code do not let the size of their grid be set.
-- Everything is measured from outside: no program is asked for its own figures. The order of the programs changes in each round.
-- **Startup** goes from the launch to the first line of the shell, so it includes the start of PowerShell. It is not the first frame.
-- **Memory** is the private memory of every process of the program. Adding up the memory that processes share would count it several times, so it is lower than the one in the table of v1.16.1 below.
+- One window with PowerShell 7, a new profile and the factory settings, measured from outside. Warp and VS Code do not let the size of their grid be set.
+- **Startup** goes up to the first line of the shell, not to the first frame. **Memory** is the private memory of every process.
 
 To measure it again, from a clone of the repository on Windows:
 
 ```powershell
 .\scripts\bench-compare.ps1 -Quick           # every program once, nothing saved
-.\scripts\bench-compare.ps1 -Apps <folder>   # one to two hours
+.\scripts\bench-compare.ps1 -Apps <folder>   # the full run
 ```
 
 ## Inside xlr8

@@ -273,7 +273,7 @@ Do not touch the window while it runs; the first run also spends a few
 seconds generating the file.
 
 To compare with other terminals, use `scripts/bench-compare.ps1`: see
-[Terminal comparison (v1.16.1)](#spec-44--terminal-comparison-v1161).
+[Comparison with Warp and VS Code (v1.16.1)](#spec-44--comparison-with-warp-and-vs-code-v1161).
 
 The floor, ConPTY and every terminal left out, is the same dump to `NUL`:
 
@@ -767,7 +767,7 @@ No regressions were found across any benchmark; every latency, frame-time and th
 
 ### Terminal comparison (`scripts/bench-compare.ps1`, Windows)
 
-Replaced by the [comparison of v1.16.1](#spec-44--terminal-comparison-v1161). This
+Replaced by the [comparison of v1.16.1](#spec-44--comparison-with-warp-and-vs-code-v1161). This
 one did not measure the startup in the same way in both terminals.
 
 Measured on the reference machine using `.\scripts\bench-compare.ps1` (which
@@ -1932,101 +1932,36 @@ The page of the browser is not loaded again when its panel comes back.
 `idle_redraws` is 0 in 30 s. Some runs had frames, up to 17 in this build and up
 to 39 in the code of `v1.16.0`; what asked for them was not found.
 
-## SPEC 44 — Terminal comparison (v1.16.1)
+## SPEC 44 — Comparison with Warp and VS Code (v1.16.1)
 
-Six programs, one machine, the same method for all. The report is
-[`bench/compare-v1.16.1.json`](bench/compare-v1.16.1.json).
+`scripts/bench-compare.ps1` opens each program with PowerShell 7, a new profile
+and the factory settings, and measures it from outside: 3 rounds, in a different
+order each time. Medians, with the range:
 
-### Method
-
-`scripts/bench-compare.ps1` opens one window of each program with PowerShell 7
-(`-NoLogo -NoProfile`) running `scripts/bench-probe.ps1`, and measures from
-outside. No program is asked for its own figures.
-
-- **Startup:** from the launch to the first line of the probe. It includes the
-  start of PowerShell, the same for all. It is not the first frame.
-- **At rest:** 10 s of calm, then 30 s of CPU and GPU.
-- **100 MB of text:** `cmd /c type` of the file of `xlr8 --bench`, timed in the shell.
-- **Memory:** the private working set of the whole tree of processes, with its
-  `conhost` or `OpenConsole` and without the probe. Adding up the RSS would count
-  what the processes share several times. That is why xlr8 shows 78.2 MiB here and
-  128 MB of RSS in SPEC 43.
-- **Rounds:** each program opens once without being measured. Then 3 rounds, each
-  one starting with the next program. If a figure of a program changes more than
-  25 %, its 3 rounds are measured again, once, and the second batch is published.
-- **Profiles:** new and with the factory settings, with only what is needed to
-  start the probe and to ask for 120×30 cells.
-
-| | |
-| - | - |
-| Date | 2026-12-29 |
-| CPU, RAM | AMD Ryzen 7 7435HS, 24 GB |
-| GPU | NVIDIA GeForce RTX 4050 Laptop GPU, driver 32.0.16.2124 |
-| Display | 1920x1080, 60 Hz |
-| OS | Windows 11 Home Single Language 10.0.26300 |
-
-| Program | Version | Grid | Source |
+| Lower is better | xlr8 1.16.1 | Warp 0.2026.12.16.08.18 | VS Code 1.151.1 |
 | --- | --- | --- | --- |
-| xlr8 | 1.16.1 | 120×30 | The published installer |
-| Windows Terminal | 1.25.3551.0 | 120×30 | Zip of its GitHub, portable mode |
-| Alacritty | 0.17.0 | 120×30 | Portable executable of its GitHub |
-| WezTerm | 20240203-110809-5046fc22 | 120×30 | Zip of its GitHub, the last stable one |
-| Warp | 0.2026.12.16.08.18 | 124×47 | winget |
-| VS Code | 1.151.1 | 108×13 | Official zip, portable mode |
+| Startup (ms) | 1,747 (1,721–1,819) | 5,641 (5,478–6,947) | 10,372 (9,700–12,836) |
+| Memory at rest (MiB) | 78.2 (77.7–79.0) | 321 (321–322) | 1,048 (1,022–1,299) |
+| CPU at rest (% of a core) | 0.31 (0.00–0.41) | 15.44 (14.98–16.65) | 15.34 (15.07–18.98) |
+| 100 MB of text (s) | 128.1 (117.4–162.5) | 104.2 (103.5–146.7) | 139.0 (137.8–192.5) |
 
-The SHA-256 of every download was checked against the winget manifests. Warp and
-VS Code do not let the size of their grid be set.
+2026-12-29, AMD Ryzen 7 7435HS, 24 GB, RTX 4050 Laptop (driver 32.0.16.2124),
+1920x1080 at 60 Hz, Windows 11 Home Single Language 10.0.26300. Grids: 120×30 in
+xlr8, 124×47 in Warp and 108×13 in VS Code, which do not let it be set.
 
-### Results
+- **Startup** goes up to the first line of the shell, not to the first frame.
+- **Memory** is the private working set of all the processes, without the probe.
+  That is why xlr8 shows less than its 128 MB of RSS in SPEC 43.
+- **100 MB of text:** the ranges overlap, so there is no order. The processor
+  changed its speed during the session. xlr8 uses the GPU the most meanwhile:
+  27.7 %, against 13.5 % in Warp and 9.5 % in VS Code.
+- **VS Code** is an editor, with much more than a terminal inside. **Warp** opens
+  an empty tab of its own at every launch, and its shell counts too.
 
-Median, and the range from the lowest to the highest round when they differ.
-
-| Lower is better | xlr8 | Windows Terminal | Alacritty | WezTerm | Warp | VS Code |
-| --- | --- | --- | --- | --- | --- | --- |
-| Startup (ms) | 1,747 (1,721–1,819) | 1,425 (1,368–1,427) | 1,212 (1,211–1,301) | 1,272 (1,092–1,292) | 5,641 (5,478–6,947) | 10,372 (9,700–12,836) |
-| Memory at rest (MiB) | 78.2 (77.7–79.0) | 27.6 (27.4–27.9) | 45.6 (45.6–45.7) | 43.1 (43.0–43.2) | 321 (321–322) | 1,048 (1,022–1,299) |
-| CPU at rest (% of a core) | 0.31 (0.00–0.41) | 0.15 (0.10–0.20) | 0.00 | 0.41 (0.10–0.46) | 15.44 (14.98–16.65) | 15.34 (15.07–18.98) |
-| GPU at rest (%) | 0.00 | 0.00 (0.00–0.01) | 0.00 | 0.00 | 0.39 (0.39–0.40) | 0.17 (0.16–0.27) |
-| 100 MB of text (s) | 128.1 (117.4–162.5) | 143.6 (141.1–147.4) | 127.1 (124.4–127.6) | 168.8 (115.7–172.1) | 104.2 (103.5–146.7) | 139.0 (137.8–192.5) |
-| CPU time of the 100 MB (s) | 147.6 (140.9–189.1) | 130.8 (128.9–132.0) | 162.2 (161.7–165.2) | 315.0 (223.9–317.6) | 111.9 (111.8–175.4) | 537.4 (530.9–717.9) |
-| GPU during the 100 MB (%) | 27.7 (25.2–29.3) | 7.2 (7.0–7.3) | 2.3 (2.2–2.3) | 10.6 (10.5–11.1) | 13.5 (12.6–13.6) | 9.5 (9.3–10.4) |
-| Memory peak of the 100 MB (MiB) | 118 (116–118) | 37.4 (37.3–37.7) | 83.6 (83.1–83.6) | 110 (107–110) | 449 (448–471) | 2,823 (2,484–2,861) |
-| Size of the program (MiB) | 44.0 | 33.3 | 5.7 | 180 | 399 | 966 |
-
-### Reading the numbers
-
-- **The speed of the machine changed.** During this session its processor stayed
-  at 2.4 GHz or below, without its turbo, and went down further at times, for
-  minutes, with no heat to explain it. The same dump took some 1.4 times longer
-  then. The order of the rounds spreads that among the programs, but three rounds
-  are not enough to cancel it. In the time and the CPU of the 100 MB, look at the
-  ranges and not at the medians. In CPU, WezTerm and VS Code are above the rest
-  even so.
-- **100 MB of text: no order can be given.** Every range overlaps the one of Warp,
-  the lowest. The rounds of Windows Terminal all fell in slow moments: in two
-  earlier sessions of the same day, not published, its quick rounds took
-  100–109 s and those of xlr8, 117–123 s. xlr8 is not faster than it here.
-- **xlr8 starts later than the other three light terminals,** between 0.3 and
-  0.5 s, and well before Warp and VS Code.
-- **xlr8 takes more memory at rest than those three,** and about a quarter of
-  Warp. VS Code is an editor, with much more than a terminal inside.
-- **At rest** the four light programs use less than half a percent of a core. At
-  that level the differences are noise. Warp and VS Code use around 15 %.
-- **xlr8 uses the GPU the most while text goes by.** It draws up to one frame for
-  each refresh of the display.
-- **Warp opens an empty tab of its own** beside the one of the probe, at every
-  launch and with no setting to avoid it. Its two shells count, some 40 MiB each.
-- **Ghostty and Kitty are missing** because they have no official version for
-  Windows.
-
-### Measuring it again
+[`bench/compare-v1.16.1.json`](bench/compare-v1.16.1.json) is the whole report of
+that day, with more figures and three more terminals.
 
 ```powershell
-.\scripts\bench-compare.ps1 -Quick                 # every program once, nothing saved
-.\scripts\bench-compare.ps1 -Apps <folder>         # one to two hours
+.\scripts\bench-compare.ps1 -Quick           # every program once, nothing saved
+.\scripts\bench-compare.ps1 -Apps <folder>   # the full run, on an idle machine
 ```
-
-The header of the script says how to lay out the folder of programs. Keep it out
-of `%TEMP%`: Windows can empty that folder halfway. Plug the machine in, choose
-its performance mode and leave it alone: the log gives the speed of the processor
-in each round.

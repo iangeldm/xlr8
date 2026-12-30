@@ -176,15 +176,4 @@ export function initLandingAnimations(): void {
       }
     )
   })
-
-  // Bars of the benchmarks: one trigger for each group
-  $$<HTMLElement>('[data-gsap="bars"]').forEach((group) => {
-    gsap.from($$<HTMLElement>("[data-bar]", group), {
-      scaleX: 0,
-      transformOrigin: "left center",
-      duration: 0.85,
-      ease: "power3.out",
-      scrollTrigger: { trigger: group, start: "top 88%", once: true }
-    })
-  })
 }
