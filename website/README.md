@@ -100,6 +100,7 @@ website/
 │   ├── components/seo/       BaseHead.astro y JsonLd.astro
 │   ├── config/site.ts        SITE: identidad, enlaces y configuración SEO
 │   ├── config/benchmarks.json  Cifras medidas; las escribe ../scripts/bench-web.mjs
+│   ├── config/themes.json      Temas de la app; los copia ../scripts/themes-web.mjs
 │   ├── features/
 │   │   ├── documentation/    components/ y sections/ de la documentación
 │   │   └── landingpage/      components/ y sections/ de la landing page
