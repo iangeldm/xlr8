@@ -5,6 +5,19 @@ El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y [
 
 ## [Unreleased]
 
+### Added
+
+- «Personalizable a tu espacio»: los 10 temas, colores, texto, interfaz, paneles y terminal, con vista previa a tamaño real y descarga del `config.json`.
+
+### Changed
+
+- Comparativa resumida: solo xlr8, Warp y VS Code, con cuatro métricas. En la portada es una sola tabla.
+- Botones principales con texto e icono blancos, como en la aplicación.
+
+### Fixed
+
+- El `config.json` de la portada usaba claves que xlr8 no tiene (`colors`, `sidebar`). Ahora un test compara cada opción con el schema de la aplicación.
+
 ## [0.6.0] - 2026-12-30
 
 ### Added

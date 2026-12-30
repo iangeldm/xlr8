@@ -12,7 +12,7 @@
 > **Aprobada:** 2026-12-29  
 > **Implementada:** 2026-12-30  
 > **Plan:** [SPEC-PLAN](../docs/SPEC-PLAN.md)  
-> **Objetivo:** La web se ve como xlr8 v1.16.1, su demo se comporta como la aplicación y publica una comparativa medida en un mismo equipo frente a Windows Terminal, Alacritty, WezTerm, Warp y VS Code.
+> **Objetivo:** La web se ve como xlr8 v1.16.1, su demo se comporta como la aplicación y publica una comparativa breve, medida en un mismo equipo, frente a Warp y VS Code.
 
 ---
 
@@ -31,16 +31,16 @@
 
 - Demo del hero con la interfaz principal de v1.16.1, interactiva.
 - Paleta, superficies, bordes, radios, controles y tarjetas de la landing, el blog y la documentación, con el lenguaje de la aplicación.
-- `scripts/bench-compare.ps1` rehecho: el mismo método para los seis programas.
+- `scripts/bench-compare.ps1` rehecho: el mismo método para xlr8, Warp y VS Code.
 - Medición en la máquina de referencia y su informe en `docs/bench/`.
-- Sección de benchmarks en la portada, tabla completa en la documentación, `docs/PERFORMANCE.md` y README.
+- Sección de benchmarks en la portada, tabla con rangos en la documentación, `docs/PERFORMANCE.md` y README.
 - Inglés y español con el mismo contenido.
 - `public/preview.png` y `public/opengraph-image.png` nuevas.
 
 **No incluye**
 
 - Cambios en el código Rust ni funciones nuevas de la aplicación.
-- Ghostty y Kitty en las tablas. No tienen versión oficial para Windows; se dice en una nota.
+- Otras terminales en la comparativa.
 - Mediciones en Linux o macOS.
 - Comparar latencia de tecla y tiempo por fotograma. No se pueden medir por dentro en las demás: se publican solo las de xlr8, en un bloque aparte.
 - Cifras publicadas por terceros. Son de otros equipos y de versiones de 2022 a 2024.
@@ -68,77 +68,24 @@
 
 ## Solución técnica
 
-### 1. Medir lo mismo en los seis programas
+### 1. Medir lo mismo en los tres programas
 
-**Programas**
+`scripts/bench-compare.ps1` abre cada programa con PowerShell 7, perfil limpio y valores de fábrica, y lo mide desde fuera. Dentro corre `scripts/bench-probe.ps1`, que marca el arranque e imprime el archivo de 100 MB de `xlr8 --bench`.
 
-| Programa | Versión | Cómo se obtiene |
-| --- | --- | --- |
-| xlr8 | 1.16.1 | El instalado: `C:\Program Files\xlr8\xlr8.exe` |
-| Windows Terminal | 1.25.3551.0 | Zip oficial de GitHub, en modo portable (archivo `.portable`) |
-| Alacritty | 0.17.0 | Ejecutable portable oficial |
-| WezTerm | 20240203-110809-5046fc22, la última estable | Zip oficial |
-| VS Code | 1.151.1 | Zip oficial, con carpeta `data` (modo portable) |
-| Warp | 0.2026.12.16.08.18 | `winget install Warp.Warp`, porque no tiene portable |
+- **Programas:** xlr8 1.16.1 y Warp 0.2026.12.16.08.18, instalados, y VS Code 1.151.1 portable. Los que se instalan para medir se quitan al terminar.
+- **Rondas:** tres, con el orden rotado. Se publican mediana y rango.
+- **Rejilla:** 120 × 30 en xlr8. En Warp y VS Code no se puede fijar, y se publica la real.
+- **Seguridad:** si Warp o VS Code ya están abiertos, el script se detiene. Solo termina procesos que lanzó él.
+- **`-Quick`:** una ronda con 10 MB, sin guardar.
 
-- Son las versiones de winget del 2026-12-29. Si al medir hay otra, se usa la nueva y se publica esa.
-- Se descargan solo de la web o el GitHub de cada proyecto, a `%TEMP%\xlr8-compare\apps\`. Se comprueba el SHA-256 con el del manifiesto de winget cuando el archivo es el mismo, o con el que publique el proyecto. Si no hay ninguno, el informe lo dice.
-- Warp se usa sin cuenta, con «Skip». Este paso lo hace una persona la primera vez.
-- Al terminar se borra la carpeta y se desinstala Warp. No se toca nada que ya estuviera en el equipo.
-
-**Condiciones iguales**
-
-- Perfil limpio y valores de fábrica en todos. Solo se configura lo necesario para lanzar la sonda y pedir 120 × 30 celdas.
-- La shell es PowerShell 7 con `-NoLogo -NoProfile`. Warp no admite `cmd.exe`.
-- VS Code se abre con una carpeta vacía y el terminal integrado visible, sin extensiones añadidas.
-- Una ventana y una pestaña, en la pantalla principal y con el foco.
-- Un solo programa medido a la vez. Tres rondas, con el orden rotado en cada una. Se publican mediana, mínimo y máximo.
-- El tamaño real de la rejilla se guarda y se publica: en Warp y VS Code no se puede fijar.
-
-**Cómo se lanza la sonda en cada uno**
-
-| Programa | Lanzamiento |
+| Se publica | Qué es |
 | --- | --- |
-| xlr8 | `--profile Bench`, con ese perfil en un `config.json` temporal (`APPDATA` y `LOCALAPPDATA` propios), `integration: "off"` y `session.restore: false` |
-| Windows Terminal | `WindowsTerminal.exe -w new pwsh …` |
-| Alacritty | `--config-file` temporal y `-e pwsh …` |
-| WezTerm | `--config-file` temporal y `start --always-new-process -- pwsh …` |
-| Warp | Tab Config `xlr8_bench.toml` en `%APPDATA%\warp\Warp\data\tab_configs\`, abierto con `warp://tab_config/xlr8_bench?new_window=true` |
-| VS Code | `tasks.json` con `runOn: "folderOpen"`, y `task.allowAutomaticTasks: "on"` y `security.workspace.trust.enabled: false` en su perfil portable |
+| `startup_ms` | Del lanzamiento a la primera línea de la shell |
+| `idle_memory_bytes` | Memoria privada de todos los procesos, tras 10 s de calma |
+| `idle_cpu_pct` | CPU en 30 s de reposo, en % de un núcleo |
+| `dump_seconds` | Tiempo en imprimir 100 MB de texto |
 
-**La sonda** es `scripts/bench-probe.ps1` (nuevo) y corre dentro de cada terminal:
-
-1. Escribe `started.json` con la hora en ticks UTC y el tamaño de la rejilla.
-2. Espera el archivo `go`.
-3. Ejecuta `cmd /c type` sobre `%TEMP%\xlr8-bench-100mb.txt` y escribe los segundos en `dump.json`.
-4. Espera el archivo `end` y sale.
-
-El archivo de 100 MB es el de `xlr8 --bench` (100.000.000 B). Si falta o tiene otro tamaño, el script lo genera con ese comando antes de medir.
-
-**Métricas**
-
-| Clave | Qué es | Unidad |
-| --- | --- | --- |
-| `startup_ms` | Del lanzamiento a la primera línea de la sonda. Incluye arrancar PowerShell, igual para todos | ms |
-| `idle_memory_bytes` | Memoria privada en uso (Working Set - Private) tras 10 s de calma | MiB |
-| `idle_cpu_pct` | Tiempo de CPU durante 30 s en reposo | % de un núcleo |
-| `idle_gpu_pct` | Media del motor 3D durante esos 30 s | % |
-| `dump_seconds` | 100 MB de texto con color | s |
-| `dump_cpu_seconds` | Tiempo de CPU durante el volcado | s |
-| `dump_gpu_pct` | Media del motor 3D durante el volcado | % |
-| `dump_memory_peak_bytes` | Máximo de memoria privada en uso, muestreado cada 500 ms | MiB |
-| `install_bytes` | Tamaño de la carpeta del programa, sin su perfil | MiB |
-
-- Todas se suman sobre el árbol de procesos del programa, con su `conhost` u `OpenConsole`. Se excluyen la sonda y sus hijos. El árbol se vuelve a leer en cada muestra.
-- Se usa memoria privada porque sumar el RSS cuenta varias veces lo compartido y perjudica a VS Code y Warp. Por eso la cifra no coincide con los 128 MB de RSS de la SPEC 43; se explica en la nota.
-- En todas, menos es mejor.
-
-**Seguridad del script**
-
-- Si al empezar Alacritty, WezTerm, Warp o VS Code ya están abiertos, se detiene y dice cuál. No cierra nada ajeno. xlr8 y Windows Terminal pueden estar abiertos: el medido se identifica por el PID de su lanzamiento y por la ruta de su ejecutable.
-- Solo termina procesos del árbol que lanzó él.
-- Un programa que no arranca en 60 s o no acaba el volcado en 600 s queda con `null` y su motivo. Los demás siguen.
-- `-Quick` hace una ronda con 10 MB, 5 s de reposo y sin guardar. Sirve para probar antes de la medición larga, que dura alrededor de una hora por el volcado.
+En todas, menos es mejor. El informe de `docs/bench/` guarda además GPU, CPU y memoria del volcado, y tamaño en disco.
 
 ### 2. De la medición a la web, sin copiar cifras a mano
 
@@ -155,24 +102,9 @@ El archivo de 100 MB es el de `xlr8 --bench` (100.000.000 B). Si falta o tiene o
 1. **Titular y texto.** El texto actual promete «abre al instante» y «zero CPU», que las medidas no respaldan. Pasa a ser:
    - en: «No Electron, no Chromium. xlr8 draws only what changed, on the GPU, and stays quiet when you aren't typing.»
    - es: «Sin Electron ni Chromium. xlr8 dibuja con la GPU solo lo que cambió y se queda quieta cuando no escribes.»
-2. **Comparativa.** Un grupo por métrica, con las nueve de la tabla. Tres columnas desde 1024 px, dos desde 640 px y una por debajo. Cada grupo tiene:
-   - nombre, unidad y «Lower is better» / «Menos es mejor»;
-   - seis filas con nombre, barra y cifra, de mejor a peor. VS Code lleva la etiqueta «editor»;
-   - barra desde cero, proporcional al valor. xlr8 en azul y las demás en gris;
-   - «Best» / «Mejor» en la primera fila, sea de quien sea. Si dos rangos (mínimo a máximo) se solapan con el mejor, las dos llevan la marca;
-   - un `null` se muestra como «No data» / «Sin datos», al final y sin barra.
-3. **Solo xlr8.** Seis cifras con el título «Measured inside xlr8» / «Medido dentro de xlr8» y la aclaración de que las demás no permiten medirlo:
-
-   | Cifra | Clave en `v1.16.1.json` |
-   | --- | --- |
-   | Tecla a pantalla en el editor, media y p99 | `typing.key_to_present_editor_ms_mean` y `_p99` |
-   | p99 por fotograma en el volcado de 100 MB | `throughput.frame_p99_ms` |
-   | Primer fotograma | `perf.first_frame_ms` |
-   | Abrir un archivo de 10.000 líneas | `files.open_10k_lines_ms` |
-   | Primeras filas de un repo de 50.000 archivos | `files.tree_first_rows_ms` |
-   | Preparar un archivo, confirmado por git (p95) | `scm.actions.stage_file.settled_p95_ms` |
-
-4. **Cómo se midió.** Equipo, sistema, fecha, versiones, rondas y la nota de Ghostty y Kitty, con enlace a la página de documentación.
+2. **Comparativa.** Una tabla con las cuatro métricas y los tres programas, sin barras ni tarjetas. xlr8 en azul. «Empate» marca la métrica cuyos rangos se solapan. Un `null` se muestra como «Sin datos».
+3. **Solo xlr8.** Tres cifras en una línea: tecla a pantalla en el editor, p99 por fotograma en el volcado y abrir un archivo de 10.000 líneas. La documentación añade el p99 de la tecla, el primer fotograma, las primeras filas de un repo de 50.000 archivos y preparar un archivo.
+4. **Cómo se midió.** Una frase con rondas y fecha, y el enlace a la documentación, que tiene equipo, versiones, rangos y método.
 
 Se elimina la barra de presupuesto de fotograma. Las cifras son texto en el HTML: se leen sin JavaScript. Con `prefers-reduced-motion` no hay animación.
 
@@ -187,7 +119,7 @@ La documentación (`performance-and-benchmarks.mdx`, en y es) muestra una tabla 
 | `--color-xlr8-border`, `-border-strong` | `#262626`, `#383838` | `#202020` |
 | `--color-xlr8-blue`, `-accent` | `#519afd` | `#61a4ff` |
 | `--color-xlr8-accent-hover` | `#6aa9fe` | `#7db4ff` |
-| `--color-xlr8-on-accent` | — | `#000000` (nuevo) |
+| `--color-xlr8-on-accent` | — | `#ffffff` (nuevo) |
 | `--color-xlr8-fg`, `-fg-strong` | `#e5e5e5`, `#ffffff` | `#f5f5f5` |
 | `--color-xlr8-muted` | `#ababab` | `#a3a3a3` |
 | `--color-xlr8-dim` | `#737373` | `#8f8f8f` (el anterior no llega a 4,5:1) |
@@ -200,7 +132,7 @@ Reglas, tomadas de `docs/design.md`:
 - **Superficies.** Lo que destaca se rellena con `#0e0e0e`. No lleva borde ni sombra.
 - **Líneas permitidas.** El marco de la demo y de las ventanas de `ThemePlayground`, las filas de tablas y la línea bajo la cabecera de la documentación. Desaparecen las demás, incluidas las que separan secciones: las separa el espacio.
 - **Radios.** 4 px en etiquetas y teclas, 6 px en botones, campos, filas y pestañas, 10 px en tarjetas y ventanas. Ya no hay botones en forma de píldora.
-- **Botones.** Primario: azul con texto negro. Secundario: relleno `#0e0e0e`. Al pasar el puntero, el secundario usa `#202020`.
+- **Botones.** Primario: azul con texto e icono blancos. Secundario: relleno `#0e0e0e`. Al pasar el puntero, el secundario usa `#202020`.
 - **Seleccionado.** Relleno `#0e0e0e`, sin borde azul ni tinte.
 - **Foco.** Anillo azul de 2 px, solo con teclado, como hoy.
 - **Tipografía.** Geist, Geist Mono y Geist Pixel siguen en los mismos sitios y archivos.
@@ -240,7 +172,7 @@ Reglas, tomadas de `docs/design.md`:
 
 ```ts
 // website/src/libs/benchmarks.ts
-type AppId = "xlr8" | "windows-terminal" | "alacritty" | "wezterm" | "warp" | "vscode"
+type AppId = "xlr8" | "warp" | "vscode"
 
 interface Figure { median: number; min: number; max: number; runs: number }
 
@@ -271,13 +203,13 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 - [x] **Paso 1: Comparador con el mismo método para todos**
   - Archivos: `scripts/bench-compare.ps1`, `scripts/bench-probe.ps1` (nuevo).
   - Hacer: el punto 1, con `-Apps <carpeta>`, `-Rounds`, `-Quick` y `-OutJson`. Preparar los programas y probar cada uno. Antes, guardar fuera del repositorio las capturas y el Lighthouse de la web actual, para los pasos 5 y 10.
-  - Comprobar: `.\scripts\bench-compare.ps1 -Quick` da las nueve métricas en los seis programas, o un motivo.
+  - Comprobar: `.\scripts\bench-compare.ps1 -Quick` da todas las métricas de cada programa, o un motivo.
   - Cubre: AC-1, AC-2
   - Commit: `feat(bench): measure every terminal in the same way`
 
 - [x] **Paso 2: Medir y publicar el informe**
   - Archivos: `docs/bench/compare-v1.16.1.json` (nuevo), `docs/bench/v1.16.1.json`, `docs/PERFORMANCE.md`, `README.md`.
-  - Hacer: medición de tres rondas con el equipo libre, y el volcado que falta en v1.16.1. Sección «Terminal comparison (v1.16.1)» con método, equipo, versiones, tabla completa y lectura de los resultados, también donde xlr8 pierde. La tabla del README se sustituye por la nueva. Quitar los programas al terminar.
+  - Hacer: medición de tres rondas con el equipo libre, y el volcado que falta en v1.16.1. Sección de la comparativa con método, equipo, versiones, tabla y lectura de los resultados, también donde xlr8 pierde. La tabla del README se sustituye por la nueva. Quitar los programas al terminar.
   - Comprobar: cada cifra de las tablas está en los JSON.
   - Cubre: AC-1, AC-3, AC-4
   - Commit: `docs(performance): compare v1.16.1 with five other programs`
@@ -332,7 +264,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Commit: `feat(website): add Project and the palette to the demo`
 
 - [x] **Paso 10: Sección de benchmarks y documentación**
-  - Archivos: `website/src/features/landingpage/sections/SpeedSection.astro`, `website/src/features/landingpage/components/BenchmarkGroup.astro` (nuevo), `website/src/components/BenchmarkTable.astro` (nuevo), los dos `performance-and-benchmarks.mdx`.
+  - Archivos: `website/src/features/landingpage/sections/SpeedSection.astro`, `website/src/components/BenchmarkTable.astro` (nuevo), los dos `performance-and-benchmarks.mdx`.
   - Hacer: el punto 3. Buscar en las páginas publicadas las cifras de v0.21 y sustituirlas.
   - Comprobar: la sección sin JavaScript y con `prefers-reduced-motion`. Lighthouse de `/`, `/es`, `/blog` y `/docs`.
   - Cubre: AC-3, AC-4, AC-5, AC-14, AC-16, AC-17
@@ -349,10 +281,10 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 
 ## Criterios de aceptación
 
-- [x] **AC-1** (comando): `.\scripts\bench-compare.ps1` termina y su JSON tiene los seis programas, con versión, rejilla y las nueve métricas. Cada `null` tiene un motivo.
-- [x] **AC-2** (manual): con Alacritty, WezTerm, Warp o VS Code ya abierto, el script se detiene, dice cuál es y no lo cierra.
+- [x] **AC-1** (comando): `.\scripts\bench-compare.ps1` termina y su JSON tiene los tres programas, con versión, rejilla y métricas. Cada `null` tiene un motivo.
+- [x] **AC-2** (manual): con Warp o VS Code ya abierto, el script se detiene, dice cuál es y no lo cierra.
 - [x] **AC-3** (manual): equipo, sistema, versiones, fecha, rondas y comando aparecen en `docs/PERFORMANCE.md` y en las dos páginas de documentación.
-- [x] **AC-4** (manual): la portada y las tablas enseñan las nueve métricas, también aquellas en las que xlr8 no es la mejor.
+- [x] **AC-4** (manual): la portada y las tablas enseñan las cuatro métricas, también aquella en la que xlr8 no tiene la mediana más baja.
 - [x] **AC-5** (comando): `node scripts/bench-web.mjs --check` termina sin errores, y `SpeedSection.astro` no contiene cifras de rendimiento escritas a mano.
 - [x] **AC-6** (comando): `git grep -niE "519afd|6aa9fe|262626|383838|121212|1c1c1c" -- website/src` solo encuentra las notas de versión, los archivos sin uso nombrados en «No incluye» y los logos (`src/assets/xlr8-logo.svg` y los de marcas), que no se recolorean.
 - [x] **AC-7** (manual): Geist, Geist Mono y Geist Pixel se cargan de `public/fonts/`, y `git diff` no muestra cambios en esos archivos ni en las reglas `@font-face`.
@@ -399,14 +331,12 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 
 ## Decisiones
 
-- **Elegido:** medir los seis programas en el mismo equipo. Lo autorizó el propietario, con instalación temporal.
+- **Elegido:** medir todos los programas en el mismo equipo. Lo autorizó el propietario, con instalación temporal.
 - **Rechazado:** usar cifras publicadas. Se buscaron: las de Chad Austin (2024) son de Windows 10 y otro equipo, las de Warp son de 2022 y de VS Code no se encontraron cifras completas en Windows.
-- **Rechazado:** el port comunitario de Ghostty. No está firmado y no representa al oficial.
-- **Elegido:** comparar solo lo que se mide igual desde fuera. El arranque entra porque la sonda lo mide igual en los seis; no es el primer fotograma.
+- **Elegido:** comparar solo lo que se mide igual desde fuera. El arranque entra porque la sonda lo mide igual en todos; no es el primer fotograma.
 - **Rechazado:** un medidor externo de latencia con captura de pantalla.
-- **Elegido:** enseñar todas las métricas en la portada, también las perdidas.
-- **Elegido:** WezTerm estable, aunque sea de 2024. Es la que instala un usuario; la fecha se ve en la versión.
-- **Elegido:** texto negro sobre el azul en la web. El blanco da 2,5:1 y no cumple WCAG AA. La demo conserva el blanco por fidelidad.
+- **Elegido:** comparar solo con Warp y VS Code y publicar cuatro métricas. Lo decidió el propietario tras ver la primera versión, con seis programas y nueve métricas, demasiado larga.
+- **Elegido:** texto e icono blancos en los botones principales de la web, como en la aplicación. Lo pidió el usuario después de publicar la 0.6.0, que usaba negro. El blanco da 2,5:1 sobre este azul y no cumple WCAG AA.
 - **Elegido:** conservar los botones de ventana de macOS en la demo, como hoy.
 - **Elegido:** web v0.6.0 sin publicar una versión de la aplicación. No cambia el binario.
 
@@ -446,3 +376,4 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
 - 2026-12-30: revisión final. Se corrigen los fallos encontrados: la paleta se quedaba con el texto anterior o abierta sin foco al pasar a Quick Open, el botón `xlr8` no cerraba su menú, `git status` contradecía a Source Control, el foco se perdía al cerrar avisos y menús, y `bench-compare.ps1` podía guardar una comparativa incompleta o no ver un Alacritty portable abierto. Se probó a hidratar la demo con `client:idle` y se descartó: en un equipo lento tardaba más de 10 s en responder, y sin ello la portada rinde igual que antes. El peso de la demo (AC-14) cuenta sus archivos propios, como la cifra de partida: no incluye Preact ni `file-icons`, que ya eran compartidos.
 - 2026-12-30: criterios comprobados. AC-2 se probó con procesos que solo llevaban el nombre de cada programa. AC-6 encuentra además `#383838` en `tokens.ts`: es el color de texto de `xlr8-light.json`, no el borde antiguo. AC-16 compara con la web anterior medida de nuevo en la misma sesión, alternando las dos, y no con las cifras del paso 1: la misma versión da entre 57 y 95 según el momento. Con seis pasadas, la portada da 80,5 (antes 77,5) y el blog 95 (antes 84,5); con tres, `/es` da 67 (antes 66) y la documentación 100 (antes 100).
 - 2026-12-30: implementada.
+- 2026-12-30: comparativa resumida después de publicar la web v0.6.0. Salen Windows Terminal, Alacritty y WezTerm, y las métricas pasan de nueve a cuatro. No se ha vuelto a medir: son las mismas cifras, y `docs/bench/compare-v1.16.1.json` conserva el informe completo. Las entradas anteriores describen la primera versión.
