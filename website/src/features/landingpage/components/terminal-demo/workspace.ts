@@ -3,6 +3,8 @@
  * Source Control with their diffs, the files the editor opens and the
  * commit graph. Icons follow `src/ui/files/file_icons.rs`.
  */
+import { release } from "@/libs/benchmarks"
+
 export { iconFor } from "@/libs/file-icons"
 
 export type GitBadge = "M" | "A" | "D" | "U"
@@ -55,6 +57,8 @@ export function languageOf(path: string): string {
 }
 
 export const REPO = "xlr8"
+/** The branch of the repository. */
+export const BRANCH = "feat/web"
 
 export const FILE_TREE: TreeNode[] = [
   {
@@ -219,7 +223,7 @@ export const INITIAL_COMMITS: Commit[] = [
     subject: "feat: lazy init for background workers",
     author: "Angel DM",
     age: "2h",
-    refs: ["feat/v0.16"],
+    refs: [BRANCH],
     lane: 0
   },
   {
@@ -234,7 +238,7 @@ export const INITIAL_COMMITS: Commit[] = [
     subject: "feat(atlas): shrink GPU texture on clear",
     author: "Angel DM",
     age: "1d",
-    refs: ["origin/feat/v0.16"],
+    refs: [`origin/${BRANCH}`],
     lane: 0
   },
   {
@@ -247,10 +251,10 @@ export const INITIAL_COMMITS: Commit[] = [
   },
   {
     hash: "1e5b0be",
-    subject: "feat: multi-tab editor and file icons (v0.20.0)",
+    subject: `chore(release): ${release.version}`,
     author: "Angel DM",
     age: "2d",
-    refs: ["v0.20.0"],
+    refs: [`v${release.version}`],
     lane: 1
   }
 ]
@@ -259,7 +263,7 @@ export const INITIAL_COMMITS: Commit[] = [
 export const FILE_CONTENTS: Record<string, string> = {
   "Cargo.toml": `[package]
 name = "xlr8"
-version = "1.0.0"
+version = "${release.version}"
 edition = "2024"
 description = "GPU-accelerated terminal for daily work and AI agents"
 license = "MIT"
@@ -267,12 +271,12 @@ license = "MIT"
 [dependencies]
 wgpu = "25"
 winit = "0.30"
-alacritty_terminal = "0.25"
+alacritty_terminal = "0.26.0"
 cosmic-text = "0.14"
-portable-pty = "0.9"
+portable-pty = "0.9.0"
 
 [profile.release]
-lto = "fat"
+lto = true
 codegen-units = 1
 strip = true`,
   "config.json": `{

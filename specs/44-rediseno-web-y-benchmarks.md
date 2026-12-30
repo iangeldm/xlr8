@@ -310,7 +310,7 @@ En los pasos que tocan `website/`: `pnpm sync`, `pnpm check`, `pnpm eslint`, `pn
   - Cubre: AC-6, AC-7, AC-8
   - Commit: `style(website): draw the blog and the docs like the app`
 
-- [ ] **Paso 7: Marco de la demo**
+- [x] **Paso 7: Marco de la demo**
   - Archivos: `TerminalDemo.tsx`, `terminal-demo/tokens.ts`, `chrome.tsx`, `parts.tsx`, `icons.tsx`, `SessionsPanel.tsx`, `Mosaic.tsx`, `workspace.ts`, `commands.ts`, `ClaudeCodeSession.tsx`, y `terminal-demo/AppMenu.tsx` (nuevo).
   - Hacer: tokens, barra superior, menú `xlr8`, Sessions con sus archivos, mosaico, barra de estado, Stats, Settings, paneles en móvil y datos de ejemplo al día.
   - Comprobar: abrir y cerrar cada panel desde el menú con ratón y con teclado.

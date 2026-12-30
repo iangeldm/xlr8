@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Locale } from "@/libs/i18n"
+import { formatMeasured } from "./commands"
 import type { DemoTokens } from "./tokens"
 
 /*
@@ -39,12 +40,8 @@ function initialItems(es: boolean): Item[] {
     },
     {
       kind: "ran",
-      cmd: "xlr8 --bench session",
-      output: [
-        "snapshot_100_lines   1.26ms",
-        "max_term_lock        1.44ms",
-        "target               < 2ms"
-      ]
+      cmd: "cargo test session",
+      output: ["running 64 tests", "test result: ok. 64 passed; 0 failed"]
     },
     {
       kind: "edited",
@@ -65,8 +62,8 @@ function initialItems(es: boolean): Item[] {
     {
       kind: "reply",
       text: es
-        ? "Reutilizo el búfer de src/session/store.rs: el lock de Term queda en 1.44 ms (meta < 2 ms) guardando 10 pestañas de 5,000 líneas."
-        : "The snapshot buffer in src/session/store.rs is now reused: the Term lock stays at 1.44 ms (target < 2 ms) while saving 10 tabs of 5,000 lines."
+        ? "Reutilizo el búfer de src/session/store.rs: el snapshot ya no reserva memoria mientras tiene el lock de Term."
+        : "The buffer in src/session/store.rs is now reused: a snapshot no longer allocates while it holds the Term lock."
     }
   ]
 }
@@ -83,7 +80,10 @@ function script(es: boolean): Item[] {
     {
       kind: "ran",
       cmd: "xlr8 --bench typing",
-      output: ["editor_mean   1.75ms", "editor_p99    3.13ms"]
+      output: [
+        `editor_mean   ${formatMeasured("typing.key_to_present_editor_ms_mean")}`,
+        `editor_p99    ${formatMeasured("typing.key_to_present_editor_ms_p99")}`
+      ]
     },
     { kind: "worked", seconds: 12 },
     {
@@ -170,7 +170,7 @@ export default function CodexSession({
   return (
     <div
       class="flex min-h-0 flex-1 flex-col font-mono text-[12.5px] leading-[1.5]"
-      style={{ color: t.fg }}
+      style={{ color: t.terminalFg }}
       onClick={() => inputRef.current?.focus({ preventScroll: true })}
     >
       <div

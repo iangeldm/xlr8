@@ -6,18 +6,18 @@
 export interface DemoTokens {
   light: boolean
   background: string
+  /** The single grey: what is selected, fields, chips, menus and dialogs. */
   elevated: string
   border: string
   accent: string
   onAccent: string
-  accentSoft: string
   fg: string
+  /** `terminal_foreground`: the output of the programs. */
+  terminalFg: string
   muted: string
   success: string
   error: string
   warning: string
-  chipBackground: string
-  chipText: string
   ansi: {
     red: string
     green: string
@@ -33,18 +33,16 @@ export interface DemoTokens {
 export const DARK_TOKENS: DemoTokens = {
   light: false,
   background: "#000000",
-  elevated: "#121212",
-  border: "#262626",
-  accent: "#519afd",
+  elevated: "#0e0e0e",
+  border: "#202020",
+  accent: "#61a4ff",
   onAccent: "#ffffff",
-  accentSoft: "#1c1c1c",
-  fg: "#ffffff",
-  muted: "#ababab",
+  fg: "#f5f5f5",
+  terminalFg: "#cccccc",
+  muted: "#a3a3a3",
   success: "#3fb950",
   error: "#f85149",
   warning: "#d29922",
-  chipBackground: "#121212",
-  chipText: "#d4d4d4",
   ansi: {
     red: "#ff7b72",
     green: "#3fb950",
@@ -60,18 +58,16 @@ export const DARK_TOKENS: DemoTokens = {
 export const LIGHT_TOKENS: DemoTokens = {
   light: true,
   background: "#ffffff",
-  elevated: "#ffffff",
-  border: "#e0e0e0",
-  accent: "#1d6ff2",
+  elevated: "#f0f0f0",
+  border: "#dbdbdb",
+  accent: "#61a4ff",
   onAccent: "#ffffff",
-  accentSoft: "#ededed",
-  fg: "#000000",
-  muted: "#545454",
+  fg: "#0a0a0a",
+  terminalFg: "#383838",
+  muted: "#5c5c5c",
   success: "#1a7f37",
   error: "#cf222e",
   warning: "#9a6700",
-  chipBackground: "#f5f5f5",
-  chipText: "#2b2b2b",
   ansi: {
     red: "#cf222e",
     green: "#116329",
@@ -89,10 +85,6 @@ export function withAlpha(hex: string, a: number): string {
   const n = Number.parseInt(hex.slice(1), 16)
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`
 }
-
-/** xlr8's state opacities (`StateAlpha`): foreground over a surface. */
-export const STATE_HOVER = 0.1
-export const STATE_SELECTED = 0.14
 
 /** Formats an elapsed time like xlr8's block headers (`12ms`, `1.4s`, `2m 05s`). */
 export function formatDuration(ms: number): string {

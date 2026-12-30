@@ -1,16 +1,11 @@
 import type { ComponentChildren } from "preact"
 import { useState } from "preact/hooks"
 import { type IconName, LucideIcon } from "./icons"
-import {
-  type DemoTokens,
-  STATE_HOVER,
-  STATE_SELECTED,
-  withAlpha
-} from "./tokens"
+import { type DemoTokens, withAlpha } from "./tokens"
 
 /* Shared xlr8 widgets (`src/ui/widgets.rs`) drawn with the demo tokens. */
 
-/** Chip: `chip_background`, a hairline, `RADIUS_SM`, a 14 px icon and a 12 px label. */
+/** Chip: `chip_background`, `RADIUS_SM`, a 14 px icon and a 12 px label. */
 export function Chip({
   t,
   icon,
@@ -24,11 +19,10 @@ export function Chip({
 }) {
   return (
     <span
-      class="inline-flex h-5 shrink-0 items-center gap-1 rounded-[4px] border px-2 text-[12px] leading-4"
+      class="inline-flex h-5 shrink-0 items-center gap-1 rounded-[4px] px-2 text-[12px] leading-4"
       style={{
-        background: t.chipBackground,
-        borderColor: t.border,
-        color: color ?? t.chipText
+        background: t.elevated,
+        color: color ?? t.muted
       }}
     >
       {icon && (
@@ -70,7 +64,7 @@ export function Badge({
 
 /**
  * Square icon button of the bars (`widgets::bar_button`): muted at rest,
- * `accent` with a 10 % overlay on hover, `accent_soft` when selected.
+ * `accent` over the grey on hover, the grey alone when selected.
  */
 export function BarButton({
   t,
@@ -108,16 +102,10 @@ export function BarButton({
       aria-pressed={active}
       class="relative flex shrink-0 items-center justify-center rounded-[6px] transition-colors duration-[90ms] focus-visible:outline-2 focus-visible:outline-offset-1"
       style={{
-        width: size,
-        height: size,
+        width: `${size}px`,
+        height: `${size}px`,
         color: hover ? t.accent : active ? t.fg : t.muted,
-        background:
-          active || hover
-            ? withAlpha(
-                t.light ? "#000000" : "#ffffff",
-                (active ? STATE_SELECTED : 0) + (hover ? STATE_HOVER : 0)
-              )
-            : "transparent",
+        background: active || hover ? t.elevated : "transparent",
         outlineColor: t.accent
       }}
     >
@@ -138,9 +126,38 @@ export function BarButton({
   )
 }
 
-/** Hover / selected overlay color for list rows and tabs. */
-export function stateOverlay(t: DemoTokens, alpha = STATE_HOVER): string {
-  return withAlpha(t.light ? "#000000" : "#ffffff", alpha)
+/** Text field: a filled well with its icon. */
+export function SearchField({
+  t,
+  value,
+  onValue,
+  placeholder,
+  label
+}: {
+  t: DemoTokens
+  value: string
+  onValue: (value: string) => void
+  placeholder: string
+  label: string
+}) {
+  return (
+    <label
+      class="flex h-7 items-center gap-2 rounded-[6px] px-2"
+      style={{ background: t.elevated, color: t.muted }}
+    >
+      <LucideIcon
+        name="search"
+        size={14}
+      />
+      <input
+        type="text"
+        value={value}
+        onInput={(e) => onValue(e.currentTarget.value)}
+        placeholder={placeholder}
+        aria-label={label}
+        class="w-full min-w-0 bg-transparent text-[13px] outline-none"
+        style={{ color: t.fg }}
+      />
+    </label>
+  )
 }
-
-export { STATE_SELECTED }

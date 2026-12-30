@@ -1,7 +1,8 @@
 import { useState } from "preact/hooks"
+import { formatMeasured } from "./commands"
 import { BrandLogo, type BrandName, LucideIcon } from "./icons"
-import { BarButton, stateOverlay } from "./parts"
-import { type DemoTokens, STATE_SELECTED, withAlpha } from "./tokens"
+import { BarButton } from "./parts"
+import { DARK_TOKENS, type DemoTokens, LIGHT_TOKENS, withAlpha } from "./tokens"
 
 /* Window chrome and views shared by the demo: window buttons, top tabs,
    Stats, Settings and the built-in browser. */
@@ -166,11 +167,7 @@ export function TabItem({
       title={title}
       class="relative flex h-6 w-[clamp(84px,18vw,164px)] shrink-0 cursor-pointer items-center gap-2 rounded-[6px] px-2 transition-colors duration-[90ms]"
       style={{
-        background: active
-          ? t.accentSoft
-          : hover
-            ? stateOverlay(t)
-            : "transparent",
+        background: active || hover ? t.elevated : "transparent",
         color: active ? t.fg : t.muted
       }}
     >
@@ -195,12 +192,6 @@ export function TabItem({
           size={16}
           label={es ? `Cerrar ${title}` : `Close ${title}`}
           onClick={onClose}
-        />
-      )}
-      {active && (
-        <span
-          class="absolute right-2 bottom-0 left-2 h-0.5 rounded-full"
-          style={{ background: t.accent }}
         />
       )}
     </div>
@@ -232,10 +223,10 @@ export function CloseX({
       onMouseLeave={() => setHover(false)}
       class="flex shrink-0 items-center justify-center rounded-[4px]"
       style={{
-        width: size,
-        height: size,
+        width: `${size}px`,
+        height: `${size}px`,
         color: hover ? t.accent : t.muted,
-        background: hover ? stateOverlay(t, STATE_SELECTED) : "transparent"
+        background: hover ? t.border : "transparent"
       }}
     >
       <LucideIcon
@@ -274,7 +265,10 @@ export function StatsView({
     { brand: "pnpm", name: "pnpm", share: 9, color: "#f9ad00" }
   ]
   return (
-    <div class="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+    <div
+      class="m-1.5 min-h-0 flex-1 overflow-y-auto rounded-[10px] border px-6 py-5"
+      style={{ borderColor: t.border }}
+    >
       <h3 class="text-[16px] font-semibold">Stats</h3>
       <p
         class="text-[12px]"
@@ -288,8 +282,8 @@ export function StatsView({
         {tiles.map((tile) => (
           <div
             key={tile.label}
-            class="rounded-[6px] border p-3"
-            style={{ borderColor: t.border }}
+            class="rounded-[10px] p-3"
+            style={{ background: t.elevated }}
           >
             <div class="font-mono text-[18px] leading-6 font-semibold tabular-nums">
               {tile.value}
@@ -305,8 +299,8 @@ export function StatsView({
       </div>
 
       <div
-        class="mt-3 rounded-[6px] border p-3"
-        style={{ borderColor: t.border }}
+        class="mt-3 rounded-[10px] p-3"
+        style={{ background: t.elevated }}
       >
         <div class="mb-2 text-[13px] font-medium">
           {es ? "Agentes de IA" : "AI agents"}
@@ -342,8 +336,8 @@ export function StatsView({
       </div>
 
       <div
-        class="mt-3 rounded-[6px] border p-3"
-        style={{ borderColor: t.border }}
+        class="mt-3 rounded-[10px] p-3"
+        style={{ background: t.elevated }}
       >
         <div class="mb-2 flex items-center justify-between text-[13px]">
           <span class="font-medium">{es ? "Actividad" : "Activity"}</span>
@@ -398,30 +392,15 @@ export function SettingsView({
   setLight: (v: boolean) => void
   es: boolean
 }) {
-  const themes: Array<{
-    name: string
-    light: boolean
-    bg: string
-    fg: string
-    accent: string
-  }> = [
-    {
-      name: "xlr8 Dark",
-      light: false,
-      bg: "#000000",
-      fg: "#ffffff",
-      accent: "#519afd"
-    },
-    {
-      name: "xlr8 Light",
-      light: true,
-      bg: "#ffffff",
-      fg: "#000000",
-      accent: "#1d6ff2"
-    }
+  const themes = [
+    { name: "xlr8 Dark", tokens: DARK_TOKENS },
+    { name: "xlr8 Light", tokens: LIGHT_TOKENS }
   ]
   return (
-    <div class="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+    <div
+      class="m-1.5 min-h-0 flex-1 overflow-y-auto rounded-[10px] border px-6 py-5"
+      style={{ borderColor: t.border }}
+    >
       <h3 class="text-[16px] font-semibold">
         {es ? "Apariencia" : "Appearance"}
       </h3>
@@ -434,29 +413,41 @@ export function SettingsView({
           : "Applies instantly · config.json hot-reloads"}
       </p>
       <div class="mt-4 grid max-w-[480px] grid-cols-2 gap-3">
-        {themes.map((theme) => {
-          const selected = theme.light === light
+        {themes.map(({ name, tokens }) => {
+          const selected = tokens.light === light
           return (
             <button
-              key={theme.name}
+              key={name}
               type="button"
-              onClick={() => setLight(theme.light)}
+              onClick={() => setLight(tokens.light)}
               aria-pressed={selected}
               class="overflow-hidden rounded-[10px] border text-left"
               style={{
-                borderColor: selected ? t.accent : t.border,
-                borderWidth: selected ? 2 : 1
+                borderColor: t.border,
+                background: selected ? t.elevated : "transparent"
               }}
             >
               <div
                 class="h-20 p-3 font-mono text-[11px] leading-4"
-                style={{ background: theme.bg, color: theme.fg }}
+                style={{ background: tokens.background, color: tokens.fg }}
               >
-                <div style={{ color: theme.accent }}>~/dev/xlr8</div>
+                <div style={{ color: tokens.accent }}>~/dev/xlr8</div>
                 <div>xlr8 --bench</div>
-                <div style={{ color: "#3fb950" }}>p99 1.74 ms</div>
+                <div style={{ color: tokens.success }}>
+                  p99 {formatMeasured("throughput.frame_p99_ms")}
+                </div>
               </div>
-              <div class="px-3 py-2 text-[13px] font-medium">{theme.name}</div>
+              <div class="flex items-center justify-between px-3 py-2 text-[13px] font-medium">
+                {name}
+                {selected && (
+                  <span style={{ color: t.accent }}>
+                    <LucideIcon
+                      name="check"
+                      size={14}
+                    />
+                  </span>
+                )}
+              </div>
             </button>
           )
         })}
@@ -507,7 +498,7 @@ export function BrowserPanel({
         fg: "#ededed",
         muted: "#a1a1a1",
         card: "#111111",
-        line: "#262626"
+        line: "#2a2a2a"
       }
   return (
     <section
@@ -538,8 +529,8 @@ export function BrowserPanel({
           onClick={onReload}
         />
         <div
-          class="mx-1 flex h-7 min-w-0 flex-1 items-center rounded-[6px] border px-2 font-mono text-[12px]"
-          style={{ borderColor: t.border }}
+          class="mx-1 flex h-7 min-w-0 flex-1 items-center rounded-[6px] px-2 font-mono text-[12px]"
+          style={{ background: t.elevated }}
         >
           <span style={{ color: t.muted }}>localhost:3000</span>
           <span class="truncate">{path === "/" ? "" : path}</span>
@@ -564,8 +555,8 @@ export function BrowserPanel({
       <button
         type="button"
         onClick={onOpenServer}
-        class="flex h-7 shrink-0 items-center gap-1.5 border-y px-3 text-left text-[12px]"
-        style={{ borderColor: t.border, color: t.muted }}
+        class="flex h-7 shrink-0 items-center gap-1.5 px-3 text-left text-[12px]"
+        style={{ color: t.muted }}
         title={
           es ? "Ir a la sesión del servidor" : "Go to the server's session"
         }
@@ -588,7 +579,7 @@ export function BrowserPanel({
         <div
           class="flex h-full w-full flex-col overflow-y-auto transition-[max-width] duration-[240ms]"
           style={{
-            maxWidth: mobile ? 220 : "100%",
+            maxWidth: mobile ? "220px" : "100%",
             background: page.bg,
             color: page.fg
           }}

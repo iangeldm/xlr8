@@ -1,3 +1,4 @@
+import { getReleaseFigure, release } from "@/libs/benchmarks"
 import type { Locale } from "@/libs/i18n"
 
 /* Command blocks of a shell session and the demo's fake command runner. */
@@ -46,6 +47,29 @@ export const L = (text: string, tone?: Tone, bold?: boolean): Line => [
   { text, tone, bold }
 ]
 
+/** A figure measured in the release, like "1.26 ms". */
+export const formatMeasured = (key: string) =>
+  `${getReleaseFigure(key).median.toFixed(2)} ms`
+
+/** The output of `xlr8 --bench`. */
+export function benchLines(): Line[] {
+  return [
+    [{ text: "adapter  ", tone: "dim" }, { text: "wgpu · Vulkan · Mailbox" }],
+    [
+      { text: "frame    ", tone: "dim" },
+      { text: "p99 " },
+      { text: formatMeasured("throughput.frame_p99_ms"), tone: "green" }
+    ],
+    [
+      { text: "idle     ", tone: "dim" },
+      {
+        text: `${getReleaseFigure("perf.idle_cpu_pct").median.toFixed(2)} % CPU`,
+        tone: "green"
+      }
+    ]
+  ]
+}
+
 let seq = 0
 export const newId = (prefix: string) => `${prefix}-${Date.now()}-${seq++}`
 
@@ -93,7 +117,7 @@ export const KNOWN_PROGRAMS = new Set([
 /** The output `pnpm dev` prints up to `Ready`, for a Next.js app. */
 export function serverBootLines(cwd: string): Line[] {
   return [
-    L(`> xlr8-app@0.16.0 dev ${cwd}`, "dim"),
+    L(`> xlr8-app@0.1.0 dev ${cwd}`, "dim"),
     L("> next dev --turbopack", "dim"),
     [],
     [
@@ -200,26 +224,8 @@ export function runCommand(raw: string, locale: Locale): ShellAction {
     return {
       kind: "block",
       exitCode: 0,
-      durationMs: 10_412,
-      lines: [
-        [
-          { text: "adapter  ", tone: "dim" },
-          { text: "wgpu · Vulkan · Mailbox" }
-        ],
-        [
-          { text: "frame    ", tone: "dim" },
-          { text: "mean " },
-          { text: "1.12 ms", tone: "green" },
-          { text: " · p99 " },
-          { text: "1.74 ms", tone: "green" },
-          { text: " · budget 6.06 ms", tone: "dim" }
-        ],
-        [
-          { text: "idle     ", tone: "dim" },
-          { text: "0.0 ms CPU", tone: "green" },
-          { text: " (10 s) · release 15.5 MiB", tone: "dim" }
-        ]
-      ]
+      durationMs: 128_000,
+      lines: benchLines()
     }
   }
 
@@ -234,18 +240,10 @@ export function runCommand(raw: string, locale: Locale): ShellAction {
             text: es ? "editor integrado  " : "built-in editor   ",
             tone: "dim"
           },
-          { text: "mean 1.75 ms · p99 3.13 ms", tone: "green" }
-        ],
-        [
           {
-            text: es ? "PTY clásico       " : "classic PTY       ",
-            tone: "dim"
-          },
-          { text: "mean 10.93 ms · p99 12.94 ms (ConPTY)" }
-        ],
-        [
-          { text: "config startup    ", tone: "dim" },
-          { text: "0.48 ms · hot-reload 35 ms" }
+            text: `mean ${formatMeasured("typing.key_to_present_editor_ms_mean")} · p99 ${formatMeasured("typing.key_to_present_editor_ms_p99")}`,
+            tone: "green"
+          }
         ]
       ]
     }
@@ -295,7 +293,7 @@ export function runCommand(raw: string, locale: Locale): ShellAction {
       durationMs: 2,
       lines: [
         [
-          { text: "xlr8 1.0.0", bold: true },
+          { text: `xlr8 ${release.version}`, bold: true },
           { text: " · Rust 2024 · wgpu · alacritty_terminal", tone: "dim" }
         ]
       ]

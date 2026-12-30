@@ -7,15 +7,14 @@ import {
   type IconName,
   LucideIcon
 } from "./icons"
-import { stateOverlay } from "./parts"
 import { HighlightedLine, SYNTAX_DARK, SYNTAX_LIGHT } from "./syntax"
 import { type DemoTokens, withAlpha } from "./tokens"
 import { type Change, contentOf, iconFor, languageOf } from "./workspace"
 
 /*
  * The mosaic (v0.17.0): the group's windows tiled like a tiling window
- * manager. Each window is a rounded card (RADIUS_LG) with a hairline
- * border, 6 px apart; the focused one has a lighter grey border. Terminals
+ * manager. Each window has a rounded frame (RADIUS_LG), 6 px apart;
+ * the one of the focused window is a lighter grey. Terminals
  * have a 30 px header (logo, title, detach, maximize, close); file and diff
  * windows use their viewer bar as the header.
  */
@@ -90,8 +89,7 @@ export function HeaderButton({
       class="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[6px] transition-colors duration-[90ms]"
       style={{
         color: hover ? t.accent : active ? t.fg : t.muted,
-        background:
-          hover || active ? stateOverlay(t, active ? 0.14 : 0.1) : "transparent"
+        background: hover || active ? t.elevated : "transparent"
       }}
     >
       <LucideIcon
@@ -203,7 +201,7 @@ export function EditorWindow({
         class="flex h-[30px] shrink-0 items-center gap-1 border-b pr-1"
         style={{ borderColor: t.border }}
       >
-        <div class="flex min-w-0 flex-1 [scrollbar-width:none] items-center overflow-x-auto">
+        <div class="flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto pl-1">
           {files.map((path) => (
             <EditorTab
               key={path}
@@ -256,7 +254,7 @@ export function EditorWindow({
             onClick={() => setLine(i + 1)}
             class="flex w-max min-w-full cursor-text whitespace-pre"
             style={{
-              background: line === i + 1 ? stateOverlay(t, 0.06) : "transparent"
+              background: line === i + 1 ? t.elevated : "transparent"
             }}
           >
             <span
@@ -278,8 +276,8 @@ export function EditorWindow({
       </div>
       {/* Status footer */}
       <div
-        class="flex h-6 shrink-0 items-center justify-end gap-3 border-t px-3 font-mono text-[11px] whitespace-nowrap"
-        style={{ borderColor: t.border, color: t.muted }}
+        class="flex h-6 shrink-0 items-center justify-end gap-3 px-3 font-mono text-[11px] whitespace-nowrap"
+        style={{ color: t.muted }}
       >
         <span>Ln {line}, Col 1</span>
         <span class="hidden @[360px]:inline">Spaces: 4</span>
@@ -319,15 +317,10 @@ function EditorTab({
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       title={path}
-      class="relative flex h-[30px] shrink-0 cursor-pointer items-center gap-1.5 border-r pr-1 pl-2.5 text-[12.5px]"
+      class="flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] pr-1 pl-2.5 text-[12.5px]"
       style={{
-        borderColor: t.border,
         color: active ? t.fg : t.muted,
-        background: active
-          ? t.background
-          : hover
-            ? stateOverlay(t)
-            : withAlpha(t.light ? "#000000" : "#ffffff", 0.03)
+        background: active || hover ? t.elevated : "transparent"
       }}
     >
       <FileIcon
@@ -350,12 +343,6 @@ function EditorTab({
           size={11}
         />
       </button>
-      {active && (
-        <span
-          class="absolute top-0 right-0 left-0 h-0.5"
-          style={{ background: t.accent }}
-        />
-      )}
     </div>
   )
 }
@@ -495,7 +482,7 @@ export function DiffWindow({
                 type="button"
                 onClick={() => setUnfolded(true)}
                 class="block w-full py-0.5 pl-[52px] text-left text-[12px] hover:underline"
-                style={{ color: t.muted, background: stateOverlay(t, 0.04) }}
+                style={{ color: t.muted, background: t.elevated }}
               >
                 {row.text}
               </button>
@@ -508,10 +495,7 @@ export function DiffWindow({
               key={i}
               class="grid grid-cols-2"
             >
-              <div
-                class="min-w-0 overflow-hidden border-r"
-                style={{ borderColor: t.border }}
-              >
+              <div class="min-w-0 overflow-hidden">
                 {row.kind === "add"
                   ? cell("", "empty")
                   : cell(row.text, row.kind === "del" ? "del" : "ctx", row.n)}

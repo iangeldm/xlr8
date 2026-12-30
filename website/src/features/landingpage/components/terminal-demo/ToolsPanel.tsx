@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact"
 import { useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { FileIcon, type IconName, LucideIcon } from "./icons"
-import { BarButton, stateOverlay } from "./parts"
+import { BarButton, SearchField } from "./parts"
 import { type DemoTokens, withAlpha } from "./tokens"
 import {
   type Change,
@@ -14,15 +14,16 @@ import {
 } from "./workspace"
 
 /*
- * The tools panel (v0.17.0+): Source Control, Files and the built-in
- * browser as tabs of one side panel, docked at the right by default.
+ * The tools panel: Files, Source Control and the built-in browser as tabs of
+ * one side panel, docked at the right by default. What moves or closes it is
+ * in the right-click menu of its header.
  */
 
-export type ToolsTab = "scm" | "files" | "browser"
+export type ToolsTab = "files" | "scm" | "browser"
 
 const TAB_META: Record<ToolsTab, { title: string; icon: IconName }> = {
-  scm: { title: "Source Control", icon: "git-compare" },
-  files: { title: "Files", icon: "list-tree" },
+  files: { title: "Files", icon: "files" },
+  scm: { title: "Source Control", icon: "git-branch" },
   browser: { title: "Browser", icon: "globe" }
 }
 
@@ -38,9 +39,7 @@ export interface ToolsPanelProps {
   es: boolean
   tab: ToolsTab
   setTab: (tab: ToolsTab) => void
-  side: "left" | "right"
-  onMove: () => void
-  onClose: () => void
+  onHeaderMenu: (e: MouseEvent) => void
   branch: string
   changes: Change[]
   setChanges: (fn: (prev: Change[]) => Change[]) => void
@@ -61,8 +60,10 @@ export default function ToolsPanel(props: ToolsPanelProps) {
 
   return (
     <div class="flex h-full min-h-0 flex-col">
-      {/* Header: the three tabs, then detach, move and close */}
-      <div class="box-content flex h-7 items-center gap-0.5 px-2 pt-2">
+      <div
+        class="box-content flex h-7 items-center gap-0.5 px-2 pt-2"
+        onContextMenu={props.onHeaderMenu}
+      >
         <div
           class="flex min-w-0 flex-1 items-center gap-0.5"
           role="tablist"
@@ -82,60 +83,25 @@ export default function ToolsPanel(props: ToolsPanelProps) {
             />
           ))}
         </div>
-        <BarButton
-          t={t}
-          icon="pip"
-          iconSize={14}
-          label="Open in a new window"
-        />
-        <BarButton
-          t={t}
-          icon={props.side === "right" ? "panel-left" : "panel-right"}
-          iconSize={14}
-          label={
-            props.side === "right" ? "Move to the left" : "Move to the right"
-          }
-          onClick={props.onMove}
-        />
-        <BarButton
-          t={t}
-          icon="close"
-          iconSize={14}
-          label="Close panel"
-          onClick={props.onClose}
-        />
       </div>
 
       {tab !== "browser" && (
         <div class="px-2 pt-2">
-          <label
-            class="flex h-7 items-center gap-2 rounded-[6px] border px-2"
-            style={{ borderColor: t.border, color: t.muted }}
-          >
-            <LucideIcon
-              name="search"
-              size={14}
-            />
-            <input
-              type="text"
-              value={filter}
-              onInput={(e) =>
-                setFilter((e.currentTarget as HTMLInputElement).value)
-              }
-              placeholder={
-                tab === "scm"
-                  ? es
-                    ? "Filtrar cambios…"
-                    : "Filter changes…"
-                  : es
-                    ? "Filtrar archivos…"
-                    : "Filter files…"
-              }
-              aria-label={es ? "Filtrar" : "Filter"}
-              class="w-full min-w-0 bg-transparent text-[13px] outline-none"
-              style={{ color: t.fg }}
-            />
-          </label>
+          <SearchField
+            t={t}
+            value={filter}
+            onValue={setFilter}
+            placeholder={
+              tab === "scm"
+                ? es
+                  ? "Filtrar cambios…"
+                  : "Filter changes…"
+                : es
+                  ? "Filtrar archivos…"
+                  : "Filter files…"
+            }
+            label={es ? "Filtrar" : "Filter"}
+          />
         </div>
       )}
 
@@ -180,32 +146,20 @@ function ToolsTabButton({
       role="tab"
       aria-selected={selected}
       title={title}
+      aria-label={title}
       onClick={onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
-      class="relative flex h-7 w-7 shrink-0 items-center justify-center gap-2 rounded-[6px] text-[13px] font-medium whitespace-nowrap transition-colors duration-[90ms] @[400px]:w-auto @[400px]:justify-start @[400px]:px-2"
+      class="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] transition-colors duration-[90ms]"
       style={{
-        background: selected
-          ? t.accentSoft
-          : hover
-            ? stateOverlay(t)
-            : "transparent",
-        color: selected ? t.fg : t.muted
+        background: selected || hover ? t.elevated : "transparent",
+        color: hover ? t.accent : selected ? t.fg : t.muted
       }}
     >
-      <span style={{ color: selected || hover ? t.accent : t.muted }}>
-        <LucideIcon
-          name={icon}
-          size={14}
-        />
-      </span>
-      <span class="hidden @[400px]:inline">{title}</span>
-      {selected && (
-        <span
-          class="absolute right-1.5 bottom-0 left-1.5 h-0.5 rounded-full"
-          style={{ background: t.accent }}
-        />
-      )}
+      <LucideIcon
+        name={icon}
+        size={16}
+      />
       {dot && (
         <span
           class="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full"
@@ -339,7 +293,7 @@ function SourceControl({
         </span>
         <span
           class="inline-flex h-5 min-w-0 items-center gap-1 rounded-full px-1.5 text-[12px]"
-          style={{ background: stateOverlay(t, 0.14), color: t.fg }}
+          style={{ background: t.elevated, color: t.fg }}
           title={`On branch ${branch}`}
         >
           <LucideIcon
@@ -375,8 +329,11 @@ function SourceControl({
       {/* Message box with the ✦ button, then the split Commit button */}
       <div class="px-2 pt-2">
         <div
-          class="relative rounded-[6px] border"
-          style={{ borderColor: required ? t.error : t.border }}
+          class="relative rounded-[6px]"
+          style={{
+            background: t.elevated,
+            outline: required ? `1px solid ${t.error}` : "none"
+          }}
         >
           <textarea
             rows={3}
@@ -543,10 +500,7 @@ function SourceControl({
       </div>
 
       {/* Graph, at the bottom */}
-      <div
-        class="shrink-0 border-t px-1 pb-1"
-        style={{ borderColor: t.border }}
-      >
+      <div class="shrink-0 px-1 pt-2 pb-1">
         <SectionHead
           t={t}
           title="Graph"
@@ -601,7 +555,7 @@ function SectionHead({
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       class="flex h-7 cursor-pointer items-center gap-1 rounded-[6px] px-1.5"
-      style={{ background: hover ? stateOverlay(t) : "transparent" }}
+      style={{ background: hover ? t.elevated : "transparent" }}
     >
       <span style={{ color: t.muted }}>
         <LucideIcon
@@ -625,7 +579,7 @@ function SectionHead({
       {count !== undefined && (
         <span
           class="ml-1 rounded-full px-1.5 text-[12px] leading-4 tabular-nums"
-          style={{ background: t.accentSoft, color: t.fg }}
+          style={{ background: t.elevated, color: t.fg }}
         >
           {count}
         </span>
@@ -677,7 +631,7 @@ function MiniButton({
       class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px]"
       style={{
         color: hover ? t.accent : t.muted,
-        background: hover ? stateOverlay(t, 0.14) : "transparent"
+        background: hover ? t.border : "transparent"
       }}
     >
       <LucideIcon
@@ -719,11 +673,7 @@ function ChangeRow({
       title={change.path}
       class="flex h-7 cursor-pointer items-center gap-1.5 rounded-[6px] pr-1.5 pl-6"
       style={{
-        background: active
-          ? t.accentSoft
-          : hover
-            ? stateOverlay(t)
-            : "transparent"
+        background: active || hover ? t.elevated : "transparent"
       }}
     >
       <FileIcon
@@ -794,7 +744,7 @@ function GraphRow({
       onMouseLeave={() => setHover(false)}
       title={`${commit.hash} · ${commit.subject} · ${commit.author}, ${commit.age}`}
       class="flex h-7 items-center gap-2 rounded-[6px] pr-1.5 pl-1"
-      style={{ background: hover ? stateOverlay(t) : "transparent" }}
+      style={{ background: hover ? t.elevated : "transparent" }}
     >
       {/* Lanes: the branch and main, joined where they meet */}
       <svg
@@ -1028,12 +978,8 @@ function TreeRow({
       onMouseLeave={() => setHover(false)}
       class="flex h-7 cursor-pointer items-center gap-1 rounded-[6px] pr-2"
       style={{
-        paddingLeft: 4 + depth * 12,
-        background: active
-          ? t.accentSoft
-          : hover
-            ? stateOverlay(t)
-            : "transparent"
+        paddingLeft: `${4 + depth * 12}px`,
+        background: active || hover ? t.elevated : "transparent"
       }}
     >
       <span

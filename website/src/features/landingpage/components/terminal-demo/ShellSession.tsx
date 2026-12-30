@@ -14,7 +14,7 @@ import {
   serverBootLines
 } from "./commands"
 import { type IconName, LucideIcon } from "./icons"
-import { Badge, Chip, stateOverlay } from "./parts"
+import { Badge, Chip } from "./parts"
 import { type DemoTokens, formatDuration, nowHHMM, withAlpha } from "./tokens"
 
 /*
@@ -225,7 +225,7 @@ export default function ShellSession({
       case "cyan":
         return t.ansi.cyan
       default:
-        return t.fg
+        return t.terminalFg
     }
   }
 
@@ -319,17 +319,14 @@ export default function ShellSession({
             block.exitCode === null ? now - block.startedAt : block.durationMs
           const showActions = hovered === block.id || isSelected
           return (
-            <div key={block.id}>
-              {index > 0 && (
-                <div
-                  class="my-2 h-px"
-                  style={{ background: t.border }}
-                />
-              )}
+            <div
+              key={block.id}
+              class={index > 0 ? "mt-4" : ""}
+            >
               <div
                 class="group relative px-4 py-2 @md:px-6"
                 style={{
-                  background: isSelected ? t.accentSoft : "transparent"
+                  background: isSelected ? t.elevated : "transparent"
                 }}
                 onMouseEnter={() => setHovered(block.id)}
                 onMouseLeave={() =>
@@ -339,12 +336,6 @@ export default function ShellSession({
                   setSelected((s) => (s === block.id ? null : block.id))
                 }
               >
-                {failed && (
-                  <span
-                    class="absolute top-0 bottom-0 left-0 w-0.5"
-                    style={{ background: t.error }}
-                  />
-                )}
                 {/* Header: cwd, branch chip; time, duration, status */}
                 <div class="flex h-5 items-center justify-between gap-2 text-[12px]">
                   <div class="flex min-w-0 items-center gap-2">
@@ -406,8 +397,8 @@ export default function ShellSession({
                 {/* Floating actions capsule (level 2) */}
                 {showActions && (
                   <div
-                    class="absolute top-1.5 right-4 flex items-center gap-0.5 rounded-[6px] border p-0.5"
-                    style={{ background: t.elevated, borderColor: t.border }}
+                    class="absolute top-1.5 right-4 flex items-center gap-0.5 rounded-[6px] p-0.5"
+                    style={{ background: isSelected ? t.border : t.elevated }}
                     onClick={(e) => e.stopPropagation()}
                   >
                     {(
@@ -636,7 +627,7 @@ function ActionButton({
       class="flex h-6 w-6 items-center justify-center rounded-[4px] transition-colors duration-[90ms]"
       style={{
         color: success ? t.success : hover ? t.accent : t.muted,
-        background: hover ? stateOverlay(t) : "transparent"
+        background: hover ? t.border : "transparent"
       }}
     >
       <LucideIcon

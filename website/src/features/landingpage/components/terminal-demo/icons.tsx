@@ -35,6 +35,12 @@ export type IconName =
   | "ellipsis"
   | "upload"
   | "sparkles"
+  | "info"
+  | "blocks"
+  | "layers-plus"
+  | "files"
+  | "download"
+  | "power"
 
 const PATHS: Record<IconName, JSX.Element> = {
   "square-terminal": (
@@ -303,6 +309,56 @@ const PATHS: Record<IconName, JSX.Element> = {
       <path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z" />
     </>
   ),
+  info: (
+    <>
+      <circle
+        cx="12"
+        cy="12"
+        r="10"
+      />
+      <path d="M12 16v-4M12 8h.01" />
+    </>
+  ),
+  blocks: (
+    <>
+      <path d="M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2" />
+      <rect
+        x="14"
+        y="2"
+        width="8"
+        height="8"
+        rx="1"
+      />
+    </>
+  ),
+  "layers-plus": (
+    <>
+      <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 .83.18 2 2 0 0 0 .83-.18l8.58-3.9a1 1 0 0 0 0-1.831z" />
+      <path d="M16 17h6M19 14v6" />
+      <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 .825.178" />
+      <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l2.116-.962" />
+    </>
+  ),
+  files: (
+    <>
+      <path d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8" />
+      <path d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z" />
+      <path d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1" />
+    </>
+  ),
+  download: (
+    <>
+      <path d="M12 15V3" />
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+    </>
+  ),
+  power: (
+    <>
+      <path d="M12 2v10" />
+      <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
+    </>
+  ),
   "external-link": (
     <>
       <path d="M15 3h6v6" />
@@ -326,7 +382,7 @@ export function LucideIcon({
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      stroke-width="2"
+      stroke-width="1.5"
       stroke-linecap="round"
       stroke-linejoin="round"
       aria-hidden="true"
@@ -340,10 +396,8 @@ export function LucideIcon({
 /* Official tool logos, the same artwork xlr8 packs in `assets/brands/`. */
 export type BrandName = "xlr8" | "claude" | "pnpm" | "codex" | "powershell"
 
-const BRAND_SRC: Record<
-  Exclude<BrandName, "xlr8">,
-  { dark: string; light: string }
-> = {
+const BRAND_SRC: Record<BrandName, { dark: string; light: string }> = {
+  xlr8: { dark: "/icon.svg", light: "/icon.svg" },
   claude: { dark: "/brands/claude.svg", light: "/brands/claude.svg" },
   pnpm: { dark: "/brands/pnpm-dark.svg", light: "/brands/pnpm-light.svg" },
   codex: { dark: "/brands/codex-dark.svg", light: "/brands/codex-light.svg" },
@@ -364,7 +418,6 @@ export function BrandLogo({
   light?: boolean
   opacity?: number
 }) {
-  if (brand === "xlr8") return <Xlr8Logo size={size} />
   const src = BRAND_SRC[brand]
   return (
     <img
@@ -376,60 +429,8 @@ export function BrandLogo({
       draggable={false}
       decoding="async"
       class="shrink-0 object-contain select-none"
-      style={{ width: size, height: size, opacity }}
+      style={{ width: `${size}px`, height: `${size}px`, opacity }}
     />
-  )
-}
-
-/** The xlr8 logo: a pixel `>_` prompt on a black rounded tile. */
-export function Xlr8Logo({ size }: { size: number }) {
-  const chevron: Array<[number, number, number]> = [
-    [216.8, 290.6, 98.4],
-    [216.8, 339.8, 147.6],
-    [266, 389, 147.6],
-    [315.2, 438.2, 147.6],
-    [364.4, 487.4, 147.6],
-    [315.2, 536.6, 147.6],
-    [266, 585.8, 147.6],
-    [216.8, 635, 147.6],
-    [216.8, 684.2, 98.4]
-  ]
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 1024 1024"
-      aria-hidden="true"
-      class="shrink-0"
-    >
-      <rect
-        x="20"
-        y="20"
-        width="984"
-        height="984"
-        rx="220"
-        fill="#0a0a0a"
-        stroke="#262626"
-        stroke-width="32"
-      />
-      {chevron.map(([x, y, w]) => (
-        <rect
-          key={`${x}-${y}`}
-          x={x}
-          y={y}
-          width={w}
-          height="49.2"
-          fill="#519AFD"
-        />
-      ))}
-      <rect
-        x="548.9"
-        y="635"
-        width="258.3"
-        height="55.35"
-        fill="#E0E0E3"
-      />
-    </svg>
   )
 }
 
@@ -445,7 +446,7 @@ export function FileIcon({ src, size = 16 }: { src: string; size?: number }) {
       draggable={false}
       decoding="async"
       class="shrink-0 select-none"
-      style={{ width: size, height: size }}
+      style={{ width: `${size}px`, height: `${size}px` }}
     />
   )
 }

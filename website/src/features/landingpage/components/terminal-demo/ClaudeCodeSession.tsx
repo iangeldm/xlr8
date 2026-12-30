@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Locale } from "@/libs/i18n"
+import { formatMeasured } from "./commands"
 
 /*
  * Claude Code as it looks inside an xlr8 session: the full-screen TUI on the
@@ -145,8 +146,8 @@ function initialItems(es: boolean): Item[] {
     {
       kind: "reply",
       text: es
-        ? "Listo. GlyphAtlas ahora cachea el shaping por hash de fila: en el benchmark de 100 MB el p99 bajó de 2.41 ms a 1.74 ms, sin alojar memoria por frame."
-        : "Done. GlyphAtlas now caches shaping by row hash: on the 100 MB benchmark p99 dropped from 2.41 ms to 1.74 ms, with zero per-frame allocations."
+        ? `Listo. GlyphAtlas ahora cachea el shaping por hash de fila: en el benchmark de 100 MB el p99 queda en ${formatMeasured("throughput.frame_p99_ms")} por frame.`
+        : `Done. GlyphAtlas now caches shaping by row hash: on the 100 MB benchmark p99 stays at ${formatMeasured("throughput.frame_p99_ms")} per frame.`
     }
   ]
 }
@@ -203,13 +204,13 @@ function scripts(es: boolean): Item[][] {
         kind: "tool",
         name: "Bash",
         arg: "xlr8 --bench typing",
-        result: "editor mean 1.75 ms · p99 3.13 ms"
+        result: `editor mean ${formatMeasured("typing.key_to_present_editor_ms_mean")} · p99 ${formatMeasured("typing.key_to_present_editor_ms_p99")}`
       },
       {
         kind: "reply",
         text: es
-          ? "La latencia tecla-a-píxel del editor integrado se mantiene dentro de un frame a 120 Hz (p99 3.13 ms). No hace falta tocar nada."
-          : "Key-to-pixel latency of the built-in editor stays within one frame at 120 Hz (p99 3.13 ms). Nothing to change."
+          ? `La latencia tecla-a-píxel del editor integrado se mantiene dentro de un frame a 120 Hz (p99 ${formatMeasured("typing.key_to_present_editor_ms_p99")}). No hace falta tocar nada.`
+          : `Key-to-pixel latency of the built-in editor stays within one frame at 120 Hz (p99 ${formatMeasured("typing.key_to_present_editor_ms_p99")}). Nothing to change.`
       }
     ]
   ]

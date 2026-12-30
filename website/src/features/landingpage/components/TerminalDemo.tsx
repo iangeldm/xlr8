@@ -1,6 +1,12 @@
 import type { ComponentChildren } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import type { Locale } from "@/libs/i18n"
+import {
+  type MenuRow,
+  type Notice,
+  NoticeView,
+  PopupMenu
+} from "./terminal-demo/AppMenu"
 import ClaudeCodeSession from "./terminal-demo/ClaudeCodeSession"
 import CodexSession from "./terminal-demo/CodexSession"
 import {
@@ -10,7 +16,10 @@ import {
   TerminalHeader,
   tile
 } from "./terminal-demo/Mosaic"
-import SessionsPanel, { type SessionGroup } from "./terminal-demo/SessionsPanel"
+import SessionsPanel, {
+  type SessionGroup,
+  type SessionWindow
+} from "./terminal-demo/SessionsPanel"
 import ShellSession, { type BrowserHit } from "./terminal-demo/ShellSession"
 import ToolsPanel, { type ToolsTab } from "./terminal-demo/ToolsPanel"
 import {
@@ -20,7 +29,11 @@ import {
   TabItem,
   TrafficLights
 } from "./terminal-demo/chrome"
-import type { CommandBlock, ShellAction } from "./terminal-demo/commands"
+import {
+  type CommandBlock,
+  type ShellAction,
+  benchLines
+} from "./terminal-demo/commands"
 import { BrandLogo, type BrandName, LucideIcon } from "./terminal-demo/icons"
 import { BarButton } from "./terminal-demo/parts"
 import {
@@ -29,6 +42,7 @@ import {
   LIGHT_TOKENS
 } from "./terminal-demo/tokens"
 import {
+  BRANCH,
   type Change,
   type Commit,
   INITIAL_CHANGES,
@@ -36,18 +50,20 @@ import {
 } from "./terminal-demo/workspace"
 
 /*
- * The hero demo: xlr8 v0.21 drawn with the app's own measures
+ * The hero demo: xlr8 v1.16.1 drawn with the app's own measures
  * (`src/ui/design.rs`), tokens (`xlr8-dark.json`, `xlr8-light.json`) and
- * layout: the top bar (title or tabs; Sessions, tools panel, Stats,
- * Settings), the Sessions panel with its groups, the mosaic of the shown
+ * layout: the top bar (`xlr8`, which opens the menu of the app, and what is
+ * in use), the Sessions panel with its groups, the mosaic of the shown
  * group's windows (terminals, the code editor, the diff), the status line
- * under it and the tools panel (Source Control, Files, Browser).
+ * under it and the tools panel (Files, Source Control, Browser). Under 768 px
+ * the panels are hidden: the menu opens each one in the place of the mosaic.
  */
 
 type SessionKind = "shell" | "claude" | "codex"
 type MainView = "mosaic" | "stats" | "settings"
 /** `t:<tab id>`, `file` or `diff`. */
 type PaneKey = string
+type PanelId = "sessions" | "tools"
 
 interface DemoTab {
   id: string
@@ -69,6 +85,8 @@ interface Group {
   /** Its windows besides the terminals: the code editor and the diff. */
   file: { files: string[]; active: string } | null
   diff: string | null
+  /** The terminal each one was opened from. */
+  owner: Partial<Record<"file" | "diff", string>>
   focused: PaneKey
 }
 
@@ -80,21 +98,9 @@ const PWSH_BLOCKS: CommandBlock[] = [
     branch: "main",
     time: "18:04",
     startedAt: 0,
-    durationMs: 10_412,
+    durationMs: 128_000,
     exitCode: 0,
-    lines: [
-      [{ text: "adapter  ", tone: "dim" }, { text: "wgpu · Vulkan · Mailbox" }],
-      [
-        { text: "frame    ", tone: "dim" },
-        { text: "p99 " },
-        { text: "1.74 ms", tone: "green" },
-        { text: " · budget 6.06 ms", tone: "dim" }
-      ],
-      [
-        { text: "idle     ", tone: "dim" },
-        { text: "0.0 ms CPU", tone: "green" }
-      ]
-    ]
+    lines: benchLines()
   },
   {
     id: "blk-2",
@@ -123,7 +129,7 @@ const INITIAL_TABS: DemoTab[] = [
     group: "g-a",
     kind: "claude",
     cwd: "~/dev/xlr8",
-    branch: "feat/v0.16",
+    branch: BRANCH,
     dirty: true,
     ahead: 2,
     added: 12,
@@ -173,10 +179,25 @@ const INITIAL_GROUPS: Group[] = [
     name: "Group A",
     file: null,
     diff: null,
+    owner: {},
     focused: "t:tab-claude"
   },
-  { id: "g-b", name: "Group B", file: null, diff: null, focused: "t:tab-pnpm" },
-  { id: "g-c", name: "Group C", file: null, diff: null, focused: "t:tab-codex" }
+  {
+    id: "g-b",
+    name: "Group B",
+    file: null,
+    diff: null,
+    owner: {},
+    focused: "t:tab-pnpm"
+  },
+  {
+    id: "g-c",
+    name: "Group C",
+    file: null,
+    diff: null,
+    owner: {},
+    focused: "t:tab-codex"
+  }
 ]
 
 const GROUP_LETTERS = "ABCDEFGH"
@@ -185,6 +206,9 @@ const GROUP_LETTERS = "ABCDEFGH"
 const PANEL_WIDTH = 280
 const PANEL_MIN = 200
 const PANEL_MAX = 440
+
+/** Under this width the panels take the place of the mosaic. */
+const isNarrow = () => window.matchMedia("(max-width: 767px)").matches
 
 const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
 
@@ -206,9 +230,22 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
   const [toolsRight, setToolsRight] = useState(true)
   const [toolsWidth, setToolsWidth] = useState(PANEL_WIDTH)
   const [toolsTab, setToolsTab] = useState<ToolsTab>("scm")
-  const [resizing, setResizing] = useState<"sessions" | "tools" | null>(null)
+  /** The panel shown in place of the mosaic on a narrow screen. */
+  const [cover, setCover] = useState<PanelId | null>(null)
+  const [resizing, setResizing] = useState<PanelId | null>(null)
   const drag = useRef({ x: 0, w: 0, right: false })
   const [mainView, setMainView] = useState<MainView>("mosaic")
+
+  /* Menus and notices */
+  const rootRef = useRef<HTMLDivElement>(null)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const [appMenu, setAppMenu] = useState(false)
+  const [panelMenu, setPanelMenu] = useState<{
+    panel: PanelId
+    x: number
+    y: number
+  } | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
 
   /* Sessions, groups and the mosaic */
   const [tabs, setTabs] = useState<DemoTab[]>(INITIAL_TABS)
@@ -278,6 +315,13 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
   const updateGroup = (id: string, fn: (g: Group) => Group) =>
     setGroups((prev) => prev.map((g) => (g.id === id ? fn(g) : g)))
 
+  /** Back to the mosaic; on a narrow screen, with one window filling it. */
+  const showPane = (key: PaneKey | null = null) => {
+    setPaneMax(isNarrow() ? key : null)
+    setMainView("mosaic")
+    setCover(null)
+  }
+
   const focusPane = (key: PaneKey) => {
     if (group && group.focused !== key)
       updateGroup(group.id, (g) => ({ ...g, focused: key }))
@@ -288,8 +332,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     if (!tab) return
     setShownGroup(tab.group)
     updateGroup(tab.group, (g) => ({ ...g, focused: `t:${tab.id}` }))
-    setPaneMax(null)
-    setMainView("mosaic")
+    showPane(`t:${tab.id}`)
   }
 
   const closeSession = (tabId: string) => {
@@ -320,7 +363,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         group: target,
         kind: "shell",
         cwd: "~/dev/xlr8",
-        branch: "feat/v0.16",
+        branch: BRANCH,
         dirty: true,
         ahead: 2,
         added: 12,
@@ -330,8 +373,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     ])
     setShownGroup(target)
     updateGroup(target, (g) => ({ ...g, focused: `t:${id}` }))
-    setPaneMax(null)
-    setMainView("mosaic")
+    showPane(`t:${id}`)
   }
 
   const newGroup = () => {
@@ -340,7 +382,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     const name = `Group ${GROUP_LETTERS[groups.length]}`
     setGroups((prev) => [
       ...prev,
-      { id, name, file: null, diff: null, focused: "" }
+      { id, name, file: null, diff: null, owner: {}, focused: "" }
     ])
     newTerminal(id)
   }
@@ -355,32 +397,42 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           : [...(g.file?.files ?? []), path],
         active: path
       },
+      owner: { ...g.owner, file: g.owner.file ?? focusedTab?.id },
       focused: "file"
     }))
-    setPaneMax(null)
-    setMainView("mosaic")
+    showPane("file")
   }
 
   const openDiff = (path: string) => {
     if (!group) return
-    updateGroup(group.id, (g) => ({ ...g, diff: path, focused: "diff" }))
-    setPaneMax(null)
-    setMainView("mosaic")
+    updateGroup(group.id, (g) => ({
+      ...g,
+      diff: path,
+      owner: { ...g.owner, diff: focusedTab?.id },
+      focused: "diff"
+    }))
+    showPane("diff")
   }
 
-  const closePane = (key: PaneKey) => {
-    if (!group) return
+  const closePane = (key: "file" | "diff", groupId = group?.id) => {
+    if (!groupId) return
     if (paneMax === key) setPaneMax(null)
-    updateGroup(group.id, (g) => {
-      const next = {
-        ...g,
-        file: key === "file" ? null : g.file,
-        diff: key === "diff" ? null : g.diff
-      }
-      if (g.focused === key)
-        next.focused = groupTabs[0] ? `t:${groupTabs[0].id}` : ""
-      return next
-    })
+    const first = tabs.find((x) => x.group === groupId)
+    updateGroup(groupId, (g) => ({
+      ...g,
+      [key]: null,
+      owner: { ...g.owner, [key]: undefined },
+      focused: g.focused !== key ? g.focused : first ? `t:${first.id}` : ""
+    }))
+  }
+
+  const closeFile = (path: string, groupId = group?.id) => {
+    const g = groups.find((x) => x.id === groupId)
+    const files = g?.file?.files.filter((f) => f !== path) ?? []
+    if (!g?.file || files.length === 0) return closePane("file", groupId)
+    const active =
+      g.file.active === path ? files[files.length - 1] : g.file.active
+    updateGroup(g.id, (prev) => ({ ...prev, file: { files, active } }))
   }
 
   const navigate = (path: string, push = true) => {
@@ -391,9 +443,175 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     setBrowserHit({ id: Date.now(), path })
   }
 
+  const openPanel = (id: PanelId) => {
+    if (id === "sessions") setSessionsOpen(true)
+    else setToolsOpen(true)
+    if (isNarrow()) setCover(id)
+  }
+
   const openTools = (tab: ToolsTab) => {
-    setToolsOpen(true)
+    openPanel("tools")
     setToolsTab(tab)
+  }
+
+  const isPanelOpen = (id: PanelId) =>
+    isNarrow() ? cover === id : id === "sessions" ? sessionsOpen : toolsOpen
+
+  const closePanel = (id: PanelId) => {
+    if (isNarrow()) setCover(null)
+    else if (id === "sessions") setSessionsOpen(false)
+    else setToolsOpen(false)
+  }
+
+  const toggleView = (view: MainView) => {
+    setMainView((v) => (v === view ? "mosaic" : view))
+    setCover(null)
+  }
+
+  /* The rows and the order of `src/app/app_menu.rs`. */
+  const appRows = (): MenuRow[] => {
+    const panelRow = (
+      label: string,
+      icon: MenuRow["icon"],
+      shortcut: string,
+      id: PanelId,
+      group = false
+    ): MenuRow => ({
+      label,
+      icon,
+      shortcut,
+      group,
+      checked: isPanelOpen(id),
+      run: () => (isPanelOpen(id) ? closePanel(id) : openPanel(id))
+    })
+    const tabRow = (
+      label: string,
+      icon: MenuRow["icon"],
+      tab: ToolsTab,
+      shortcut?: string
+    ): MenuRow => {
+      const checked = isPanelOpen("tools") && toolsTab === tab
+      return {
+        label,
+        icon,
+        shortcut,
+        checked,
+        run: () => (checked ? closePanel("tools") : openTools(tab))
+      }
+    }
+    return [
+      {
+        label: "About xlr8",
+        icon: "info",
+        run: () => setNotice({ kind: "about" })
+      },
+      {
+        label: "Settings",
+        icon: "settings",
+        shortcut: "Ctrl+,",
+        checked: mainView === "settings",
+        group: true,
+        run: () => toggleView("settings")
+      },
+      {
+        label: "Extensions",
+        icon: "blocks",
+        run: () =>
+          setNotice({
+            kind: "app-only",
+            name: "Extensions",
+            doc: "extensions"
+          })
+      },
+      {
+        label: "New Terminal",
+        icon: "square-terminal",
+        shortcut: "Ctrl+Shift+T",
+        group: true,
+        run: () => newTerminal()
+      },
+      {
+        label: "New Group",
+        icon: "layers-plus",
+        shortcut: "Ctrl+Shift+G",
+        run: newGroup
+      },
+      panelRow("Sessions", "panel-left", "Ctrl+B", "sessions", true),
+      panelRow("Tools Panel", "panel-right", "Ctrl+Alt+B", "tools"),
+      tabRow("Files", "files", "files", "Ctrl+Shift+E"),
+      tabRow("Source Control", "git-branch", "scm", "Ctrl+Shift+X"),
+      tabRow("Browser", "globe", "browser"),
+      {
+        label: "Stats",
+        icon: "chart-column",
+        checked: mainView === "stats",
+        group: true,
+        run: () => toggleView("stats")
+      },
+      {
+        label: "Remote",
+        icon: "smartphone",
+        run: () =>
+          setNotice({ kind: "app-only", name: "Remote", doc: "remote" })
+      },
+      {
+        label: "Check for Updates",
+        icon: "download",
+        group: true,
+        run: () => setNotice({ kind: "up-to-date" })
+      },
+      {
+        label: "Documentation",
+        icon: "external-link",
+        run: () => window.location.assign(es ? "/es/docs" : "/docs")
+      },
+      {
+        label: "Exit xlr8",
+        icon: "power",
+        group: true,
+        run: () => setClosed(true)
+      }
+    ]
+  }
+
+  const panelRows = (id: PanelId): MenuRow[] => {
+    const right = id === "sessions" ? sessionsRight : toolsRight
+    return [
+      {
+        label: right ? "Move to the left" : "Move to the right",
+        icon: right ? "panel-left" : "panel-right",
+        run: () =>
+          (id === "sessions" ? setSessionsRight : setToolsRight)(!right)
+      },
+      {
+        label: "Close panel",
+        icon: "close",
+        group: true,
+        run: () => closePanel(id)
+      }
+    ]
+  }
+
+  const openPanelMenu = (panel: PanelId) => (e: MouseEvent) => {
+    const root = rootRef.current?.getBoundingClientRect()
+    if (!root) return
+    e.preventDefault()
+    setPanelMenu({
+      panel,
+      x: Math.min(e.clientX - root.left, root.width - 256),
+      y: e.clientY - root.top
+    })
+  }
+
+  const showWindow = (groupId: string, w: SessionWindow) => {
+    setShownGroup(groupId)
+    updateGroup(groupId, (g) => ({
+      ...g,
+      file:
+        g.file && w.kind === "file" ? { ...g.file, active: w.path } : g.file,
+      focused: w.kind
+    }))
+    showPane(w.kind)
   }
 
   const onShellAction = (action: ShellAction) => {
@@ -425,11 +643,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     }
   }
 
-  const startResize = (
-    which: "sessions" | "tools",
-    right: boolean,
-    e: PointerEvent
-  ) => {
+  const startResize = (which: PanelId, right: boolean, e: PointerEvent) => {
     e.preventDefault()
     drag.current = {
       x: e.clientX,
@@ -451,7 +665,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           size={64}
         />
         <div class="mt-4 text-[16px] font-semibold">
-          {es ? "Sesión guardada en 1.26 ms" : "Session saved in 1.26 ms"}
+          {es ? "Sesión guardada" : "Session saved"}
         </div>
         <p
           class="mt-1 text-[13px]"
@@ -514,39 +728,63 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
   const toggleMax = (key: PaneKey) =>
     setPaneMax((m) => (m === key ? null : key))
 
-  const sessionGroups: SessionGroup[] = groups.map((g) => ({
-    id: g.id,
-    name: g.name,
-    shown: g.id === group?.id,
-    items: tabs
-      .filter((x) => x.group === g.id)
-      .map((x) => ({
+  const sessionGroups: SessionGroup[] = groups.map((g) => {
+    const own = tabs.filter((x) => x.group === g.id)
+    const isShown = g.id === group?.id
+    const windows: SessionWindow[] = [
+      ...(g.file?.files ?? []).map((path) => ({
+        kind: "file" as const,
+        path,
+        active: isShown && g.focused === "file" && g.file?.active === path
+      })),
+      ...(g.diff
+        ? [
+            {
+              kind: "diff" as const,
+              path: g.diff,
+              active: isShown && g.focused === "diff"
+            }
+          ]
+        : [])
+    ]
+    const ownerOf = (kind: "file" | "diff") =>
+      own.find((x) => x.id === g.owner[kind])?.id ?? own[0]?.id
+    return {
+      id: g.id,
+      name: g.name,
+      shown: isShown,
+      windows: own.length ? [] : windows,
+      items: own.map((x) => ({
         id: x.id,
         ...tabLabel(x),
         branch: x.branch,
         dirty: x.dirty,
         dot: activity(x),
-        active: x.id === focusedTab?.id && g.id === group?.id
+        active: isShown && g.focused === `t:${x.id}`,
+        windows: windows.filter((w) => ownerOf(w.kind) === x.id)
       }))
-  }))
+    }
+  })
 
-  const handle = (which: "sessions" | "tools", right: boolean) => (
+  const handle = (which: PanelId, right: boolean) => (
     <div
       role="separator"
       aria-orientation="vertical"
       aria-label={es ? "Redimensionar panel" : "Resize panel"}
       onPointerDown={(e) => startResize(which, right, e)}
-      class="relative z-10 -mx-1 hidden w-2 shrink-0 cursor-col-resize md:block"
+      class="group/handle relative z-10 -mx-1 hidden w-2 shrink-0 cursor-col-resize md:block"
     >
       <span
-        class="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2 transition-opacity duration-[90ms]"
-        style={{ background: t.accent, opacity: resizing === which ? 1 : 0 }}
+        class={`absolute inset-y-0 left-1/2 w-px -translate-x-1/2 transition-opacity duration-[90ms] group-hover/handle:opacity-100 ${
+          resizing === which ? "opacity-100" : "opacity-0"
+        }`}
+        style={{ background: t.border }}
       />
     </div>
   )
 
   const panel = (
-    which: "sessions" | "tools",
+    which: PanelId,
     right: boolean,
     width: number,
     children: ComponentChildren
@@ -554,17 +792,24 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
     <>
       {right && handle(which, right)}
       <aside
-        style={
-          { "--w": `${width}px`, borderColor: t.border } as Record<
-            string,
-            string
-          >
-        }
-        class={`@container hidden min-h-0 shrink-0 flex-col md:flex md:w-[var(--w)] ${
-          right ? "border-l" : "border-r"
+        style={{ "--w": `${width}px` }}
+        class={`@container min-h-0 shrink-0 flex-col md:flex md:w-[var(--w)] ${
+          cover === which ? "flex w-full" : "hidden"
         }`}
       >
-        {children}
+        <button
+          type="button"
+          onClick={() => setCover(null)}
+          class="flex h-10 shrink-0 items-center gap-1.5 px-3 text-[13px] font-medium md:hidden"
+          style={{ color: t.accent }}
+        >
+          <LucideIcon
+            name="arrow-left"
+            size={16}
+          />
+          {es ? "Volver a la terminal" : "Back to the terminal"}
+        </button>
+        <div class="min-h-0 flex-1">{children}</div>
       </aside>
       {!right && handle(which, right)}
     </>
@@ -580,18 +825,19 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         t={t}
         es={es}
         groups={sessionGroups}
-        side={sessionsRight ? "right" : "left"}
-        onMove={() => setSessionsRight((r) => !r)}
-        onClose={() => setSessionsOpen(false)}
+        onHeaderMenu={openPanelMenu("sessions")}
         onNewTerminal={newTerminal}
         onNewGroup={newGroup}
         onShowGroup={(id) => {
           setShownGroup(id)
-          setPaneMax(null)
-          setMainView("mosaic")
+          showPane()
         }}
         onSelect={showSession}
         onCloseSession={closeSession}
+        onShowWindow={showWindow}
+        onCloseWindow={(id, w) =>
+          w.kind === "file" ? closeFile(w.path, id) : closePane("diff", id)
+        }
       />
     )
 
@@ -613,10 +859,8 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
         es={es}
         tab={toolsTab}
         setTab={setToolsTab}
-        side={toolsRight ? "right" : "left"}
-        onMove={() => setToolsRight((r) => !r)}
-        onClose={() => setToolsOpen(false)}
-        branch="feat/v0.16"
+        onHeaderMenu={openPanelMenu("tools")}
+        branch={BRANCH}
         changes={changes}
         setChanges={setChanges}
         commits={commits}
@@ -684,23 +928,7 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
               file: g.file && { ...g.file, active: path }
             }))
           }
-          onCloseTab={(path) =>
-            updateGroup(group.id, (g) => {
-              const files = (g.file?.files ?? []).filter((f) => f !== path)
-              if (files.length === 0) {
-                return {
-                  ...g,
-                  file: null,
-                  focused: groupTabs[0] ? `t:${groupTabs[0].id}` : ""
-                }
-              }
-              const active =
-                g.file?.active === path
-                  ? files[files.length - 1]
-                  : (g.file?.active ?? files[0])
-              return { ...g, file: { files, active } }
-            })
-          }
+          onCloseTab={(path) => closeFile(path)}
           onShowDiff={() => openDiff(file.active)}
           onMaximize={() => toggleMax(key)}
           onClose={() => closePane(key)}
@@ -814,17 +1042,16 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
 
   return (
     <div
-      class={`overflow-hidden rounded-[10px] border shadow-[0_24px_80px_rgba(0,0,0,0.6)] ${
+      ref={rootRef}
+      tabIndex={-1}
+      class={`relative overflow-hidden rounded-[10px] border outline-none ${
         resizing ? "cursor-col-resize select-none" : ""
       }`}
       style={{ background: t.background, borderColor: t.border, color: t.fg }}
     >
-      {/* Top bar: 40 px, hairline under it; on macOS the traffic lights
-          sit in its first 78 px (MACOS_TRAFFIC_LIGHT_INSET) */}
-      <div
-        class="flex h-10 items-center border-b"
-        style={{ borderColor: t.border }}
-      >
+      {/* Top bar: 40 px; on macOS the traffic lights sit in its first 78 px
+          (MACOS_TRAFFIC_LIGHT_INSET). Nothing is left at its right. */}
+      <div class="flex h-10 items-center">
         <TrafficLights
           es={es}
           minimized={minimized}
@@ -837,10 +1064,32 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           }}
         />
         <div class="flex min-w-0 flex-1 items-center gap-1 pr-2">
+          <button
+            ref={menuButton}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={appMenu}
+            aria-label={es ? "xlr8, menú de la aplicación" : "xlr8, app menu"}
+            onClick={() => setAppMenu((o) => !o)}
+            class="h-7 shrink-0 rounded-[6px] px-2 text-[14px] font-semibold hover:bg-[var(--hover)]"
+            style={{
+              "--hover": t.elevated,
+              background: appMenu ? t.elevated : undefined
+            }}
+          >
+            xlr8
+          </button>
           {sessionsOpen ? (
-            <span class="truncate px-1 text-[14px] font-medium">
-              {topTitle}
-            </span>
+            <>
+              <span
+                class="text-[14px]"
+                style={{ color: t.muted }}
+                aria-hidden="true"
+              >
+                /
+              </span>
+              <span class="truncate px-1 text-[14px]">{topTitle}</span>
+            </>
           ) : (
             <div class="flex min-w-0 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto">
               {tabs.map((tab) => {
@@ -868,50 +1117,6 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
             </div>
           )}
         </div>
-
-        {/* Navigation (v0.17.0+); Settings after a divider */}
-        <nav
-          class="flex shrink-0 items-center gap-1 pr-2"
-          aria-label={es ? "Navegación de xlr8" : "xlr8 navigation"}
-        >
-          <BarButton
-            t={t}
-            icon="square-terminal"
-            label="Sessions (Ctrl+B)"
-            active={sessionsOpen}
-            onClick={() => setSessionsOpen((o) => !o)}
-          />
-          <BarButton
-            t={t}
-            icon="panel-right"
-            label="Source Control, Files and Browser (Ctrl+Alt+B)"
-            active={toolsOpen}
-            onClick={() => setToolsOpen((o) => !o)}
-          />
-          <BarButton
-            t={t}
-            icon="chart-column"
-            label="Stats"
-            active={mainView === "stats"}
-            onClick={() =>
-              setMainView((v) => (v === "stats" ? "mosaic" : "stats"))
-            }
-          />
-          <span
-            class="mx-0.5 h-4 w-px"
-            style={{ background: t.border }}
-            aria-hidden="true"
-          />
-          <BarButton
-            t={t}
-            icon="settings"
-            label="Settings (Ctrl+,)"
-            active={mainView === "settings"}
-            onClick={() =>
-              setMainView((v) => (v === "settings" ? "mosaic" : "settings"))
-            }
-          />
-        </nav>
       </div>
 
       {!minimized && (
@@ -922,7 +1127,9 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           {!toolsRight && toolsNode}
 
           {/* Center: the mosaic (or Stats / Settings) and the status line */}
-          <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            class={`min-h-0 min-w-0 flex-1 flex-col md:flex ${cover ? "hidden" : "flex"}`}
+          >
             {inMosaic && paneKeys.length === 0 && (
               <div
                 class="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
@@ -1038,14 +1245,10 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
                   >
                     {focusedTab.branch}
                   </span>
-                  {(focusedTab.branch === "feat/v0.16"
-                    ? ahead
-                    : focusedTab.ahead) > 0 && (
+                  {(focusedTab.branch === BRANCH ? ahead : focusedTab.ahead) >
+                    0 && (
                     <span>
-                      ↑
-                      {focusedTab.branch === "feat/v0.16"
-                        ? ahead
-                        : focusedTab.ahead}
+                      ↑{focusedTab.branch === BRANCH ? ahead : focusedTab.ahead}
                     </span>
                   )}
                   {focusedTab.dirty && (
@@ -1072,6 +1275,36 @@ export default function TerminalDemo({ locale = "en" }: { locale?: Locale }) {
           {toolsRight && toolsNode}
           {sessionsRight && sessionsNode}
         </div>
+      )}
+
+      {appMenu && (
+        <PopupMenu
+          t={t}
+          label={es ? "Menú de xlr8" : "xlr8 menu"}
+          rows={appRows()}
+          at={{ x: 78, y: 38 }}
+          onClose={() => {
+            setAppMenu(false)
+            menuButton.current?.focus({ preventScroll: true })
+          }}
+        />
+      )}
+      {panelMenu && (
+        <PopupMenu
+          t={t}
+          label={es ? "Menú del panel" : "Panel menu"}
+          rows={panelRows(panelMenu.panel)}
+          at={panelMenu}
+          onClose={() => setPanelMenu(null)}
+        />
+      )}
+      {notice && (
+        <NoticeView
+          t={t}
+          es={es}
+          notice={notice}
+          onClose={() => setNotice(null)}
+        />
       )}
     </div>
   )
